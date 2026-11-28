@@ -529,6 +529,15 @@ migration 275 records no mark and keeps the snapshot-event rule. See
 [snapshots of a row with collectives](snapshots#collectives) (#1963).
 {verified: CollectiveReplayRunnerTests.ARewindFromASnapshotThatRecordsItsCollectives_StartsFromItsMarkAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshotThatRecordsItsCollectives_FoldsACollectiveCommittedBeforeItsEvent_ThatWasInFlightAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshotThatRecordsItsCollectives_DoesNotFoldAgainACollectiveCommittedAfterItsEvent_ThatItHoldsAsync}
 
+### Fan-out events in a rewind {#fan-out-events}
+
+A rewind of a row another stream [fans out to](multi-stream#fan-out-on-rebuild-and-rewind) folds the foreign events
+of the streams its keys hold, as it folds collectives: from the snapshot for a key the snapshot's row holds, from the
+event that set it for a key a replayed event sets, and only while the key holds that stream. A rewind is also how a
+fan-out the sink applied after a newer event of the row is put back in commit order
+([live comes out as replay](multi-stream#live-comes-out-as-replay)).
+{verified: FanOutReplayIntegrationTests.Rewind_FromASnapshot_DoesNotFoldARenameCommittedBeforeItsEventAsync, FanOutReplayIntegrationTests.Rewind_FromASnapshot_FoldsARenameCommittedAfterIt_ForTheKeyTheSnapshotHoldsAsync, CollectiveReplayRunnerTests.ARewindsCatchUpPass_FoldsEachFanOutOnce_FromWhereTheKeyWasTakenAsync}
+
 ### Frontier checkpoint
 
 The replay checkpoints at the **frontier** — the *maximum* event id and *maximum* local `commit_sequence` applied — not the origin-order-last event's stamp. The idempotency floor's meaning is "everything at or below this is applied", and under origin-order replay the final event applied can carry a *lower* local stamp than a backfilled straggler it slotted. A below-floor checkpoint would also be refused by the perspective store's cross-pod lost-update guard, silently discarding the very correction the rewind computed. The catch-up anchor is the event read last in stream order (#2379), and the store reads after its version, so a refetch never re-serves the window's tail and never skips past an event stored between. Pinned by `ReconcileRewindScenarioTests` (`RewindReplay_BackfilledStraggler_SlotsIntoOriginOrder_NewerWriterWinsAsync`, `Reconcile_OlderConflictingWriterBackfilled_DeclaredRewindRestoresIntendedOrderAsync`, `Reconcile_LateInitializer_DeclaredRewindMergesBothWritersInOriginOrderAsync`) and `ReconcileRewindDeclarationSqlTests`.

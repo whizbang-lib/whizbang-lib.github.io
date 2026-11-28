@@ -23,6 +23,12 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/FanOutCollectiveEvent.cs
   - src/Whizbang.Core/Perspectives/CollectiveDispatcher.cs
   - src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
+  - src/Whizbang.Core/Perspectives/IFanOutLateApplyRewinds.cs
+  - src/Whizbang.Data.Postgres/Collective/PostgresFanOutLateApplyRewinds.cs
+  - src/Whizbang.Data.Postgres/Collective/FanOutMisses.cs
+  - src/Whizbang.Core/Workers/PerspectiveWorker.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/IGlobalPerspectiveForTests.cs
   - tests/Whizbang.Generators.Tests/GlobalPerspectiveArityTests.cs
@@ -33,6 +39,13 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutApplyEFCoreTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperFanOutApplyTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCorePostgresPerspectiveStoreTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/FanOutReplayIntegrationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/FanOutReplayIntegrationTests.Interleaving.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutMissedRewindSqlTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerCollectiveSinkTests.FanOut.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -683,13 +696,90 @@ a fan-out is refused at schema initialization, before it touches the database.
 | No registration to remember: the driver registers the dispatcher and the dispatcher makes each fan-out model's executor | A declared fan-out that nothing applies is the one failure no test of the perspective itself would show | `FanOutWiringTests.ForDispatch_CreatesOneExecutorPerFanOutModelThatHasNone_AndKeepsTheRegisteredOnesAsync`, `PostgresDriverExtensionsTests.Postgres_AHostThatDeclaresAFanOut_GetsTheCollectiveDispatcher_WithNothingToAddAsync` |
 | A host that cannot apply a fan-out is refused at startup | Refusing loudly beats completing rows nothing applied | `FanOutWiringTests.Validator_AFanOutWithNoCollectiveDispatcher_RefusesTheHost_NamingTheModelAndTheLineAsync`, `DapperFanOutRefusalTests.ADapperHostThatDeclaresAFanOut_IsRefusedAtSchemaInitialization_BeforeItConnectsAsync` |
 | A strongly typed id key is compared by its Guid, in SQL and in memory alike | The column stores the Guid; a boxed id never equals a boxed Guid | `FanOutCollectiveDispatchTests.ScopeFilter_AStronglyTypedIdKey_MatchesTheRowWhoseIdWrapsTheStreamIdAsync` |
+| A rebuild or rewind folds a row's fan-outs by the key it held, in commit order | It is the same history live applied, so live and rebuild agree; the key form makes it an index-backed read of one stream | `FanOutReplayIntegrationTests.Rebuild_AnOrderMovedToAnotherCustomer_FoldsEachCustomersRenamesOnlyWhileTheOrderIsTheirs_AsLiveAsync` |
+| A received foreign stream folds in its producer's order (`ReplayEventOrder`) | One order rule for received events, not one per feature | `FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync` |
+| A fan-out the sink applies after a newer own event rewinds the row | The live row ends in commit order without the sink ordering itself against every row's runner | `FanOutReplayIntegrationTests.Live_TheSinkAppliesAnOlderRenameAfterTheOrdersNewerEvent_RewindsTheOrder_AsReplayAsync` |
+| A live write that missed an applied fan-out is found by a lookup after the write, not prevented by a per-key lock | The row's read and write are separate transactions on pooled connections, which a lock cannot span; the lookup is one read and writes only on the rare miss | `FanOutReplayIntegrationTests.Live_TheSinkCommitsARenameBetweenTheOrdersReadAndItsWrite_TheOrderIsRewound_AsReplayAsync` |
+| A sync wait on the targeted perspective is answered when the set-based apply commits | The apply is when every targeted row holds the event; there is no per-row completion to wait for | `PerspectiveWorkerCollectiveSinkTests.CollectiveSink_AFanOutItApplies_AnswersASyncWaitOnEachPerspectiveTheEventFansOutToAsync` |
 
-:::note
-Live fan-out is available now. A rebuild or rewind of a fan-out perspective does not yet fold the foreign events that
-target a row, and a fan-out that commits beside a row's own later event is not yet reconciled into commit order; both
-are delivered in the slices that follow. Until then, a rebuild of a fan-out perspective resets the fanned-out fields
-to what the row's own events set.
-:::
+## Fan-out on rebuild and rewind {#fan-out-on-rebuild-and-rewind}
+
+A rebuild never runs the sink's set-based update, so it reproduces it per row, the way it reproduces a
+[collective](../messaging/collective-events#collective-replay-from-a-start). The rule is the one live follows: a
+foreign event reaches a row when it was committed **while the row's key held its stream**.
+
+```mermaid{caption="A row's fold reads each foreign stream its key takes, from the point the key took it, and folds those events among its own in commit order; a foreign event of a stream the key no longer holds is passed over." tests=["FanOutReplayIntegrationTests.Rebuild_AnOrderMovedToAnotherCustomer_FoldsEachCustomersRenamesOnlyWhileTheOrderIsTheirs_AsLiveAsync"]}
+flowchart LR
+  P["OrderPlaced<br/>CustomerId = c-1"] -->|"key takes c-1:<br/>read c-1's fan-outs after OrderPlaced"| R1["CustomerRenamed (c-1)<br/>folds"]
+  R1 --> M["OrderMoved<br/>CustomerId = c-2"]
+  M -->|"key takes c-2:<br/>read c-2's fan-outs after OrderMoved"| R2["CustomerRenamed (c-2)<br/>folds"]
+  M -.->|"key no longer c-1"| R3["CustomerRenamed (c-1)<br/>passed over"]
+```
+
+- **Where a key's stream starts.** When an event of the row sets a fan-out key, the fold reads that foreign stream's
+  fan-out events by its id, an index-backed read, and folds those committed after the event. A rename committed before
+  `OrderPlaced` reaches no row, live or rebuilt: the order copies whatever name `OrderPlaced` carries. A rewind from a
+  snapshot reads the streams the snapshot's row already holds from the snapshot, so it never folds again what the
+  snapshot holds.
+- **Commit order.** Each foreign event goes after every event of the row it was committed after, as a collective
+  does, and among themselves a foreign stream's events keep that stream's replay order (`ReplayEventOrder`), so a
+  received stream stored out of its producer's order folds in the producer's.
+- **Only while the key holds the stream.** An order moved from c-1 to c-2 takes no rename of c-1 committed after the
+  move, even though the fold read c-1's stream.
+- **Like a collective.** A foreign event moves no checkpoint, folds once across a rewind's catch-up passes, and folds
+  only into the rows the live sink reached while its apply is still in progress
+  ([how far each collective folds](../messaging/collective-events#collective-replay-from-a-start)). A foreign stream
+  archived through a prefix or whole is read as the rebuild reads any stream ([archived data](rebuild#archived-data)).
+  The reap-boundary snapshot of an ephemeral perspective holds the foreign events committed before its boundary and
+  none after it.
+- **Nothing to register.** The generated fan-out entry gives its model the replay's in-memory executor, and the EF
+  Core driver hands the host's fan-outs to the replay.
+
+**Adding a fan-out to a deployed perspective rebuilds nothing.** Its rows take the foreign events committed from the
+release on, through the sink. A row whose foreign history should apply too is folded with it by a
+[rebuild](rebuild) of the perspective (or of selected streams), or by any rewind of that row; until then it keeps what
+its own events set.
+
+## Live comes out as replay {#live-comes-out-as-replay}
+
+The sink and a row's runner run independently, so a foreign event and the row's own events can land in either order.
+Each interleaving is reconciled so the live row is the one a rebuild folds:
+
+| Interleaving | What happens |
+|---|---|
+| The sink applies a rename before the row's runner folds `OrderPlaced` (the update finds no row with the customer) | The runner folds the rename after `OrderPlaced` |
+| The sink applies a rename committed after an own event before the runner folds that event (the event would overwrite it) | The runner folds the rename again after the event |
+| The runner folds an own event committed after a rename before the sink applies the rename (the update lands last) | The sink rewinds the row, from its first own event committed after the rename |
+| The sink has not applied the rename yet | The runner leaves it to the sink, whose update lands after the runner's write |
+
+The first two are the runner's: a live batch of a row a fan-out targets reads the foreign streams its keys hold, as a
+rebuild does, and folds again each foreign event the sink has already applied that was committed after one of the
+batch's events. The third is the sink's: after each fan-out it applies, `wh_rewind_fan_out_rows_applied_late`
+(migration 760) finds, by the key's index, the targeted rows whose last folded own event was committed after the
+foreign event, and flags each for a [rewind](rewind) from its first own event after it. A model with no fan-out does
+none of this.
+
+One interleaving neither side sees: the runner reads the customer's stream and finds no rename, the sink commits a
+rename whose update finds no row with the customer yet, and the runner then writes the order with the customer.
+After each live write of a row a fan-out targets, the runner asks `wh_rewind_row_fan_outs_missed` (migration 761)
+whether the sink applied a foreign event of the row's keys, committed after the row took the key, that the write did
+not fold. The lookup is one read of each key's stream by the event store's `(stream_id, version)` index; only on that
+rare miss does it write, creating the row's cursor if its first completion has not, and flagging the row for a rewind
+from the batch's first event.
+{verified: FanOutReplayIntegrationTests.Live_TheSinkCommitsARenameBetweenTheOrdersReadAndItsWrite_TheOrderIsRewound_AsReplayAsync, FanOutMissedRewindSqlTests.AMissedAppliedFanOut_RewindsTheRow_AndAnyOtherFanOutDoesNotAsync, FanOutReplayIntegrationTests.Live_ABatchThatMissedNoFanOut_FlagsNoRewindAsync}
+
+The lookup is conservative: a rename the sink completed after the write and before the lookup is counted as missed
+too, and that row is rewound for nothing. The rewind's replay still comes out as the live row, so the only cost is the
+rewind.
+
+## Sync waits on a fan-out perspective {#fan-out-sync-waits}
+
+A sync wait on the perspective a foreign event fans out to (for example `[AwaitPerspectiveSync(typeof(OrderSummaryProjection),
+EventTypes = [typeof(CustomerRenamed)])]`) completes when the sink's set-based apply of the event commits: every row it
+targets then holds it, whether it changed one row, many or none. The sink marks the event applied and processed under
+each perspective that fans it out, once per event, however many keys of the perspective's model it targets by.
+A fan-out fires no lifecycle stage of its own per row; the event's own stream's perspectives fire theirs.
+
 
 ---
 

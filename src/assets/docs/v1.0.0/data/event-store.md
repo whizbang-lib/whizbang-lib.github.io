@@ -1032,7 +1032,7 @@ A stored event body can hold a vector in either of two forms, and every reader a
 
 The packed form is one JSON string: base64, without line breaks, of the big-endian IEEE-754 binary32 bits of each
 element in order. It is lossless: the bits are exactly what a C# reader reads from the array the body held. A
-3,072-dimension vector takes about 16 KB this way.
+3,072-dimension vector takes about 16 KB this way ([what packing saves](#what-packing-saves)).
 
 **What is a vector.** On an event, at the top level or inside a nested object:
 
@@ -1108,13 +1108,13 @@ pack on behalf of every instance during a rolling update. So packing waits for t
 |---|---|---|
 | A new service, or a fresh database? | Closed until this instance's first heartbeat is in, then it opens on the next cycle | {verified: PackedVectorGateSqlTests.Gate_AFreshService_OpensOnlyOnceThisInstanceHasRegisteredWithItsMarkerAsync} |
 | An instance of the earlier release is live? | Closed: the step reports `closed (n of m live instances read packed vectors)` until it is gone, stale or upgraded | {verified: PackedVectorGateSqlTests.Gate_StaysClosedWhileALiveInstanceReadsNoPackedVectors_AndOpensOnceItIsGoneStaleOrRaisedAsync} |
-| Can it close again? | No: packed bodies may exist | {verified: PackedVectorGateSqlTests.Gate_OnceOpen_StaysOpen_WhenAnInstanceWithoutTheMarkerAppearsAsync} |
+| Can it close again? | Not by itself: packed bodies may exist. Only an operator's [unpack request](#unpacking-for-a-downgrade) closes it | {verified: PackedVectorGateSqlTests.Gate_OnceOpen_StaysOpen_WhenAnInstanceWithoutTheMarkerAppearsAsync} |
 | The library version is unknown? | Closed: an unjournaled conversion could not stand an older library down | {verified: PackedVectorGateSqlTests.Gate_WithoutALibraryVersion_StaysClosed_SoNothingPacksUnjournaledAsync} |
 | An application rolled back on the same library? | Not stood down: reading packed vectors is a library capability, so no application version is recorded | {verified: PackedVectorGateSqlTests.Rollback_AnOlderApplicationOnTheSameLibrary_IsNotStoodDownByPackingAsync} |
 
 :::warning
-**No rollback below this release once the gate has opened.** An older library stands down rather than meet a body it
-cannot read. A planned downgrade unpacks history first (a later release adds the unpack command).
+**No rollback below this release once the gate has opened, until the bodies are unpacked.** An older library stands
+down rather than meet a body it cannot read. A planned downgrade [unpacks every stored body first](#unpacking-for-a-downgrade).
 :::
 
 ### A packed vector stays readable {#packed-vectors-no-longer-read}
@@ -1143,8 +1143,8 @@ nothing is left to fail on a read:
 | A packed path of a type this service does not read? | Not its concern: another service reads it, and checks it | {verified: PackedVectorReaderGuardSqlTests.Startup_EveryPackedPathStillRead_Completes_AndAPathOfATypeThisServiceDoesNotReadIsNotItsConcernAsync} |
 | What does it cost? | One query at startup; nothing on a read or a write | {verified: PackedVectorReaderGuardSqlTests.Step_IsABlockingStepAfterMigrate_OnEveryInstanceAsync} |
 
-**Fix:** restore the property as a vector, or unpack the stored bodies first (the unpack command, #2627), then start
-again.
+**Fix:** restore the property as a vector, or [unpack the stored bodies](#unpacking-for-a-downgrade) from a build that
+still reads them, then start again.
 
 ### What leaves the database {#what-leaves-the-database}
 
@@ -1165,6 +1165,111 @@ vector back as the numbers it was packed from:
 The inventory is derived by machine: a test finds every SQL function and driver source that reads a stored body,
 each must be classified with its reason, and an export that does not read the wire form fails.
 
+### Packing the history {#packing-history}
+
+{verified: PackedVectorHistorySqlTests.Pack_TheHistoryStoredBeforeTheGateOpened_InBatches_ResumesAfterOneBatch_AndPacksEachBodyOnceAsync, PackedVectorHistorySqlTests.Pack_KeepsABodyWhosePackedFormWouldStoreLarger_PacksOneThatStoresSmaller_AndFinishesOverTheMixAsync, PackedVectorHistorySqlTests.Pack_WhileTheGateIsClosed_DoesNothing_AndStartsNoWalkAsync}
+
+The write paths pack only what they store once the gate is open. The vector events stored before it opened are packed
+by the `stored-vector-conversion` maintenance step, which both drivers register after the gate's step, so the cycle
+that opens the gate starts packing the history.
+
+1. For each event type this service registers vector paths for, the step walks the type's events through the per-type
+   history walker (operation `pack-vectors`): the type's stamped events in commit order, at most 1,000 a batch, each
+   batch its own transaction, at most 20 batches a cycle, one instance per type.
+2. Each batch packs a body in the window at those paths (`wh_vector_history_pack_apply`) **only when the packed body
+   stores smaller**, judged as storage pays for it: each candidate is written to a transaction-local copy of
+   `wh_event_body` with the same compression, and its stored size (`pg_column_size`, after lz4) is compared with the
+   body's. A body that would store larger stays JSON numbers ([what packing saves](#what-packing-saves) says when).
+   A body is written at most once.
+3. A batch that packed a body records the type's paths in `wh_packed_vector_paths`, in the same transaction. A body
+   kept as numbers is not packed, so it needs no reader and is not recorded; the step reports it as kept.
+4. A crash resumes from the last committed batch. The walk moves past a kept body and completes, so a kept body is
+   not read again every cycle; the type's paths are the walk's variant, so a build whose paths changed walks it again.
+
+The write paths are unchanged: once the gate is open they pack every vector body they store.
+
+| Question | Answer | Verified |
+|---|---|---|
+| The gate is closed? | Nothing is walked, and no walk starts | {verified: PackedVectorHistorySqlTests.Pack_WhileTheGateIsClosed_DoesNothing_AndStartsNoWalkAsync} |
+| The gate closed between the step's look and a batch (an unpack request)? | The batch packs nothing | {verified: PackedVectorHistorySqlTests.Pack_ABatchWhoseGateClosedAfterTheStepLooked_IsSkipped_AndPacksNothingAsync} |
+| A history body that would store larger packed? | Kept as JSON numbers, counted as kept, not recorded as packed; the walk still completes | {verified: PackedVectorHistorySqlTests.Pack_KeepsABodyWhosePackedFormWouldStoreLarger_PacksOneThatStoresSmaller_AndFinishesOverTheMixAsync} |
+| An opted-out property, or a type with no vector? | Never touched | {verified: PackedVectorHistorySqlTests.Pack_TheHistoryStoredBeforeTheGateOpened_InBatches_ResumesAfterOneBatch_AndPacksEachBodyOnceAsync} |
+| Ids, versions, digests? | Unchanged: only the body's bytes change, never its values, and the integrity digests fold ids, never bodies | {verified: PackedVectorHistorySqlTests.Pack_TheHistoryStoredBeforeTheGateOpened_InBatches_ResumesAfterOneBatch_AndPacksEachBodyOnceAsync} |
+
+The space the old bodies held returns to the operating system only when the table is rewritten
+([storage maintenance](../operations/infrastructure/storage-maintenance.md)).
+
+### Unpacking for a downgrade {#unpacking-for-a-downgrade}
+
+{verified: PackedVectorHistorySqlTests.Unpack_WritesEveryBodyBack_ByteEqualToItsJsonNumbers_AndClearsTheRecordAndTheLatchAsync, PackedVectorHistorySqlTests.Unpack_OnceComplete_AnOlderBuildIsNoLongerStoodDown_AndItsReaderGuardPassesAsync}
+
+Before rolling back to a build that cannot read packed vectors (a release before packing, or a build that reads one of
+the packed paths as numbers only), unpack every stored body. Run it against the service's database, from the release
+that packed them, while that release is still running:
+
+```sql{title="Request the unpack before a planned downgrade" description="Closes the packing gate, holds it closed, and lets maintenance unpack every stored body" category="Operations" difficulty="INTERMEDIATE" tags=["Data", "Event Store", "Vectors", "Operations"] testFile="tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs" testMethod="Unpack_OnceComplete_AnOlderBuildIsNoLongerStoodDown_AndItsReaderGuardPassesAsync"}
+SELECT wh_request_vector_unpack('ops-oncall', 'roll back to the previous release');
+-- Watch until completed_at is set, then deploy the older build.
+SELECT requested_at, completed_at FROM wh_vector_unpack_request;
+```
+
+```mermaid{caption="What an unpack request does, from the request to the downgrade" tests=["PackedVectorHistorySqlTests.Unpack_OnceComplete_AnOlderBuildIsNoLongerStoodDown_AndItsReaderGuardPassesAsync", "PackedVectorHistorySqlTests.Request_WaitsForEveryWriterThatHoldsABody_SoNoneCanPackAfterItAsync", "PackedVectorHistorySqlTests.Unpack_HoldsTheGateClosed_UntilPackingIsResumed_ThenTheHistoryIsPackedAgainAsync"]}
+flowchart TD
+  R["wh_request_vector_unpack(who, why)"] --> H["Hold: wh_vector_unpack_request row; the gate answers held"]
+  R --> S["Switch off: the journal row is renamed packed-vectors-unpacking"]
+  R --> F["Fence: waits for every writer that holds a body"]
+  S --> L["Latch kept: an older library is still stood down"]
+  F --> W["stored-vector-conversion step: unpack walk per type, then the archive"]
+  W --> C{"Every type and the archive done?"}
+  C -- no --> W
+  C -- yes --> X["Clear wh_packed_vector_paths and the journal row; completed_at set"]
+  X --> D["Deploy the older build: not stood down, reader guard passes"]
+  H --> P["wh_resume_vector_packing(who, why) ends the hold"]
+```
+
+1. **The hold.** The request writes one row to `wh_vector_unpack_request`. While it exists the gate answers
+   `held (...)`, so a running instance of this release cannot pack again before the downgrade.
+2. **The switch turns off, the latch stays.** The journal row is renamed `wh_event_body:packed-vectors-unpacking`.
+   The write paths look for the old name, so they stop packing at once; the rollback gate still reads a conversion
+   applied by this library, so an older library is stood down until nothing is packed.
+3. **The fence.** The request takes `SHARE` on `wh_event_body` before it commits, so every writer that already holds a
+   body, and may have read the open gate, commits first. A session with no `lock_timeout` of its own waits at most
+   10 seconds; a request that times out changes nothing and can be run again.
+4. **The unpack.** The step walks every type with a recorded packed path (operation `unpack-vectors`), then
+   `wh_event_archive` in event id order, writing each packed vector back as the JSON numbers it was packed from:
+   byte-equal to the body the writer stored.
+5. **The finish.** Once every type and the archive are done, the step deletes the `wh_packed_vector_paths` rows and
+   the renamed journal row, and sets `completed_at`. The older build is no longer stood down at Assess, and its
+   [reader guard](#packed-vectors-no-longer-read) has nothing to refuse.
+
+| Question | Answer | Verified |
+|---|---|---|
+| Is the unpack exact? | Yes: each value's binary32 bits become a `float4`, whose shortest text is the number the C# writer wrote | {verified: PackedVectorHistorySqlTests.Unpack_WritesEveryBodyBack_ByteEqualToItsJsonNumbers_AndClearsTheRecordAndTheLatchAsync} |
+| Bodies in the archive table? | Unpacked too, in bounded batches | {verified: PackedVectorHistorySqlTests.Unpack_ArchivedBodies_InBatches_AndLeavesOtherTypesAsItFoundThemAsync} |
+| Bodies in an object-storage archive tier? | Not reached: they keep the stored form. Restore such streams before the downgrade | |
+| Asked twice? | The second request is absorbed and names the first | {verified: PackedVectorHistorySqlTests.Request_NamesWhoAndWhy_ASecondIsAbsorbed_AndResumeWithoutOneSaysSoAsync} |
+| The downgrade is called off? | `SELECT wh_resume_vector_packing('<who>', '<why>')` ends the hold; the gate opens again once every live instance reads packed vectors, and the history is packed again | {verified: PackedVectorHistorySqlTests.Unpack_HoldsTheGateClosed_UntilPackingIsResumed_ThenTheHistoryIsPackedAgainAsync} |
+| Resumed before the unpack finished? | The latch stays under the unpacking name, and the gate renames it back as it opens, keeping when packing began | {verified: PackedVectorHistorySqlTests.Unpack_ResumedBeforeItFinished_KeepsTheLatch_AndTheGateRenamesItBackAsync} |
+| Upgrading again after the downgrade? | The hold is still there: run `wh_resume_vector_packing` once the new release is out | {verified: PackedVectorHistorySqlTests.Unpack_HoldsTheGateClosed_UntilPackingIsResumed_ThenTheHistoryIsPackedAgainAsync} |
+
+### What packing saves {#what-packing-saves}
+
+{verified: PackedVectorBodySizeScenarioTests.StoredBody_BeforeAndAfterPacking_ReportAsync}
+
+Measured on 200 events of 3,072 floats each, per event, after the body column's lz4 compression (what the table pays):
+
+| Vectors | JSON numbers, stored | Packed, stored | Change if packed | What the history pass does |
+|---|---|---|---|---|
+| Full precision (each value's shortest round-trip text, as a model writes it) | 26,613 B | 16,476 B | 38.1% smaller (table 35.4% smaller after a rewrite) | packs every body |
+| Rounded to 4 decimals | 11,351 B | 12,960 B | 14.2% larger | keeps every body as numbers |
+
+The saving depends on the vectors' digits, not on their dimension. jsonb holds each number as a `numeric`, which lz4
+compresses in proportion to how few digits it has; the binary32 bits of a decimal value are close to random, so their
+base64 barely compresses. The packed text is always shorter (16,472 characters against 41,218 or 25,850), and the raw
+bits alone would store in 12,292 bytes. So the history pass compares the two stored sizes per body and packs only
+when packing is smaller. The write paths pack every vector body once the gate is open; for vectors that are rounded
+before they are written, mark the property `[StoredAsJsonArray]` so new bodies stay numbers too.
+
 ### Design choices {#packed-vector-design-choices}
 
 | Choice | Why | Locked by |
@@ -1174,7 +1279,11 @@ each must be classified with its reason, and an export that does not read the wi
 | `double[]` is never packed | A double does not fit binary32 exactly | {verified: StoredVectorEventReadTests.AnOptedOutOrDoubleVector_IsNeverReadAsPackedAsync} |
 | `List<float>` and `ReadOnlyMemory<float>` only when marked `[VectorField]` | An unmarked list of floats is an ordinary collection (owner decision, 2026-11-27) | {verified: MessageJsonContextStoredVectorTests.Generator_AListOrMemoryOfFloat_NotMarkedAsAVectorField_IsLeftAloneAsync} |
 | Packed in SQL at the stored body, never on the wire | Another service, on any version, never sees the packed form | {verified: PackedVectorStorageSqlTests.WirePath_TheOutboxAndInboxRowsKeepJsonNumbers_WhileTheStoredBodyIsPackedAsync} |
-| Base64 inside the JSON body, not a `bytea` column | Every read of a body would otherwise reassemble it; the raw form is measured later | {verified: PackedVectorStorageSqlTests.Pack_FollowsEveryPath_NestedAndMissing_AndLeavesTheRestOfTheBodyAsync} |
+| Base64 inside the JSON body, not a `bytea` column | Every read of a body would otherwise reassemble it; [measured](#what-packing-saves), the raw bits would save a further 25% at full precision | {verified: PackedVectorStorageSqlTests.Pack_FollowsEveryPath_NestedAndMissing_AndLeavesTheRestOfTheBodyAsync} |
+| The history is packed by default, a body only when packing stores it smaller | It follows the default-on packing decision; packing can store a rounded vector larger, so the pass compares stored sizes (owner decision, 2026-11-28); it changes bytes, never values or ids | {verified: PackedVectorHistorySqlTests.Pack_KeepsABodyWhosePackedFormWouldStoreLarger_PacksOneThatStoresSmaller_AndFinishesOverTheMixAsync} |
+| An unpack holds the gate closed until an operator resumes packing | A running build of this release must not pack again between the unpack and the downgrade | {verified: PackedVectorHistorySqlTests.Unpack_HoldsTheGateClosed_UntilPackingIsResumed_ThenTheHistoryIsPackedAgainAsync} |
+| An unpack keeps the latch until nothing is packed, then clears it and the record of packed paths | An older build is stood down while it could still meet a packed body, and starts once it cannot | {verified: PackedVectorHistorySqlTests.Unpack_OnceComplete_AnOlderBuildIsNoLongerStoodDown_AndItsReaderGuardPassesAsync} |
+| The unpack request waits for every body writer in flight | A writer that read the open gate must commit before the unpack walks, so no packed body is written after it | {verified: PackedVectorHistorySqlTests.Request_WaitsForEveryWriterThatHoldsABody_SoNoneCanPackAfterItAsync} |
 | The journal row is the switch | Nothing can pack without the record the rollback gate reads | {verified: PackedVectorGateSqlTests.Switch_IsTheJournalRow_ARowWithNoApplierDoesNotOpenItAsync} |
 | The conversion records the library version, not the application version | An application rolled back on the same library reads packed vectors | {verified: PackedVectorGateSqlTests.Journal_RecordsTheLibraryThatStartedPacking_AndNoApplicationVersionAsync} |
 | An instance refuses to start while it cannot read a packed path | A silent read failure on every body is worse than one loud startup error | {verified: PackedVectorReaderGuardSqlTests.Startup_APackedPathThisBuildNoLongerReads_FailsNamingTheTypeAndThePropertyAsync} |
