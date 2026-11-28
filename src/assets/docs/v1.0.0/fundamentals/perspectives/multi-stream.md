@@ -705,7 +705,7 @@ a fan-out is refused at schema initialization, before it touches the database.
 | A host that cannot apply a fan-out is refused at startup | Refusing loudly beats completing rows nothing applied | `FanOutWiringTests.Validator_AFanOutWithNoCollectiveDispatcher_RefusesTheHost_NamingTheModelAndTheLineAsync`, `DapperFanOutRefusalTests.ADapperHostThatDeclaresAFanOut_IsRefusedAtSchemaInitialization_BeforeItConnectsAsync` |
 | A strongly typed id key is compared by its Guid, in SQL and in memory alike | The column stores the Guid; a boxed id never equals a boxed Guid | `FanOutCollectiveDispatchTests.ScopeFilter_AStronglyTypedIdKey_MatchesTheRowWhoseIdWrapsTheStreamIdAsync` |
 | A rebuild or rewind folds a row's fan-outs by the key it held, in commit order | It is the same history live applied, so live and rebuild agree; the key form makes it an index-backed read of one stream | `FanOutReplayIntegrationTests.Rebuild_AnOrderMovedToAnotherCustomer_FoldsEachCustomersRenamesOnlyWhileTheOrderIsTheirs_AsLiveAsync` |
-| A received foreign stream folds in its producer's order (`ReplayEventOrder`) | One order rule for received events, not one per feature | `FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync` |
+| A received foreign stream folds in its producer's order (`ReplayEventOrder`), live and on replay ([why](#fan-out-choice-received-order)) | One order rule for received events, not one per feature | `FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync`, `FanOutReplayIntegrationTests.Live_ARenameReceivedOutOfItsProducersOrder_RewindsTheOrder_AsReplayAsync` |
 | A fan-out the sink applies after a newer own event rewinds the row | The live row ends in commit order without the sink ordering itself against every row's runner | `FanOutReplayIntegrationTests.Live_TheSinkAppliesAnOlderRenameAfterTheOrdersNewerEvent_RewindsTheOrder_AsReplayAsync` |
 | A live write that missed an applied fan-out is found by a lookup after the write, not prevented by a per-key lock | The row's read and write are separate transactions on pooled connections, which a lock cannot span; the lookup is one read and writes only on the rare miss | `FanOutReplayIntegrationTests.Live_TheSinkCommitsARenameBetweenTheOrdersReadAndItsWrite_TheOrderIsRewound_AsReplayAsync` |
 | A sync wait on the targeted perspective is answered when the set-based apply commits | The apply is when every targeted row holds the event; there is no per-row completion to wait for | `PerspectiveWorkerCollectiveSinkTests.CollectiveSink_AFanOutItApplies_AnswersASyncWaitOnEachPerspectiveTheEventFansOutToAsync` |
@@ -759,11 +759,12 @@ Each interleaving is reconciled so the live row is the one a rebuild folds:
 | The sink applies a rename committed after an own event before the runner folds that event (the event would overwrite it) | The runner folds the rename again after the event |
 | The runner folds an own event committed after a rename before the sink applies the rename (the update lands last) | The sink rewinds the row, from its first own event committed after the rename |
 | The sink has not applied the rename yet | The runner leaves it to the sink, whose update lands after the runner's write |
+| The sink applies a received rename after a later rename of the same producer (received out of its order) | The sink rewinds the rows it reaches, from their last own event before the later rename ([why](#fan-out-choice-received-order)) |
 
 The first two are the runner's: a live batch of a row a fan-out targets reads the foreign streams its keys hold, as a
 rebuild does, and folds again each foreign event the sink has already applied that was committed after one of the
 batch's events. The third is the sink's: after each fan-out it applies, `wh_rewind_fan_out_rows_applied_late`
-(migration 760) finds, by the key's index, the targeted rows whose last folded own event was committed after the
+(migration 760; 790 adds the received-order rewind) finds, by the key's index, the targeted rows whose last folded own event was committed after the
 foreign event, and flags each for a [rewind](rewind) from its first own event after it. A model with no fan-out does
 none of this.
 
@@ -863,16 +864,26 @@ live, rewind and rebuild alike. An event id records when its producer minted it,
 `FanOutReplayApplierTests.ApplyInMemory_FoldsAFanOut_OnlyWhileTheRowsKeyHoldsItsStream_ThroughEachFanOutOfItsTypeAsync`
 and `FanOutReplayIntegrationTests.Rebuild_AnOrderMovedToAnotherCustomer_FoldsEachCustomersRenamesOnlyWhileTheOrderIsTheirs_AsLiveAsync`.
 
-### Received foreign events follow the replay order {#fan-out-choice-received-order}
+### Received foreign events follow the replay order, live and on replay {#fan-out-choice-received-order}
 
 **Choice.** A foreign stream received from another service folds in the order a replay gives that stream
-(`ReplayEventOrder`, the rule #1627 and #1629 settle on), with no fan-out-specific rule.
+(`ReplayEventOrder`, the rule #1627 and #1629 settle on), with no fan-out-specific rule, and the live row comes out the
+same. The sink applies received fan-outs in the order this service stored them; when it applies one that precedes, in
+its producer's order, a fan-out it already applied to the same key's rows, each row it reaches is rewound from its last
+own event before that fan-out, so the rewind folds both in the producer's order
+(`wh_rewind_fan_out_rows_applied_late`, migration 790, [#2651](https://github.com/whizbang-lib/whizbang/issues/2651)).
 
 **Why.** One order rule for received events, not two: a rename this service stored before an earlier one of the same
-producer folds in the producer's order.
+producer folds in the producer's order, on a rebuild and on the live row alike. The check is one read of the key's
+stream after the apply, on the sink path only; a local event runs nothing, and in-order delivery finds nothing and
+writes nothing (measured on a million-event store: 0.04 ms and 13 buffers warm, 0.27 ms cold).
 
-**Locked by** `FanOutReplayApplierTests.InterleaveFanOutsAsync_PutsAReceivedStreamsFanOutsInItsProducersOrderAsync` and
-`FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync`.
+**Locked by** `FanOutReplayApplierTests.InterleaveFanOutsAsync_PutsAReceivedStreamsFanOutsInItsProducersOrderAsync`,
+`FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync`,
+`FanOutReplayIntegrationTests.Live_ARenameReceivedOutOfItsProducersOrder_RewindsTheOrder_AsReplayAsync`,
+`FanOutReplayIntegrationTests.Live_RenamesReceivedInTheirProducersOrder_RewindNothing_AsReplayAsync`,
+`FanOutReplayIntegrationTests.Live_AnOwnEventFoldedBetweenTwoRenamesReceivedOutOfOrder_RewindsTheOrder_AsReplayAsync` and
+`FanOutLateApplyRewindSqlTests.OnlyAnAppliedFanOutOfTheTypesFromTheSameProducerThatFollowsIt_RewindsAsync`.
 
 ### A late foreign event rewinds the rows it reached {#fan-out-choice-late-rewinds}
 
