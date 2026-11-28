@@ -403,6 +403,36 @@ stream and the trigger.
 - **Bounded memory.** At most 10,000 streams are remembered per worker; past that the memory is cleared, which costs at
   most one more rewind per stream.
 
+### A settled flag names no trigger {#a-settled-flag-names-no-trigger}
+
+{verified: PerspectiveRewindFlagSettleSqlTests.CompletePerspective_RetiringTheLastRowSettlesTheFlag_ClearsItsTriggerAndTimesAsync, PerspectiveRewindFlagSettleSqlTests.CompletePerspective_ACursorCompletionWithNothingPending_ClearsTheTriggerAndTimesItSettlesAsync, PerspectiveRewindFlagSettleSqlTests.SettleStaleRewindFlags_ClearsTheTriggerAndTimesOfEveryFlagItSettlesAsync}
+
+A cursor's flag is three things: the RewindRequired status bit, the trigger event the rewind starts from
+(`rewind_trigger_event_id`), and when it was flagged (`rewind_flagged_at`, and `rewind_first_flagged_at` for the first
+time since the flag was last clear). A cursor without the bit holds none of the other three.
+
+The flag is settled in several places: a completion with nothing left pending, the retirement of a pair's last pending
+row, and the sweep for flags with no work. Each used to clear the bit alone and leave the trigger and times behind.
+Every reader tests the bit, so the leftovers looked harmless, but the writers that raise a new flag test the trigger
+column:
+
+- **The rewind started too early.** A new late event is merged with a stored trigger, keeping the earlier of the two,
+  so a new flag inherited a trigger the cursor had already settled and the rewind replayed from that older event.
+- **A stale tip snapshot stayed.** The tip snapshot at or above a late event is dropped when the trigger column changes
+  ([the tip snapshot](../events/ephemeral-events#the-tip-snapshot)). A new flag that kept the old trigger changed
+  nothing, so the tip taken without the late event was kept.
+- **The first-flagged time was wrong.** It dated from the settled flag rather than the new one.
+
+**Why a table trigger, not each settling path.** A trigger on `wh_perspective_cursors` clears the three columns of any
+row written without the bit (migration 664). Clearing them in each settling function would leave the next path that
+settles a flag to remember to do the same, and an instance running an older build would still leave them behind. The
+trigger's condition is evaluated before any function is called, so an ordinary cursor write, with no bit and no
+trigger, costs nothing extra.
+
+**Existing rows are cleaned once.** The cursors an older build settled without clearing their trigger are cleared when
+the migration runs on startup. Nothing read those columns, so the cleanup changes no rewind already decided, and
+running it again finds nothing.
+
 ### One order for a stream {#one-order-for-a-stream}
 
 {verified: PerspectiveRewindLoopTests.AStuckCursorOnTheHighestIdAtTheLowestVersion_ConvergesAfterOneRewind_AndARequeuedCopyIsNotRewoundAsync, PerspectiveRewindLoopTests.AStuckCursorRepairedOnDeploy_IsResolvedByExactlyOneRewind_AndNeverASecondAsync, PerspectiveRewindWriteCheckTests.ARewind_ReportsTheReplayedEventLastByVersion_NotTheHighestIdAsync, PerspectiveCursorOneOrderSqlTests, PerspectiveWorkerDeepPathDrainTests.DrainMode_ACursorFlaggedForARewind_IsRewound_NotAppliedLiveAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AnEventTheStoredReplayFrontierCovers_IsCompletedWithoutARewindAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AfterAReplayFromTheStart_AnEventBelowItsFrontier_IsNotRewoundAgainAsync, PerspectiveCursorCacheReplayedThroughTests}
