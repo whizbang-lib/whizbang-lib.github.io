@@ -25,6 +25,7 @@ codeReferences:
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs
+  - src/Whizbang.Data.Postgres/Migrations/761_ARowWriteThatMissedAnAppliedFanOutRewindsTheRow.sql
   - src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs
   - src/Whizbang.Data.Postgres/Migrations/038_GetStreamEvents.sql
   - src/Whizbang.Data.Postgres/Migrations/573_StreamsAreVersionedInEmissionOrder.sql
@@ -98,6 +99,11 @@ store had already decided. Now the store decides the position once and the posit
 - **The perspective drain and the runners** apply a stream by the version each event carries. A rebuild and a rewind
   fold the stream they read in the replay order (`ReplayEventOrder`: stream version, then commit sequence, then each
   origin's events in origin order within its slots), which is the order the stream was written in.
+- **A row another stream fans out to** folds those foreign events among its own by commit order: each goes after
+  every event of the row it was committed after, and a foreign stream's events keep that stream's replay order among
+  themselves ([fan-out on rebuild and rewind](/v1.0.0/fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind)).
+  The same rule decides, after a live write, whether the row took a key before a foreign event the sink applied
+  ([live comes out as replay](/v1.0.0/fundamentals/perspectives/multi-stream#live-comes-out-as-replay)).
 - **The outbox drain publishes in emission order**: it claims, fetches, continues and releases a stream by each row's
   emission position, and its continuation cursor is the last position it published, never the largest id.
 
@@ -119,6 +125,7 @@ store, the reads and the replay so they cannot disagree:
 | A received event with no origin position (a fan-out child, a redelivery that lost it) | It goes before the first of its origin's positioned events whose id sorts after its own | `_emit_event_store_chain_for_inbox` (migration 574), `ReplayEventOrder` |
 | An anchor or checkpoint the stream does not hold (a read after, or between, events of another stream) | The anchor has no position in the stream, so the read compares by id, as the PostgreSQL stores read it | `InMemoryEventStore` ([#2379](https://github.com/whizbang-lib/whizbang/issues/2379), [#2381](https://github.com/whizbang-lib/whizbang/issues/2381)) |
 | Collectives of different streams in one replay | They share no stream position: each is placed by its commit sequence, and an unstamped one by its id ([#2449](https://github.com/whizbang-lib/whizbang/issues/2449)) | `CollectiveReplayApplier`, `CollectiveReplayStart` |
+| A row's fan-out events, which are other streams' events | They share no stream position with the row: each is placed by its commit sequence, and one with none, or a start with none, by its id, as a collective is ([#2621](https://github.com/whizbang-lib/whizbang/issues/2621), [#2622](https://github.com/whizbang-lib/whizbang/issues/2622)) | `CollectiveReplayApplier`, `CollectiveReplayStart`, `wh_rewind_row_fan_outs_missed` (migration 761) |
 
 {verified: ReceiveOrderVersioningSqlTests.AnUnpositionedEvent_TakesTheReplaysPlace_AmongItsOriginsPositionedEventsAsync, InMemoryEventStoreReadOrderingChangeLevelTests.ReadAsync_AfterAnEventTheStreamDoesNotHold_ComparesByIdAndReturnsStreamOrderAsync, InMemoryEventStoreReplayOrderTests.ReadPolymorphicAsync_FromAnEventTheStreamDoesNotHold_ReadsAfterItsIdAsync, InMemoryEventStoreReplayOrderTests.GetEventsBetweenPolymorphicAsync_BetweenEventsTheStreamDoesNotHold_SelectsByTheirIdsAsync}
 
