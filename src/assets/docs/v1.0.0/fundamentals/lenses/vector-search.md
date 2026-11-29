@@ -243,6 +243,45 @@ Returns `VectorSearchResult<TModel>` with:
 - `Distance` - Cosine distance (0 = identical, 2 = opposite)
 - `Similarity` - Similarity score (1 = identical, -1 = opposite)
 
+## Shared vector fields {#shared-vector-fields}
+{verified: SharedVectorSearchTests.ASettledIndexedField_IsSearchedThroughItsVectorIndex_JoinedToTheRowsByTheReferenceAsync, SharedVectorSearchTests.ASettledIndexedField_RanksAsTheInlineFormDoes_UnderAFilterThatRejectsMostCandidatesAsync, SharedVectorSearchTests.AThresholdBesideTheOrdering_KeepsOnlyTheRowsWithinIt_AsTheInlineFormDoesAsync, SharedVectorSearchTests.AnUnindexedSharedField_IsRankedExactlyAsync, SharedVectorSearchTests.AFieldThatIsNotSettled_IsRankedFromEitherPlace_WithoutTheVectorTableAsync, SharedVectorPlanScenarioTests.SharedAndInline_SizesAndPlans_ReportAsync}
+
+Every extension on this page works over a [`[VectorField(Shared = true)]`](../perspectives/vector-fields.md#shared-vectors)
+field and returns the same rows in the same order as over an inline copy of the data. Nothing changes in the query you
+write.
+
+`OrderByCosineDistance`, `OrderByL2Distance` and `OrderByInnerProductDistance` over a settled shared field (every row
+holds a reference) are driven by the field's vector table:
+
+1. the vectors in distance order, which the declared vector index serves (HNSW or IVFFlat, built on the vector table);
+2. each vector's rows, found by the reference (`<column>_hash`, indexed), with the query's own filters (the tenant
+   scope, a lens predicate, a threshold) applied in the join;
+3. stopping at the limit.
+
+Because many rows can share one vector and a filter can reject most candidates, the statement widens the index scan for
+itself: pgvector 0.8 and later scan the index iteratively until the limit is filled (`hnsw.iterative_scan = strict_order`,
+`ivfflat.iterative_scan = relaxed_order`, set for the statement's transaction alone); an earlier pgvector gets a bounded
+candidate count (`hnsw.ef_search = 1000`, `ivfflat.probes = 64`). Only rows that hold a vector are ranked, as a vector
+index over an inline column ranks them.
+
+A field with no vector index is ranked exactly: the vector table is read whole and sorted, once per distinct vector. A
+field that is not settled, because rows written before it was turned shared still hold their vector inline, is ranked by
+the vector read from either place, which is exact but not index-driven, until the maintenance step has moved every row.
+The framework chooses between these from the field's state, which every instance reads at start and after each
+heartbeat. `WithinCosineDistance` and `WithinL2Distance` are exact filters in every form.
+
+Measured on 20,000 rows of 768-dimension vectors from 2,000 distinct ones (EXPLAIN ANALYZE, PostgreSQL 17, pgvector 0.8):
+
+| Query | Inline | Shared |
+|---|---|---|
+| `OrderByCosineDistance(...).Take(10)` with an HNSW index | 0.9 ms, index scan | 2.9 ms, index scan on the vector table, then the rows by their reference |
+| The same without an index | 97 ms | 81 ms (the vector table is smaller) |
+| Read one row by id with its vector | 0.030 ms | 0.038 ms through the view, 0.014 ms as a store reads it |
+
+With a filter that rejects 98% of the rows, a small table may be read whole by the planner instead of through the
+reference index (9 ms on 20,500 rows of 3 dimensions); the vector index still orders the candidates, and the plan
+switches to the reference index as the table grows.
+
 ## Query Extension Reference
 
 ### Ordering Methods

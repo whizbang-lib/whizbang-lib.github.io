@@ -155,6 +155,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/383_AWholeTypeAnswerThatBringsNothingStopsTheAsking.sql
   - src/Whizbang.Data.Postgres/Migrations/384_AProvenTypeForgetsItsStreamRows.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
   - tests/Whizbang.Observability.Tests/IntegrityTracingTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceIntegrityTraceTests.cs
   - tests/Whizbang.Core.Tests/Observability/StreamIntegrityObservabilityMetricsTests.cs
@@ -1300,6 +1301,14 @@ The report cap (`MaxCoverageGapReportsPerAudit`) bounds what the query reads, no
 the store's streams one at a time through the `(stream_id, version)` index, reads each stream's events once, and stops
 as soon as it has found as many gaps as the cap allows. A store with many gaps costs the audit about the cap's worth of
 streams; a store with none still reads every stream once, since proving there is no gap needs that.
+
+The collective sink (`__collective__`) is never a gap. A [fan-out](../fundamentals/perspectives/multi-stream#fan-out-from-another-stream)
+routes its event type to the sink through a perspective association, and the history a service stored before it added
+the fan-out was never routed there. Reported as gaps, that history would ask on every audit for a rebuild of the sink,
+which has no runner and no rows of its own. Adding a fan-out rebuilds nothing
+([the choice](../fundamentals/perspectives/multi-stream#fan-out-choice-no-rebuild-on-add)): a rebuild or rewind of the
+targeted perspective folds the earlier events.
+{verified: FanOutRoutingSqlTests.AddingAFanOut_ToADeployedService_ReportsNoCoverageGap_ForHistoryStoredBeforeItAsync}
 
 ---
 

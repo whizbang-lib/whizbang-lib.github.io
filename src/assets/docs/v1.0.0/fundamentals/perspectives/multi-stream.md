@@ -29,6 +29,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Collective/PostgresFanOutLateApplyRewinds.cs
   - src/Whizbang.Data.Postgres/Collective/FanOutMisses.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
+  - src/Whizbang.Data.EFCore.Postgres/PerspectiveCoverageGapSql.cs
+  - samples/CustomerFanOut/CustomerFanOut.Sample/Perspectives/OrderSummaryProjection.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/IGlobalPerspectiveForTests.cs
   - tests/Whizbang.Generators.Tests/GlobalPerspectiveArityTests.cs
@@ -46,6 +48,12 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutMissedRewindSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerCollectiveSinkTests.FanOut.cs
+  - tests/Whizbang.Generators.Tests/PerspectiveFanOutNoPurgeTests.cs
+  - tests/Whizbang.Generators.Tests/PerspectiveFanOutPurityTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperFanOutRefusalTests.cs
+  - tests/Whizbang.Core.Component.Tests/Perspectives/FanOutWiringTests.cs
+  - samples/CustomerFanOut/CustomerFanOut.Sample.Tests/OrderSummaryFanOutTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -692,12 +700,12 @@ a fan-out is refused at schema initialization, before it touches the database.
 | Declarations keep their own registry (`IPerspectiveFanOutRegistry`) | A declaration carries what a collective handler has no use for (the key column and selector, which replay needs too); the dispatcher derives its entries from it | `FanOutCollectiveDispatchTests.GetCollectiveDispatchEntries_AreTheHandlersThenEachFanOutAsync` |
 | A fan-out applies only to its own wrapper, never to a collective of the same type | A type that is both runs each from its own row, once | `FanOutCollectiveDispatchTests.AppliesTo_ACollectiveEntry_NeverAppliesToAFanOutWrapperAsync` |
 | The event's tenant bounds the rows | A key value is unique within a tenant, not across tenants | `FanOutApplyEFCoreTests.ARename_InOneTenant_LeavesTheSameCustomerIdInAnotherTenantAloneAsync` |
-| Mark and clear, no purge | Rows outlive the foreign aggregate; a purge would make replay ordering hard | `FanOutApplyEFCoreTests.ADelete_MarksTheCustomersOrders_AndRemovesNoneAsync` |
+| Mark and clear, no purge ([why](#fan-out-choice-no-purge)) | Rows outlive the foreign aggregate; a purge would make replay ordering hard | `FanOutApplyEFCoreTests.ADelete_MarksTheCustomersOrders_AndRemovesNoneAsync`, `PerspectiveFanOutNoPurgeTests.NoPurge_TheSettersAFanOutSpecIsWrittenWith_OnlyAssignAsync` |
 | No registration to remember: the driver registers the dispatcher and the dispatcher makes each fan-out model's executor | A declared fan-out that nothing applies is the one failure no test of the perspective itself would show | `FanOutWiringTests.ForDispatch_CreatesOneExecutorPerFanOutModelThatHasNone_AndKeepsTheRegisteredOnesAsync`, `PostgresDriverExtensionsTests.Postgres_AHostThatDeclaresAFanOut_GetsTheCollectiveDispatcher_WithNothingToAddAsync` |
 | A host that cannot apply a fan-out is refused at startup | Refusing loudly beats completing rows nothing applied | `FanOutWiringTests.Validator_AFanOutWithNoCollectiveDispatcher_RefusesTheHost_NamingTheModelAndTheLineAsync`, `DapperFanOutRefusalTests.ADapperHostThatDeclaresAFanOut_IsRefusedAtSchemaInitialization_BeforeItConnectsAsync` |
 | A strongly typed id key is compared by its Guid, in SQL and in memory alike | The column stores the Guid; a boxed id never equals a boxed Guid | `FanOutCollectiveDispatchTests.ScopeFilter_AStronglyTypedIdKey_MatchesTheRowWhoseIdWrapsTheStreamIdAsync` |
 | A rebuild or rewind folds a row's fan-outs by the key it held, in commit order | It is the same history live applied, so live and rebuild agree; the key form makes it an index-backed read of one stream | `FanOutReplayIntegrationTests.Rebuild_AnOrderMovedToAnotherCustomer_FoldsEachCustomersRenamesOnlyWhileTheOrderIsTheirs_AsLiveAsync` |
-| A received foreign stream folds in its producer's order (`ReplayEventOrder`) | One order rule for received events, not one per feature | `FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync` |
+| A received foreign stream folds in its producer's order (`ReplayEventOrder`), live and on replay ([why](#fan-out-choice-received-order)) | One order rule for received events, not one per feature | `FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync`, `FanOutReplayIntegrationTests.Live_ARenameReceivedOutOfItsProducersOrder_RewindsTheOrder_AsReplayAsync` |
 | A fan-out the sink applies after a newer own event rewinds the row | The live row ends in commit order without the sink ordering itself against every row's runner | `FanOutReplayIntegrationTests.Live_TheSinkAppliesAnOlderRenameAfterTheOrdersNewerEvent_RewindsTheOrder_AsReplayAsync` |
 | A live write that missed an applied fan-out is found by a lookup after the write, not prevented by a per-key lock | The row's read and write are separate transactions on pooled connections, which a lock cannot span; the lookup is one read and writes only on the rare miss | `FanOutReplayIntegrationTests.Live_TheSinkCommitsARenameBetweenTheOrdersReadAndItsWrite_TheOrderIsRewound_AsReplayAsync` |
 | A sync wait on the targeted perspective is answered when the set-based apply commits | The apply is when every targeted row holds the event; there is no per-row completion to wait for | `PerspectiveWorkerCollectiveSinkTests.CollectiveSink_AFanOutItApplies_AnswersASyncWaitOnEachPerspectiveTheEventFansOutToAsync` |
@@ -735,7 +743,7 @@ flowchart LR
 - **Nothing to register.** The generated fan-out entry gives its model the replay's in-memory executor, and the EF
   Core driver hands the host's fan-outs to the replay.
 
-**Adding a fan-out to a deployed perspective rebuilds nothing.** Its rows take the foreign events committed from the
+**Adding a fan-out to a deployed perspective rebuilds nothing** ([the choice](#fan-out-choice-no-rebuild-on-add)). Its rows take the foreign events committed from the
 release on, through the sink. A row whose foreign history should apply too is folded with it by a
 [rebuild](rebuild) of the perspective (or of selected streams), or by any rewind of that row; until then it keeps what
 its own events set.
@@ -751,11 +759,12 @@ Each interleaving is reconciled so the live row is the one a rebuild folds:
 | The sink applies a rename committed after an own event before the runner folds that event (the event would overwrite it) | The runner folds the rename again after the event |
 | The runner folds an own event committed after a rename before the sink applies the rename (the update lands last) | The sink rewinds the row, from its first own event committed after the rename |
 | The sink has not applied the rename yet | The runner leaves it to the sink, whose update lands after the runner's write |
+| The sink applies a received rename after a later rename of the same producer (received out of its order) | The sink rewinds the rows it reaches, from their last own event before the later rename ([why](#fan-out-choice-received-order)) |
 
 The first two are the runner's: a live batch of a row a fan-out targets reads the foreign streams its keys hold, as a
 rebuild does, and folds again each foreign event the sink has already applied that was committed after one of the
 batch's events. The third is the sink's: after each fan-out it applies, `wh_rewind_fan_out_rows_applied_late`
-(migration 760) finds, by the key's index, the targeted rows whose last folded own event was committed after the
+(migration 760; 790 adds the received-order rewind) finds, by the key's index, the targeted rows whose last folded own event was committed after the
 foreign event, and flags each for a [rewind](rewind) from its first own event after it. A model with no fan-out does
 none of this.
 
@@ -780,6 +789,183 @@ targets then holds it, whether it changed one row, many or none. The sink marks 
 each perspective that fans it out, once per event, however many keys of the perspective's model it targets by.
 A fan-out fires no lifecycle stage of its own per row; the event's own stream's perspectives fire theirs.
 
+
+## Fan-out design choices {#fan-out-decisions}
+
+The fan-out design was decided on [#2275](https://github.com/whizbang-lib/whizbang/issues/2275#issuecomment-7169844787) (2026-11-25), from the design discussion before it; two choices were
+settled while it was built. Each choice below says what it is, why, and the test that fails if it flips. The tests
+link back here.
+
+```mermaid{caption="Where each decided choice sits on the two paths a fan-out runs: live through the sink's set-based update, and on rebuild or rewind through the row's fold." tests=["FanOutReplayApplierTests.InterleaveFanOutsAsync_MergesByCommitOrder_NeverByEventIdAsync", "PerspectiveFanOutAnalyzerTests.Whiz124_APredicateInsteadOfAKey_IsAnError_AndNothingIsRegisteredAsync"]}
+flowchart LR
+  E["Customer event<br/>(the producer writes nothing new)"] --> S["collective sink:<br/>one set-based UPDATE"]
+  S -->|"WHERE key = stream<br/>AND tenant = event's"| R[("targeted rows:<br/>setters only, no purge")]
+  E --> F["rebuild or rewind of a row:<br/>merge by commit order"]
+  F -->|"received streams in<br/>ReplayEventOrder"| R
+```
+
+### One set-based path, and nothing new on the wire {#fan-out-choice-one-path}
+
+**Choice.** A fan-out is option C of the issue: the consuming perspective declares it, and it runs as an entry of the
+collective dispatcher, on the collective executor and the collective replay applier. The producer writes no new event,
+and no fan-out event is written on the write side (option B).
+
+**Why.** It reuses the set-update and replay machinery that exists, with its batching, apply lock, progress and reach,
+and an ordinary event pays nothing: the fan-out type reaches the sink through the perspective association insert the
+store already runs.
+
+**Locked by** `FanOutCollectiveDispatchTests.DispatchAsync_AFanOut_RunsOnlyTheFanOutEntriesOfItsEventAsync` and
+`FanOutRoutingSqlTests.Outbox_AFanOutEvent_GetsOneSinkRow_ThoughItCarriesNoCollectiveFlagAsync` (an event the producer
+wrote with no flag gets its sink row).
+
+### A key column, never an expression {#fan-out-choice-key-only}
+
+**Choice.** `Targets` is `FanOut.By<TModel>(row => row.Key)`: one property of the model, a `[PhysicalField]` with
+`[Indexed]`, holding a stream id. A predicate, a call or a choice between two keys is refused (WHIZ124) and never
+registered. The predicate form ("(b) by predicate" in the discussion) waits for a real case.
+
+**Why.** The key makes the live update and the replay both index-backed: the update finds its rows by the key's index,
+and a rebuild reads one foreign stream per key value by `(stream_id, version)`. A predicate would make a rebuild scan
+every foreign event for each row.
+
+**Locked by** `PerspectiveFanOutAnalyzerTests.Whiz124_APredicateInsteadOfAKey_IsAnError_AndNothingIsRegisteredAsync` and
+`PerspectiveFanOutAnalyzerTests.AKeyThatBreaksOneRule_IsReportedForThatRuleAloneAsync`.
+
+### The key changes only through the row's own events {#fan-out-choice-key-from-own-events}
+
+**Choice.** No fan-out `Apply` and no `[CollectiveApplyFor]` handler assigns a fan-out key (WHIZ128).
+
+**Why.** A replay finds a row's foreign events from the keys its own events gave it. A key a foreign event could set
+would have to be discovered from every foreign stream, which is the scan the key form avoids.
+
+**Locked by** `PerspectiveFanOutAnalyzerTests.Whiz128_ASetThatAssignsTheKey_IsAnErrorAsync`.
+
+### Mark and clear, never purge {#fan-out-choice-no-purge}
+
+**Choice.** A fan-out's `Apply` returns a collective spec, whose setters only assign. A foreign delete sets a flag or
+clears the copied fields; no targeted row is removed. A purge action for targeted rows is not in 1.0.
+
+**Why.** An order outlives its customer, and a purge is the one action that would make the replay order hard: a purged
+row has no own event left to fold the foreign events after. The contract holds it, so no fan-out can express a removal.
+
+**Locked by** `PerspectiveFanOutNoPurgeTests.NoPurge_AFanOutApplyThatReturnsAPurge_DoesNotCompileAsync`,
+`PerspectiveFanOutNoPurgeTests.NoPurge_TheSettersAFanOutSpecIsWrittenWith_OnlyAssignAsync` and
+`FanOutApplyEFCoreTests.ADelete_MarksTheCustomersOrders_AndRemovesNoneAsync`.
+
+### Replay merges by commit order {#fan-out-choice-commit-order}
+
+**Choice.** A rebuild or rewind merges a row's own events and the foreign events that target it by commit order, never
+by event id, and folds a foreign event only while the row's key holds its stream.
+
+**Why.** Commit order is already global, and it is the order live applied them in, so a late rename comes out right on
+live, rewind and rebuild alike. An event id records when its producer minted it, not when this store committed it.
+
+**Locked by** `FanOutReplayApplierTests.InterleaveFanOutsAsync_MergesByCommitOrder_NeverByEventIdAsync`,
+`FanOutReplayApplierTests.ApplyInMemory_FoldsAFanOut_OnlyWhileTheRowsKeyHoldsItsStream_ThroughEachFanOutOfItsTypeAsync`
+and `FanOutReplayIntegrationTests.Rebuild_AnOrderMovedToAnotherCustomer_FoldsEachCustomersRenamesOnlyWhileTheOrderIsTheirs_AsLiveAsync`.
+
+### Received foreign events follow the replay order, live and on replay {#fan-out-choice-received-order}
+
+**Choice.** A foreign stream received from another service folds in the order a replay gives that stream
+(`ReplayEventOrder`, the rule #1627 and #1629 settle on), with no fan-out-specific rule, and the live row comes out the
+same. The sink applies received fan-outs in the order this service stored them; when it applies one that precedes, in
+its producer's order, a fan-out it already applied to the same key's rows, each row it reaches is rewound from its last
+own event before that fan-out, so the rewind folds both in the producer's order
+(`wh_rewind_fan_out_rows_applied_late`, migration 790, [#2651](https://github.com/whizbang-lib/whizbang/issues/2651)).
+
+**Why.** One order rule for received events, not two: a rename this service stored before an earlier one of the same
+producer folds in the producer's order, on a rebuild and on the live row alike. The check is one read of the key's
+stream after the apply, on the sink path only; a local event runs nothing, and in-order delivery finds nothing and
+writes nothing (measured on a million-event store: 0.04 ms and 13 buffers warm, 0.27 ms cold).
+
+**Locked by** `FanOutReplayApplierTests.InterleaveFanOutsAsync_PutsAReceivedStreamsFanOutsInItsProducersOrderAsync`,
+`FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync`,
+`FanOutReplayIntegrationTests.Live_ARenameReceivedOutOfItsProducersOrder_RewindsTheOrder_AsReplayAsync`,
+`FanOutReplayIntegrationTests.Live_RenamesReceivedInTheirProducersOrder_RewindNothing_AsReplayAsync`,
+`FanOutReplayIntegrationTests.Live_AnOwnEventFoldedBetweenTwoRenamesReceivedOutOfOrder_RewindsTheOrder_AsReplayAsync` and
+`FanOutLateApplyRewindSqlTests.OnlyAnAppliedFanOutOfTheTypesFromTheSameProducerThatFollowsIt_RewindsAsync`.
+
+### A late foreign event rewinds the rows it reached {#fan-out-choice-late-rewinds}
+
+**Choice.** A foreign event the sink applies after a row folded a newer own event rewinds that row, by the same rule a
+row's own late events follow ([Live comes out as replay](#live-comes-out-as-replay)).
+
+**Why.** The live row ends in commit order without the sink ordering itself against every row's runner.
+
+**Locked by** `PerspectiveWorkerCollectiveSinkTests.CollectiveSink_AFanOutItApplies_AsksEachFanOutOfItsTypeToRewindTheRowsItReachedLateAsync`
+and `FanOutReplayIntegrationTests.Live_TheSinkAppliesAnOlderRenameAfterTheOrdersNewerEvent_RewindsTheOrder_AsReplayAsync`.
+
+### A lookup after the write, not a per-key lock {#fan-out-choice-lookup-not-lock}
+
+**Choice.** A live write that missed a fan-out the sink applied is found by one lookup after the write, which rewinds the
+row only on a miss (decided 2026-11-28, replacing the per-key lock the plan first proposed). A model with no fan-out
+runs no lookup.
+
+**Why.** The row's read and write are separate transactions on pooled connections, which a lock cannot span. The lookup
+is one index read and writes only on the rare miss.
+
+**Locked by** `FanOutReplayIntegrationTests.Live_TheSinkCommitsARenameBetweenTheOrdersReadAndItsWrite_TheOrderIsRewound_AsReplayAsync`
+and `FanOutReplayIntegrationTests.Live_ABatchThatMissedNoFanOut_FlagsNoRewindAsync`.
+
+### A fan-out `Apply` is pure {#fan-out-choice-pure-apply}
+
+**Choice.** A fan-out's `Apply` depends on nothing but the row and the event (WHIZ106), and is held to the determinism
+checks every `Apply` has.
+
+**Why.** A rebuild folds it per row in memory, as it folds a collective spec, so it must give the same change every time.
+
+**Locked by** `PerspectiveFanOutPurityTests.Whiz106_ASetThatReadsStateBesidesTheRowAndTheEvent_IsAnErrorAsync`.
+
+### The event's tenant bounds the rows {#fan-out-choice-tenant}
+
+**Choice.** A fan-out targets rows of the event's tenant only; an event with no tenant targets nothing. Cross-tenant
+fan-out is not in 1.0.
+
+**Why.** A key value is unique within a tenant, not across tenants.
+
+**Locked by** `FanOutCollectiveDispatchTests.ScopeFilter_MatchesTheRowsWhoseKeyIsTheStream_InTheEventsTenantOnlyAsync`,
+`FanOutApplyEFCoreTests.ARename_InOneTenant_LeavesTheSameCustomerIdInAnotherTenantAloneAsync` and
+`PerspectiveWorkerCollectiveSinkTests.FanOut_AnEventWithNoTenant_TargetsNothing_AndItsRowIsCompletedAsync`.
+
+### Adding a fan-out to a deployed perspective rebuilds nothing {#fan-out-choice-no-rebuild-on-add}
+
+**Choice.** A release that adds a fan-out writes its route to the sink and runs the standby handshake, and rebuilds
+nothing. Rows take the foreign events committed from the release on; a rebuild or any rewind of a row folds the earlier
+ones. The stream-integrity coverage audit leaves the sink out, so the history stored before the release is never
+reported as a gap ([Phase L](../../resilience/stream-integrity#phase-l-local-perspective-coverage-audit)).
+
+**Why.** A rebuild of a deployed perspective is the operator's call, not a side effect of a release. The sink has no
+runner and no rows of its own, so a gap reported for it would ask, every audit, for a rebuild that cannot happen.
+
+**Locked by** `FanOutRoutingSqlTests.AddingAFanOut_ToADeployedService_ReportsNoCoverageGap_ForHistoryStoredBeforeItAsync`.
+
+### Only the EF Core driver applies a fan-out {#fan-out-choice-ef-core-only}
+
+**Choice.** A Dapper host that declares a fan-out is refused at schema initialization, and a host with no collective
+dispatcher is refused at startup. Dapper and EF Core in one host is not supported.
+
+**Why.** A fan-out is routed by the perspective associations step and applied by the perspective worker, which only the
+EF Core Postgres driver provides. Refusing loudly beats a fan-out that is declared and never applied.
+
+**Locked by** `DapperFanOutRefusalTests.ADapperHostThatDeclaresAFanOut_IsRefusedAtSchemaInitialization_BeforeItConnectsAsync`
+and `FanOutWiringTests.Validator_AFanOutWithNoCollectiveDispatcher_RefusesTheHost_NamingTheModelAndTheLineAsync`.
+
+### A sync wait is answered when the set-based apply commits {#fan-out-choice-sync-at-apply}
+
+**Choice.** A sync wait on a perspective an event fans out to completes when the sink's apply of it commits, once per
+perspective; no lifecycle stage fires per targeted row.
+
+**Why.** The apply is when every targeted row holds the event; there is no per-row completion to wait for.
+
+**Locked by** `PerspectiveWorkerCollectiveSinkTests.CollectiveSink_AFanOutItApplies_AnswersASyncWaitOnEachPerspectiveTheEventFansOutToAsync`.
+
+### The member is named `Apply`
+
+Decided 2026-11-27; the reason is under [Why the member is `Apply`](#why-apply). The compiler holds it: the
+interface's member is `Apply(TEvent)`, so a declaration that names it otherwise does not implement the fan-out.
+
+A worked example of every choice above is the `samples/CustomerFanOut` sample in the library repository: an order
+perspective that takes a customer's rename and delete.
 
 ---
 
