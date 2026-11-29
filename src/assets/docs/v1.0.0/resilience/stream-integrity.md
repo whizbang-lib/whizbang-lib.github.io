@@ -335,6 +335,12 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.PhantomHeal.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoordinatorIntegrityRepairLedgerTypeHealTests.cs
   - tests/Whizbang.Core.Tests/Messaging/IntegrityRepairLedgerTypeHealTests.cs
+  - src/Whizbang.Data.Postgres/Migrations/791_AnUnansweredWholeTypeAskIsAskedAgain.sql
+  - src/Whizbang.Data.Postgres/Migrations/792_AnOriginsProofReturnsEventsWrittenHere.sql
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityTypeLaneRetrySqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/WrittenHereProofSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceWrittenHereProofTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.WrittenHere.cs
 verifiedAgainstCommit: a64ba9a0
 verifiedDate: 2026-08-04
 ---
@@ -2238,7 +2244,7 @@ can repair:
 | Kind unknown (see below) | unknown | Never | No |
 | Deficit a redelivery [could not change](#unhealable-buckets) | deficit | Never, until its local digest changes, its deficit grows, or it heals | No |
 | Deficit whose request is out, awaiting its [answer](#repair-waits-for-its-answer) | deficit | Not until the answer lands or `RepairAnswerTimeoutMinutes` passes | Yes |
-| Deficit a redelivery [answered](#repair-waits-for-its-answer), awaiting the next comparison | deficit | Not until a comparison sights it again | No |
+| Deficit a redelivery [answered](#repair-waits-for-its-answer), awaiting the next comparison | deficit | Not until a comparison sights it again (a type-lane row: after its backoff, [asked again](#an-unanswered-whole-type-ask-is-asked-again)) | No |
 | Deficit past `MaxRepairAttemptsPerBucket` ([exhausted](#what-resets-the-repair-ladder)) | deficit | Never, until its local digest changes or its deficit grows | No |
 
 The comparison states the kind when it reports the bucket, because the ledger row cannot work it out:
@@ -2300,6 +2306,10 @@ address: like every integrity request, a re-check is directed or not sent.
 4. The comparison removes the rows that now match or are undecided **exactly as the audit removes them**, and a
    bucket still divergent is reported again. A re-check answer **never leads to a repair request**, whatever the repair
    mode: it is a compare, and a repair it caused would be a second repair path beside the drain.
+
+For the surplus rows it asks about, a request also names the events this store holds under that origin in those
+buckets, so the origin can prove which of them were written here: see
+[an origin proves what was written here](#an-origin-proves-what-was-written-here).
 
 When no row is that old, the claim returns nothing and the tick sends nothing: the re-check has caught up.
 
@@ -3057,7 +3067,7 @@ every repair ledger row moves through explicit states:
 | --- | --- | --- |
 | **Claimable** | A comparison reported a deficit, the bucket is under its attempt budget, and its backoff has passed | The paced drain may claim it (or the burst path may grant it) and send a request |
 | **Answer pending** | A request for the bucket was sent (`wh_integrity_ledger.answer_pending_until`) | Neither the drain nor the burst grant asks again until the answer lands or `RepairAnswerTimeoutMinutes` passes |
-| **Answered** | A redelivery bundle for the bucket committed (`answered_at`) | The drain does not claim it until the next comparison sights the bucket again; a heal deletes the row |
+| **Answered** | A redelivery bundle for the bucket committed (`answered_at`) | The drain does not claim it until the next comparison sights the bucket again; a heal deletes the row. A type-lane row is [asked again](#an-unanswered-whole-type-ask-is-asked-again) after its backoff instead |
 | **Exhausted** | The claim or grant that spent the last of `MaxRepairAttemptsPerBucket` attempts (`exhausted_at`) | Never asked for again until a [reset](#what-resets-the-repair-ladder) |
 | **Unhealable** | A bundle for the bucket [changed nothing](#unhealable-buckets) and [covered its deficit](#an-answer-marks-only-what-it-covered) | Never asked for again until a [reset](#what-resets-the-repair-ladder) |
 
@@ -3132,7 +3142,10 @@ of that type inside it. So:
   type whose window lies inside the request's window as answer pending, so the drain does not ask for
   the same events stream by stream;
 - the checkpoint path's type-lane row is forgotten when its gap heals, and any type-lane row is healed by a
-  [type-level match over the whole history](#a-matching-type-heals-its-type-lane).
+  [type-level match over the whole history](#a-matching-type-heals-its-type-lane);
+- a type-lane row whose answer never came, or left it short, is
+  [asked again by the paced drain](#an-unanswered-whole-type-ask-is-asked-again) on the same attempt budget, so it
+  ends healed, exhausted or unhealable instead of waiting for a comparison that may not recur.
 
 **One request per window.** The drain groups the rows it claims by origin, tenant, event type and window,
 and sends one request per group. Before, it sent one request per origin, tenant and type over the union
@@ -3140,6 +3153,80 @@ of the group's windows, which re-shipped every stream over the widest range any 
 comparison stamped share their window, so the change costs few extra requests. A row recorded before
 windows were (a null window) asks for the stream's whole history on its own, without widening its
 windowed neighbors.
+
+### An unanswered whole-type ask is asked again {#an-unanswered-whole-type-ask-is-asked-again}
+
+{verified: IntegrityTypeLaneRetrySqlTests.Claim_AWholeTypeAskWhoseAnswerNeverCame_IsAskedAgainOverItsWindow_OnceTheWaitLapsesAsync, IntegrityTypeLaneRetrySqlTests.Claim_AWholeTypeAskThatNeverLeft_IsAskedAgainOverWholeHistory_AfterItsBackoffAsync, IntegrityTypeLaneRetrySqlTests.Claim_WholeHistoryAsks_AreOnePerOriginAtATime_WindowedOnesAreNotHeldAsync, IntegrityTypeLaneRetrySqlTests.Claim_AWholeTypeAskThatWasNeverMade_OrIsNotADeficit_IsLeftToTheComparisonAsync, IntegrityTypeLaneRetrySqlTests.Claim_AWholeTypeAsk_StandsDown_WhilePerStreamAsksOfItsTypeAwaitTheirAnswersAsync, IntegrityTypeLaneRetrySqlTests.Claim_AnAnsweredWholeTypeAsk_IsAskedAgainAfterItsBackoff_UntilTheBudgetEndsItAsync, IntegrityTypeLaneRetrySqlTests.Claim_AnUnhealableOrExhaustedWholeTypeAsk_IsNotAskedAgainAsync, RepairDrainWorkerTests.DrainTick_AWholeTypeAskClaimedAgain_ReShipsItsTypeStateOnly_OverItsWindow_ApartFromItsStreamsAsync}
+
+A whole-type ask (a bulk backfill of one tenant and type over a compared window, or a confirmed checkpoint gap) is
+recorded on the type lane: the ledger row with the empty stream id. Only the type-level comparison that found the
+deficit used to grant it: the paced drain left the type lane out, as the [idle re-check](#idle-ledger-recheck) still
+does. So an ask whose answer never came, or whose answer left the bucket short, was asked again only if a later
+type-level comparison of the same window sighted the bucket again. Once that comparison stopped recurring (the window
+was sealed past, or fell out of the windows an audit asks for), nothing asked again and nothing marked the row
+exhausted or [unhealable](#unhealable-buckets). The row stayed open for good, and
+`whizbang.stream_integrity.unhealed_buckets` could not fall to zero
+([#2658](https://github.com/whizbang-lib/whizbang/issues/2658)).
+
+The paced drain now asks again for such a row itself. Its claim (`wh_integrity_claim_repair_drain`, migration 791) has
+two lanes, and the type lane goes first:
+
+```mermaid{caption="One drain claim: the type lane is asked first, whole-history asks one per origin at a time, and the per-stream lane fills the rest of the bound as before." tests=["IntegrityTypeLaneRetrySqlTests.Claim_AWholeTypeAskWhoseAnswerNeverCame_IsAskedAgainOverItsWindow_OnceTheWaitLapsesAsync", "IntegrityTypeLaneRetrySqlTests.Claim_AWholeTypeAskThatNeverLeft_IsAskedAgainOverWholeHistory_AfterItsBackoffAsync", "IntegrityTypeLaneRetrySqlTests.Claim_WholeHistoryAsks_AreOnePerOriginAtATime_WindowedOnesAreNotHeldAsync", "IntegrityTypeLaneRetrySqlTests.Claim_AWholeTypeAsk_StandsDown_WhilePerStreamAsksOfItsTypeAwaitTheirAnswersAsync", "RepairDrainWorkerTests.DrainTick_AWholeTypeAskClaimedAgain_ReShipsItsTypeStateOnly_OverItsWindow_ApartFromItsStreamsAsync"]}
+flowchart TD
+  start([Drain claim, bounded by the tick's limit]) --> probe{Any open type-lane deficit<br/>asked at least once?}
+  probe -- no --> streams
+  probe -- yes --> due{Past its backoff, under the budget,<br/>no wait running?}
+  due -- no --> streams
+  due -- yes --> held{Per-stream asks of the type<br/>awaiting their answers?}
+  held -- yes --> streams
+  held -- no --> window{Window recorded?}
+  window -- yes --> windowed[Ask again over that window]
+  window -- no --> whole{Another whole-history ask of<br/>this origin waiting or picked?}
+  whole -- yes --> streams
+  whole -- no --> history[Ask again over the whole history]
+  windowed --> stamp[Attempt spent, answered cleared,<br/>exhausted on the last attempt]
+  history --> stamp
+  stamp --> streams[Per-stream lane fills the rest of the bound]
+  streams --> send([One request per group, recorded<br/>as awaiting its answer before it is sent])
+```
+
+**What the type lane claims.** A type-lane deficit row that the comparison has asked for at least once, is neither
+unhealable nor exhausted, is under `MaxRepairAttemptsPerBucket` and past its backoff, and has no wait still running.
+An answered row is claimed too, since the comparison that would judge its answer may never come: the attempt budget is
+what ends it. A row is never claimed while a per-stream row of the same type awaits its answer, because those asks
+already re-ship the type's events. The claim stamps the attempt exactly as the per-stream lane does, clears
+`answered_at` as the grant path does, and the claim that spends the last attempt marks the row exhausted. So every
+type-lane deficit ends healed, exhausted or unhealable, on the same ladder as a per-stream row
+([repair waits for its answer](#repair-waits-for-its-answer)).
+
+**Windowed and windowless rows.** A row with a recorded window is asked again over that window. A row without one is
+asked over the whole history, at most one such ask per origin at a time, and none while one of the origin's
+whole-history asks is still waiting for its answer, because each one re-ships a whole type. Windowed rows are not held
+by each other.
+
+**What is sent.** The drain re-sends the ask as it was first made: a state-only bulk backfill that names no stream,
+sent on its own rather than grouped with per-stream rows. It records the wait over the window it asks for, which also
+covers the per-stream rows of the type inside that window; a whole-history ask covers every row of the type.
+
+**A whole-type ask is granted only once it can leave.** The bulk backfill and the checkpoint gap paths now spend an
+attempt only once the origin's request address is known (it is taught by the origin's checkpoint), and they record the
+ask as awaiting its answer before sending it, as the drain does
+([#2223](https://github.com/whizbang-lib/whizbang/issues/2223)). Before, a grant whose send was then skipped spent an
+attempt and recorded neither a wait nor a window, which left the row where nothing would ask again. A send that fails
+now leaves the type lane its window and a wait that lapses, after which the drain asks again over that window. One
+visible change follows: a confirmed checkpoint gap that cannot be addressed yet reports `AutoRepairRequested = false`.
+{verified: IntegrityCheckpointReceptorTests.AConfirmedGapWithoutTheOriginsAddress_SpendsNoAttemptAsync, IntegrityCheckpointReceptorTests.AConfirmedGapWhoseSendFails_IsAlreadyRecordedAwaitingItsAnswer_OverItsWindowAsync, IntegrityManifestReceptorTests.ManifestReceptor_ABulkBackfillThatCannotBeAddressed_SpendsNoAttemptAsync, IntegrityManifestReceptorTests.ManifestReceptor_ABulkBackfillWhoseSendFails_IsAlreadyRecordedAwaitingItsAnswer_OverItsWindowAsync}
+
+**What it costs.** A new partial index, `idx_integrity_ledger_type_lane_open`, holds exactly the open type-lane
+deficit rows, so one probe decides whether the type lane runs at all and most drain passes skip it. The holds are
+probes per candidate, never a join over the ledger.
+
+**After upgrading.** Rows already stuck need no data step and no action: the first drain pass after the upgrade claims
+them through the type lane.
+
+**Known limit.** A whole-history ask is capped at the origin's `MaxEventsPerRequest`. A gap larger than the cap may
+re-ship the same first events on each attempt and end exhausted rather than healed. Deriving a window for those rows
+is the follow-up if they should heal.
 
 ### Outstanding repair answers are capped {#outstanding-repair-answers-are-capped}
 
@@ -5289,11 +5376,63 @@ names no service anywhere, is counted as ambiguous (a Warning per origin and bat
 `whizbang.stream_integrity.written_here_restoration_ambiguous`). The second kind is a slim row with nothing staged and
 no route: under the Slim form nothing is distilled, and a route ages out after `route_idle_days`, so a genuinely
 received slim row looks the same. Positioned rows with no evidence are ordinary received history and are not counted.
+Such a row is not stuck for good: when its bucket reads as a surplus against that origin, the idle re-check asks the
+origin for the proof this store lacks, and [an origin's answer returns it](#an-origin-proves-what-was-written-here).
 
 Each restoration is logged at Warning per origin and counted on `whizbang.stream_integrity.written_here_origins_restored`,
 tagged `shape` (`reaction` or `return`). Running it again changes nothing: a returned row has no origin and is never a
 candidate. A different service name walks again from the start. `ReattributionEnabled` set to `false` turns it off with
 the other attribution passes.
+
+#### An origin proves what was written here {#an-origin-proves-what-was-written-here}
+
+{verified: WrittenHereOriginRestorationSqlTests.SurplusCandidates_AreTheEventsUnderTheOrigin_InItsSurplusBucketsOnly_BoundedAsync, WrittenHereOriginRestorationSqlTests.HeldAsReceivedFrom_NamesOnlyTheEventsReceivedFromTheAsker_AmongThoseItAskedAboutAsync, WrittenHereOriginRestorationSqlTests.RestoreProven_ReturnsTheNamedRows_WithTheirBookkeeping_AndNoOtherAsync, WrittenHereOriginRestorationSqlTests.RestoreProven_ARowUnderAnotherOrigin_OrAlreadyLocal_IsLeftAsync, LedgerRecheckWorkerTests.RecheckTick_NamesItsSurplusCandidates_AndItsOwnId_SoTheOriginCanProveThemAsync, LedgerRecheckWorkerTests.RecheckTick_WithNoSurplusCandidates_AsksForNoProofAsync, IntegrityManifestReceptorTests.RequestReceptor_AskedAboutCandidates_NamesThoseItHoldsAsReceivedFromTheAsker_OnEveryChunkAsync, IntegrityManifestReceptorTests.RequestReceptor_ManyCandidates_LooksUpNoMoreThanTheBoundAsync, IntegrityManifestReceptorTests.RequestReceptor_WithoutTheAskersId_OrCandidates_OrAnyHeld_NamesNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerThatNamesEventsHeldAsReceivedFromHere_ReturnsThemToTheLocalLaneAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerThatNamesNothing_MovesNothingAsync, TwoServiceWrittenHereProofTests.Recheck_AnEventTheOriginHoldsAsReceivedFromHere_IsReturnedToTheLocalLane_AndTheSurplusClearsAsync, TwoServiceWrittenHereProofTests.Recheck_AnOriginThatNamesNothing_MovesNothingAsync}
+
+The restoration above moves a row only when its own first hop, read here, names this service. A slim row, or a row
+whose route aged out, carries no such proof, so it stayed under the other origin. That origin reports only what it
+wrote, so every bucket such a row lands in reads as a surplus of exactly the rows misattributed, and repair (which
+claims [deficits only](#drain-claims-deficits-only)) never heals a surplus
+([#2657](https://github.com/whizbang-lib/whizbang/issues/2657)). The proof exists on the other side: the origin stores
+the same events as received from this service, with this service as their origin.
+
+The exchange rides the [idle ledger re-check](#idle-ledger-recheck):
+
+```mermaid{caption="An origin's proof: the asker names its candidates for the surplus buckets, the origin names those it holds as received from the asker, and the asker returns exactly those to its own lane before the answer is compared." tests=["LedgerRecheckWorkerTests.RecheckTick_NamesItsSurplusCandidates_AndItsOwnId_SoTheOriginCanProveThemAsync", "IntegrityManifestReceptorTests.RequestReceptor_AskedAboutCandidates_NamesThoseItHoldsAsReceivedFromTheAsker_OnEveryChunkAsync", "IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerThatNamesEventsHeldAsReceivedFromHere_ReturnsThemToTheLocalLaneAsync", "TwoServiceWrittenHereProofTests.Recheck_AnEventTheOriginHoldsAsReceivedFromHere_IsReturnedToTheLocalLane_AndTheSurplusClearsAsync", "TwoServiceWrittenHereProofTests.Recheck_AnOriginThatNamesNothing_MovesNothingAsync"]}
+sequenceDiagram
+  participant A as Asker (re-check)
+  participant O as Origin
+  Note over A: Surplus rows claimed for the origin
+  A->>A: Its events under the origin in those buckets (at most 500)
+  A->>O: RequestIntegrityManifest (Recheck, RequesterServiceId, WrittenHereCandidates)
+  O->>O: Which candidates it holds as received from the asker
+  O-->>A: IntegrityManifest chunks, each with ReceivedFromRequester
+  A->>A: Return exactly those ids, if still under the origin, to the local lane
+  A->>A: Compare the answer, and the bucket heals
+  Note over A,O: An origin on an older release names nothing, so nothing moves
+```
+
+1. **The asker names its candidates.** For the surplus rows a re-check asks about (not a deficit, with this side
+   counting more than the origin reported), the re-check names the events it stores under that origin in those
+   buckets, at most 500 (`RequestIntegrityManifest.MAX_WRITTEN_HERE_CANDIDATES`), and sends them as
+   `WrittenHereCandidates` with its own service id as `RequesterServiceId` (`wh_integrity_surplus_candidates`).
+   With no candidates, the request asks for no proof. The bound keeps one request from growing with the surplus;
+   what is left is asked on the next re-check.
+2. **The origin answers which it holds as received from the asker.** It looks up no more than the bound, by primary
+   key (`wh_integrity_held_as_received_from`), and carries the ids it holds with that service as their origin as
+   `ReceivedFromRequester` on every chunk of its answer.
+3. **The asker moves exactly those, then compares.** Before any comparison, and whether or not one runs, the asker
+   returns those ids to its own lane, but only the ones still stored under that origin
+   (`wh_restore_proven_written_here`). The move is the restoration's own (`_wh_return_to_local_lane`, which the
+   restoration walk now shares): the same digest, sealed-epoch, held-set and ledger bookkeeping
+   [listed above](#events-written-here-returned). The answer's comparison then judges the bucket without them, and
+   the bucket heals. Each return is logged at Information with how many of the named events moved.
+
+**Nothing moves without that answer.** The asker never moves a row on its own evidence here, an id the origin did not
+name stays, and a row already local or now under another origin is left. Nothing is deleted.
+
+**Rolling deploys are safe.** Both fields are optional. A requester on an older release sends no candidates, and an
+origin on an older release ignores them and names nothing, so nothing moves until both sides run this release
+(migration 792).
 
 ### An origin that does not own the type {#an-origin-that-does-not-own-the-type}
 
