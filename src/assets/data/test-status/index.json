@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "46226734961",
-    "sha": "d9825442870064aaa90670e134b3beb6d79a080d",
+    "runId": "46244743749",
+    "sha": "36bded1a7d2d99cdaf0f32c80103a0ae75a41fc3",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.870",
-    "completedAt": "2026-11-29T05:04:51.759Z"
+    "libraryVersion": "0.4522.0-alpha.905",
+    "completedAt": "2026-11-29T09:05:21.279Z"
   },
   "total": {
-    "passed": 46494,
+    "passed": 46614,
     "failed": 0,
     "skipped": 12
   },
@@ -33,12 +33,12 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1768,
+      "passed": 1771,
       "failed": 0,
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 12021,
+      "passed": 12098,
       "failed": 0,
       "skipped": 0
     },
@@ -58,12 +58,18 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 25110,
+      "passed": 25150,
       "failed": 0,
       "skipped": 8
     }
   },
   "assemblies": {
+    "CustomerFanOut.Sample.Tests": {
+      "file": "CustomerFanOut.Sample.Tests.json",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
     "ECommerce.AzureServiceBus.Integration.Tests": {
       "file": "ECommerce.AzureServiceBus.Integration.Tests.json",
       "passed": 93,
@@ -192,7 +198,7 @@
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2208,
+      "passed": 2216,
       "failed": 0,
       "skipped": 0
     },
@@ -204,13 +210,13 @@
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1768,
+      "passed": 1771,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 12019,
+      "passed": 12096,
       "failed": 0,
       "skipped": 0
     },
@@ -258,7 +264,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4450,
+      "passed": 4478,
       "failed": 0,
       "skipped": 0
     },
