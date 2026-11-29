@@ -13,6 +13,7 @@ codeReferences:
   - src/Whizbang.Core/Startup/StartupAssessmentSource.cs
   - src/Whizbang.Data.Postgres/StartupVerdictBinding.cs
   - src/Whizbang.Core/ReceptorNotFoundException.cs
+  - src/Whizbang.Core/CommandRefusedException.cs
   - src/Whizbang.Core/Messaging/StreamSealedException.cs
   - src/Whizbang.Core/Archival/StreamArchivedException.cs
   - src/Whizbang.Core/Archival/ArchiveLocationMismatchException.cs
@@ -33,6 +34,7 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LifecycleStageFailureIsolationTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/DispatcherTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CommandRefusalTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamSealingSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveLocationMismatchExceptionTests.cs
   - tests/Whizbang.Archive.AzureBlob.Integration.Tests/AzureBlobArchiveStoreTests.cs
@@ -200,6 +202,27 @@ No receptor found for message type '{Type.FullName}'.
 
 **Fix**: Create a receptor implementing `IReceptor<TMessage, TResponse>` in a project that references `Whizbang.Generators` — it is auto-discovered at compile time; no attribute or manual registration needed. If the receptor exists but isn't found, confirm its project is referenced by the host and check the build output for the `WHIZ002` diagnostic.
 
+### Command refused {#command-refused}
+
+```text
+Command refused ({Code}): {Reason}
+```
+
+**Source**: `CommandRefusedException`, thrown by a receptor to refuse the command it is handling. On inbox delivery
+the refusal is logged at `Information`: `Receptor {ReceptorId} refused message {MessageId} at {Stage} ({Code}):
+{Reason}. It completes without a retry and the refusal is sent`.
+
+**Trigger**: A receptor decided not to carry out a command (a business rule, a validation, a conflict) and threw
+`new CommandRefusedException(code, reason)` or `new CommandRefusedException(myRefusalEvent)`.
+
+**What happens next**: This is an outcome, not a failure. The command completes with no retry and no dead letter,
+what the receptor queued before refusing is dropped, no later stage handles the command, and a refusal event
+(`CommandRefused`, or the app's own `IRefusal`) is sent the way a returned event is. A local `SendAsync` caller
+receives the exception. See [Command refusal](../../fundamentals/receptors/command-refusal.md).
+
+**Fix**: Nothing to fix in the framework. If the command should have succeeded, the code and reason say which rule
+refused it.
+
 ### No IWorkCoordinatorStrategy registered
 
 ```text
@@ -347,6 +370,20 @@ See startup log for registered perspectives.
 **Fix**: Check whether the perspective worker is healthy and draining (look for claim/lease warnings); increase the sync timeout if the perspective is merely slow; or drop `ThrowOnTimeout` where eventual consistency is acceptable.
 
 ---
+
+### The model of stream S could not be read as of its latest events {#stream-model-read-failed}
+
+```text
+The {Model} of stream {StreamId} could not be read as of its latest events: {reason} The read is transient; retry the message.
+```
+
+- **Source**: `StreamModelReadException`, thrown by `IStreamModel<TModel>.GetAsync` ([fold on read](../../fundamentals/perspectives/fold-on-read#when-the-read-fails)).
+- **Trigger**: an Apply threw while a newer event of the stream was folded (the reason names the event), or the row
+  changed under each of five reads.
+- **What happens next**: the read never answers with the stored row. A message received through the inbox is retried
+  like any receptor failure; a local `SendAsync` caller gets the exception.
+- **Remedy**: an Apply that throws on a stored event throws on the live path too, where it is skipped and logged;
+  fix the Apply. A row that keeps changing is a stream under heavy concurrent writes; the retry reads it again.
 
 ## Serialization
 
@@ -740,6 +777,9 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ832 | Warning | [Stored-Form Declaration Inside a Collection Element](whiz832.md) |
 | WHIZ833 | Warning | [Stored-Form Migrations Share an Order](whiz833.md) |
 | WHIZ900 | Error | [Perspective Sync in Inline Receptor](whiz900.md) |
+| WHIZ901 | Warning | [No Stream Model Exists for This Model](whiz901.md) |
+| WHIZ902 | Warning | [Receptor Reads Its Own Stream Through a Lens](whiz902.md) |
+| WHIZ903 | Warning | [[AwaitPerspectiveSync] on a Command Receptor](whiz903.md) |
 
 ---
 

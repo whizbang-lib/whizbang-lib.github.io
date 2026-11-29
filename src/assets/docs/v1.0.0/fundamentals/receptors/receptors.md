@@ -897,6 +897,9 @@ public async ValueTask<PaymentResult> HandleAsync(
 - **Throw**: Unexpected errors, validation failures, system errors
 - **Return error**: Expected business failures (payment declined, insufficient inventory)
 
+To refuse a command so that it completes without a retry or a dead letter and the sender is told why, throw
+`CommandRefusedException`: see [Command refusal](command-refusal.md).
+
 ---
 
 ## Async/Await Patterns
@@ -1267,6 +1270,7 @@ public class CompleteOrderReceptor : IReceptor<CompleteOrder, OrderCompleted> {
 **Core Concepts**:
 - [Dispatcher](../dispatcher/dispatcher.md) - How to invoke receptors
 - [Receptor Priority](receptor-priority.md) - Several receptors for one message, and their order
+- [Command Refusal](command-refusal.md) - Refuse a command without a retry, and tell the sender
 - [RPC Response Extraction](../dispatcher/rpc-extraction.md) - Extract specific types from tuple returns
 - [Perspectives](../perspectives/perspectives.md) - Event listeners for read models
 - [Message Context](../messages/message-context.md) - Correlation and causation tracking
