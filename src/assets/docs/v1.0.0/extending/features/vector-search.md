@@ -162,6 +162,20 @@ public static IServiceCollection AddMyAppDbContext(
 }
 ```
 
+## Shared vector fields {#shared-vector-fields}
+
+A field declared [`[VectorField(Shared = true)]`](../../fundamentals/perspectives/vector-fields.md#shared-vectors) changes
+the generated configuration in three ways, and nothing else:
+
+- the row is mapped to its read view, `<table>__read` (`entity.ToTable("<table>__read")`), with the table recorded as the
+  `Whizbang:PerspectiveTable` annotation, which the framework's own SQL reads through one helper;
+- the reference column, `<column>_hash`, is a `byte[]?` shadow property beside the vector's;
+- the field's declared vector index is not configured on the row (the schema builds it on the vector table).
+
+The generated runner writes the reference as a null beside the vector, so every writer names both columns, and the schema
+script calls `wh_share_vector_field` once the table exists. EF Core 10 cannot read a JSON complex property of a row mapped
+to a table and a view at once, which is why the view is the row's only mapping.
+
 ## Prerequisites
 
 When using `[VectorField]` attributes, you must add both pgvector packages:
