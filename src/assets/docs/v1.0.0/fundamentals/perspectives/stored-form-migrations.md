@@ -474,6 +474,15 @@ the first pass that converts nothing. A table this release has not created yet i
 
 {verified: DictionaryPairsRewriteIntegrationTests.AnObjectFormDictionary_IsRewrittenToPairs_AndTheTableSettlesAsync, DictionaryPairsRewriteIntegrationTests.ATableNotCreatedYet_IsSettledAtOnceAsync, DictionaryPairsRewriteTests.TheJournalName_ChangesWithThePathsAsync}
 
+### Shared vector conversions {#journal-shared-vectors}
+
+Turning [`[VectorField(Shared = true)]`](vector-fields.md#turning-shared-on-or-off) on or off for a field with rows is a
+stored-form conversion of its own, journaled here as `<table>.<column>:shared-vectors` (rows moved into the vector table)
+or `<table>.<column>:inline-vectors` (rows moved back). Each row records the library and application versions that
+started it, so the rollback gate stands an older build down across it, `rows_converted` as it goes, and `settled_at` once
+no row is left in the old place. Unlike the conversions above, neither direction ever blocks startup: the rows are moved
+by a maintenance step while every instance reads them from either place.
+
 ## Blocking startup {#blocking}
 
 A migration blocks startup only when a stored value cannot be converted: a string that is not a

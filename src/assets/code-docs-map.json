@@ -511,8 +511,20 @@
   },
   "AsbAcceptorGovernor": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-    "line": 34,
+    "line": 41,
     "symbol": "AsbAcceptorGovernor",
+    "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
+  },
+  "EvaluateGrowth": {
+    "file": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+    "line": 198,
+    "symbol": "EvaluateGrowth",
+    "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
+  },
+  "AsbAcceptorMetrics": {
+    "file": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs",
+    "line": 31,
+    "symbol": "AsbAcceptorMetrics",
     "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
   },
   "AsbBacklogPeek": {
@@ -655,49 +667,61 @@
   },
   "EnableAdaptiveAcceptors": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 305,
+    "line": 308,
     "symbol": "EnableAdaptiveAcceptors",
     "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
   },
   "AcceptorFloor": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 317,
+    "line": 320,
     "symbol": "AcceptorFloor",
     "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
   },
   "AcceptorEvaluationInterval": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 330,
+    "line": 333,
     "symbol": "AcceptorEvaluationInterval",
+    "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
+  },
+  "AcceptorShrinkHoldTime": {
+    "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
+    "line": 353,
+    "symbol": "AcceptorShrinkHoldTime",
+    "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
+  },
+  "AcceptorOrphanBudget": {
+    "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
+    "line": 373,
+    "symbol": "AcceptorOrphanBudget",
     "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
   },
   "EnableOpsRateSelfCheck": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 347,
+    "line": 391,
     "symbol": "EnableOpsRateSelfCheck",
     "docs": "messaging/transports/azure-service-bus#ops-rate-self-check"
   },
   "OpsRateWarningThresholdPerSecond": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 361,
+    "line": 405,
     "symbol": "OpsRateWarningThresholdPerSecond",
     "docs": "messaging/transports/azure-service-bus#ops-rate-self-check"
   },
   "EnableReceiveLivenessWatchdog": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 395,
+    "line": 439,
     "symbol": "EnableReceiveLivenessWatchdog",
     "docs": "messaging/transports/azure-service-bus#receive-liveness"
   },
   "ReceiveLivenessProbeInterval": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 405,
+    "line": 449,
     "symbol": "ReceiveLivenessProbeInterval",
     "docs": "messaging/transports/azure-service-bus#receive-liveness"
   },
   "ReceiveLivenessSilenceThreshold": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-    "line": 416,
+    "line": 460,
     "symbol": "ReceiveLivenessSilenceThreshold",
     "docs": "messaging/transports/azure-service-bus#receive-liveness"
   },
@@ -709,73 +733,73 @@
   },
   "RaiseDisconnected": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-    "line": 69,
+    "line": 74,
     "symbol": "RaiseDisconnected",
     "docs": "messaging/transports/transports#subscription-disconnects"
   },
   "_watchWhileActive": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 409,
+    "line": 495,
     "symbol": "_watchWhileActive",
     "docs": "messaging/transports/azure-service-bus#paused-subscriptions"
   },
   "_recordArrival": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 421,
+    "line": 507,
     "symbol": "_recordArrival",
     "docs": "messaging/transports/azure-service-bus#receive-diagnostics"
   },
   "_subscribeBatchCoreAsync": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 1043,
+    "line": 1129,
     "symbol": "_subscribeBatchCoreAsync",
     "docs": "messaging/transports/azure-service-bus#batch-subscribe"
   },
-  "_createGovernedSessionProcessor": {
+  "AcceptorGovernorRegistration": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 1144,
-    "symbol": "_createGovernedSessionProcessor",
+    "line": 1234,
+    "symbol": "AcceptorGovernorRegistration",
     "docs": "messaging/transports/azure-service-bus#adaptive-acceptors"
   },
   "_runIdleOpsRateSelfCheck": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 1296,
+    "line": 1482,
     "symbol": "_runIdleOpsRateSelfCheck",
     "docs": "messaging/transports/azure-service-bus#ops-rate-self-check"
   },
   "_reevaluateIdleOpsProjection": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 1311,
+    "line": 1497,
     "symbol": "_reevaluateIdleOpsProjection",
     "docs": "messaging/transports/azure-service-bus#ops-rate-self-check"
   },
   "subscription": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 2256,
+    "line": 2444,
     "symbol": "subscription",
     "docs": "messaging/transports/azure-service-bus#excluded-event-types"
   },
   "_deriveSubscriptionName": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 2501,
+    "line": 2689,
     "symbol": "_deriveSubscriptionName",
     "docs": "messaging/transports/azure-service-bus#subscription-naming"
   },
   "_ensureInfrastructureExistsAsync": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 2569,
+    "line": 2757,
     "symbol": "_ensureInfrastructureExistsAsync",
     "docs": "messaging/transports/azure-service-bus#auto-provisioning"
   },
   "_applyRoutingPatternFilterAsync": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 2657,
+    "line": 2845,
     "symbol": "_applyRoutingPatternFilterAsync",
     "docs": "messaging/transports/azure-service-bus#routing-filters"
   },
   "_ensureTopicExistsViaAdminAsync": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-    "line": 2706,
+    "line": 2894,
     "symbol": "_ensureTopicExistsViaAdminAsync",
     "docs": "messaging/transports/azure-service-bus#publish-auto-provisioning"
   },
@@ -859,7 +883,7 @@
   },
   "AddAzureServiceBusProvisioner": {
     "file": "src/Whizbang.Transports.AzureServiceBus/ServiceCollectionExtensions.cs",
-    "line": 516,
+    "line": 520,
     "symbol": "AddAzureServiceBusProvisioner",
     "docs": "messaging/transports/azure-service-bus#transport-namespaces"
   },
@@ -4235,6 +4259,12 @@
     "symbol": "StoredFormStep",
     "docs": "fundamentals/perspectives/stored-form-migrations#generated-cases"
   },
+  "StoredVectorConversionStep": {
+    "file": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+    "line": 56,
+    "symbol": "StoredVectorConversionStep",
+    "docs": "data/event-store#packing-history"
+  },
   "StoredVectorReadersStartupStep": {
     "file": "src/Whizbang.Data.Postgres/StoredVectorReadersStartupStep.cs",
     "line": 30,
@@ -4973,6 +5003,12 @@
     "symbol": "CollectiveElementUpsertSql",
     "docs": "fundamentals/messaging/collective-events#keyed-array-elements"
   },
+  "CollectiveInMemoryExecutorFactory": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveInMemoryExecutor.cs",
+    "line": 47,
+    "symbol": "CollectiveInMemoryExecutorFactory",
+    "docs": "fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind"
+  },
   "CollectivePhysicalColumns": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectivePhysicalColumns.cs",
     "line": 32,
@@ -4996,6 +5032,18 @@
     "line": 44,
     "symbol": "CollectiveReplayApplier",
     "docs": "fundamentals/messaging/collective-events"
+  },
+  "FanOutMisses": {
+    "file": "src/Whizbang.Data.Postgres/Collective/FanOutMisses.cs",
+    "line": 14,
+    "symbol": "FanOutMisses",
+    "docs": "fundamentals/perspectives/multi-stream#live-comes-out-as-replay"
+  },
+  "PostgresFanOutLateApplyRewinds": {
+    "file": "src/Whizbang.Data.Postgres/Collective/PostgresFanOutLateApplyRewinds.cs",
+    "line": 17,
+    "symbol": "PostgresFanOutLateApplyRewinds",
+    "docs": "fundamentals/perspectives/multi-stream#live-comes-out-as-replay"
   },
   "UseVector": {
     "file": "src/Whizbang.Data.EFCore.Postgres.Generators/DiagnosticDescriptors.cs",
@@ -5651,57 +5699,63 @@
     "symbol": "traces",
     "docs": "fundamentals/events/archive-store#restore-requests"
   },
-  "default": {
+  "open": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
     "line": 395,
-    "symbol": "default",
+    "symbol": "open",
     "docs": "data/event-store#history-conversion"
+  },
+  "default": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
+    "line": 408,
+    "symbol": "default",
+    "docs": "data/event-store#packing-history"
   },
   "rule": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 413,
+    "line": 418,
     "symbol": "rule",
     "docs": "fundamentals/events/system-events#audit-body"
   },
   "types": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 418,
+    "line": 423,
     "symbol": "types",
     "docs": "fundamentals/events/superseding-events#history-stored-before-the-declaration"
   },
   "more": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 428,
+    "line": 433,
     "symbol": "more",
     "docs": "fundamentals/events/retired-event-types"
   },
   "owner": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 434,
+    "line": 439,
     "symbol": "owner",
     "docs": "fundamentals/perspectives/rewind#perspectives-no-longer-registered"
   },
   "lane": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 439,
+    "line": 444,
     "symbol": "lane",
     "docs": "resilience/stream-integrity#an-origin-that-does-not-own-the-type"
   },
   "audit": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 444,
+    "line": 449,
     "symbol": "audit",
     "docs": "resilience/stream-integrity#events-written-here-returned"
   },
   "one": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 449,
+    "line": 454,
     "symbol": "one",
     "docs": "resilience/stream-integrity#a-seal-nothing-audits"
   },
   "checks": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 454,
+    "line": 459,
     "symbol": "checks",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
@@ -6463,19 +6517,19 @@
   },
   "ProbeDatabaseName": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 674,
+    "line": 678,
     "symbol": "ProbeDatabaseName",
     "docs": "operations/infrastructure/postgres-extensions#startup-report"
   },
   "_addTableStatistics": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 742,
+    "line": 746,
     "symbol": "_addTableStatistics",
     "docs": "operations/observability/metrics#table-statistics"
   },
   "_addDeadLetterRecoveryService": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 789,
+    "line": 793,
     "symbol": "_addDeadLetterRecoveryService",
     "docs": "operations/dead-letter-queue/recovery"
   },
@@ -8827,133 +8881,133 @@
   },
   "RequestImmediatePoll": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 508,
+    "line": 510,
     "symbol": "RequestImmediatePoll",
     "docs": "operations/workers/perspective-worker#immediate-poll"
   },
   "_processInitialCheckpoints": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 990,
+    "line": 992,
     "symbol": "_processInitialCheckpoints",
     "docs": "operations/workers/perspective-worker#unhandled-collective-events"
   },
   "StartupRewindSet": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 1188,
+    "line": 1191,
     "symbol": "StartupRewindSet",
     "docs": "fundamentals/perspectives/rewind#startup-scan"
   },
   "_awaitStartupRewindsAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 1231,
+    "line": 1234,
     "symbol": "_awaitStartupRewindsAsync",
     "docs": "fundamentals/perspectives/rewind#startup-scan"
   },
   "ProcessChannelBatchAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 1306,
+    "line": 1309,
     "symbol": "ProcessChannelBatchAsync",
     "docs": "fundamentals/work-coordinator/claim-loop"
   },
   "_processDrainModeStreamsAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 1904,
+    "line": 1907,
     "symbol": "_processDrainModeStreamsAsync",
     "docs": "operations/workers/perspective-worker#the-perspective-work-pipeline"
   },
   "_failUnreadableDrainRowsAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 2169,
+    "line": 2172,
     "symbol": "_failUnreadableDrainRowsAsync",
     "docs": "operations/workers/perspective-worker#unreadable-stored-events"
   },
   "_completeUnhandledCollectiveRows": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 2284,
+    "line": 2287,
     "symbol": "_completeUnhandledCollectiveRows",
     "docs": "operations/workers/perspective-worker#unhandled-collective-events"
   },
   "if": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 2328,
+    "line": 2331,
     "symbol": "if",
     "docs": "operations/workers/perspective-worker#cooled-rows-are-not-parsed"
   },
   "at": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 2798,
+    "line": 2801,
     "symbol": "at",
     "docs": "operations/infrastructure/migrations"
   },
   "_retireDroppedStragglers": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 3161,
+    "line": 3164,
     "symbol": "_retireDroppedStragglers",
     "docs": "fundamentals/events/ephemeral-events"
   },
   "_reportSinkEventsNotAppliedHere": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 4163,
+    "line": 4206,
     "symbol": "_reportSinkEventsNotAppliedHere",
     "docs": "operations/workers/perspective-worker#fan-out-events"
   },
   "PerspectiveCursorCompletion": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 4518,
+    "line": 4561,
     "symbol": "PerspectiveCursorCompletion",
     "docs": "operations/workers/perspective-worker#rewind-failures"
   },
   "_fireTerminalStagesAndEndAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 5072,
+    "line": 5115,
     "symbol": "_fireTerminalStagesAndEndAsync",
     "docs": "fundamentals/lifecycle/lifecycle-coordinator#live-tracking"
   },
   "_establishSecurityContextAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 5420,
+    "line": 5463,
     "symbol": "_establishSecurityContextAsync",
     "docs": "operations/workers/perspective-worker#security-context"
   },
   "PerspectiveStartupScanLog": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6072,
+    "line": 6115,
     "symbol": "PerspectiveStartupScanLog",
     "docs": "fundamentals/perspectives/rewind#startup-scan"
   },
   "UnregisteredPerspectiveCleanup": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6176,
+    "line": 6219,
     "symbol": "UnregisteredPerspectiveCleanup",
     "docs": "operations/workers/perspective-worker#rows-leased-without-a-failure"
   },
   "CollectiveLockBusyCountsAsFailure": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6201,
+    "line": 6244,
     "symbol": "CollectiveLockBusyCountsAsFailure",
     "docs": "fundamentals/messaging/collective-events"
   },
   "CollectivePredecessorWaitSeconds": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6216,
+    "line": 6259,
     "symbol": "CollectivePredecessorWaitSeconds",
     "docs": "fundamentals/messaging/collective-events#ordering-across-services"
   },
   "WriteMode": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6275,
+    "line": 6318,
     "symbol": "WriteMode",
     "docs": "fundamentals/perspectives/write-modes#selection"
   },
   "WriteBehind": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6285,
+    "line": 6328,
     "symbol": "WriteBehind",
     "docs": "fundamentals/perspectives/write-modes#write-behind"
   },
   "DrainBatcher": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6359,
+    "line": 6402,
     "symbol": "DrainBatcher",
     "docs": "operations/workers/perspective-worker#sliding-window-drain-batching"
   },
@@ -13265,6 +13319,18 @@
     "symbol": "FanOut",
     "docs": "fundamentals/perspectives/multi-stream#fan-out-from-another-stream"
   },
+  "FanOutMissCheck": {
+    "file": "src/Whizbang.Core/Perspectives/FanOutMissCheck.cs",
+    "line": 17,
+    "symbol": "FanOutMissCheck",
+    "docs": "fundamentals/perspectives/multi-stream#live-comes-out-as-replay"
+  },
+  "FanOutKeyTaken": {
+    "file": "src/Whizbang.Core/Perspectives/FanOutMissCheck.cs",
+    "line": 31,
+    "symbol": "FanOutKeyTaken",
+    "docs": "fundamentals/perspectives/multi-stream#live-comes-out-as-replay"
+  },
   "FanOutScopeResolver": {
     "file": "src/Whizbang.Core/Perspectives/FanOutScopeResolver.cs",
     "line": 29,
@@ -13355,6 +13421,12 @@
     "symbol": "ICollectiveInMemoryExecutor",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "ICollectiveInMemoryExecutorFactory": {
+    "file": "src/Whizbang.Core/Perspectives/ICollectiveInMemoryExecutorFactory.cs",
+    "line": 13,
+    "symbol": "ICollectiveInMemoryExecutorFactory",
+    "docs": "fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind"
+  },
   "ICollectiveQuery": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveQuery.cs",
     "line": 48,
@@ -13378,6 +13450,12 @@
     "line": 77,
     "symbol": "IsInFlight",
     "docs": "fundamentals/perspectives/rebuild#blue-green"
+  },
+  "FoldsFanOutsInto": {
+    "file": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
+    "line": 101,
+    "symbol": "FoldsFanOutsInto",
+    "docs": "fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind"
   },
   "ICollectiveScopeResolver": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveScopeResolver.cs",
@@ -13426,6 +13504,12 @@
     "line": 68,
     "symbol": "ICollectiveSpecSetters",
     "docs": "fundamentals/messaging/collective-events"
+  },
+  "IFanOutLateApplyRewinds": {
+    "file": "src/Whizbang.Core/Perspectives/IFanOutLateApplyRewinds.cs",
+    "line": 12,
+    "symbol": "IFanOutLateApplyRewinds",
+    "docs": "fundamentals/perspectives/multi-stream#live-comes-out-as-replay"
   },
   "IGlobalPerspectiveFor": {
     "file": "src/Whizbang.Core/Perspectives/IGlobalPerspectiveFor.cs",
@@ -13915,13 +13999,13 @@
   },
   "CollectiveEventFor": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveFanOutEntry.cs",
-    "line": 68,
+    "line": 55,
     "symbol": "CollectiveEventFor",
-    "docs": "fundamentals/perspectives/multi-stream#how-a-fan-out-applies-live"
+    "docs": "fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind"
   },
   "ToCollectiveApplyEntry": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveFanOutEntry.cs",
-    "line": 80,
+    "line": 97,
     "symbol": "ToCollectiveApplyEntry",
     "docs": "fundamentals/perspectives/multi-stream#how-a-fan-out-applies-live"
   },
@@ -14131,31 +14215,31 @@
   },
   "_isPurgedForApplyAsync": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 1217,
+    "line": 1221,
     "symbol": "_isPurgedForApplyAsync",
     "docs": "fundamentals/perspectives/perspectives-with-actions#purge-stays-purged"
   },
   "EvictedRowFloor": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 2580,
+    "line": 2732,
     "symbol": "EvictedRowFloor",
     "docs": "fundamentals/events/superseding-events#what-a-rebuild-keeps"
   },
   "_runFromModelAsync": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 2985,
+    "line": 3137,
     "symbol": "_runFromModelAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "full": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 3079,
+    "line": 3231,
     "symbol": "full",
     "docs": "fundamentals/perspectives/rewind#overwrite-only"
   },
   "ReplayOutcome": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 3713,
+    "line": 3883,
     "symbol": "ReplayOutcome",
     "docs": "fundamentals/perspectives/rewind#overwrite-only"
   },

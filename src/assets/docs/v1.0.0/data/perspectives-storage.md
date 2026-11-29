@@ -694,6 +694,14 @@ psql -U postgres -d whizbang -f migrations/001_create_order_summaries.sql
 
 ---
 
+### Vectors stored once {#shared-vectors}
+
+A read model whose rows repeat embeddings can store each exact vector once with
+[`[VectorField(Shared = true)]`](../fundamentals/perspectives/vector-fields.md#shared-vectors): the rows hold a 32-byte
+reference into a vector table beside the perspective table, a trigger shares every write, and the row is read through a
+view that looks the vector up. Measured at 90% repetition, the table and its vectors take 78% less space, and a declared
+vector index, built on the vector table, still serves the search. Vectors no row references are reclaimed by maintenance.
+
 ## Best Practices
 
 ### DO ✅
