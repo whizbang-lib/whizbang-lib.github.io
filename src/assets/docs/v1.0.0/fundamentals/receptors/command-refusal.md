@@ -56,7 +56,7 @@ wrapped as an inner exception or inside an `AggregateException`.
 
 ## What happens on a refusal
 
-```mermaid
+```mermaid{caption="A refused command completes without a retry or a dead letter, drops what its receptor queued, and the sender gets a refusal event." tests=["InboxDispatchWorkerCommandRefusalTests.Dispatch_PreInboxReceptorRefuses_RefusalRidesTheCompletionAndThePostInboxHandlerNeverRunsAsync", "InboxDispatchWorkerCommandRefusalTests.Dispatch_DefaultDetachedReceptorRefuses_RowCompletesAndIsNeverFailedAsync"]}
 sequenceDiagram
   participant Sender
   participant Inbox as Inbox dispatch
