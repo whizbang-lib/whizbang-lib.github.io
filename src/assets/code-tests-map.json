@@ -928,6 +928,16 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "RewindIfFanOutsMissedAsync_AsksTheDatabaseForTheRowsKeys_InTheModelsFanOutTypesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "RewindIfFanOutsMissedAsync_AsksNothing_WithNoDatabase_NoFanOut_NoTenantOrNoKeyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/StartupParity/StartupMigrationStepsTests.cs",
         "testMethod": "AFreshDatabase_LogsNoReRunOfAFileThePassRunsAnywayAsync",
         "linkSource": "XmlTag"
@@ -8294,7 +8304,7 @@
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
-        "testMethod": "Evaluate_QuietForAFullWindow_HalvesConcurrencyAsync",
+        "testMethod": "Evaluate_QuietForAFullWindow_StepsDownByAQuarterAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -8333,6 +8343,31 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
+        "testMethod": "Evaluate_QuietShorterThanTheHoldTime_HoldsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
+        "testMethod": "Evaluate_AfterAStep_TheNextStepWaitsAWindowAndNotTheHoldTimeAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
+        "testMethod": "EvaluateGrowth_QuietHoldElapsed_NeverShrinksAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
+        "testMethod": "EvaluateGrowth_PoolFull_GrowsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
+        "testMethod": "Constructor_NegativeHoldTime_ShrinksOnTheFirstQuietSweepAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
         "testMethod": "SubscribeBatch_AdaptiveDefault_CreatesTheSessionProcessorAtTheFloorAsync",
         "linkSource": "XmlTag"
@@ -8364,7 +8399,7 @@
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "QuietWindow_DecaysTheRunningProcessorBackTowardTheFloorAsync",
+        "testMethod": "QuietHold_TheSweepStepsTheRunningProcessorDownToTheFloorAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -8375,6 +8410,11 @@
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
         "testMethod": "PeriodicTick_EvaluatesWithoutAnySessionActivityAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
+        "testMethod": "Evaluate_QuietShorterThanTheHoldTime_HoldsAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -8392,6 +8432,45 @@
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
         "testMethod": "SessionClosing_WithSiblingSessionsStillHeld_NeverShrinksTheRunningProcessorAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "EvaluateGrowth": [
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorGovernorTests.cs",
+        "testMethod": "EvaluateGrowth_QuietHoldElapsed_NeverShrinksAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "RepeatedGrowShrinkCycles_SessionEventsNeverShrinkThePoolAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorMetrics": [
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorMetricsTests.cs",
+        "testMethod": "Constructor_NullMetrics_ThrowsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorMetricsTests.cs",
+        "testMethod": "TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorMetricsTests.cs",
+        "testMethod": "AddAzureServiceBusTransport_RegistersTheMetricsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbAcceptorMetricsTests.cs",
+        "testMethod": "Constructor_NullMetrics_ThrowsAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -8669,6 +8748,11 @@
     "AsbThrottleBackoffPolicy": [
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbThrottleBackoffPolicyTests.cs",
+        "testMethod": "IsPauseInFlight_TracksTheSingleFlightPauseAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbThrottleBackoffPolicyTests.cs",
         "testMethod": "FirstThrottle_PausesForTheBaseDelayAsync",
         "linkSource": "XmlTag"
       },
@@ -8690,6 +8774,13 @@
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbThrottleBackoffPolicyTests.cs",
         "testMethod": "PauseIsSingleFlight_WhileOnePauseIsPending_FurtherThrottlesDoNotStackAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "IsPauseInFlight": [
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbThrottleBackoffPolicyTests.cs",
+        "testMethod": "IsPauseInFlight_TracksTheSingleFlightPauseAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -9660,7 +9751,7 @@
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "QuietWindow_DecaysTheRunningProcessorBackTowardTheFloorAsync",
+        "testMethod": "QuietHold_TheSweepStepsTheRunningProcessorDownToTheFloorAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -9685,6 +9776,30 @@
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AzureServiceBusTransportUnitTests.cs",
         "testMethod": "AcceptorEvaluationInterval_DefaultsToThirtySecondsAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AcceptorShrinkHoldTime": [
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AzureServiceBusTransportUnitTests.cs",
+        "testMethod": "AcceptorShrinkHoldTime_DefaultsToFiveMinutesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Sweep_QuietShorterThanTheHoldTime_KeepsThePoolAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AcceptorOrphanBudget": [
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AzureServiceBusTransportUnitTests.cs",
+        "testMethod": "AcceptorOrphanBudget_DefaultsToFiveHundredAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "RepeatedGrowShrinkCycles_NoProcessorAccumulatesOrphansBeyondTheBudgetAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -9963,6 +10078,55 @@
         "testLine": 285,
         "testClass": "AzureServiceBusSubscriptionTests",
         "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_WhileActive_StartsTheNextAndClosesThePreviousAsync",
+        "testLine": 301,
+        "testClass": "AzureServiceBusSubscriptionTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_WhilePaused_ReplacesNothingAsync",
+        "testLine": 319,
+        "testClass": "AzureServiceBusSubscriptionTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_AfterDispose_ReplacesNothingAsync",
+        "testLine": 334,
+        "testClass": "AzureServiceBusSubscriptionTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_OnAStandardProcessor_ReplacesNothingAsync",
+        "testLine": 347,
+        "testClass": "AzureServiceBusSubscriptionTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_PreviousFailsToClose_KeepsTheReplacementAndLogsAsync",
+        "testLine": 359,
+        "testClass": "AzureServiceBusSubscriptionTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "Dispose_RunningStandardProcessor_StopsThenClosesItAsync",
+        "testLine": 406,
+        "testClass": "AzureServiceBusSubscriptionTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "Dispose_RunningSessionProcessor_StopsThenClosesItAsync",
+        "testLine": 417,
+        "testClass": "AzureServiceBusSubscriptionTests",
+        "linkSource": "Convention"
       }
     ],
     "EventHandler": [
@@ -10098,6 +10262,28 @@
       {
         "testFile": "tests/Whizbang.Transports.Component.Tests/InProcessTransportTests.cs",
         "testMethod": "Subscription_Dispose_RemovesHandlerFromTransportAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReplaceSessionProcessorAsync": [
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_WhileActive_StartsTheNextAndClosesThePreviousAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_WhilePaused_ReplacesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_OnAStandardProcessor_ReplacesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusSubscriptionTests.cs",
+        "testMethod": "ReplaceSessionProcessor_PreviousFailsToClose_KeepsTheReplacementAndLogsAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -10238,50 +10424,80 @@
         "linkSource": "XmlTag"
       }
     ],
-    "_createGovernedSessionProcessor": [
+    "EvaluateAcceptorGovernorsAsync": [
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "SubscribeBatch_AdaptiveDefault_CreatesTheSessionProcessorAtTheFloorAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "RepeatedGrowShrinkCycles_SessionEventsNeverShrinkThePoolAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "Subscribe_NonBatchSessionPath_AlsoStartsAtTheFloorAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "RepeatedGrowShrinkCycles_NoProcessorAccumulatesOrphansBeyondTheBudgetAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "SubscribeBatch_FloorAboveTheCeiling_UsesTheCeilingAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Sweep_QuietShorterThanTheHoldTime_KeepsThePoolAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "SubscribeBatch_AdaptiveDisabled_KeepsTodaysStandingConcurrencyAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_PastTheBudget_ReplacesTheProcessorAtTheSameSizeAndClosesTheOldAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "SessionAccept_FillingThePool_GrowsTheRunningProcessorImmediatelyAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_WhilePausedOrASessionIsHeld_WaitsForAQuietMomentAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "SessionPressure_BelowFull_SustainedForOneWindow_GrowsTheRunningProcessorAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_DuringAThrottlePause_WaitsForThePauseToEndAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "QuietWindow_DecaysTheRunningProcessorBackTowardTheFloorAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_BudgetZero_NeverRecyclesAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "SessionClosing_WithSiblingSessionsStillHeld_NeverShrinksTheRunningProcessorAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_AfterTheTransportIsDisposed_DoesNotRecycleAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorAdaptiveWiringTests.cs",
-        "testMethod": "PeriodicTick_EvaluatesWithoutAnySessionActivityAsync",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_PausedWhileTheReplacementIsMade_KeepsTheCurrentProcessorAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_ReplacementFailsToStart_KeepsTheCurrentProcessorAndRetriesOnTheNextSweepAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_ReplacementCannotBeCreated_LogsAndKeepsTheCurrentProcessorAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_FailedReplacementAlsoFailsToClose_LogsBothAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_ReplacedProcessorFailsToClose_TheReplacementStillTakesOverAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "Recycle_PoolGrowsWhileTheReplacementStarts_TheReplacementCatchesUpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AsbAcceptorOrphanedReceiverTests.cs",
+        "testMethod": "OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -12621,161 +12837,161 @@
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_ConfigurationOverridesCodeCallbackAsync",
-        "testLine": 385,
+        "testLine": 389,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_NoConfigurationRegistered_CallbackAndDefaultsApplyAsync",
-        "testLine": 407,
+        "testLine": 411,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_RegistersTheOpsRateHealthSourceAsync",
-        "testLine": 422,
+        "testLine": 426,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_AutoProvisionInfrastructureFromConfiguration_ShapesTheRegistrationAsync",
-        "testLine": 447,
+        "testLine": 451,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_AutoProvisionInfrastructureFromConfiguration_OverridesTheCodeValueAsync",
-        "testLine": 462,
+        "testLine": 466,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_AutoProvisionInfrastructureUnreadable_KeepsTheCodeValueAsync",
-        "testLine": 476,
+        "testLine": 480,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_ConfigurationOnlyFromAFactory_RegistrationFollowsTheCodeValueAsync",
-        "testLine": 493,
+        "testLine": 497,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_RegistersBacklogPeekOverTheResolvedTransportAsSingletonAsync",
-        "testLine": 505,
+        "testLine": 509,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_RegistersTrafficClassOpsRateSourceOverTheResolvedTransportAsSingletonAsync",
-        "testLine": 533,
+        "testLine": 537,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_WithLocalhostClient_InitializesTransportWithoutAdminVerificationAsync",
-        "testLine": 561,
+        "testLine": 565,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_NoAdminClient_InitializesTransportWithoutConnectivityCheckAsync",
-        "testLine": 580,
+        "testLine": 584,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_WithClosedClient_ResolvingTransportRethrowsInitializationFailureAsync",
-        "testLine": 599,
+        "testLine": 603,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_WithSharedTopicOutboxStrategy_UsesConfiguredInboxTopicAsync",
-        "testLine": 622,
+        "testLine": 626,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_PublishStrategy_ReadsTheBoundThrottleRetryOptionsAsync",
-        "testLine": 641,
+        "testLine": 645,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_WithNamespaceOutboxStrategy_WiresPublishTimeFlipSeamAsync",
-        "testLine": 657,
+        "testLine": 661,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_WithSharedTopicOutboxStrategy_ResolverSeamWiredAndNeverFlipsAsync",
-        "testLine": 679,
+        "testLine": 683,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_WithNonSharedTopicOutboxStrategy_FallsBackToDefaultInboxTopicAsync",
-        "testLine": 701,
+        "testLine": 705,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_MultiNamespaceMap_LogsEachPeerNamespaceInitializationAsync",
-        "testLine": 724,
+        "testLine": 728,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_MultiNamespaceMap_SubscribeProjectsZeroMirrorsWithNothingHandledAsync",
-        "testLine": 755,
+        "testLine": 759,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusTransport_MultiNamespaceMap_NoRoutingBindings_SkipsTheProjectionEntirelyAsync",
-        "testLine": 798,
+        "testLine": 802,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusProvisioner_RegistersAdminClientAndProvisioner_AsSingletonsAsync",
-        "testLine": 839,
+        "testLine": 843,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusProvisioner_ConfigurationOnlyNamespace_ComposesAnExtraProvisionerAsync",
-        "testLine": 867,
+        "testLine": 871,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceCollectionExtensionsTests.cs",
         "testMethod": "AddAzureServiceBusHealthChecks_RegistersNamedCheck_AndFactoryCreatesHealthCheckAsync",
-        "testLine": 894,
+        "testLine": 898,
         "testClass": "ServiceCollectionExtensionsTests",
         "linkSource": "Convention"
       },
@@ -22820,6 +23036,11 @@
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/LegacyMigrationHashRecognitionTests.cs",
         "testMethod": "LegacyContentHashes_NullText_ThrowsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "FanOutKeysOf_NamesEachStreamTheModelsKeysHold_OnceAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -41331,6 +41552,11 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Step_IsNamed_BuildsFromServices_AndChecksItsArgumentsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorReaderGuardSqlTests.cs",
         "testMethod": "FromServices_MakesTheStep_WithOrWithoutLoggingRegisteredAsync",
         "linkSource": "XmlTag"
@@ -41876,6 +42102,11 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/RetiredEventTypePurgeStepTests.cs",
         "testMethod": "ThePostgresDriver_RegistersTheStepAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Pack_TheHistoryStoredBeforeTheGateOpened_InBatches_ResumesAfterOneBatch_AndPacksEachBodyOnceAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -45020,6 +45251,16 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/AuditBodyConversionSqlTests.cs",
         "testMethod": "Step_ConvertsAHistoricalRecordToThePointerForm_AndKeepsIncludeBodyTypesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Pack_WhileTheGateIsClosed_DoesNothing_AndStartsNoWalkAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Unpack_WritesEveryBodyBack_ByteEqualToItsJsonNumbers_AndClearsTheRecordAndTheLatchAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -57249,6 +57490,68 @@
         "linkSource": "XmlTag"
       }
     ],
+    "StoredVectorConversionStep": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Pack_TheHistoryStoredBeforeTheGateOpened_InBatches_ResumesAfterOneBatch_AndPacksEachBodyOnceAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Pack_KeepsABodyWhosePackedFormWouldStoreLarger_PacksOneThatStoresSmaller_AndFinishesOverTheMixAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Pack_WhileTheGateIsClosed_DoesNothing_AndStartsNoWalkAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Pack_ABatchWhoseGateClosedAfterTheStepLooked_IsSkipped_AndPacksNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Unpack_WritesEveryBodyBack_ByteEqualToItsJsonNumbers_AndClearsTheRecordAndTheLatchAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Unpack_OnceComplete_AnOlderBuildIsNoLongerStoodDown_AndItsReaderGuardPassesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Unpack_HoldsTheGateClosed_UntilPackingIsResumed_ThenTheHistoryIsPackedAgainAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Unpack_ResumedBeforeItFinished_KeepsTheLatch_AndTheGateRenamesItBackAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Unpack_ArchivedBodies_InBatches_AndLeavesOtherTypesAsItFoundThemAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Request_NamesWhoAndWhy_ASecondIsAbsorbed_AndResumeWithoutOneSaysSoAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Request_WaitsForEveryWriterThatHoldsABody_SoNoneCanPackAfterItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorHistorySqlTests.cs",
+        "testMethod": "Step_IsNamed_BuildsFromServices_AndChecksItsArgumentsAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "StoredVectorReadersStartupStep": [
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PackedVectorReaderGuardSqlTests.cs",
@@ -62474,6 +62777,11 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "AFanOutModelWithNoRegisteredExecutor_GetsItsReplayTwinFromTheEntryAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MisattributedOriginTests.cs",
         "testMethod": "ForBundle_WithNoKnownOwner_IsNullAsync",
         "linkSource": "XmlTag"
@@ -63555,6 +63863,13 @@
         "linkSource": "XmlTag"
       }
     ],
+    "CollectiveInMemoryExecutorFactory": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "AFanOutModelWithNoRegisteredExecutor_GetsItsReplayTwinFromTheEntryAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "CollectivePhysicalColumns": [
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePhysicalColumnCompilerTests.cs",
@@ -63909,6 +64224,11 @@
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperArchivedCollectiveReplayTests.cs",
         "testMethod": "AddCollectiveEventsDapper_TheReplayReadsTheTenantsArchivedCollectiveStreams_ListedFromTheLedgerAsync",
         "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/FanOutReplayIntegrationTests.cs",
+        "testMethod": "Rebuild_ARenameCommittedAfterOrderPlaced_FoldsIntoTheOrder_AsLiveAsync",
+        "linkSource": "XmlTag"
       }
     ],
     "IsInFlight": [
@@ -63925,6 +64245,40 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/CollectiveReplayRebuildIntegrationTests.cs",
         "testMethod": "Rewind_ThatMeetsACollectiveStillInFlight_TakesNoSnapshotAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FoldsFanOutsInto": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "FoldsFanOutsInto_IsTrueOnlyForAModelAFanOutTargetsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs",
+        "testMethod": "AnApplierWrittenBeforeReplaysFoldedFanOuts_FoldsNoneAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InterleaveFanOutsAsync": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "InterleaveFanOutsAsync_MergesTheStreamsFanOutsAfterTheStart_InTheTenant_AsCollectivesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "InterleaveFanOutsAsync_ForAModelWithNoFanOut_OrAStartWithNoTenant_ReturnsTheEventsUntouchedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs",
+        "testMethod": "AnApplierWrittenBeforeReplaysFoldedFanOuts_FoldsNoneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "InterleaveFanOutsAsync_MergesTheStreamsFanOutsAfterTheStart_InTheTenant_AsCollectivesAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -64007,6 +64361,20 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/EventStoreReadAfterVersionTests.cs",
         "testMethod": "GetEventsBetweenPolymorphicAsync_BetweenEventsTheStreamDoesNotHold_SelectsByTheirIdsAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutMisses": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutMissedRewindSqlTests.cs",
+        "testMethod": "AMissedAppliedFanOut_RewindsTheRow_AndAnyOtherFanOutDoesNotAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PostgresFanOutLateApplyRewinds": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.cs",
+        "testMethod": "ARowPastTheFanOut_IsRewoundFromItsFirstEventAfterIt_AndNoOtherRowIsAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -77234,36 +77602,43 @@
       },
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresDriverExtensionsTests.cs",
-        "testMethod": "Postgres_RegistersTheStoredVectorReadersStartupStep_OnceAsync",
+        "testMethod": "Postgres_RegistersTheStoredVectorConversionStep_Once_AfterThePackingGateAsync",
         "testLine": 317,
         "testClass": "PostgresTest",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresDriverExtensionsTests.cs",
+        "testMethod": "Postgres_RegistersTheStoredVectorReadersStartupStep_OnceAsync",
+        "testLine": 334,
+        "testClass": "PostgresTest",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresDriverExtensionsTests.cs",
         "testMethod": "Postgres_RegistersTheMetadataHistoryConversionStep_OnceAsync",
-        "testLine": 330,
+        "testLine": 347,
         "testClass": "PostgresTest",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresDriverExtensionsTests.cs",
         "testMethod": "Postgres_TheClaimPruneStepLogsThroughTheHostsLoggerAsync",
-        "testLine": 349,
+        "testLine": 366,
         "testClass": "PostgresTest",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresDriverExtensionsTests.cs",
         "testMethod": "Postgres_TheClaimPruneStepWorksInAHostWithoutLoggingAsync",
-        "testLine": 376,
+        "testLine": 393,
         "testClass": "PostgresTest",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresDriverExtensionsTests.cs",
         "testMethod": "Postgres_RegistersAnEventStoreHealthSourceWiredToTheDriversProbeAsync",
-        "testLine": 466,
+        "testLine": 483,
         "testClass": "PostgresTest",
         "linkSource": "Convention"
       }
@@ -140633,6 +141008,13 @@
         "linkSource": "XmlTag"
       }
     ],
+    "FanOutMissCheck": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "RewindIfFanOutsMissedAsync_AsksTheDatabaseForTheRowsKeys_InTheModelsFanOutTypesAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "FanOutScopeResolver": [
       {
         "testFile": "tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/FanOutCollectiveDispatchTests.cs",
@@ -140885,6 +141267,13 @@
         "linkSource": "XmlTag"
       }
     ],
+    "ICollectiveInMemoryExecutorFactory": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs",
+        "testMethod": "AFanOutModelWithNoRegisteredExecutor_GetsItsReplayTwinFromTheEntryAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "ICollectiveQuery": [
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveDispatcherEFCoreIntegrationTests.cs",
@@ -140925,6 +141314,20 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveReplayApplierCoverageTests.cs",
         "testMethod": "CollectiveEventTypeNamesFor_NamesTheModelsCollectivesOnlyAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutKeysOf": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs",
+        "testMethod": "AnApplierWrittenBeforeReplaysFoldedFanOuts_FoldsNoneAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "RewindIfFanOutsMissedAsync": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs",
+        "testMethod": "AnApplierWrittenBeforeReplaysFoldedFanOuts_FoldsNoneAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -141258,6 +141661,13 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresDriverExtensionsTests.cs",
         "testMethod": "Postgres_WithNonEFCoreDriverOptions_ThrowsInvalidOperationExceptionAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "IFanOutLateApplyRewinds": [
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerCollectiveSinkTests.FanOut.cs",
+        "testMethod": "CollectiveSink_AFanOutItApplies_AsksEachFanOutOfItsTypeToRewindTheRowsItReachedLateAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -259083,7 +259493,7 @@
     "AsbAcceptorGovernorTests.CurrentConcurrency_StartsAtTheFloorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259092,7 +259502,7 @@
     "AsbAcceptorGovernorTests.Floor_AboveTheCeiling_ClampsToTheCeilingAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259101,7 +259511,7 @@
     "AsbAcceptorGovernorTests.Evaluate_PressureBelowFull_SustainedForOneWindow_DoublesConcurrencyAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259110,7 +259520,7 @@
     "AsbAcceptorGovernorTests.Evaluate_PoolFullyOccupied_GrowsWithoutWaitingTheWindowAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259119,7 +259529,7 @@
     "AsbAcceptorGovernorTests.Evaluate_PoolFullyOccupied_AtTheCeiling_HoldsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259128,7 +259538,7 @@
     "AsbAcceptorGovernorTests.Evaluate_PressureBrokenMidWindow_RestartsTheWindowAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259137,16 +259547,16 @@
     "AsbAcceptorGovernorTests.Evaluate_Growth_CapsAtTheCeilingAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       }
     ],
-    "AsbAcceptorGovernorTests.Evaluate_QuietForAFullWindow_HalvesConcurrencyAsync": [
+    "AsbAcceptorGovernorTests.Evaluate_QuietForAFullWindow_StepsDownByAQuarterAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259155,14 +259565,14 @@
     "AsbAcceptorGovernorTests.Evaluate_QuietWindowElapsed_WhileASessionIsHeld_HoldsConcurrencyAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 155,
+        "sourceLine": 186,
         "sourceSymbol": "Evaluate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259171,14 +259581,14 @@
     "AsbAcceptorGovernorTests.Evaluate_QuietWindowElapsed_DecaysOnceTheLastHeldSessionClosesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 156,
+        "sourceLine": 187,
         "sourceSymbol": "Evaluate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259187,7 +259597,7 @@
     "AsbAcceptorGovernorTests.Evaluate_Decay_NeverGoesBelowTheFloorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259196,7 +259606,7 @@
     "AsbAcceptorGovernorTests.Evaluate_MidBandOccupancy_HoldsCurrentConcurrencyAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259205,7 +259615,7 @@
     "AsbAcceptorGovernorTests.ActiveSessions_TracksInitializingAndClosingAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259214,7 +259624,7 @@
     "AsbAcceptorGovernorTests.Constructor_NonPositiveCeiling_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259223,7 +259633,66 @@
     "AsbAcceptorGovernorTests.Constructor_NonPositiveWindow_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 35,
+        "sourceLine": 42,
+        "sourceSymbol": "AsbAcceptorGovernor",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorGovernorTests.Evaluate_QuietShorterThanTheHoldTime_HoldsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 42,
+        "sourceSymbol": "AsbAcceptorGovernor",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 93,
+        "sourceSymbol": "AsbAcceptorGovernor",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorGovernorTests.Evaluate_AfterAStep_TheNextStepWaitsAWindowAndNotTheHoldTimeAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 42,
+        "sourceSymbol": "AsbAcceptorGovernor",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorGovernorTests.EvaluateGrowth_QuietHoldElapsed_NeverShrinksAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 42,
+        "sourceSymbol": "AsbAcceptorGovernor",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 199,
+        "sourceSymbol": "EvaluateGrowth",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorGovernorTests.EvaluateGrowth_PoolFull_GrowsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 42,
+        "sourceSymbol": "AsbAcceptorGovernor",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorGovernorTests.Constructor_NegativeHoldTime_ShrinksOnTheFirstQuietSweepAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 42,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -259232,214 +259701,217 @@
     "AsbAcceptorAdaptiveWiringTests.SubscribeBatch_AdaptiveDefault_CreatesTheSessionProcessorAtTheFloorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AsbAcceptorAdaptiveWiringTests.Subscribe_NonBatchSessionPath_AlsoStartsAtTheFloorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AsbAcceptorAdaptiveWiringTests.SubscribeBatch_FloorAboveTheCeiling_UsesTheCeilingAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AsbAcceptorAdaptiveWiringTests.SubscribeBatch_AdaptiveDisabled_KeepsTodaysStandingConcurrencyAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AsbAcceptorAdaptiveWiringTests.SessionAccept_FillingThePool_GrowsTheRunningProcessorImmediatelyAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AsbAcceptorAdaptiveWiringTests.SessionPressure_BelowFull_SustainedForOneWindow_GrowsTheRunningProcessorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
-    "AsbAcceptorAdaptiveWiringTests.QuietWindow_DecaysTheRunningProcessorBackTowardTheFloorAsync": [
+    "AsbAcceptorAdaptiveWiringTests.QuietHold_TheSweepStepsTheRunningProcessorDownToTheFloorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AsbAcceptorAdaptiveWiringTests.SessionClosing_WithSiblingSessionsStillHeld_NeverShrinksTheRunningProcessorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 157,
+        "sourceLine": 188,
         "sourceSymbol": "Evaluate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
-        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AsbAcceptorAdaptiveWiringTests.PeriodicTick_EvaluatesWithoutAnySessionActivityAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
-        "sourceLine": 36,
+        "sourceLine": 43,
         "sourceSymbol": "AsbAcceptorGovernor",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 307,
+        "sourceLine": 310,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.RepeatedGrowShrinkCycles_SessionEventsNeverShrinkThePoolAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs",
+        "sourceLine": 200,
+        "sourceSymbol": "EvaluateGrowth",
+        "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1145,
-        "sourceSymbol": "_createGovernedSessionProcessor",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
         "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs",
+        "sourceLine": 32,
+        "sourceSymbol": "AsbAcceptorMetrics",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorMetricsTests.Constructor_NullMetrics_ThrowsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "AsbAcceptorMetrics",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs",
+        "sourceLine": 48,
+        "sourceSymbol": "AsbAcceptorMetrics",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorMetricsTests.TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "AsbAcceptorMetrics",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorMetricsTests.AddAzureServiceBusTransport_RegistersTheMetricsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "AsbAcceptorMetrics",
+        "sourceType": "Class",
         "linkSource": "XmlTag"
       }
     ],
@@ -259507,7 +259979,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259523,7 +259995,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259539,7 +260011,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259555,7 +260027,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259571,7 +260043,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259587,7 +260059,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259603,7 +260075,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259619,7 +260091,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1312,
+        "sourceLine": 1498,
         "sourceSymbol": "_reevaluateIdleOpsProjection",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259777,7 +260249,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 446,
+        "sourceLine": 532,
         "sourceSymbol": "_logReturnedUnsettled",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259834,7 +260306,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 448,
+        "sourceLine": 534,
         "sourceSymbol": "_logReturnedUnsettled",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259859,7 +260331,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 447,
+        "sourceLine": 533,
         "sourceSymbol": "_logReturnedUnsettled",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259884,7 +260356,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 435,
+        "sourceLine": 521,
         "sourceSymbol": "_logHandedToHandler",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259943,7 +260415,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 423,
+        "sourceLine": 509,
         "sourceSymbol": "_recordArrival",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259966,7 +260438,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 422,
+        "sourceLine": 508,
         "sourceSymbol": "_recordArrival",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259982,7 +260454,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 424,
+        "sourceLine": 510,
         "sourceSymbol": "_recordArrival",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -259994,6 +260466,22 @@
         "sourceLine": 28,
         "sourceSymbol": "AsbReceiveLog",
         "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbThrottleBackoffPolicyTests.IsPauseInFlight_TracksTheSingleFlightPauseAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbThrottleBackoffPolicy.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "AsbThrottleBackoffPolicy",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AsbThrottleBackoffPolicy.cs",
+        "sourceLine": 70,
+        "sourceSymbol": "IsPauseInFlight",
+        "sourceType": "Property",
         "linkSource": "XmlTag"
       }
     ],
@@ -261455,7 +261943,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2572,
+        "sourceLine": 2760,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -261887,7 +262375,7 @@
     "AzureServiceBusTransportUnitTests.EnableAdaptiveAcceptors_DefaultsToTrueAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 306,
+        "sourceLine": 309,
         "sourceSymbol": "EnableAdaptiveAcceptors",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261896,7 +262384,7 @@
     "AzureServiceBusTransportUnitTests.AcceptorFloor_DefaultsToFourAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 318,
+        "sourceLine": 321,
         "sourceSymbol": "AcceptorFloor",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261905,16 +262393,66 @@
     "AzureServiceBusTransportUnitTests.AcceptorEvaluationInterval_DefaultsToThirtySecondsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 331,
+        "sourceLine": 334,
         "sourceSymbol": "AcceptorEvaluationInterval",
         "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureServiceBusTransportUnitTests.AcceptorShrinkHoldTime_DefaultsToFiveMinutesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
+        "sourceLine": 354,
+        "sourceSymbol": "AcceptorShrinkHoldTime",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Sweep_QuietShorterThanTheHoldTime_KeepsThePoolAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
+        "sourceLine": 355,
+        "sourceSymbol": "AcceptorShrinkHoldTime",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureServiceBusTransportUnitTests.AcceptorOrphanBudget_DefaultsToFiveHundredAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
+        "sourceLine": 374,
+        "sourceSymbol": "AcceptorOrphanBudget",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.RepeatedGrowShrinkCycles_NoProcessorAccumulatesOrphansBeyondTheBudgetAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
+        "sourceLine": 375,
+        "sourceSymbol": "AcceptorOrphanBudget",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "AzureServiceBusTransportUnitTests.EnableOpsRateSelfCheck_DefaultsToTrueAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 348,
+        "sourceLine": 392,
         "sourceSymbol": "EnableOpsRateSelfCheck",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261923,7 +262461,7 @@
     "AzureServiceBusTransportUnitTests.OpsRateWarningThreshold_DefaultsTo100Async": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 362,
+        "sourceLine": 406,
         "sourceSymbol": "OpsRateWarningThresholdPerSecond",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261932,7 +262470,7 @@
     "AzureServiceBusTransportUnitTests.EnableReceiveLivenessWatchdog_DefaultsToTrueAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 396,
+        "sourceLine": 440,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261941,7 +262479,7 @@
     "AzureServiceBusTransportLivenessWiringTests.Constructor_AdminClientPresentAndWatchdogEnabled_CreatesWatchdogAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261957,7 +262495,7 @@
     "AzureServiceBusTransportLivenessWiringTests.Constructor_NoAdminClient_DoesNotCreateWatchdogAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261973,7 +262511,7 @@
     "AzureServiceBusTransportLivenessWiringTests.Constructor_WatchdogDisabled_DoesNotCreateWatchdogAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -261989,7 +262527,7 @@
     "AzureServiceBusTransportLivenessWiringTests.BatchSessionReceive_RecordsActivityAndSilenceTriggersRecoveryAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262005,7 +262543,7 @@
     "AzureServiceBusTransportLivenessWiringTests.BatchNonSessionReceive_RecordsActivityAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262021,7 +262559,7 @@
     "AzureServiceBusTransportLivenessWiringTests.LegacySessionReceive_RecordsActivityAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262037,7 +262575,7 @@
     "AzureServiceBusTransportLivenessWiringTests.LegacyNonSessionReceive_RecordsActivityAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262053,7 +262591,7 @@
     "AzureServiceBusTransportLivenessWiringTests.Subscribe_WithoutReceives_SilencePastThresholdInvokesRecoveryHandlerAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262069,14 +262607,14 @@
     "AzureServiceBusTransportLivenessWiringTests.SessionSubscription_PausedPastTheSilenceThreshold_IsNotRecoveredAndTakesNoSessionsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 410,
+        "sourceLine": 496,
         "sourceSymbol": "_watchWhileActive",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262099,7 +262637,7 @@
     "AzureServiceBusTransportLivenessWiringTests.NonSessionSubscription_PausedPastTheSilenceThreshold_IsNotRecoveredAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262115,7 +262653,7 @@
     "AzureServiceBusTransportLivenessWiringTests.Subscription_ResumedAfterALongPause_IsWatchedAgainFromAFreshWindowAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262138,7 +262676,7 @@
     "AzureServiceBusTransportLivenessWiringTests.Subscription_EstablishedAgainAfterAPausedOne_IsWatchedAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262154,7 +262692,7 @@
     "AzureServiceBusTransportLivenessWiringTests.DisposeAsync_WithActiveWatchdog_CompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 397,
+        "sourceLine": 441,
         "sourceSymbol": "EnableReceiveLivenessWatchdog",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262170,7 +262708,7 @@
     "AzureServiceBusTransportUnitTests.ReceiveLivenessProbeInterval_DefaultsToSixtySecondsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 406,
+        "sourceLine": 450,
         "sourceSymbol": "ReceiveLivenessProbeInterval",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262179,7 +262717,7 @@
     "AzureServiceBusTransportUnitTests.ReceiveLivenessSilenceThreshold_DefaultsToFiveMinutesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 417,
+        "sourceLine": 461,
         "sourceSymbol": "ReceiveLivenessSilenceThreshold",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262195,7 +262733,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 112,
+        "sourceLine": 117,
         "sourceSymbol": "IsActive",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262225,14 +262763,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 113,
+        "sourceLine": 118,
         "sourceSymbol": "IsActive",
         "sourceType": "Property",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 128,
+        "sourceLine": 133,
         "sourceSymbol": "PauseAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262269,14 +262807,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 114,
+        "sourceLine": 119,
         "sourceSymbol": "IsActive",
         "sourceType": "Property",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 167,
+        "sourceLine": 217,
         "sourceSymbol": "ResumeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262313,14 +262851,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 115,
+        "sourceLine": 120,
         "sourceSymbol": "IsActive",
         "sourceType": "Property",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 184,
+        "sourceLine": 239,
         "sourceSymbol": "Dispose",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262350,7 +262888,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 185,
+        "sourceLine": 240,
         "sourceSymbol": "Dispose",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262366,7 +262904,7 @@
     "AzureServiceBusProcessorStopsReceivingTests.ProcessorError_EntityGoneOrDisabled_ReportsAnUnexpectedDisconnectAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 70,
+        "sourceLine": 75,
         "sourceSymbol": "EventHandler",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262375,7 +262913,7 @@
     "AzureServiceBusProcessorStopsReceivingTests.ProcessorError_AFailureTheProcessorRecoversFrom_IsNotADisconnectAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 71,
+        "sourceLine": 76,
         "sourceSymbol": "EventHandler",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262384,7 +262922,7 @@
     "AzureServiceBusProcessorStopsReceivingTests.ProcessorError_AfterTheApplicationPausedTheSubscription_IsNotADisconnectAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 72,
+        "sourceLine": 77,
         "sourceSymbol": "EventHandler",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262393,7 +262931,7 @@
     "AzureServiceBusSubscriptionTests.RaiseDisconnected_Twice_NotifiesTheSubscriberOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 83,
+        "sourceLine": 88,
         "sourceSymbol": "RaiseDisconnected",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262402,7 +262940,7 @@
     "AzureServiceBusProcessorStopsReceivingTests.ProcessorError_RepeatedTerminalErrors_ReportOneDisconnectAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 84,
+        "sourceLine": 89,
         "sourceSymbol": "RaiseDisconnected",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262411,7 +262949,7 @@
     "ISubscriptionTests.ISubscription_PauseWhenPaused_DoesNotThrowAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 129,
+        "sourceLine": 134,
         "sourceSymbol": "PauseAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262434,7 +262972,7 @@
     "AzureServiceBusPausedSubscriptionTests.SessionBatch_PausedForAStandDown_StopsTakingCheckpointDeliveriesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 130,
+        "sourceLine": 135,
         "sourceSymbol": "PauseAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262443,7 +262981,7 @@
     "AzureServiceBusPausedSubscriptionTests.NonSessionBatch_Paused_StopsItsProcessorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 131,
+        "sourceLine": 136,
         "sourceSymbol": "PauseAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262452,8 +262990,44 @@
     "AzureServiceBusPausedSubscriptionTests.SessionBatch_PauseCannotStopTheProcessor_LogsAWarningAndStaysPausedAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 132,
+        "sourceLine": 137,
         "sourceSymbol": "PauseAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureServiceBusSubscriptionTests.ReplaceSessionProcessor_WhileActive_StartsTheNextAndClosesThePreviousAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
+        "sourceLine": 186,
+        "sourceSymbol": "ReplaceSessionProcessorAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureServiceBusSubscriptionTests.ReplaceSessionProcessor_WhilePaused_ReplacesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
+        "sourceLine": 187,
+        "sourceSymbol": "ReplaceSessionProcessorAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureServiceBusSubscriptionTests.ReplaceSessionProcessor_OnAStandardProcessor_ReplacesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
+        "sourceLine": 188,
+        "sourceSymbol": "ReplaceSessionProcessorAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureServiceBusSubscriptionTests.ReplaceSessionProcessor_PreviousFailsToClose_KeepsTheReplacementAndLogsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
+        "sourceLine": 189,
+        "sourceSymbol": "ReplaceSessionProcessorAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       }
@@ -262461,7 +263035,7 @@
     "ISubscriptionTests.ISubscription_ResumeWhenActive_DoesNotThrowAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 168,
+        "sourceLine": 218,
         "sourceSymbol": "ResumeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262484,14 +263058,14 @@
     "AzureServiceBusPausedSubscriptionTests.SessionBatch_ResumedAfterAPause_StartsItsProcessorAndHandlesDeliveriesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 169,
+        "sourceLine": 219,
         "sourceSymbol": "ResumeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 411,
+        "sourceLine": 497,
         "sourceSymbol": "_watchWhileActive",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262500,7 +263074,7 @@
     "AzureServiceBusPausedSubscriptionTests.NonSessionBatch_ResumedAfterAPause_StartsItsProcessorAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
-        "sourceLine": 170,
+        "sourceLine": 220,
         "sourceSymbol": "ResumeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262509,7 +263083,7 @@
     "AzureServiceBusRawReceptorInterceptorTests.RawReceptor_Allowed_RunsAndCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 305,
+        "sourceLine": 391,
         "sourceSymbol": "_invokeRawReceptorAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262525,7 +263099,7 @@
     "AzureServiceBusRawReceptorInterceptorTests.RawReceptor_DropQuiet_IsSkippedAndTheMessageCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 305,
+        "sourceLine": 391,
         "sourceSymbol": "_invokeRawReceptorAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262541,7 +263115,7 @@
     "AzureServiceBusRawReceptorInterceptorTests.RawReceptor_DeadLetterOrQuarantine_DeadLettersWithoutRedeliveryAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 305,
+        "sourceLine": 391,
         "sourceSymbol": "_invokeRawReceptorAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262557,7 +263131,7 @@
     "AzureServiceBusRawReceptorInterceptorTests.RawReceptor_SessionDelivery_DeadLetterDenial_DeadLettersWithoutRedeliveryAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 305,
+        "sourceLine": 391,
         "sourceSymbol": "_invokeRawReceptorAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262573,7 +263147,7 @@
     "AzureServiceBusRawReceptorInterceptorTests.RawReceptor_Throw_AbandonsForRedeliveryAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 305,
+        "sourceLine": 391,
         "sourceSymbol": "_invokeRawReceptorAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262589,7 +263163,7 @@
     "AzureServiceBusRawReceptorInterceptorTests.RawReceptor_NoInterceptors_RunsAsBeforeAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 305,
+        "sourceLine": 391,
         "sourceSymbol": "_invokeRawReceptorAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262602,10 +263176,109 @@
         "linkSource": "XmlTag"
       }
     ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_PastTheBudget_ReplacesTheProcessorAtTheSameSizeAndClosesTheOldAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_WhilePausedOrASessionIsHeld_WaitsForAQuietMomentAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_DuringAThrottlePause_WaitsForThePauseToEndAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_BudgetZero_NeverRecyclesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_AfterTheTransportIsDisposed_DoesNotRecycleAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_PausedWhileTheReplacementIsMade_KeepsTheCurrentProcessorAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_ReplacementFailsToStart_KeepsTheCurrentProcessorAndRetriesOnTheNextSweepAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_ReplacementCannotBeCreated_LogsAndKeepsTheCurrentProcessorAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_FailedReplacementAlsoFailsToClose_LogsBothAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_ReplacedProcessorFailsToClose_TheReplacementStillTakesOverAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AsbAcceptorOrphanedReceiverTests.Recycle_PoolGrowsWhileTheReplacementStarts_TheReplacementCatchesUpAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 1359,
+        "sourceSymbol": "EvaluateAcceptorGovernorsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "AsbOpsRateSelfCheckWiringTests.Subscribe_ChurnHeavySessionConfiguration_LogsOpsRateWarningAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1297,
+        "sourceLine": 1483,
         "sourceSymbol": "_runIdleOpsRateSelfCheck",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262614,7 +263287,7 @@
     "AsbOpsRateSelfCheckWiringTests.Subscribe_TurnkeyDefaults_DoesNotWarnAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1297,
+        "sourceLine": 1483,
         "sourceSymbol": "_runIdleOpsRateSelfCheck",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262623,7 +263296,7 @@
     "AsbOpsRateSelfCheckWiringTests.Subscribe_SelfCheckDisabled_DoesNotWarnAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1297,
+        "sourceLine": 1483,
         "sourceSymbol": "_runIdleOpsRateSelfCheck",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262632,7 +263305,7 @@
     "AsbOpsRateSelfCheckWiringTests.Subscribe_ProjectionAccumulatesAcrossSubscriptionsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1297,
+        "sourceLine": 1483,
         "sourceSymbol": "_runIdleOpsRateSelfCheck",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262641,7 +263314,7 @@
     "AsbOpsRateSelfCheckWiringTests.Subscribe_AdaptiveAcceptors_ChurnHeavyCeilingDoesNotWarnAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1297,
+        "sourceLine": 1483,
         "sourceSymbol": "_runIdleOpsRateSelfCheck",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262650,7 +263323,7 @@
     "AsbOpsRateSelfCheckWiringTests.Subscribe_NonSessionMode_DoesNotWarnAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1297,
+        "sourceLine": 1483,
         "sourceSymbol": "_runIdleOpsRateSelfCheck",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262659,7 +263332,7 @@
     "AzureServiceBusTransportBatchPipelineTests.NonSessionBatch_HandlerReportsBatchFailed_AbandonsNeverCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1502,
+        "sourceLine": 1688,
         "sourceSymbol": "TransportBatchCollector",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262668,7 +263341,7 @@
     "AzureServiceBusTransportBatchPipelineTests.NonSessionBatch_HandlerFailsAtMaxDeliveryCount_DeadLettersNeverCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 1503,
+        "sourceLine": 1689,
         "sourceSymbol": "TransportBatchCollector",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262677,7 +263350,7 @@
     "AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_ExcludedSubjects_AppliesTheRuleAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2257,
+        "sourceLine": 2445,
         "sourceSymbol": "subscription",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262686,7 +263359,7 @@
     "AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_DestinationWithoutTheKey_NeverReadsRulesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2258,
+        "sourceLine": 2446,
         "sourceSymbol": "subscription",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -262695,21 +263368,21 @@
     "SubscriptionNameDerivationTests.DeriveSubscriptionNameWithSubscriberNameMetadataUsesServiceNameAndTopicAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2503,
+        "sourceLine": 2691,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262718,21 +263391,21 @@
     "SubscriptionNameDerivationTests.DeriveSubscriptionNameWithHashWildcardDoesNotUseAsSubscriptionNameAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2504,
+        "sourceLine": 2692,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262741,14 +263414,14 @@
     "SubscriptionNameDerivationTests.DeriveSubscriptionNameWithCommaSeparatedPatternDoesNotUseAsSubscriptionNameAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262757,14 +263430,14 @@
     "SubscriptionNameDerivationTests.DeriveSubscriptionNameWithAsteriskWildcardDoesNotUseAsSubscriptionNameAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262773,14 +263446,14 @@
     "SubscriptionNameDerivationTests.IsWildcardPatternReturnsTrueForHashPatternAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262789,14 +263462,14 @@
     "SubscriptionNameDerivationTests.IsWildcardPatternReturnsTrueForAsteriskPatternAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262805,14 +263478,14 @@
     "SubscriptionNameDerivationTests.IsWildcardPatternReturnsTrueForCommaPatternAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262821,14 +263494,14 @@
     "SubscriptionNameDerivationTests.IsWildcardPatternReturnsFalseForValidSubscriptionNamesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2502,
+        "sourceLine": 2690,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2658,
+        "sourceLine": 2846,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262837,7 +263510,7 @@
     "AzureServiceBusProvisioningPathTests.SubscribeAsync_SubscriberNameMetadata_DerivesSubscriptionNameAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2505,
+        "sourceLine": 2693,
         "sourceSymbol": "_deriveSubscriptionName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262846,7 +263519,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomainsCreatesTopicForEachDomainAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262883,7 +263556,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomainsSkipsExistingTopicsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262920,7 +263593,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomainsLowercasesTopicNamesAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262957,7 +263630,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomainsEmptySetDoesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -262994,7 +263667,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomainsCancellationRequestedThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263031,7 +263704,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomainsTopicAlreadyExistsHandlesRaceAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263068,7 +263741,7 @@
     "ServiceBusInfrastructureProvisionerTests.EnsureTopicExistsAsync_TopicDoesNotExist_CreatesItAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263119,7 +263792,7 @@
     "ServiceBusInfrastructureProvisionerTests.EnsureTopicExistsAsync_TopicAlreadyExists_DoesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263163,7 +263836,7 @@
     "ServiceBusInfrastructureProvisionerTests.EnsureTopicExistsAsync_RaceCondition_HandlesGracefullyAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263207,7 +263880,7 @@
     "ServiceBusInfrastructureProvisionerTests.EnsureTopicExistsAsync_LowercasesTopicNameAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263251,7 +263924,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomains_ReportsHowManyTopicsItWillCreateAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263281,7 +263954,7 @@
     "ServiceBusInfrastructureProvisionerTests.ProvisionOwnedDomains_WithNothingToDo_StillReportsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2570,
+        "sourceLine": 2758,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263311,7 +263984,7 @@
     "AzureServiceBusProvisioningPathTests.SubscribeAsync_TopicAndSubscriptionMissing_CreatesBothAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2571,
+        "sourceLine": 2759,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263327,7 +264000,7 @@
     "AzureServiceBusProvisioningPathTests.SubscribeAsync_TopicCreate409Race_ContinuesToSubscriptionCreationAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2573,
+        "sourceLine": 2761,
         "sourceSymbol": "_ensureInfrastructureExistsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263336,7 +264009,7 @@
     "AzureServiceBusProvisioningPathTests.SubscribeAsync_RoutingPatterns_AppliesSqlFilterRuleAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2659,
+        "sourceLine": 2847,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263345,7 +264018,7 @@
     "AzureServiceBusProvisioningPathTests.SubscribeAsync_RoutingPatternWithBareWildcard_TranslatesToPercentAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2660,
+        "sourceLine": 2848,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263354,7 +264027,7 @@
     "AzureServiceBusProvisioningPathTests.SubscribeAsync_RoutingPatternRuleCreationFails_ProceedsWithoutFilterAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2661,
+        "sourceLine": 2849,
         "sourceSymbol": "_applyRoutingPatternFilterAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263363,7 +264036,7 @@
     "AzureServiceBusTransportUnitTests.PublishAsync_WithAdminClient_EnsuresTopicExistsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2707,
+        "sourceLine": 2895,
         "sourceSymbol": "_ensureTopicExistsViaAdminAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263372,7 +264045,7 @@
     "AzureServiceBusTransportUnitTests.PublishAsync_WithAdminClient_TopicAlreadyExists_SkipsCreationAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2708,
+        "sourceLine": 2896,
         "sourceSymbol": "_ensureTopicExistsViaAdminAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263381,7 +264054,7 @@
     "AzureServiceBusTransportUnitTests.PublishAsync_WithAdminClient_RaceCondition_HandlesGracefullyAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 2709,
+        "sourceLine": 2897,
         "sourceSymbol": "_ensureTopicExistsViaAdminAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -263689,7 +264362,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/ServiceCollectionExtensions.cs",
-        "sourceLine": 517,
+        "sourceLine": 521,
         "sourceSymbol": "AddAzureServiceBusProvisioner",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -322253,7 +322926,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 675,
+        "sourceLine": 679,
         "sourceSymbol": "ProbeDatabaseName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -334376,6 +335049,142 @@
         "linkSource": "XmlTag"
       }
     ],
+    "PackedVectorHistorySqlTests.Pack_TheHistoryStoredBeforeTheGateOpened_InBatches_ResumesAfterOneBatch_AndPacksEachBodyOnceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 30,
+        "sourceSymbol": "struct",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Pack_KeepsABodyWhosePackedFormWouldStoreLarger_PacksOneThatStoresSmaller_AndFinishesOverTheMixAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Pack_WhileTheGateIsClosed_DoesNothing_AndStartsNoWalkAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 122,
+        "sourceSymbol": "ConvertAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Pack_ABatchWhoseGateClosedAfterTheStepLooked_IsSkipped_AndPacksNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Unpack_WritesEveryBodyBack_ByteEqualToItsJsonNumbers_AndClearsTheRecordAndTheLatchAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ConvertAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Unpack_OnceComplete_AnOlderBuildIsNoLongerStoodDown_AndItsReaderGuardPassesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Unpack_HoldsTheGateClosed_UntilPackingIsResumed_ThenTheHistoryIsPackedAgainAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Unpack_ResumedBeforeItFinished_KeepsTheLatch_AndTheGateRenamesItBackAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Unpack_ArchivedBodies_InBatches_AndLeavesOtherTypesAsItFoundThemAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Request_NamesWhoAndWhy_ASecondIsAbsorbed_AndResumeWithoutOneSaysSoAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Request_WaitsForEveryWriterThatHoldsABody_SoNoneCanPackAfterItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PackedVectorHistorySqlTests.Step_IsNamed_BuildsFromServices_AndChecksItsArgumentsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "StoredVectorConversionStep",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorConversionStep.cs",
+        "sourceLine": 104,
+        "sourceSymbol": "FromServices",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "PackedVectorReaderGuardSqlTests.Ledger_RecordsTheRegisteredPaths_OnlyOnceTheGateOpens_AndKeepsThemWhenARegistrationDropsThemAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/StoredVectorReadersStartupStep.cs",
@@ -343650,7 +344459,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 743,
+        "sourceLine": 747,
         "sourceSymbol": "_addTableStatistics",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -343753,7 +344562,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 748,
+        "sourceLine": 752,
         "sourceSymbol": "_addTableStatistics",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -345959,7 +346768,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 90,
+        "sourceLine": 92,
         "sourceSymbol": "CollectiveReplayApplier",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -345975,7 +346784,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 89,
+        "sourceLine": 91,
         "sourceSymbol": "CollectiveReplayApplier",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -346436,6 +347245,29 @@
         "sourceLine": 24,
         "sourceSymbol": "CollectiveElementUpsertSql",
         "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutReplayApplierTests.AFanOutModelWithNoRegisteredExecutor_GetsItsReplayTwinFromTheEntryAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveInMemoryExecutor.cs",
+        "sourceLine": 48,
+        "sourceSymbol": "CollectiveInMemoryExecutorFactory",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/ICollectiveInMemoryExecutorFactory.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "ICollectiveInMemoryExecutorFactory",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveFanOutEntry.cs",
+        "sourceLine": 56,
+        "sourceSymbol": "Func",
+        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
@@ -347086,10 +347918,19 @@
         "linkSource": "XmlTag"
       }
     ],
+    "FanOutReplayIntegrationTests.Rebuild_ARenameCommittedAfterOrderPlaced_FoldsIntoTheOrder_AsLiveAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
+        "sourceLine": 118,
+        "sourceSymbol": "CollectiveReplayApplier",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_OutsideARebuild_MergesTheCollectivesAfterTheStart_OnlyAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 166,
+        "sourceLine": 215,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347098,7 +347939,7 @@
     "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithNoStreamEvents_ReturnsTheCollectivesAloneAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 167,
+        "sourceLine": 216,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347107,7 +347948,7 @@
     "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_RefusesNullArgumentsAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 168,
+        "sourceLine": 217,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347116,7 +347957,7 @@
     "CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshot_DoesNotFoldAgainACollectiveCommittedBeforeItAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 169,
+        "sourceLine": 218,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347125,7 +347966,7 @@
     "CollectiveReplayRebuildIntegrationTests.Rewind_ThatMeetsACollectiveStillInFlight_TakesNoSnapshotAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 263,
+        "sourceLine": 312,
         "sourceSymbol": "IsInFlight",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347138,10 +347979,78 @@
         "linkSource": "XmlTag"
       }
     ],
+    "FanOutReplayApplierTests.FoldsFanOutsInto_IsTrueOnlyForAModelAFanOutTargetsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
+        "sourceLine": 319,
+        "sourceSymbol": "FoldsFanOutsInto",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutReplayApplierTests.FanOutKeysOf_NamesEachStreamTheModelsKeysHold_OnceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
+        "sourceLine": 326,
+        "sourceSymbol": "IReadOnlyList",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutReplayApplierTests.InterleaveFanOutsAsync_MergesTheStreamsFanOutsAfterTheStart_InTheTenant_AsCollectivesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
+        "sourceLine": 352,
+        "sourceSymbol": "InterleaveFanOutsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
+        "sourceLine": 134,
+        "sourceSymbol": "InterleaveFanOutsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutReplayApplierTests.InterleaveFanOutsAsync_ForAModelWithNoFanOut_OrAStartWithNoTenant_ReturnsTheEventsUntouchedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
+        "sourceLine": 353,
+        "sourceSymbol": "InterleaveFanOutsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutReplayApplierTests.RewindIfFanOutsMissedAsync_AsksTheDatabaseForTheRowsKeys_InTheModelsFanOutTypesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
+        "sourceLine": 390,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/FanOutMissCheck.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "FanOutMissCheck",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutReplayApplierTests.RewindIfFanOutsMissedAsync_AsksNothing_WithNoDatabase_NoFanOut_NoTenantOrNoKeyAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
+        "sourceLine": 391,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithALateEventReplayedAtItsOrigin_KeepsEachCollectiveAfterEveryEventItFollowedAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 289,
+        "sourceLine": 432,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347150,7 +348059,7 @@
     "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithAnUnsequencedLateEvent_KeepsEachCollectiveAfterEveryEventItFollowedAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 290,
+        "sourceLine": 433,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347159,7 +348068,7 @@
     "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WhenOnlyUnsequencedEventsFollow_PlacesASequencedCollectiveByTheirIdsAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 291,
+        "sourceLine": 434,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347168,7 +348077,7 @@
     "CollectivePositionQueryPlanTests.CollectivePositions_SendsTheTenantKeyAsALiteralAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 402,
+        "sourceLine": 545,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -347177,9 +348086,27 @@
     "CollectivePositionQueryPlanTests.CollectivePositions_OnALargeStore_ReadsTheTypeAndTenantIndexAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-        "sourceLine": 403,
+        "sourceLine": 546,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutMissedRewindSqlTests.AMissedAppliedFanOut_RewindsTheRow_AndAnyOtherFanOutDoesNotAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/FanOutMisses.cs",
+        "sourceLine": 15,
+        "sourceSymbol": "FanOutMisses",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FanOutLateApplyRewindSqlTests.ARowPastTheFanOut_IsRewoundFromItsFirstEventAfterIt_AndNoOtherRowIsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/Collective/PostgresFanOutLateApplyRewinds.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "PostgresFanOutLateApplyRewinds",
+        "sourceType": "Class",
         "linkSource": "XmlTag"
       }
     ],
@@ -377272,7 +378199,7 @@
     "ServiceCollectionExtensionsTests.AddWhizbangPostgresHealthChecks_RegistersHealthCheckAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 730,
+        "sourceLine": 734,
         "sourceSymbol": "AddWhizbangPostgresHealthChecks",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -377287,7 +378214,7 @@
     "ServiceCollectionExtensions_DeadLetterRegistrationTests.AddDeadLetterStore_RegistersDeadLetterStoreAsSingletonAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 774,
+        "sourceLine": 778,
         "sourceSymbol": "_addDeadLetterStore",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -377296,7 +378223,7 @@
     "DapperArchiveRestoreRedriveTests.AddWhizbangPostgres_AnAwaitingRestoreDeadLetter_IsRedrivenThroughTheOutbox_OnceItsRestoreCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 790,
+        "sourceLine": 794,
         "sourceSymbol": "_addDeadLetterRecoveryService",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -414470,7 +415397,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6277,
+        "sourceLine": 6320,
         "sourceSymbol": "WriteMode",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -414934,14 +415861,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1754,
+        "sourceLine": 1757,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1765,
+        "sourceLine": 1768,
         "sourceSymbol": "ReportLongAffinityHolds",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -414957,14 +415884,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1754,
+        "sourceLine": 1757,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1765,
+        "sourceLine": 1768,
         "sourceSymbol": "ReportLongAffinityHolds",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -414980,14 +415907,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1754,
+        "sourceLine": 1757,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1765,
+        "sourceLine": 1768,
         "sourceSymbol": "ReportLongAffinityHolds",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415003,14 +415930,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1754,
+        "sourceLine": 1757,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1765,
+        "sourceLine": 1768,
         "sourceSymbol": "ReportLongAffinityHolds",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415026,14 +415953,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1754,
+        "sourceLine": 1757,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1765,
+        "sourceLine": 1768,
         "sourceSymbol": "ReportLongAffinityHolds",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415049,14 +415976,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1754,
+        "sourceLine": 1757,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1765,
+        "sourceLine": 1768,
         "sourceSymbol": "ReportLongAffinityHolds",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415697,7 +416624,7 @@
     "PerspectiveWorkerDeepPathChannelTests.RequestImmediatePoll_CalledRepeatedly_CoalescesWithoutThrowingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 509,
+        "sourceLine": 511,
         "sourceSymbol": "RequestImmediatePoll",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415706,7 +416633,7 @@
     "PerspectiveWorkerDeepPathChannelTests.Worker_WithNotificationListener_SubscribesCoalescesAndUnsubscribesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 510,
+        "sourceLine": 512,
         "sourceSymbol": "RequestImmediatePoll",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415715,7 +416642,7 @@
     "WindowWaitReleaseTests.PerspectiveWorkerDrainWindow_WindowsClosedByTheDeadline_LeaveNoWaitOnTheChannelAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 944,
+        "sourceLine": 946,
         "sourceSymbol": "AccumulateDrainSignalsWithinWindowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415724,7 +416651,7 @@
     "PerspectiveWorkerDeepPathDrainTests.UnreadableRows.DrainMode_HostWithNoPerspectiveRegistry_CompletesTheCollectiveRowsItsClaimLeases_WarnedAndCountedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 991,
+        "sourceLine": 993,
         "sourceSymbol": "_awaitFirstDrainWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415733,7 +416660,7 @@
     "PerspectiveWorkerNoPerspectivesParkTests.NoRegistry_ParksCleanly_NoCoordinatorCalls_StartupScanCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 992,
+        "sourceLine": 994,
         "sourceSymbol": "_awaitFirstDrainWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415742,14 +416669,14 @@
     "PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanClean_QueriesExactlyOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1189,
+        "sourceLine": 1192,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6073,
+        "sourceLine": 6116,
         "sourceSymbol": "PerspectiveStartupScanLog",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -415758,14 +416685,14 @@
     "PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanBlockingMode_StartsConsumersAndHoldsOnlyTheBarrierAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1190,
+        "sourceLine": 1193,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6075,
+        "sourceLine": 6118,
         "sourceSymbol": "PerspectiveStartupScanLog",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -415788,7 +416715,7 @@
     "PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanDisabled_NeverQueriesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1191,
+        "sourceLine": 1194,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415797,7 +416724,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.BackgroundMode_OpensTheBarrierAfterTheScan_WithNoRereadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1192,
+        "sourceLine": 1195,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415813,7 +416740,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.NoWorkCoordinatorRegistered_ScanHasNothingToWaitOn_BarrierOpens_AndConsumersStartAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1193,
+        "sourceLine": 1196,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415829,7 +416756,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.Blocking_BarrierHeldUntilEveryScanTimeCursorClears_RereadingOnlyThoseStreamsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1232,
+        "sourceLine": 1235,
         "sourceSymbol": "_awaitStartupRewindsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415845,7 +416772,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.Blocking_ThisWorkersRewindOfTheScanTimeCursor_OpensTheBarrierWithoutAPollAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1233,
+        "sourceLine": 1236,
         "sourceSymbol": "_awaitStartupRewindsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415861,7 +416788,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.Blocking_AtTheCap_OpensTheBarrierAndWarnsNamingWhatIsStillRewindingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1234,
+        "sourceLine": 1237,
         "sourceSymbol": "_awaitStartupRewindsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415877,7 +416804,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.Blocking_RereadThrows_LogsAndOpensTheBarrierAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1235,
+        "sourceLine": 1238,
         "sourceSymbol": "_awaitStartupRewindsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415893,7 +416820,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.Blocking_RereadOnDisposedServices_SettlesTheBarrierCanceledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1236,
+        "sourceLine": 1239,
         "sourceSymbol": "_awaitStartupRewindsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415909,7 +416836,7 @@
     "PerspectiveWorkerStartupRewindBarrierTests.Blocking_StopWhileWaiting_SettlesTheBarrierCanceledAndStopsCleanlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1237,
+        "sourceLine": 1240,
         "sourceSymbol": "_awaitStartupRewindsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415925,7 +416852,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_FiltersEventsPerPerspective_OnlyMatchingEventsPassedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415934,7 +416861,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_PerspectiveWithNoMatchingEvents_SkippedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415943,7 +416870,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_MultipleEventTypes_SharedPerspectiveGetsAllMatchingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415952,7 +416879,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_PostPerspectiveInline_FiresPerPerspectivePerEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415961,7 +416888,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_PostAllPerspectives_FiresAfterAllPerspectivesCompleteAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415970,7 +416897,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_PostLifecycle_FiresAfterPostAllPerspectivesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415979,7 +416906,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_FullLifecycleChain_AllStagesFireInOrderAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415988,7 +416915,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_TwoEvents_BothGetFullLifecycleAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -415997,7 +416924,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_ExpectationsRegisteredBeforeSignals_WhenAllResolvesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416006,7 +416933,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_DuplicateRawEventIds_HandledGracefullyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416015,7 +416942,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_PostLifecycle_IsFireAndForgetAfterBatchCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416024,7 +416951,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.GracefulShutdown_AwaitsPendingPostLifecycleAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416033,7 +416960,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_TwoPerspectivesForSameEvent_BothCalledExactlyOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416042,7 +416969,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_TwoPerspectivesForSameEvent_BothSignalCompletionToCoordinatorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416051,7 +416978,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_TwoPerspectivesForSameEvent_PostAllPerspectivesFiresExactlyOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416060,7 +416987,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_TwoPerspectivesForSameEvent_EachWorkerStageFiresAsTheContractSays_InEitherWriteModeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416069,7 +416996,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.DrainMode_TwoStreamsTwoPerspectivesEach_EachStreamFiresPostAllPerspectivesOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416078,7 +417005,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.Coordinator_AfterAllPerspectivesSignaled_AdvanceToPostAllPerspectivesFires_Async": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 1905,
+        "sourceLine": 1908,
         "sourceSymbol": "_processDrainModeStreamsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416087,7 +417014,7 @@
     "PerspectiveWorkerUnreadableFetchedRowTests.NoUnreadableRow_HandsOnTheSameListAndFailsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2076,
+        "sourceLine": 2079,
         "sourceSymbol": "FailRowsReadWithoutTheirEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416096,7 +417023,7 @@
     "PerspectiveWorkerUnreadableFetchedRowTests.ASourcedRowWithoutItsBody_IsFailedForRetryAlone_ByName_AtError_AndTheRestKeepTheirOrderAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2076,
+        "sourceLine": 2079,
         "sourceSymbol": "FailRowsReadWithoutTheirEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416105,7 +417032,7 @@
     "PerspectiveWorkerUnreadableFetchedRowTests.AReapedRow_IsDeadLetteredOnFirstSight_AndTheRestKeepTheirOrderAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2076,
+        "sourceLine": 2079,
         "sourceSymbol": "FailRowsReadWithoutTheirEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416114,7 +417041,7 @@
     "PerspectiveWorkerUnreadableFetchedRowTests.AReapedRowThatCannotBeDeadLettered_IsFailedForRetryInsteadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2076,
+        "sourceLine": 2079,
         "sourceSymbol": "FailRowsReadWithoutTheirEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416123,7 +417050,7 @@
     "PerspectiveWorkerUnreadableFetchedRowTests.TwoRowsWithoutBodies_AreEachHandledByTheirOwnCase_AndTheReadableRowGoesOnAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2076,
+        "sourceLine": 2079,
         "sourceSymbol": "FailRowsReadWithoutTheirEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416132,7 +417059,7 @@
     "ReapedBodyBatchIsolationTests.AReapedStreamSharingABatch_FailsOnlyItself_AndIsDeadLetteredOnFirstSightAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2077,
+        "sourceLine": 2080,
         "sourceSymbol": "FailRowsReadWithoutTheirEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416141,7 +417068,7 @@
     "ReapedBodyBatchIsolationTests.AStreamMissingASourcedBody_FailsOnlyItself_IsRetriedBoundedly_AndIsDeadLetteredAtErrorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2078,
+        "sourceLine": 2081,
         "sourceSymbol": "FailRowsReadWithoutTheirEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416150,7 +417077,7 @@
     "PerspectiveWorkerDeepPathDrainTests.UnreadableRows.DrainMode_ReadThrowsForOneRow_AppliesTheRestAndFailsThatRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2170,
+        "sourceLine": 2173,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416159,7 +417086,7 @@
     "PerspectiveWorkerDeepPathDrainTests.UnreadableRows.DrainMode_ReadThrowsForEveryRow_FailsEveryRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2171,
+        "sourceLine": 2174,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416168,7 +417095,7 @@
     "PerspectiveWorkerDeepPathDrainTests.UnreadableRows.DrainMode_StoreSkipsARowItCannotRead_FailsThatRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2213,
+        "sourceLine": 2216,
         "sourceSymbol": "_failUnreadableDrainRowsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416177,7 +417104,7 @@
     "PerspectiveWorkerDeepPathDrainTests.UnreadableRows.DrainMode_RowOfATypeThisServiceDoesNotKnow_IsNotFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2214,
+        "sourceLine": 2217,
         "sourceSymbol": "_failUnreadableDrainRowsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416186,14 +417113,14 @@
     "PerspectiveWorkerDeepPathDrainTests.UnreadableRows.DrainMode_CollectiveRowsNoHandlerHereApplies_AreCompletedWithoutApplying_WarnedOncePerTypeAndCountedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2215,
+        "sourceLine": 2218,
         "sourceSymbol": "_failUnreadableDrainRowsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2285,
+        "sourceLine": 2288,
         "sourceSymbol": "_completeUnhandledCollectiveRows",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416202,7 +417129,7 @@
     "PerspectiveWorkerDeepPathDrainTests.CollectiveGate.DrainMode_CollectiveRowOfAKnownTypeTheRegistrySaysNoHandlerApplies_IsCompleted_NotFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2216,
+        "sourceLine": 2219,
         "sourceSymbol": "_failUnreadableDrainRowsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416211,7 +417138,7 @@
     "PerspectiveWorkerDeepPathDrainTests.CollectiveGate.DrainMode_CollectiveRowOfAHandledType_ThatCannotBeRead_IsFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2217,
+        "sourceLine": 2220,
         "sourceSymbol": "_failUnreadableDrainRowsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416220,7 +417147,7 @@
     "PerspectiveWorkerDeepPathDrainTests.CollectiveGate.DrainMode_CollectiveRowOfAHandledTypeThisInstanceCannotResolve_IsLeftAloneAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2218,
+        "sourceLine": 2221,
         "sourceSymbol": "_failUnreadableDrainRowsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416229,7 +417156,7 @@
     "PerspectiveWorkerDeepPathDrainTests.CollectiveGate.DrainMode_RegistryThatCannotAnswer_CompletesACollectiveRowOfATypeThisServiceDoesNotKnowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2219,
+        "sourceLine": 2222,
         "sourceSymbol": "_failUnreadableDrainRowsAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416238,7 +417165,7 @@
     "PerspectiveWorkerDeepPathDrainTests.UnreadableRows.DrainMode_UnhandledCollectiveRowFetchedWithAReadableEvent_IsCompleted_AndTheEventAppliedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2286,
+        "sourceLine": 2289,
         "sourceSymbol": "_completeUnhandledCollectiveRows",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416247,7 +417174,7 @@
     "DrainRowsOutsideCooldownTests.WithoutACache_EveryRowIsParsedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2329,
+        "sourceLine": 2332,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416256,7 +417183,7 @@
     "DrainRowsOutsideCooldownTests.RowsInTheCache_AreNotParsed_AndTheRestAreAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2329,
+        "sourceLine": 2332,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416265,7 +417192,7 @@
     "DrainRowsOutsideCooldownTests.EveryRowInTheCache_LeavesNothingToParseAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2329,
+        "sourceLine": 2332,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416274,7 +417201,7 @@
     "DrainRowsOutsideCooldownTests.ACooledRowWithoutAPerspective_OrWithoutACoordinator_IsSkippedWithoutASignalAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2329,
+        "sourceLine": 2332,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416283,7 +417210,7 @@
     "MessageParseCountFlowTests.LocalPublish_ASecondDrainSession_ParsesNothingForRowsInCooldownAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2330,
+        "sourceLine": 2333,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416292,7 +417219,7 @@
     "PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MovedToDeadLetters_LogsTheDeadLetterRecordAtErrorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2373,
+        "sourceLine": 2376,
         "sourceSymbol": "FilterDeadLetteredAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416301,7 +417228,7 @@
     "PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MoveThrows_LogsNoRecordAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2374,
+        "sourceLine": 2377,
         "sourceSymbol": "FilterDeadLetteredAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416310,7 +417237,7 @@
     "PerspectiveWorkerPerspectivesForTests.ARegisteredEventType_FeedsEveryPerspectiveRegisteredForItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2643,
+        "sourceLine": 2646,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416319,7 +417246,7 @@
     "PerspectiveWorkerPerspectivesForTests.AnEventTypeNoPerspectiveTakes_FeedsNoneAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2643,
+        "sourceLine": 2646,
         "sourceSymbol": "IReadOnlyList",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416328,7 +417255,7 @@
     "PerspectiveWorkerDeepPathDrainTests.BranchCoverage.Stop_WhileAnAbandonedApplyStillRuns_KeepsItsScopeAliveUntilTheApplyEndsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2747,
+        "sourceLine": 2750,
         "sourceSymbol": "DrainGroupScopeLifetime",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -416337,7 +417264,7 @@
     "PerspectiveWorkerDeepPathDrainTests.BranchCoverage.DrainMode_ApplyOutlivesItsLease_KeepsItsScopeAliveUntilTheApplyEndsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 2748,
+        "sourceLine": 2751,
         "sourceSymbol": "DrainGroupScopeLifetime",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -416346,7 +417273,7 @@
     "PerspectiveWorkerPartlyCooledEventDrainTests.Drain_EventWithCooledRowForOnePerspectiveAndFreshRowForAnother_AppliesOnlyTheFreshOneAndLogsTheCooledRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3074,
+        "sourceLine": 3077,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416355,7 +417282,7 @@
     "PerspectiveWorkerDeepPathDrainTests.StragglerDropped.DrainMode_EphemeralStragglerWithNoSnapshotFloor_IsDroppedOnceAcrossLapsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3162,
+        "sourceLine": 3165,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416364,7 +417291,7 @@
     "PerspectiveWorkerDeepPathDrainTests.StragglerDropped.DrainMode_StragglersLeftPendingByAnOlderBuild_StopAfterOneClaimAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3162,
+        "sourceLine": 3165,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416373,7 +417300,7 @@
     "PerspectiveWorkerDeepPathDrainTests.StragglerDropped.DrainMode_RunThatDropsAStragglerBelowTheRow_RetiresItAndAppliesTheRestAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3162,
+        "sourceLine": 3165,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416382,7 +417309,7 @@
     "PerspectiveWorkerDeepPathDrainTests.StragglerDropped.DrainMode_RunReportsADropOutsideItsBatch_RetiresNothingAndDoesNotRunAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3162,
+        "sourceLine": 3165,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416391,7 +417318,7 @@
     "PerspectiveWorkerDeepPathDrainTests.StragglerDropped.DrainMode_RewindThatCompletes_CountsNoDroppedStragglerAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3162,
+        "sourceLine": 3165,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416400,7 +417327,7 @@
     "PerspectiveWorkerBatchCompositionLoggingTests.LogBatchComposition_WithDebugOff_AllocatesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3495,
+        "sourceLine": 3498,
         "sourceSymbol": "LogBatchComposition",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416409,7 +417336,7 @@
     "PerspectiveWorkerBatchCompositionLoggingTests.LogBatchComposition_WithDebugOn_DescribesEveryGroupAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3495,
+        "sourceLine": 3498,
         "sourceSymbol": "LogBatchComposition",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416418,7 +417345,7 @@
     "PerspectiveWorkerBatchCompositionLoggingTests.LogBatchComposition_WithDebugOnAndNoWork_SaysNothingWasClaimedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 3495,
+        "sourceLine": 3498,
         "sourceSymbol": "LogBatchComposition",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416427,7 +417354,7 @@
     "PerspectiveWorkerDeepPathChannelTests.RewindFailure.Rewind_ThatThrows_FailsItsRowsForRetry_InsteadOfCompletingThemAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 4519,
+        "sourceLine": 4562,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416436,7 +417363,7 @@
     "PerspectiveWorkerDeepPathChannelTests.RewindFailure.Rewind_ThatThrows_LogsTheAttemptAtWarningWithItsExceptionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 4520,
+        "sourceLine": 4563,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416445,7 +417372,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.DrainMode_EveryProjectedEventsTracking_EndsOnceItsLifecycleCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5073,
+        "sourceLine": 5116,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416454,7 +417381,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.DrainMode_AnEventWaitingOnAPerspectiveThatHasNotReported_StaysTrackedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5074,
+        "sourceLine": 5117,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416463,7 +417390,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.DrainMode_APostAllPerspectivesReceptorThatThrows_StillEndsItsEventsTrackingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5075,
+        "sourceLine": 5118,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416472,7 +417399,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.FirePostLifecycle_CanceledMidBatch_EndsEveryReadyEventsTrackingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5076,
+        "sourceLine": 5119,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416481,7 +417408,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.FirePostLifecycle_AnEventWhoseTrackingEnded_IsNeitherRegisteredNorFiredAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5077,
+        "sourceLine": 5120,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416490,7 +417417,7 @@
     "PerspectiveWorkerSecurityContextTests.ADetachedStage_InFlight_WorkerStopWaitsForItBeforeTheContainerIsDisposedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416499,14 +417426,14 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_WithSecurityProvider_EstablishesSecurityContextAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5422,
+        "sourceLine": 5465,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416515,7 +417442,7 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_WithoutSecurityProvider_StillInvokesLifecycleReceptorsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416524,7 +417451,7 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_SecurityProviderReturnsNull_DoesNotSetAccessorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416533,7 +417460,7 @@
     "PerspectiveWorkerSecurityContextTests.PostPerspectiveInline_WithSecurityProvider_EstablishesSecurityContextAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416542,7 +417469,7 @@
     "PerspectiveWorkerSecurityContextTests.MultipleEnvelopes_EstablishesContextForEachEnvelopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416551,7 +417478,7 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_WithoutMessageContextAccessor_StillInvokesLifecycleReceptorsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416560,14 +417487,14 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorSucceeds_ButEnvelopeHasNoScope_UsesExtractorResultForMessageContextAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5423,
+        "sourceLine": 5466,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416576,14 +417503,14 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorFails_FallsBackToEnvelopeGetCurrentScopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5424,
+        "sourceLine": 5467,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416592,7 +417519,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_SetsInitiatingContextOnScopeContextAccessorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416601,7 +417528,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorFailsButEnvelopeHasScope_InvokesCallbacksWithEnvelopeScopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416610,7 +417537,7 @@
     "PerspectiveWorkerSecurityContextTests.ImmutableScopeContext_FromScopeContext_HasPropagationEnabledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416619,7 +417546,7 @@
     "PerspectiveWorkerSecurityContextTests.FakeEventStore_GetEventsBetweenPolymorphic_ReturnsEnvelopesWithScopeInHopsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416628,7 +417555,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenEnvelopeHasScope_WrapsInImmutableScopeContextWithPropagationAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416637,7 +417564,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorSucceeds_DoesNotInvokeCallbacksTwiceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5421,
+        "sourceLine": 5464,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -416646,7 +417573,7 @@
     "PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanBackgroundMode_DoesNotRepollAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6074,
+        "sourceLine": 6117,
         "sourceSymbol": "PerspectiveStartupScanLog",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -416655,7 +417582,7 @@
     "PerspectiveWorkerCollectiveSinkTests.CollectiveSink_BusyApplyLock_IsNotReportedAsAFailure_AndKeepsItsRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6202,
+        "sourceLine": 6245,
         "sourceSymbol": "CollectiveLockBusyCountsAsFailure",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416664,7 +417591,7 @@
     "PerspectiveWorkerCollectiveSinkTests.Predecessor.CollectiveSink_Predecessor_WaitDisabled_AppliesAtOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6217,
+        "sourceLine": 6260,
         "sourceSymbol": "CollectivePredecessorWaitSeconds",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416673,7 +417600,7 @@
     "PerspectiveWriteModesTests.WorkerOptions_DefaultToSetBasedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6276,
+        "sourceLine": 6319,
         "sourceSymbol": "WriteMode",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416689,7 +417616,7 @@
     "PerspectiveWriteBehindOptionsTests.TheBounds_HaveNoDefault_AndTheIntervalAndBatchCapDoAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6286,
+        "sourceLine": 6329,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416705,7 +417632,7 @@
     "PerspectiveWriteBehindOptionsTests.NothingWritingBehind_NeedsNoBoundsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6286,
+        "sourceLine": 6329,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416721,7 +417648,7 @@
     "PerspectiveWriteBehindOptionsTests.TheServiceMode_WithoutBounds_NamesBothMissingBoundsAndTheFixAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6286,
+        "sourceLine": 6329,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416737,7 +417664,7 @@
     "PerspectiveWriteBehindOptionsTests.ADeclaredPerspective_WithoutBounds_IsNamedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6286,
+        "sourceLine": 6329,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416753,7 +417680,7 @@
     "PerspectiveWriteBehindOptionsTests.BoundsThatAreNotPositive_AreRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6286,
+        "sourceLine": 6329,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416769,7 +417696,7 @@
     "PerspectiveWriteBehindOptionsTests.AnIntervalBeyondHalfTheLeaseLessItsGrace_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6286,
+        "sourceLine": 6329,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -416785,7 +417712,7 @@
     "PerspectiveWriteBehindOptionsTests.ArgumentsAreRequiredAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6286,
+        "sourceLine": 6329,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -469068,7 +469995,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveFanOutEntry.cs",
-        "sourceLine": 69,
+        "sourceLine": 86,
         "sourceSymbol": "CollectiveEventFor",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -469398,6 +470325,36 @@
         "linkSource": "XmlTag"
       }
     ],
+    "CollectiveReplayRunnerTests.AnApplierWrittenBeforeReplaysFoldedFanOuts_FoldsNoneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
+        "sourceLine": 102,
+        "sourceSymbol": "FoldsFanOutsInto",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
+        "sourceLine": 114,
+        "sourceSymbol": "FanOutKeysOf",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
+        "sourceLine": 133,
+        "sourceSymbol": "InterleaveFanOutsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
+        "sourceLine": 154,
+        "sourceSymbol": "RewindIfFanOutsMissedAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "CollectiveSpecContractTests.ICollectiveScopeResolver_HasScopeKindDiscriminatorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/ICollectiveScopeResolver.cs",
@@ -469706,6 +470663,15 @@
         "sourceFile": "src/Whizbang.Core/Perspectives/IDriverOptions.cs",
         "sourceLine": 27,
         "sourceSymbol": "IDriverOptions",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PerspectiveWorkerCollectiveSinkTests.FanOut.CollectiveSink_AFanOutItApplies_AsksEachFanOutOfItsTypeToRewindTheRowsItReachedLateAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Perspectives/IFanOutLateApplyRewinds.cs",
+        "sourceLine": 13,
+        "sourceSymbol": "IFanOutLateApplyRewinds",
         "sourceType": "Interface",
         "linkSource": "XmlTag"
       }
@@ -470717,7 +471683,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473316,7 +474282,7 @@
     "FanOutCollectiveDispatchTests.ToCollectiveApplyEntry_KeepsTheFanOutsIdentity_SoItsProgressIsItsOwnAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveFanOutEntry.cs",
-        "sourceLine": 81,
+        "sourceLine": 98,
         "sourceSymbol": "ToCollectiveApplyEntry",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473325,7 +474291,7 @@
     "FanOutCollectiveDispatchTests.ToCollectiveApplyEntry_TheInvoker_CallsApplyWithTheForeignEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveFanOutEntry.cs",
-        "sourceLine": 82,
+        "sourceLine": 99,
         "sourceSymbol": "ToCollectiveApplyEntry",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -474712,7 +475678,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 1413,
+        "sourceLine": 1436,
         "sourceSymbol": "_firePrePerspectiveStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -474728,7 +475694,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 1414,
+        "sourceLine": 1437,
         "sourceSymbol": "_firePrePerspectiveStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475912,7 +476878,7 @@
     "RunnerBaseSnapshotTests.TheRowWrite_RefusesAModelNoApplyProduced_AndWritesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2486,
+        "sourceLine": 2638,
         "sourceSymbol": "SaveModelAndCheckpointAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475921,7 +476887,7 @@
     "PerspectiveRewindWriteCheckTests.ARewind_WritesAgainstTheRowVersionItReadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475930,7 +476896,7 @@
     "PerspectiveRewindWriteCheckTests.ARewind_ReportsTheReplayedEventLastByVersion_NotTheHighestIdAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475939,7 +476905,7 @@
     "PerspectiveRewindWriteCheckTests.ARewind_WithTheNullSnapshotStore_ReplaysInFullAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475948,7 +476914,7 @@
     "PerspectiveRewindWriteCheckTests.ARowThatMovesDuringTheRewind_IsReplayedAgain_AndHoldsTheCorrectionAndTheNewerEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475957,7 +476923,7 @@
     "PerspectiveRewindWriteCheckTests.ARowThatMovesUnderEveryRewindReplay_GivesUpLoudly_AndNeverWritesStaleAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475966,7 +476932,7 @@
     "PerspectiveRewindWriteCheckTests.ARewindFromASnapshot_ReplaysAgainFromTheSameSnapshot_WhenTheRowMovesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475975,7 +476941,7 @@
     "PerspectiveRewindWriteCheckTests.ARewindWriteTheOrderingGuardRefusesOnAnUnmovedRow_IsLoggedAsAWarningAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475984,7 +476950,7 @@
     "PerspectiveRewindWriteCheckTests.ARewindFromASnapshotNoArchiveCovers_ReadsOnlyTheHotEventsAfterItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475993,7 +476959,7 @@
     "PerspectiveRewindWriteCheckTests.AMarkedSnapshotWithNoVersion_IsNotUsed_TheRewindReplaysFromTheStartAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2986,
+        "sourceLine": 3138,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476002,7 +476968,7 @@
     "PerspectiveLateEventApplyTests.ARowThatMovesWhileARewindReplays_EndsWithTheCorrectionAndTheNewerEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 2987,
+        "sourceLine": 3139,
         "sourceSymbol": "_replayCheckedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476011,7 +476977,7 @@
     "OverwriteOnlyRewindTests.ARewindOfAnOverwriteOnlyPerspective_AppliesOnlyTheLastEvent_AndWritesTheRowAFullReplayWritesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 3714,
+        "sourceLine": 3884,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476027,7 +476993,7 @@
     "OverwriteOnlyRewindTests.TheLastEvent_IsTheLastInTheOrderAFullReplayFolds_NotTheLastReadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 3714,
+        "sourceLine": 3884,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476043,7 +477009,7 @@
     "OverwriteOnlyRewindTests.ALastEventWhoseApplyReturnsNoModel_IsReplayedInFull_AndWritesTheRowAFullReplayWritesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 3714,
+        "sourceLine": 3884,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476059,7 +477025,7 @@
     "OverwriteOnlyRewindTests.AStreamHoldingAnEventThatCanPurge_IsReplayedInFull_AndEndsAsAFullReplayEndsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 3714,
+        "sourceLine": 3884,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476075,7 +477041,7 @@
     "OverwriteOnlyRewindTests.ARewindFromASnapshot_WritesTheRowAFullReplayFromThatSnapshotWritesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 3714,
+        "sourceLine": 3884,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476091,7 +477057,7 @@
     "OverwriteOnlyRewindTests.AnEventAppendedWhileTheRewindRuns_IsAppliedByTheCatchUpPass_AsAFullReplayAppliesItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 3714,
+        "sourceLine": 3884,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476107,7 +477073,7 @@
     "OverwriteOnlyRewindTests.ARewind_RunsNoReceptorForTheEventsItSkipsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-        "sourceLine": 3714,
+        "sourceLine": 3884,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571574,6 +572540,30 @@
         "linkSource": "Convention"
       }
     ],
+    "AzureServiceBusSubscriptionTests.ReplaceSessionProcessor_AfterDispose_ReplacesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
+        "sourceSymbol": "AzureServiceBusSubscription",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "AzureServiceBusSubscriptionTests.Dispose_RunningStandardProcessor_StopsThenClosesItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
+        "sourceSymbol": "AzureServiceBusSubscription",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "AzureServiceBusSubscriptionTests.Dispose_RunningSessionProcessor_StopsThenClosesItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusSubscription.cs",
+        "sourceSymbol": "AzureServiceBusSubscription",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
     "ServiceBusAdminClientWrapperTests.Constructor_NullAdminClient_ThrowsArgumentNullExceptionAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/ServiceBusAdminClientWrapper.cs",
@@ -585327,6 +586317,14 @@
       }
     ],
     "PostgresTest.Postgres_RegistersTheVectorPackingGateStep_Once_AfterTheTrimGateAsync": [
+      {
+        "sourceFile": "src/Whizbang.Testing/Containers/SharedPostgresContainer.cs",
+        "sourceSymbol": "Postgres",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "PostgresTest.Postgres_RegistersTheStoredVectorConversionStep_Once_AfterThePackingGateAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/Containers/SharedPostgresContainer.cs",
         "sourceSymbol": "Postgres",
@@ -610187,6 +611185,13 @@
     },
     {
       "kind": "assertionFree",
+      "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/FanOutReplayIntegrationTests.cs",
+      "testMethod": "Rebuild_ARenameCommittedAfterOrderPlaced_FoldsIntoTheOrder_AsLiveAsync",
+      "sourceTag": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs:118",
+      "message": "Rebuild_ARenameCommittedAfterOrderPlaced_FoldsIntoTheOrder_AsLiveAsync contains no assertion"
+    },
+    {
+      "kind": "assertionFree",
       "testFile": "tests/Whizbang.Generators.Tests/MigrationUtf8LiteralGenerationTests.cs",
       "testMethod": "TheFullListDecodesToTheTextEmittedBeforeAsync",
       "sourceTag": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs:2833",
@@ -610908,12 +611913,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-11-28T15:16:52.019Z",
-    "sourceFiles": 2575,
-    "testFiles": 4651,
-    "totalLinks": 28557,
-    "codeSymbols": 4049,
-    "testMethods": 24508,
-    "linkHealthFindings": 126
+    "generated": "2026-11-29T01:11:15.054Z",
+    "sourceFiles": 2582,
+    "testFiles": 4661,
+    "totalLinks": 28632,
+    "codeSymbols": 4066,
+    "testMethods": 24566,
+    "linkHealthFindings": 127
   }
 }

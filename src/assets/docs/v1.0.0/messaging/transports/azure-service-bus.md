@@ -336,7 +336,7 @@ request quota to burn (Premium) — and watch the [self-check](#ops-rate-self-ch
 you do.
 
 ### Adaptive Acceptors {#adaptive-acceptors}
-{verified: AsbAcceptorGovernorTests.Evaluate_PoolFullyOccupied_GrowsWithoutWaitingTheWindowAsync, AsbAcceptorGovernorTests.Evaluate_PressureBelowFull_SustainedForOneWindow_DoublesConcurrencyAsync, AsbAcceptorGovernorTests.Evaluate_QuietForAFullWindow_HalvesConcurrencyAsync}
+{verified: AsbAcceptorGovernorTests.Evaluate_PoolFullyOccupied_GrowsWithoutWaitingTheWindowAsync, AsbAcceptorGovernorTests.Evaluate_PressureBelowFull_SustainedForOneWindow_DoublesConcurrencyAsync, AsbAcceptorGovernorTests.Evaluate_QuietForAFullWindow_StepsDownByAQuarterAsync}
 
 A session processor holds one acceptor per concurrent-session slot, and every idle acceptor
 re-issues a billable accept each `SessionIdleTimeout`. A standing pool of `MaxConcurrentSessions`
@@ -353,11 +353,13 @@ size and makes three decisions:
 |---|---|---|
 | The pool is full (active sessions equal the pool size) | **Grow at once**: double, capped at the ceiling | The next session is already queueing behind the cap, and every queued session is a stream whose first message waits until a slot frees. A full pool is not a spike, so it does not wait out the window. |
 | At or above 80 percent for one full `AcceptorEvaluationInterval` | **Grow**: double, capped at the ceiling | Sustained near-saturation means sessions are probably queueing. The window filters a momentary burst. |
-| Below 25 percent for one full `AcceptorEvaluationInterval`, once no session is held | **Decay**: halve, floored at `AcceptorFloor` | Most slots are pure idle accept churn. Waiting until no session is held means a scale-down never cancels a session mid-drain, which the SDK would log as a `DrainLinkException` at Error. |
+| Below 25 percent for `AcceptorShrinkHoldTime` (default 5 minutes), once no session is held, on the periodic tick only | **Decay**: step down by a quarter, floored at `AcceptorFloor`, at most one step per `AcceptorEvaluationInterval` | Most slots are pure idle accept churn. Waiting until no session is held means a scale-down never cancels a session mid-drain, which the SDK would log as a `DrainLinkException` at Error. Every decrease also leaves the SDK holding the removed receivers (see [Orphaned receivers](#orphaned-receivers)), so shrinks are held back through short lulls and taken in small steps. |
 
-Between those bands the pool holds. A growth or decay step restarts both windows, so the next
-decision is measured against the new pool size. Doubling and halving reach any ceiling in a
-logarithmic number of steps without per-step tuning knobs.
+Between those bands the pool holds. A growth step restarts both windows, so the next decision is
+measured against the new pool size. A decay step restarts only the growth window: a pool that is
+still quiet keeps stepping down, one step per interval, without waiting out the hold time again.
+Doubling reaches any ceiling in a logarithmic number of steps; after a quarter step the same
+sessions occupy at most a third of the smaller pool, well clear of the growth band.
 
 A resize applies to the **running** processor through the SDK's dynamic concurrency update
 (`ServiceBusSessionProcessor.UpdateConcurrency`). The processor is never stopped or recreated, and
@@ -369,13 +371,16 @@ actually holds.
 The governor evaluates at two points:
 
 1. **Every session accept and close.** The processor's session-initializing and session-closing
-   hooks feed demand into the governor and apply its decision in the same callback, so the accept
-   that fills the last slot resizes the pool before the next session has to wait.
+   hooks feed demand into the governor and apply a growth in the same callback, so the accept
+   that fills the last slot resizes the pool before the next session has to wait. A session event
+   never shrinks the pool: session closes arrive in bursts, and a pool that shrank on every burst
+   would orphan receivers on every burst.
 2. **A periodic tick** every `AcceptorEvaluationInterval` (default 30 seconds): one timer per
    transport, shared by every governed subscription. Without it a pool whose occupancy generates
-   no session events (saturated and steady, or drained and silent) would never re-evaluate.
+   no session events (saturated and steady, or drained and silent) would never re-evaluate. The
+   tick is the only evaluation that shrinks a pool, and the only one that recycles a processor.
 
-{verified: AsbAcceptorAdaptiveWiringTests.SessionAccept_FillingThePool_GrowsTheRunningProcessorImmediatelyAsync, AsbAcceptorAdaptiveWiringTests.PeriodicTick_EvaluatesWithoutAnySessionActivityAsync}
+{verified: AsbAcceptorAdaptiveWiringTests.SessionAccept_FillingThePool_GrowsTheRunningProcessorImmediatelyAsync, AsbAcceptorAdaptiveWiringTests.PeriodicTick_EvaluatesWithoutAnySessionActivityAsync, AsbAcceptorOrphanedReceiverTests.RepeatedGrowShrinkCycles_SessionEventsNeverShrinkThePoolAsync}
 
 Sustain is measured across those evaluation points. A dip between two evaluations is invisible,
 which is deliberate: the evaluation cadence is the sample rate.
@@ -385,7 +390,9 @@ which is deliberate: the evaluation cadence is the sample rate.
 | `EnableAdaptiveAcceptors` | `true` | Scale session acceptors with demand instead of standing up `MaxConcurrentSessions` acceptors. Session mode only; when `false` the processor is created with a fixed `MaxConcurrentSessions` exactly as before. |
 | `AcceptorFloor` | 4 | Minimum acceptor slots. The pool starts here and never decays below it, so a quiet service still picks up the first message of a burst instantly. Clamped to `MaxConcurrentSessions` when configured above the ceiling. |
 | `MaxConcurrentSessions` | 200 | The ceiling growth never exceeds. |
-| `AcceptorEvaluationInterval` | 30 seconds | How long a pressure or quiet condition must hold before the pool scales, and the cadence of the periodic tick. Shorter reacts faster to near-saturation but risks thrashing on noisy occupancy; longer smooths at the cost of up to one extra interval of queued sessions in the near-saturation band. |
+| `AcceptorEvaluationInterval` | 30 seconds | How long a pressure condition must hold before the pool grows, the minimum time between decay steps, and the cadence of the periodic tick. Shorter reacts faster to near-saturation but risks thrashing on noisy occupancy; longer smooths at the cost of up to one extra interval of queued sessions in the near-saturation band. |
+| `AcceptorShrinkHoldTime` | 5 minutes | How long the pool must stay below 25 percent occupancy before its first decay step. Longer keeps more idle acceptors after a burst; shorter shrinks sooner and orphans more receivers. Zero shrinks on the first quiet tick; a negative value is treated as zero. |
+| `AcceptorOrphanBudget` | 500 | Orphaned receivers one session processor may hold before it is recycled at a quiet moment (see [Orphaned receivers](#orphaned-receivers)). Zero or less turns recycling off; the count is still exported. |
 
 ```json{
 title: "Adaptive acceptor options via appsettings.json"
@@ -402,12 +409,48 @@ unverified: "configuration illustration; the binding is covered by ServiceCollec
         "EnableAdaptiveAcceptors": true,
         "AcceptorFloor": 8,
         "MaxConcurrentSessions": 200,
-        "AcceptorEvaluationInterval": "00:00:30"
+        "AcceptorEvaluationInterval": "00:00:30",
+        "AcceptorShrinkHoldTime": "00:05:00",
+        "AcceptorOrphanBudget": 500
       }
     }
   }
 }
 ```
+
+#### Orphaned receivers {#orphaned-receivers}
+{verified: AsbAcceptorOrphanedReceiverTests.RepeatedGrowShrinkCycles_NoProcessorAccumulatesOrphansBeyondTheBudgetAsync, AsbAcceptorOrphanedReceiverTests.Recycle_PastTheBudget_ReplacesTheProcessorAtTheSameSizeAndClosesTheOldAsync, AsbAcceptorOrphanedReceiverTests.Recycle_WhilePausedOrASessionIsHeld_WaitsForAQuietMomentAsync, AsbAcceptorOrphanedReceiverTests.Recycle_DuringAThrottlePause_WaitsForThePauseToEndAsync}
+
+When `UpdateConcurrency` lowers a running session processor's concurrency, the Service Bus SDK
+(Azure.Messaging.ServiceBus 7.21) cancels the surplus session receivers and keeps them in a list
+it reads only when the processor closes. Nothing else clears it, so every decrease leaves its
+receivers allocated for the life of the processor, about 1.2 KB each: a linked cancellation
+source, the receiver options, a retry policy, a semaphore and a lock-renewal state machine. A pool
+that grows to 200 and steps back to 4 leaves 196 behind, and a subscription whose sessions arrive
+in bursts repeats that on every burst. The cost is small per burst and unbounded over time.
+
+The transport keeps it bounded in two ways:
+
+1. **Fewer shrinks.** Only the periodic tick shrinks a pool, never a session event; the first step
+   waits for `AcceptorShrinkHoldTime` of quiet, so a short lull between bursts costs nothing; and
+   each step removes a quarter of the pool rather than half.
+2. **A budget per processor.** The transport counts the receivers each processor has orphaned
+   (the sum of the decreases applied to it). When the count passes `AcceptorOrphanBudget`, the
+   next tick at a quiet moment recycles the processor: it starts a fresh one at the governor's
+   current concurrency, with the same handlers, and then closes the old one, which releases every
+   receiver it held. A quiet moment means no session is held (nothing is handed back to the broker
+   and no handler is interrupted), the subscription is not paused, and no
+   [throttle pause](#namespace-throttling) is in progress. A recycle that fails leaves the current
+   processor running, logs a Warning, and is retried on the next quiet tick; a successful one logs
+   one Information line with the number of receivers released.
+
+Two instruments on the `Whizbang.Transports.AzureServiceBus` meter (included in
+`WhizbangMeters.All`) show it working:
+
+| Instrument | Kind | Tags | Meaning |
+|---|---|---|---|
+| `whizbang.transport.asb.orphaned_receivers` | Gauge | `topic`, `subscription` | Receivers the live processor has orphaned; drops to zero when it is recycled. |
+| `whizbang.transport.asb.processor_recycles` | Counter | `topic`, `subscription` | Processors recycled to release them. A steady, slow rate is the budget doing its job; a fast one means the pool is oscillating, and a longer `AcceptorShrinkHoldTime` will cut it. |
 
 ### Idle Ops-Rate Self-Check {#ops-rate-self-check}
 
