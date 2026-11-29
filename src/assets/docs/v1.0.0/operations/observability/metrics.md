@@ -153,6 +153,7 @@ Additional subsystem meters:
 | `Whizbang.Core.Routing.MessageDiscard` | `MessageDiscardPolicy` | Unsubscribed-message skips at the inbox and outbox gates |
 | `Whizbang.Postgres.Notifications` | `NotifyMetrics` | LISTEN/NOTIFY signal delivery and connection state |
 | `Whizbang.Archive.AzureBlob` | `ArchiveSweepMetrics` (Whizbang.Data.Postgres; the meter keeps the name of its first package) | Orphan sweeps of the archive coordinator refused, by reason |
+| `Whizbang.Transports.AzureServiceBus` | `AsbAcceptorMetrics` (Whizbang.Transports.AzureServiceBus) | Receivers orphaned by adaptive acceptor shrinks, and the session processors recycled to release them ([transport-asb](#transport-asb)) |
 | `Whizbang.Capabilities` | `CapabilityMetrics` | Which external capabilities (Postgres extensions first) each scope can use, by state |
 | `Whizbang.GuidOrdering` | `GuidOrderingMetrics` | Distinct event, message and stream ids that entered without the UUIDv7 time order they need ([time-ordering checks](#time-ordering-checks)) |
 | `Whizbang.Sagas` | `SagaMetrics` | Saga initiation, completion, item and hook outcomes |
@@ -814,6 +815,17 @@ Meter name: `Whizbang.TransportDeadLetterDrain` (created by `TransportDeadLetter
 | Metric Name | Type | Description |
 |-------------|------|-------------|
 | `whizbang.transport_dlq.drained` | Counter\<long\> | Messages re-submitted from a broker's dead-letter queue; tagged by `transport` |
+
+## Whizbang.Transports.AzureServiceBus {#transport-asb}
+
+Meter name: `Whizbang.Transports.AzureServiceBus` (created by `AsbAcceptorMetrics`, registered by `AddAzureServiceBusTransport`)
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.transport.asb.orphaned_receivers` | ObservableGauge\<int\> | Receivers the live session processor has orphaned through concurrency decreases, tagged `topic` and `subscription`. The Service Bus SDK frees them only when the processor closes; the transport recycles a processor past `AcceptorOrphanBudget` ([orphaned receivers](../../messaging/transports/azure-service-bus#orphaned-receivers)) |
+| `whizbang.transport.asb.processor_recycles` | Counter\<long\> | Session processors recycled to release their orphaned receivers, tagged `topic` and `subscription`. A fast rate means the pool is oscillating; a longer `AcceptorShrinkHoldTime` cuts it |
+
+{verified: AsbAcceptorOrphanedReceiverTests.OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync, AsbAcceptorMetricsTests.TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync}
 
 ## Whizbang.Maintenance {#maintenance}
 
