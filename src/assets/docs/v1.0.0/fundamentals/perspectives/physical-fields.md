@@ -772,7 +772,7 @@ public record ProductDto {
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `Unique` | `bool` | `false` | Apply UNIQUE constraint |
-| `ColumnName` | `string?` | `null` | Custom column name (defaults to snake_case) |
+| `ColumnName` | `string?` | `null` | Custom column name (defaults to snake_case); folded to lower case, see [Column names](#column-names) |
 | `MaxLength` | `int` | `-1` | Length limit for a string, as a check constraint (-1 = none) |
 | `ColumnType` | `string?` | `null` | The column's PostgreSQL type, overriding the derived one |
 | `Storage` | `ColumnStorage` | `Default` | `SET STORAGE` for the column; see [Keeping a filter column inline](#jsonb-storage) |
@@ -1607,9 +1607,29 @@ public record OrderLine {
 ```
 
 Quoting does not change which column a name means. The schema quotes the name PostgreSQL stored when it was written
-bare, its letters folded to lower case, so every column keeps the name an earlier release gave it. Declare a
-`ColumnName` in lower case (snake_case), the form every generated name already has. Index and constraint names the
-schema derives from a column (`idx_order_line_order`) carry a prefix, so they are never a reserved word themselves.
+bare, its letters folded to lower case, so every column keeps the name an earlier release gave it. Index and constraint
+names the schema derives from a column (`idx_order_line_order`) carry a prefix, so they are never a reserved word
+themselves.
+
+The case a `ColumnName` is declared in does not matter. `ColumnName = "OrderTotal"` is the column `ordertotal`:
+the ASCII letters are folded to lower case, exactly as PostgreSQL folds a name written bare, and every part of
+Whizbang uses that one folded name. The schema creates it, the Entity Framework model maps it, queries filter and sort
+on it, the runners and both stores read and write it, and the indexes and length checks over it are named from it.
+Folding rather than keeping the declared case is what keeps every existing column where it is: a schema has always
+written the name bare, so a column declared `OrderTotal` was created as `ordertotal`, and a model that mapped
+`"OrderTotal"` exactly would look for a column that does not exist. Write the name in snake_case if you want the
+underscores, since folding only changes case (`OrderTotal` becomes `ordertotal`, not `order_total`).
+
+```csharp{title="A Mixed-Case Column Name" description="A declared ColumnName is folded to lower case wherever Whizbang names the column" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Perspectives", "Physical", "Column"] tests=["MixedCaseColumnsTests.TheRunner_WritesTheColumns_AndTheModelReadsThemAsync", "MixedCaseColumnsTests.AQuery_FiltersAndSortsOnTheColumnsAsync", "DapperMixedCaseColumnsTests.TheRunner_WritesTheColumns_TheStoreReadsThem_AndSqlFiltersAndSortsAsync", "MixedCaseColumnNameGenerationTests.EFCoreModel_MapsTheFoldedColumn_AndNamesItsShadowPropertyByItAsync"]}
+public record OrderSummary {
+    [StreamId]
+    public Guid Id { get; init; }
+
+    // The column is ordertotal, on both drivers, in the schema, the model and every query.
+    [PhysicalField(ColumnName = "OrderTotal")] [Indexed]
+    public decimal Total { get; init; }
+}
+```
 
 ## Query Syntax
 

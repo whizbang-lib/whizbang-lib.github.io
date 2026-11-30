@@ -72,12 +72,17 @@ is current by design ([#2673](https://github.com/whizbang-lib/whizbang/issues/26
 ## Diagnostic Message
 
 ```text
-Receptor '{Receptor}' reads the stream of {Message}.{Property} through a lens, which may not hold that stream's latest events yet. Inject IStreamModel<{Model}> and call GetAsync to read the model as of every committed event.
+Receptor '{Receptor}' reads the stream of {Message}.{Property} through a lens, which may not hold that stream's latest events yet. Inject IStreamModel<{Model}> and call GetAsync to read the model as of every committed event, scoped to the caller as the lens's default scope is.
 ```
 
 ## How to Fix
 
-Inject `IStreamModel<TModel>` and read the model with `GetAsync(message.StreamId)`.
+Inject `IStreamModel<TModel>` and read the model with `GetAsync(message.StreamId)`. `GetAsync` applies the caller's scope
+as the lens's default scope does, so the fix never widens what the receptor can read: another tenant's stream still reads
+as null ([scope](../../fundamentals/perspectives/fold-on-read#scope)). System work that reads across tenants calls
+`GetUnscopedAsync` instead.
+
+{verified: OwnStreamLensReadAnalyzerTests.Analyzer_AReceptorReadingItsMessagesStreamThroughTheDefaultScope_ReportsWHIZ902Async, StreamModelScopeIntegrationTests.AStoredRowOfAnotherTenant_IsNone_AsTheLensReadsItAsync}
 
 ### Before (causes WHIZ902)
 
