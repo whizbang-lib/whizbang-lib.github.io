@@ -1036,6 +1036,68 @@ The full definitions are in [Stage Semantics](#stage-semantics).
 
 ---
 
+## What a Detached Stage Runs On {#detached-stages-run-until-the-host-stops}
+
+A detached stage outlives the dispatch that starts it, so it never runs on that dispatch's cancellation token. The
+token a detached receptor is handed is canceled only when the host's stop has run out the
+[grace period](#detached-stages-at-host-stop), and with no host it is `CancellationToken.None`: the stage never stops. That holds on every path that starts one: a local dispatch, the inbox and outbox workers, the perspective
+worker with or without a lifecycle coordinator, and a transport consumer.
+
+| What ends with the dispatch | Ends a detached stage it started? |
+|---|---|
+| The lease a worker holds on a row, canceled when the dispatch returns | No |
+| The token a caller passed to `LocalInvokeAsync` or `SendAsync` (`DispatchOptions.CancellationToken`), canceled when its request ends | No |
+| The token of the batch or the message handling that started the stage | No |
+| The host stopping | Yes, once the [grace period](#detached-stages-at-host-stop) has run out |
+
+A detached stage the host's stop ends did not finish, and it is logged at Information level, never routed as a
+failure of the message: `Detached lifecycle stage {Stage} for message {MessageId} did not finish: the host is stopping`.
+
+### Detached stages at host stop {#detached-stages-at-host-stop}
+
+A stopping host does not cut a detached stage short as the stop begins. The stop starts a grace period,
+`Whizbang:DetachedStages:ShutdownGracePeriod` (10 seconds by default, [configuration](../../operations/configuration/configuration-reference#detached-stages)),
+and the owners of detached work wait for the stages still running while it lasts. A stage that finishes inside it
+finishes normally; one still running when it ends has its token canceled, and the cancellation is logged with the
+stage and the message. With nothing in flight the stop does not wait at all.
+
+| Owner | Its detached work | Waited for by |
+|---|---|---|
+| Lifecycle tracking (local dispatch, outbox publish, the perspective worker, transport receipt) | Every `*Detached` stage it advances to | The host's `DetachedLifecycleWork`, drained by the stop-time flush |
+| Inbox dispatch, outbox drain, perspective, Service Bus and transport consumer workers | The detached stages each starts directly | The worker's own `StopAsync` |
+| Destruction stages | `PreDestructionDetached`, `PostDestructionDetached` | The host's `DetachedLifecycleWork` |
+| Tag handling | Tag handlers, which outlive the stage that starts them | The host's `DetachedLifecycleWork` |
+
+Every one of them is registered by `TryAddWhizbangDefaults`, which `AddWhizbang` and every standalone registration
+call, so no host has anything to opt into. The grace period runs inside the host's own shutdown timeout
+(`HostOptions.ShutdownTimeout`), which still bounds the whole stop: keep the grace period below it.
+
+{verified: TrackedDetachedStageHostStopTests.AStageInFlightAtStop_ThatEndsInsideTheGrace_IsWaitedForAndFinishesAsync, TrackedDetachedStageHostStopTests.AStageThatOutlastsTheGrace_IsCanceledAndLoggedAsync, TrackedDetachedStageHostStopTests.NothingInFlight_TheStopReturnsWithoutWaitingOnTheGraceAsync, TrackedDetachedStageHostStopTests.WithNoGraceConfigured_TheDefaultIsTenSecondsAsync, DetachedStageTokenTests.Inbox_ADetachedStageInFlightAtStop_RunsOutTheGraceThenIsCanceledAndLoggedAsync, DetachedStageTokenTests.OutboxDrain_ADetachedStageInFlightAtStop_RunsOutTheGraceThenIsCanceledAndLoggedAsync, PerspectiveWorkerDeepPathChannelTests.Worker_WithoutACoordinator_ADetachedPrePerspectiveStageInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync, ServiceBusConsumerWorkerCommandRefusalTests.Stages_ADetachedStageInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync, DetachedStageCanceledByItsReceptorTests.PerspectiveWorker_AStaticDetachedStageInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync, DetachedStageCanceledByItsReceptorTests.TransportConsumer_AStaticDetachedStageInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync, DetachedStageCanceledByItsReceptorTests.ServiceBusConsumer_AStaticDetachedStageInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync, DetachedStageCanceledByItsReceptorTests.DestructionStage_ADetachedStageInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync, DetachedStageCanceledByItsReceptorTests.TagHandling_ATagHandlerInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync}
+
+:::updated
+The stages lifecycle tracking starts were not waited for at all, and every detached stage ended the moment the stop
+began, so a `PostLifecycle` or `PostAllPerspectives` detached receptor could stop partway through on every rolling
+deploy ([#2683](https://github.com/whizbang-lib/whizbang/issues/2683)).
+:::
+
+A detached receptor that throws `OperationCanceledException` itself (its own timeout, say) did not finish either. That is
+logged at Warning with the stage and the message id (`... was canceled by its receptor before it finished`), and a tag
+handler that is canceled after its stage returned is logged at Information with the message type and the stage.
+{verified: DetachedStageCanceledByItsReceptorTests.PerspectiveWorker_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.TransportConsumer_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.ServiceBusConsumer_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.DestructionStage_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.TagHandling_ATagHandlerCanceledAfterTheStageReturned_IsLoggedAsync}
+
+{verified: DetachedStageTokenTests.Tracking_ADetachedStageWhoseCallersTokenIsCanceledAfterItStarted_RunsUncanceledAsync, DetachedStageTokenTests.Tracking_ADetachedStageStartedWithAnAlreadyCanceledCallersToken_StillRunsAsync, DetachedStageTokenTests.Tracking_UnderAHost_ADetachedStageRunsOnTheHostsStoppingTokenAsync, DetachedStageTokenTests.Tracking_ADetachedStageTheHostsStopEnds_IsLoggedAsync, DetachedStageTokenTests.Inbox_ADispatchWithoutAStoppingToken_RunsADetachedStageThatStartsAfterTheDispatchReturnedAsync, DetachedStageTokenTests.Inbox_ADetachedStageGivenNoDetachedToken_NeverRunsOnTheDispatchsTokenAsync, DetachedStageTokenTests.Inbox_ADetachedStageTheWorkersStopEnds_IsLoggedAndIsNoFailureAsync, DetachedStageTokenTests.OutboxDrain_ADetachedStageWhoseCallersTokenIsCanceledAfterItStarted_RunsUncanceledAsync, LocalDetachedStageTokenComponentTests.LocalInvoke_ACallersTokenCanceledAfterTheCallReturned_LeavesTheDetachedStageRunningAsync, OutboxPublishWorkerTrackingEndsTests.SingularPublish_ADetachedStageThatGoesOnAfterThePublishReturned_RunsUncanceledAsync, PerspectiveWorkerDrainModeLifecycleTests.FirePostLifecycle_ABatchTokenCanceledAfterTheDetachedStageStarted_LeavesTheStageRunningAsync, PerspectiveWorkerDeepPathChannelTests.Worker_WithoutACoordinator_ADetachedPrePerspectiveStageNeverRunsOnTheBatchsTokenAsync, ServiceBusConsumerWorkerCommandRefusalTests.Stages_AHandlingTokenCanceledAfterTheDetachedStageStarted_LeavesTheStageRunningAsync}
+
+:::updated
+A detached stage used to run on the token of whatever started it. The inbox worker read a default stopping token as
+"none given" and used the dispatch's lease instead, and the lifecycle coordinator's detached stages ran on the
+caller's token, including the outbox publish lease and a local caller's request token. A stage that went on after that
+token was canceled was ended as if the host were stopping: the receptor never ran, and nothing was recorded or logged.
+A receptor's own cancellation of a detached stage was taken for a shutdown and swallowed the same way
+([#2661](https://github.com/whizbang-lib/whizbang/issues/2661)).
+:::
+
+---
+
 ## Detached Work When the Host Stops {#host-stop}
 
 Nothing in the message pipeline waits for a detached stage, but the host does. A detached receptor resolves its services from a scope of the host's service provider, so one still running when the host disposes that provider would fail with `ObjectDisposedException`, or lose the work or failure record it was writing. A stopping host therefore waits for every detached invocation the framework started before it disposes the provider.

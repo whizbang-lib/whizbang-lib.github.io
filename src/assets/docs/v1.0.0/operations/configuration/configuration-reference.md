@@ -292,6 +292,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:Lifecycle` | `WhizbangLifecycleOptions` | Automatic (`AddWhizbangRunControl`) |
 | `Whizbang:StandbyWatcher` | `StandbyWatcherOptions` | Automatic (worker pipeline) |
 | `Whizbang:DebuggerAwareClock` | `DebuggerAwareClockOptions` | Automatic |
+| `Whizbang:DetachedStages` | `DetachedStageOptions` | Automatic (`TryAddWhizbangDefaults`, so every host) |
 | `Whizbang:Perspectives:Snapshots`, `Whizbang:Perspectives:Rewind`, `Whizbang:Perspectives:StreamLock` | `PerspectiveSnapshotOptions`, `PerspectiveRewindOptions`, `PerspectiveStreamLockOptions` | Automatic (worker pipeline) |
 | `Whizbang:Perspectives:Rebuild` | `PerspectiveRebuildOptions` | Automatic |
 | `Whizbang:Workers:PerspectiveAffinity` | `PerspectiveStreamAffinityOptions` | Automatic (worker pipeline) |
@@ -951,6 +952,16 @@ Coordinated lifecycle state machine and run-control path tunables. **Configure:*
 | `TransitionAckTimeout` | `TimeSpan` | `00:00:30` | `Whizbang__Lifecycle__TransitionAckTimeout` | Per-resource acknowledgement budget per coordinated transition; exceeding faults the system |
 | `FaultRecordWindow` | `TimeSpan` | `00:00:05` | `Whizbang__Lifecycle__FaultRecordWindow` | How long the system stays Faulted (record/report) before Halted |
 | `HeldWorkTimeout` | `TimeSpan` | `00:00:20` | `Whizbang__Lifecycle__HeldWorkTimeout` | How long the [run-control path](../../resilience/managed-resource-run-control#held-work-timeout) waits for the work in hand to finish on a stand-down, a pause or a stop before it releases what is still held and confirms the halt; work still in hand after it keeps its leases, which lapse to a peer. The default leaves a host's default 30-second shutdown budget time to stop its workers and deregister |
+
+### DetachedStageOptions {#detached-stages}
+
+How detached lifecycle stages end when the host stops. **Configure:** bound automatically from `Whizbang:DetachedStages`
+by every registration (`TryAddWhizbangDefaults`); `services.Configure<DetachedStageOptions>(…)` also applies.
+**Details:** [Lifecycle Stages](../../fundamentals/lifecycle/lifecycle-stages#detached-stages-at-host-stop).
+
+| Property | Type | Default | Environment variable | Purpose |
+|----------|------|---------|----------------------|---------|
+| `ShutdownGracePeriod` | `TimeSpan` | `00:00:10` | `Whizbang__DetachedStages__ShutdownGracePeriod` | How long a stopping host lets the detached stages still running finish before it cancels them. A stage still running when it ends is canceled and logged with its stage and message. Keep it below `HostOptions.ShutdownTimeout` (30 seconds by default), which bounds the whole stop. Zero, or a negative value, cancels them as the stop begins {verified: TrackedDetachedStageHostStopTests.WithNoGraceConfigured_TheDefaultIsTenSecondsAsync, TrackedDetachedStageHostStopTests.AStageThatOutlastsTheGrace_IsCanceledAndLoggedAsync} |
 
 ### StandbyWatcherOptions
 

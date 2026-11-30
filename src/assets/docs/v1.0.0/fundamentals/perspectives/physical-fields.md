@@ -1586,6 +1586,31 @@ rather than a new copy of every document. A collective's `Where` on a physical f
 column. Enumerations bind their number, a `[VectorField]` can be set (not compared), and a keyed
 array in a `jsonb` column is upserted in the column.
 
+### Column names {#column-names}
+
+A promoted column is named after its property in snake_case (`OrderTotal` becomes `order_total`), or by
+`ColumnName`. Any name a property can have makes a valid column, including a PostgreSQL reserved word such as
+`order`, `user`, `table`, `group`, `limit` or `only`: both drivers quote every promoted column wherever their schema
+names it (the column definition, the `ADD COLUMN` that reaches an existing table, every index, check and storage
+option over it, the backfill) and wherever the stores' own statements read or write it.
+
+```csharp{title="A Reserved-Word Column" description="A promoted property named by a reserved word is quoted wherever the schema names it" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Perspectives", "Physical", "Column"] tests=["ReservedWordColumnsTests.ANewTable_HasEveryReservedWordColumnAsync", "ReservedWordColumnsTests.AnExistingTable_GainsTheReservedWordColumnsAsync", "ReservedWordColumnGenerationTests.EFCore_PlainIndex_QuotesAReservedWordColumnAsync"]}
+public record OrderLine {
+    [StreamId]
+    public Guid Id { get; init; }
+
+    // The column is "order"; the schema writes it quoted, so the index is
+    // CREATE INDEX ... ON wh_per_order_line ("order")
+    [PhysicalField] [Indexed]
+    public int Order { get; init; }
+}
+```
+
+Quoting does not change which column a name means. The schema quotes the name PostgreSQL stored when it was written
+bare, its letters folded to lower case, so every column keeps the name an earlier release gave it. Declare a
+`ColumnName` in lower case (snake_case), the form every generated name already has. Index and constraint names the
+schema derives from a column (`idx_order_line_order`) carry a prefix, so they are never a reserved word themselves.
+
 ## Query Syntax
 
 Physical fields support unified query syntax - write queries against `r.Data.PropertyName` and Whizbang automatically routes to physical columns:
