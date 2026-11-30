@@ -1917,18 +1917,71 @@ A cut removes only history this service has sealed. Asked for above the seal, it
 - With `Whizbang:StreamIntegrity:Sealing:CutWaitsForConsumers` on (off by default), a local event also sits below the
   lowest seal a consumer reported in the last 7 days. A consumer reports its seal with every windowed type-level audit
   request, recorded in `wh_integrity_consumer_seals`.
-- A received event with no origin position (its origin's commit sequence was never recorded) never holds a cut. The
-  digest counts it only in the open window, so no seal ever covers it, and the cut carries it into the open window's
-  removed row, so the origin's answer does not change (migration 557, #2529).
+- A received event with no origin position (its origin's commit sequence was never recorded) holds a cut until the
+  position fill supplies it, when this service audits its origin
+  ([a cut waits for a received event's position](#a-cut-waits-for-a-received-events-position), migration 801, #2700).
+  From an origin nothing audits it does not hold, as that origin's seal does not (migration 557, #2529): nothing would
+  ever ask for the position.
 
 | Choice | Reason | Verified |
 |---|---|---|
 | The gate follows `Sealing:Enabled`: the maintenance cycle writes it to the store (`integrity_cut_waits_for_seal`) every cycle, and the store rewrites it only when it changes. | Nothing is sealed while sealing is off, so a cut that waited would wait forever. A host without stream integrity writes nothing and its cuts never wait. | {verified: MaintenanceWorkerEpochClosureTests.SealingOn_ACutWaitsForTheSeal_AndForConsumersOnlyWhenAskedAsync, MaintenanceWorkerEpochClosureTests.SealingOff_ACutNeverWaits_AndNothingIsClosedAsync, MaintenanceWorkerEpochClosureTests.NoIntegrityOptionsRegistered_WritesNoCutGateAsync} |
 | A purge never waits. | It is an operator's decision, made in the operator's transaction; what it removes is carried all the same, and the open window's answer keeps it through the removed rows. | {verified: CutsCarryTheirDigestSqlTests.TypeAnswer_IsTheSameBeforeAndAfterACut_SealedOrOpenAsync} |
-| A received event with no origin position never holds a cut. | No sealed epoch can ever cover it, so waiting for the seal meant waiting forever, and every stream holding one could never be archived or truncated. What the cut removes is carried into the open window's removed row, which the open window adds back, so the answer stays the same. | {verified: CutOfUnpositionedReceivedHistorySqlTests.Truncate_OfReceivedHistoryWithNoOriginSequence_IsNotHeld_EvenWithNothingSealedAsync, CutOfUnpositionedReceivedHistorySqlTests.ArchiveWhole_OfReceivedHistoryWithNoOriginSequence_IsNotHeld_AndTheOriginsAnswerStaysAsync} |
+| A received event with no origin position holds a cut only while its origin is audited here. | From an audited origin the position fill brings the position, so the cut waits for it ([below](#a-cut-waits-for-a-received-events-position)). From an origin nothing audits nothing would ever ask, so waiting meant waiting forever; what the cut removes is carried into the open window's removed row and recorded, so the answer stays the same and the event can still be placed if the origin is audited later. | {verified: CutOfUnpositionedReceivedHistorySqlTests.Truncate_OfReceivedHistoryWithNoOriginSequence_IsNotHeld_EvenWithNothingSealedAsync, CutOfUnpositionedReceivedHistorySqlTests.ArchiveWhole_OfReceivedHistoryWithNoOriginSequence_IsNotHeld_AndTheOriginsAnswerStaysAsync, CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnOriginNothingAudits_IsNotHeld_AsItsSealIsNotAsync} |
 | A seal counts only for an origin this service audits. | The audit asks only the origins whose checkpoints reached this service with a request address, so a seal for any other origin never advances, and a cut that waited for it waited forever. The lane's sealed frontier still holds the cut, so it removes only history whose part of this service's digest is fixed. Once the origin's checkpoints arrive, its seal holds cuts again. | {verified: CutOfUnauditedOriginSqlTests.Archive_OfAPositionedEventFromAnOriginThisServiceNeverAudits_IsNotHeldByItsSealAtZeroAsync, CutOfUnauditedOriginSqlTests.Archive_OfAPositionedEventFromAnAuditedOrigin_IsStillHeldByItsSealAsync, CutOfUnauditedOriginSqlTests.Archive_FromAnUnauditedOrigin_StillWaitsForItsLanesSealedFrontierAsync} |
 | A local event the stamper has not sequenced yet still waits. | The stamper will give it a position, and the local answer leaves it out until then, so cutting it first would change that answer. | {verified: CutOfUnpositionedReceivedHistorySqlTests.Truncate_OfLocalHistoryTheStamperHasNotSequenced_IsStillHeldAsync} |
 | Waiting for consumers is a setting, off by default. | It guarantees every consumer verified the history while the origin could still resend it, at the cost of making this service's cuts wait for its slowest consumer. Only reports from the last 7 days count, so a consumer that stopped asking holds nothing back for long. | {verified: CutsCarryTheirDigestSqlTests.Truncate_OfLocalHistory_WaitsForEveryConsumersReportedSeal_OnlyWhenThatSettingIsOnAsync, CutsCarryTheirDigestCoordinatorTests.AWindowedTypeAsk_RecordsTheConsumersSeal_OnTheOriginAsync} |
+
+#### A cut waits for a received event's position {#a-cut-waits-for-a-received-events-position}
+
+{verified: CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnAuditedOrigin_WaitsForIt_AndTheClosedWindowAnswersTheSameAsync, CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnOriginNothingAudits_IsNotHeld_AsItsSealIsNotAsync, CutWaitsForOriginPositionSqlTests.Record_OfACutHeldForAPosition_NamesTheOrigin_StaysHeldOnAnUnknownAnswer_AndLetsGoOnceExcludedAsync, CutWaitsForOriginPositionSqlTests.Fill_OfThePositionAHeldStreamWaitsOn_MakesItDueAtOnce_AndLeavesAStreamTheSealHoldsAsync, CutWaitsForOriginPositionSqlTests.ACutWithTheGateOff_RecordsWhatItCarriesUnplaced_TheAskAsksForIt_AndTheFillPlacesItInItsClosedWindowAsync, CutWaitsForOriginPositionSqlTests.ACarriedEventAnsweredUnknown_IsNotAskedAgain_StaysWaiting_AndKeepsCountingInTheOpenWindowAsync, CutWaitsForOriginPositionSqlTests.Restore_OfPlacedAndUnplacedCarriedEvents_LeavesTheAnswerAsBeforeTheArchive_AndForgetsTheirRecordsAsync, CutWaitsForOriginPositionSqlTests.Backfill_RecordsArchivedUnpositionedEventsACutCarried_NotABucketThatCarriedNothing_NorASupersedingOneAsync}
+
+A received event stored without its origin position is counted only in its origin lane's open window
+([events held without an origin sequence](#events-held-without-an-origin-sequence)). Before migration 801 a cut removed
+it like any other event and carried it into the removed row at epoch -1, which only the open window adds back. That
+kept the open answer, but every closed window the event belonged to then read short by it for good, while the
+per-stream digests still matched, and repair could not heal the gap because the origin had nothing more to send.
+
+Every such event is meant to get its position ([filling missing origin positions](#filling-missing-origin-positions)),
+so a cut now waits for it (#2700):
+
+- **The gate.** With the gate on, a digest-eligible received event with no position holds the cut while this service
+  audits its origin (a known origin with a request address): that is the origin the fill asks. The cut answers
+  `awaiting_seal`, and the stream backs off as any [held stream](#a-held-stream-backs-off) does.
+- **The record.** The held stream's row in `wh_integrity_cuts_awaiting_seal` names that origin in
+  `position_origin_service_id` (a stream the seal holds names its origin in `origin_service_id`, as before). The events
+  themselves are counted on `whizbang.stream_integrity.origin_positions_unfilled`.
+- **The release.** When an answer fills a position of an event of a held stream, that stream is made due at the time it
+  was first held, so the next run retries it.
+- **An origin that cannot answer.** An event its origin answered `unknown` is not asked again, keeps holding its stream,
+  and stays counted as waiting: nothing is held silently. Excluding the event from integrity
+  ([integrity exclusions](./integrity-exclusions)) is what lets the stream go, because an excluded event is counted by no
+  digest.
+
+A received event that was cut without its position anyway (the gate off, an origin nothing audits, a purge, or a cut
+made before migration 801) is recorded in `wh_unplaced_carried_events`. The walk asks its origin for it with the held
+rows, and the gauge counts it. When the answer names its position, its part of the digest moves from the removed row at
+epoch -1 into the removed row of the epoch that position falls in, and that epoch is refolded when sealed. The digest is
+then exactly what it would have been had the event been positioned when it was cut: the closed window it belongs to
+answers in full, and the lane's whole answer does not change. Until then it keeps counting in the open window, as
+before. Migration 801 records, once, the events the database archive store (`wh_event_archive`) holds this way; an
+archive store outside the database keeps no such rows in the database, so those events count where they did until they
+are restored.
+
+| Choice | Reason | Verified |
+|---|---|---|
+| Wait for the position instead of carrying the event into every window's held totals. | The held totals answer "these could belong to any window"; a removed event that stayed there forever would be credited to windows it never belonged to. With its position, the event is counted once, in its own window, by the same removed rows every cut of positioned history uses. | {verified: CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnAuditedOrigin_WaitsForIt_AndTheClosedWindowAnswersTheSameAsync} |
+| Only an audited origin's events hold a cut. | The fill asks only an origin with a request address, so an event from any other origin would hold its stream forever; this is the rule a seal follows ([a seal nothing audits](#a-seal-nothing-audits)). | {verified: CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnOriginNothingAudits_IsNotHeld_AsItsSealIsNotAsync} |
+| An event answered `unknown` keeps holding its stream. | Cutting it would bring the closed-window gap back; the operator's exclusion is the decision that makes the gap acceptable, and the waiting count keeps it visible until then. | {verified: CutWaitsForOriginPositionSqlTests.Record_OfACutHeldForAPosition_NamesTheOrigin_StaysHeldOnAnUnknownAnswer_AndLetsGoOnceExcludedAsync, CutWaitsForOriginPositionSqlTests.ACarriedEventAnsweredUnknown_IsNotAskedAgain_StaysWaiting_AndKeepsCountingInTheOpenWindowAsync} |
+| A placed record is kept until a restore. | A restore puts the event back without its position; the record says which epoch its part now sits in, so the restore takes it out of that epoch and refolds it instead of the removed row at epoch -1. | {verified: CutWaitsForOriginPositionSqlTests.Restore_OfPlacedAndUnplacedCarriedEvents_LeavesTheAnswerAsBeforeTheArchive_AndForgetsTheirRecordsAsync} |
+| The backfill skips a bucket that carried fewer events than it would record, and a superseding event. | A stream archived before cuts carried left nothing in the removed row to move, and a superseding event's digest counts its key's slot, which the archive cannot name. | {verified: CutWaitsForOriginPositionSqlTests.Backfill_RecordsArchivedUnpositionedEventsACutCarried_NotABucketThatCarriedNothing_NorASupersedingOneAsync} |
+
+```sql{title="Streams waiting for a position" description="Held streams whose cut waits on an origin's position, per origin" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Sql", "Diagnostics"]}
+SELECT position_origin_service_id, task, COUNT(*) AS streams, MIN(since) AS oldest
+FROM wh_integrity_cuts_awaiting_seal
+WHERE position_origin_service_id IS NOT NULL
+GROUP BY 1, 2;
+```
 
 #### A held stream backs off {#a-held-stream-backs-off}
 
@@ -4981,7 +5034,7 @@ What the fill keeps consistent:
 
 | Instrument | Kind | Meaning |
 | --- | --- | --- |
-| `whizbang.stream_integrity.origin_positions_unfilled` | Gauge, per `origin_service_id` | Digest-eligible events still held without a position, from the maintained totals; falls as fills land |
+| `whizbang.stream_integrity.origin_positions_unfilled` | Gauge, per `origin_service_id` | Digest-eligible events still held without a position, from the maintained totals, plus the events a cut carried without one ([migration 801](#a-cut-waits-for-a-received-events-position)); falls as fills land |
 | `whizbang.stream_integrity.origin_positions_requested` | Counter, per `origin` | Events named in requests |
 | `whizbang.stream_integrity.origin_positions_filled` | Counter, per `origin` | Positions filled |
 | `whizbang.stream_integrity.origin_positions_not_filled` | Counter, per `origin` and `answer` | `not_yet_stamped` (asked again) or `unknown` (not asked again) |
@@ -6220,7 +6273,7 @@ the pair guard, #2362) and the re-checks' counters (`epochs_rechecked`, `check_d
 | `seal_lowered` (counter) | `reason` | Seals this service lowered for an origin, by the reason the origin's answer gives (`IntegrityManifest.HistoryMovedReason`): `rule_change` when the origin's eligibility rules changed after the generation this service knew, `rewrite` when its history was rewritten under the same rules, `unknown` when an origin on an older release gives no reason. |
 | `redelivered_then_reaped` (counter) | none | Deficit buckets a redelivery answer filled that a later comparison found short again: one turn of the resync loop, where what repair delivered is lost again, usually to this service's own cleanup. Counted once per answer from the ledger (`counted_short_at`, migration 493); a bucket the answer could not change (unhealable) is not counted. Target 0. |
 | `carried_compactions` (counter) | `kind` | Cuts that removed events and carried their digest: `truncate` (a prefix truncate) or `archive`. |
-| `whizbang.maintenance.eligible_not_yet_deleted` | `task`, `capped` | Streams due for a cut (`truncate` or `archive`) that the seal gate holds: this service's seal, or a consumer's when `Sealing:CutWaitsForConsumers` is on. The truncator, and the end-of-life step for a whole-stream archive (#2529), record a stream when its cut answers `awaiting_seal` and forget it on any other answer (`wh_integrity_cuts_awaiting_seal`, migration 494); the maintainer duty's holder counts it per task, each count stopping at 100,000 index entries. |
+| `whizbang.maintenance.eligible_not_yet_deleted` | `task`, `capped` | Streams due for a cut (`truncate` or `archive`) that the seal gate holds: this service's seal, a consumer's when `Sealing:CutWaitsForConsumers` is on, or a received event's missing origin position ([migration 801](#a-cut-waits-for-a-received-events-position)). The truncator, and the end-of-life step for a whole-stream archive (#2529), record a stream when its cut answers `awaiting_seal` and forget it on any other answer (`wh_integrity_cuts_awaiting_seal`, migration 494); the maintainer duty's holder counts it per task, each count stopping at 100,000 index entries. |
 | `whizbang.maintenance.eligible_not_yet_deleted_by_origin` | `origin_service_id`, `capped` | The same held streams, per audited origin whose seal holds them (`wh_integrity_cuts_held_by_origin`, migration 796, from the origin the record names, migration 795), counted up to 100,000 each. A stream held only by a lane's open epoch or a consumer's seal is under no origin, so these may add up to less than the per-task counts. Read it beside the same origin's `sealed_through` and `verified_percent`: held streams that grow while the seal stands still point to a [seal a repair gave up on](#a-seal-repair-gave-up-on) (#2667). Reported by the maintainer duty's holder only. |
 
 The coverage and the per-lane gauges, the generation and the carried buckets come from one read,
