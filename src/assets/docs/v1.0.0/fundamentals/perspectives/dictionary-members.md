@@ -1,8 +1,8 @@
 ---
 title: Dictionary Members
 pageType: concept
-verifiedAgainstCommit: d5bc1d709
-verifiedDate: 2026-11-20
+verifiedAgainstCommit: 2087858d7
+verifiedDate: 2026-11-30
 version: 1.0.0
 category: Perspectives
 order: 12
@@ -198,7 +198,12 @@ of pairs, written in that form by every writer of the column. A filter on it com
 one pair, `col @> [{"Key": k, "Value": v}]`, which the column's own GIN index answers. See
 [filtering on a jsonb column](physical-fields.md#jsonb-filters).
 
-{verified: DictionaryMemberConventionTests.APromotedDictionaryColumn_IsWrittenInItsMappingsStoredFormAsync, PhysicalJsonbContainmentSqlTests.DictionaryKeyEquals_ScalarValue_CompilesToContainmentOfTheKeyAsync, PhysicalJsonbContainmentSqlTests.DictionaryKeyContains_Param_CompilesToContainmentOfAKeyedArrayAsync}
+A query that projects the document, `Select(r => r.Data)`, reads a promoted dictionary from its column
+at any depth inside the promoted member, as a whole-row read does, including rows an earlier release
+wrote in the object form, before and after the startup rewrite below. See
+[a projected document carries its promoted fields](physical-fields.md#a-projected-document-carries-its-promoted-fields).
+
+{verified: DictionaryMemberConventionTests.APromotedDictionaryColumn_IsWrittenInItsMappingsStoredFormAsync, PhysicalJsonbContainmentSqlTests.DictionaryKeyEquals_ScalarValue_CompilesToContainmentOfTheKeyAsync, PhysicalJsonbContainmentSqlTests.DictionaryKeyContains_Param_CompilesToContainmentOfAKeyedArrayAsync, SplitProjectionShapesIntegrationTests.TheReportedShape_ThroughTheScopedLensQuery_CarriesThePromotedDictionariesAsync, SplitProjectionShapesIntegrationTests.AJsonbNestedDictionaryColumn_IsReadEveryWayAsync, SplitProjectionShapesIntegrationTests.TheReportedShape_RowsInTheEarlierObjectForm_ReadBeforeAndAfterTheStartupRewriteAsync, SplitProjectionShapesIntegrationTests.TheReportedShape_FiltersOnThePromotedColumn_AreContainmentTestsAsync}
 
 ## Rows written by an earlier release {#stored-form-rewrite}
 

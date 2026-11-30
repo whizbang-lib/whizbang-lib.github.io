@@ -357,6 +357,13 @@ A rebuild folds each stream in the order it was written: its versions, as the [r
 
 The rebuilt row records the **highest commit sequence among the events it folded** as its position, as the rewind's frontier does, not the sequence of the last event it applied. In stream order the last event can carry the lowest sequence on the stream. The perspective store refuses a write whose position sits below the stored one, so recording that sequence would fold the right value and then fail to write it, which matters most when repairing a row a commit-order rebuild left behind.
 
+### Rows another stream fans out to {#fan-out-rows}
+
+A row a perspective [fans out to](multi-stream#fan-out-on-rebuild-and-rewind) folds the foreign events of each stream
+its fan-out key held, from the event that set the key, merged with its own events in commit order, so the rebuilt row
+is the live one. A foreign stream is read under the rebuild's [archived data](#archived-data) choice like any other.
+{verified: FanOutReplayIntegrationTests.Rebuild_ARenameCommittedAfterOrderPlaced_FoldsIntoTheOrder_AsLiveAsync, FanOutReplayIntegrationTests.Rebuild_IncludeAll_FoldsTheRenamesOfACustomerStreamArchivedWholeAsync, FanOutReplayIntegrationTests.Rebuild_ByDefault_LeavesOutTheRenamesOfACustomerStreamArchivedWholeAsync}
+
 ### Batched reads {#batched-reads}
 
 {verified: PerspectiveRebuilderBatchedReadTests.Rebuild_ReadsEachBatchOfStreamsWithOneRead_NotOneReadPerStreamAsync, PerspectiveRebuilderBatchedReadTests.Rebuild_FromBatchedReads_FoldsEveryStreamAsThePerStreamRebuildDoesAsync, BlueGreenRebuildIntegrationTests.BlueGreen_ReadsEachBatchOfStreamsWithOneStatement_AndRebuildsTheRowsThePerStreamReadsDoAsync, BlueGreenRebuildIntegrationTests.Rebuild_SendsTheSameStatementsForTheSameBatches_WhateverTheirStreamCountAsync}

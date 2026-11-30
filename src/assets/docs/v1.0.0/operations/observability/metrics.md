@@ -153,6 +153,7 @@ Additional subsystem meters:
 | `Whizbang.Core.Routing.MessageDiscard` | `MessageDiscardPolicy` | Unsubscribed-message skips at the inbox and outbox gates |
 | `Whizbang.Postgres.Notifications` | `NotifyMetrics` | LISTEN/NOTIFY signal delivery and connection state |
 | `Whizbang.Archive.AzureBlob` | `ArchiveSweepMetrics` (Whizbang.Data.Postgres; the meter keeps the name of its first package) | Orphan sweeps of the archive coordinator refused, by reason |
+| `Whizbang.Transports.AzureServiceBus` | `AsbAcceptorMetrics` (Whizbang.Transports.AzureServiceBus) | Receivers orphaned by adaptive acceptor shrinks, and the session processors recycled to release them ([transport-asb](#transport-asb)) |
 | `Whizbang.Capabilities` | `CapabilityMetrics` | Which external capabilities (Postgres extensions first) each scope can use, by state |
 | `Whizbang.GuidOrdering` | `GuidOrderingMetrics` | Distinct event, message and stream ids that entered without the UUIDv7 time order they need ([time-ordering checks](#time-ordering-checks)) |
 | `Whizbang.Sagas` | `SagaMetrics` | Saga initiation, completion, item and hook outcomes |
@@ -815,6 +816,17 @@ Meter name: `Whizbang.TransportDeadLetterDrain` (created by `TransportDeadLetter
 |-------------|------|-------------|
 | `whizbang.transport_dlq.drained` | Counter\<long\> | Messages re-submitted from a broker's dead-letter queue; tagged by `transport` |
 
+## Whizbang.Transports.AzureServiceBus {#transport-asb}
+
+Meter name: `Whizbang.Transports.AzureServiceBus` (created by `AsbAcceptorMetrics`, registered by `AddAzureServiceBusTransport`)
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.transport.asb.orphaned_receivers` | ObservableGauge\<int\> | Receivers the live session processor has orphaned through concurrency decreases, tagged `topic` and `subscription`. The Service Bus SDK frees them only when the processor closes; the transport recycles a processor past `AcceptorOrphanBudget` ([orphaned receivers](../../messaging/transports/azure-service-bus#orphaned-receivers)) |
+| `whizbang.transport.asb.processor_recycles` | Counter\<long\> | Session processors recycled to release their orphaned receivers, tagged `topic` and `subscription`. A fast rate means the pool is oscillating; a longer `AcceptorShrinkHoldTime` cuts it |
+
+{verified: AsbAcceptorOrphanedReceiverTests.OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync, AsbAcceptorMetricsTests.TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync}
+
 ## Whizbang.Maintenance {#maintenance}
 
 Meter name: `Whizbang.Maintenance` (`MaintenanceMetrics`)
@@ -849,6 +861,8 @@ admitted ([housekeeping arbitration](../workers/housekeeping-arbitration#the-sta
 | Metric Name | Unit / Type | Description |
 |-------------|-------------|-------------|
 | `whizbang.maintenance.pending_rows` | Gauge\<long\> | Rows a maintenance task would remove now; tagged by `task` (the same values as `rows_affected`) and `capped` (`true` when the count stopped at `PendingReclamationCountCap`, meaning at least that many) |
+| `whizbang.maintenance.eligible_not_yet_deleted` | Gauge\<long\> | Streams due for a cut that the stream-integrity seal gate holds back; tagged by `task` (`truncate` or `archive`) and `capped`. See [integrity instruments](../../resilience/stream-integrity#integrity-instruments) |
+| `whizbang.maintenance.eligible_not_yet_deleted_by_origin` | Gauge\<long\> | The same held streams per audited origin whose seal holds them; tagged by `origin_service_id` and `capped` (counted up to 100,000). Read beside that origin's `sealed_through` and its derived `verified_percent` ([integrity gauges](../../resilience/stream-integrity#integrity-gauges)); see [a seal a repair gave up on](../../resilience/stream-integrity#a-seal-repair-gave-up-on) |
 | `whizbang.ephemeral.history_walk_remaining` | Gauge\<long\> | Events an incomplete ephemeral history walk has yet to visit (its type's event count at the walk's start, less the events its cursor has passed); tagged by `event_type`. A completed walk reports nothing |
 
 **Which tasks report.** Each count copies the task's own predicate and the setting it reads, with the same default,
@@ -1159,6 +1173,7 @@ Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 | `whizbang.stream_integrity.backfill_windows_in_flight` | ObservableGauge\<int\> | Paced backfill windows asked for and awaiting their answer |
 | `whizbang.stream_integrity.backfill_remaining_events` | ObservableGauge\<long\> | Events each running paced backfill is estimated to have left; tagged by `event_type`; falls to zero as it finishes |
 | `whizbang.stream_integrity.redelivery_answers_capped` | Counter\<long\> | Redelivery answers an origin stopped at its event bound with more selected; tagged by `kind` (window \| ordinary) |
+| `whizbang.stream_integrity.redelivery_events_refused` | Counter\<long\> | Events an origin left out of a redelivery answer because they cannot be shipped; tagged by `reason` (`too_large`: the event alone is over the transport's message size limit and no body store is configured). See [a repair answer fits the transport](/v1.0.0/resilience/stream-integrity#a-repair-answer-fits-the-transport) |
 | `whizbang.stream_integrity.digest_buckets_verified` | Counter\<long\> | Settled digest buckets checked by the trust-but-verify sweep |
 | `whizbang.stream_integrity.digest_drift_healed` | Counter\<long\> | Digest buckets the sweep healed; tagged by `kind` (updated \| removed \| added) |
 | `whizbang.stream_integrity.repair_drain_holds` | Counter\<long\> | Times the paced repair drain stopped claiming because `MaxOutstandingRepairAnswers` buckets awaited their answer; counted once per hold, not per tick ([outstanding repair answers are capped](../../resilience/stream-integrity#outstanding-repair-answers-are-capped)) |

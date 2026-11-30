@@ -245,6 +245,25 @@ the lifecycle-completion cleanup, the offload sweep, bloat detection, the stuck-
 for days, although none of them depended on the call. The cycle being a list is what keeps it that way: a task added
 to it is isolated without anyone remembering to catch its failure.
 
+## Shared vector fields {#shared-vectors}
+{verified: SharedVectorReclaimSqlTests.TheMaintenanceStep_SweepsEverySharedField_UntilEachWalkFinishesAsync, SharedVectorReclaimSqlTests.TheMaintenanceStep_ConvertsAFieldTurnedSharedOverInlineRows_InBatchesThatResumeAsync, SharedVectorTurnOffTests.ATurnOff_ResumesAcrossRestarts_Settles_AndItsObjectsGoOnlyOnceEveryLiveInstanceReadThatAsync}
+
+The `shared-vectors` step, which both drivers register, keeps every
+[`[VectorField(Shared = true)]`](../../fundamentals/perspectives/vector-fields.md#shared-vectors) field tidy. Each cycle,
+under one limit of 20 batches:
+
+1. it converts the rows of every field whose `Shared` was turned on or off, 1,000 rows a batch in id order
+   ([turning Shared on or off](../../fundamentals/perspectives/vector-fields.md#turning-shared-on-or-off)): a field
+   turned shared has its inline rows moved into its vector table, and one turned off has each row's vector written back;
+2. it drops the read view, reference column and vector table of every field turned off whose rows all hold their vector
+   again, once every live instance's heartbeat says it has read that the field settled;
+3. it walks every shared field's vector table, 1,000 keys a batch, and deletes the vectors no row references
+   ([reclaiming](../../fundamentals/perspectives/vector-fields.md#reclaiming-shared-vectors)), skipping any a writer
+   holds under its key-share lock.
+
+Both resume where the previous cycle stopped: the cursors are recorded in `wh_shared_vector_fields`. A service with no
+shared field reads one empty table and does nothing.
+
 ## Related
 
 - [Database-side settings](../configuration/configuration-reference#database-side-settings)

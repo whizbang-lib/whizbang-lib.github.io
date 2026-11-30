@@ -294,7 +294,7 @@ the archive.
 | `no_carry_forward`, `cursor_behind` | A prefix the truncate refused; nothing moved. |
 | `not_past_first_version` | A prefix through a version below 1; nothing moved ([the archive rules](#the-archive-rules)). |
 | `snapshot_in_range` | A prefix that reaches the newest snapshot a perspective holds for the stream; nothing moved ([the archive rules](#the-archive-rules)). |
-| `awaiting_seal` | The batch reaches history this service has not sealed yet; nothing moved, and the caller asks again once the epochs close ([a cut waits for the seal](../../resilience/stream-integrity#a-cut-waits-for-the-seal)). |
+| `awaiting_seal` | The batch reaches history this service has not sealed yet, or a received event whose origin position this service is still waiting for; nothing moved, and the caller asks again once the epochs close or the position arrives ([a cut waits for the seal](../../resilience/stream-integrity#a-cut-waits-for-the-seal), [a cut waits for a received event's position](../../resilience/stream-integrity#a-cut-waits-for-a-received-events-position)). |
 | `restored`, `nothing_archived`, `version_conflict` | A restore's outcomes (below). |
 
 ## Tombstones
@@ -1090,6 +1090,11 @@ readable but is never used to find an object; new rows write none ([archive loca
 A [stream purge](../../operations/infrastructure/purging-streams) removes every byte of the stream, its archive objects
 included. Every object a manifest row stops naming is queued in `wh_archive_object_deletions` (migration 269), and the
 `archive-object-deletion` maintenance step that the package registers deletes the queued objects.
+
+The purge also removes, with the manifest rows, the commit positions the archive kept for the stream's events
+(`wh_archived_event_positions`), which let the service answer a consumer's
+[origin-position request](/v1.0.0/resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position)
+for an event it archived to an object store. A restore and an archive delete remove them the same way.
 
 | Choice | Reason | Verified |
 |---|---|---|

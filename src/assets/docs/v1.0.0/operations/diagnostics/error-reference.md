@@ -13,6 +13,7 @@ codeReferences:
   - src/Whizbang.Core/Startup/StartupAssessmentSource.cs
   - src/Whizbang.Data.Postgres/StartupVerdictBinding.cs
   - src/Whizbang.Core/ReceptorNotFoundException.cs
+  - src/Whizbang.Core/CommandRefusedException.cs
   - src/Whizbang.Core/Messaging/StreamSealedException.cs
   - src/Whizbang.Core/Archival/StreamArchivedException.cs
   - src/Whizbang.Core/Archival/ArchiveLocationMismatchException.cs
@@ -33,6 +34,7 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LifecycleStageFailureIsolationTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/DispatcherTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CommandRefusalTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamSealingSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveLocationMismatchExceptionTests.cs
   - tests/Whizbang.Archive.AzureBlob.Integration.Tests/AzureBlobArchiveStoreTests.cs
@@ -200,6 +202,27 @@ No receptor found for message type '{Type.FullName}'.
 
 **Fix**: Create a receptor implementing `IReceptor<TMessage, TResponse>` in a project that references `Whizbang.Generators` — it is auto-discovered at compile time; no attribute or manual registration needed. If the receptor exists but isn't found, confirm its project is referenced by the host and check the build output for the `WHIZ002` diagnostic.
 
+### Command refused {#command-refused}
+
+```text
+Command refused ({Code}): {Reason}
+```
+
+**Source**: `CommandRefusedException`, thrown by a receptor to refuse the command it is handling. On inbox delivery
+the refusal is logged at `Information`: `Receptor {ReceptorId} refused message {MessageId} at {Stage} ({Code}):
+{Reason}. It completes without a retry and the refusal is sent`.
+
+**Trigger**: A receptor decided not to carry out a command (a business rule, a validation, a conflict) and threw
+`new CommandRefusedException(code, reason)` or `new CommandRefusedException(myRefusalEvent)`.
+
+**What happens next**: This is an outcome, not a failure. The command completes with no retry and no dead letter,
+what the receptor queued before refusing is dropped, no later stage handles the command, and a refusal event
+(`CommandRefused`, or the app's own `IRefusal`) is sent the way a returned event is. A local `SendAsync` caller
+receives the exception. See [Command refusal](../../fundamentals/receptors/command-refusal.md).
+
+**Fix**: Nothing to fix in the framework. If the command should have succeeded, the code and reason say which rule
+refused it.
+
 ### No IWorkCoordinatorStrategy registered
 
 ```text
@@ -348,6 +371,20 @@ See startup log for registered perspectives.
 
 ---
 
+### The model of stream S could not be read as of its latest events {#stream-model-read-failed}
+
+```text
+The {Model} of stream {StreamId} could not be read as of its latest events: {reason} The read is transient; retry the message.
+```
+
+- **Source**: `StreamModelReadException`, thrown by `IStreamModel<TModel>.GetAsync` ([fold on read](../../fundamentals/perspectives/fold-on-read#when-the-read-fails)).
+- **Trigger**: an Apply threw while a newer event of the stream was folded (the reason names the event), or the row
+  changed under each of five reads.
+- **What happens next**: the read never answers with the stored row. A message received through the inbox is retried
+  like any receptor failure; a local `SendAsync` caller gets the exception.
+- **Remedy**: an Apply that throws on a stored event throws on the live path too, where it is skipped and logged;
+  fix the Apply. A row that keeps changing is a stream under heavy concurrent writes; the retry reads it again.
+
 ## Serialization
 
 ### No JsonTypeInfo found for type
@@ -479,6 +516,23 @@ This instance stood down, so no schema initialization runs on it and nothing is 
 
 ---
 
+### Stored event bodies hold vectors this build no longer reads {#packed-vectors-no-longer-read}
+{verified: PackedVectorReaderGuardSqlTests.Startup_APackedPathThisBuildNoLongerReads_FailsNamingTheTypeAndThePropertyAsync, PackedVectorReaderGuardSqlTests.Startup_ATypeTheCatalogNamesWithNoVectorLeft_IsCheckedTooAsync, DapperPackedVectorTests.AddWhizbangPostgres_RegistersTheStoredVectorReadersStep_WhichRefusesAPackedPathThisBuildNoLongerReadsAsync}
+
+```text
+Stored event bodies hold vectors packed at properties this build no longer reads as vectors, so they cannot be read: {event type}: {property path}[; ...]. Startup stops here rather than fail on each read. Restore each property as a vector (float[] or IReadOnlyList<float>, or a List<float> or ReadOnlyMemory<float> marked [VectorField], without [StoredAsJsonArray]), or unpack the stored bodies first (the unpack command, #2627), then start again.
+```
+
+**Source**: `PackedVectorsNoLongerReadException` (namespace `Whizbang.Data.Postgres`, an `InvalidOperationException`; `Paths` lists each `event type: property path`), thrown by the `StoredVectorReaders` startup step, which logs the same text at Error. The step is blocking, so the instance never becomes ready. Both drivers register it.
+
+**Trigger**: An event type this service reads has a vector path recorded in `wh_packed_vector_paths` (registered while [packing](../../data/event-store.md#packing-gate) was on, so stored bodies may hold it packed) that this build no longer registers as a vector: the property was marked `[StoredAsJsonArray]`, retyped, unmarked (`[VectorField]` removed from a `List<float>` or `ReadOnlyMemory<float>`), renamed or removed.
+
+**What happens next**: Startup stops after `Migrate`; nothing reads a stored body on this instance. **Why not start anyway**: every read of such a body would fail, one event at a time, in perspectives, replay and rebuilds.
+
+**Fix**: Restore the property as a vector under the same JSON name, or unpack the stored bodies first (the unpack command, #2627) so they hold JSON numbers again, then deploy the change. See [a packed vector stays readable](../../data/event-store.md#packed-vectors-no-longer-read).
+
+---
+
 ## Configuration
 
 ### The pair guard's alert threshold is not positive {#pair-guard-alert-threshold-not-positive}
@@ -550,7 +604,7 @@ Whizbang:OperationalRetention:MaxBatchesPerCycle must be at least 1 (was 0); a c
 
 ## Build-time diagnostics (WHIZ###)
 
-Compile-time errors, warnings and notices from Whizbang's source generators and analyzers use `WHIZ###` IDs and surface in build output and the IDE, not at runtime. Every ID has its own page; each ID means one thing. WHIZ060 to WHIZ063 are also covered together on the [Serializable Property Analyzer](serializable-property-analyzer.md) page. Twelve IDs are **retired** and never reused. Ten (WHIZ003, WHIZ005, WHIZ020, WHIZ023, WHIZ042, WHIZ050, WHIZ051, WHIZ052, WHIZ057 and WHIZ803) were declared but never reported and are no longer in the generator package. WHIZ017 was reported until #1905 made the case it warned about impossible, and is no longer reported. WHIZ810 was reported until dictionary members became supported ([Dictionary Members](../../fundamentals/perspectives/dictionary-members.md)), and its analyzer is removed. Their pages explain what each described; delete any suppression of them.
+Compile-time errors, warnings and notices from Whizbang's source generators and analyzers use `WHIZ###` IDs and surface in build output and the IDE, not at runtime. Every ID has its own page; each ID means one thing. WHIZ060 to WHIZ063 are also covered together on the [Serializable Property Analyzer](serializable-property-analyzer.md) page. Thirteen IDs are **retired** and never reused. Ten (WHIZ003, WHIZ005, WHIZ020, WHIZ023, WHIZ042, WHIZ050, WHIZ051, WHIZ052, WHIZ057 and WHIZ803) were declared but never reported and are no longer in the generator package. WHIZ017 was reported until #1905 made the case it warned about impossible, and is no longer reported. WHIZ810 was reported until dictionary members became supported ([Dictionary Members](../../fundamentals/perspectives/dictionary-members.md)), and its analyzer is removed. WHIZ611, a repository check on channel waits raced in `Task.WhenAny`, was folded into WHIZ612, which covers every wait. Their pages explain what each described; delete any suppression of them.
 
 WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests and never ship in a package; they have pages like every other ID and are listed together in [Repository Checks and Diagnostic IDs](../../../contributors/repository-checks.md), with the registry every new ID is taken from.
 
@@ -616,6 +670,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ061 | Error | [Property uses non-serializable type 'dynamic'](whiz061.md) |
 | WHIZ062 | Error | [Property Uses Non-Serializable Interface Type](whiz062.md) |
 | WHIZ063 | Error | [Nested type contains non-serializable property](whiz063.md) |
+| WHIZ064 | Info | [Vector Stays a JSON Array in the Stored Event Body](whiz064.md) |
 | WHIZ070 | Error | [Missing Pgvector.EntityFrameworkCore Package](whiz070.md) |
 | WHIZ071 | Error | [Missing Pgvector Package](whiz071.md) |
 | WHIZ072 | Info | [Polymorphic Base Type Discovered](whiz072.md) |
@@ -628,7 +683,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ103 | Error | [Apply method cannot call HTTP/network operations](whiz103.md) |
 | WHIZ104 | Warning | [Apply method should use event timestamps instead of reading the clock](whiz104.md) |
 | WHIZ105 | Warning | [Perspective injects non-pure service](whiz105.md) |
-| WHIZ106 | Error | [Collective apply must not query other perspectives at apply time](whiz106.md) |
+| WHIZ106 | Error | [Set-based apply must depend only on the row and the event](whiz106.md) |
 | WHIZ107 | Warning | [Apply never receives a null model](whiz107.md) |
 | WHIZ108 | Warning | [An overwrite-only perspective's Apply must not read its current model](whiz108.md) |
 | WHIZ109 | Error | [Apply handles an event no perspective interface lists](whiz109.md) |
@@ -646,6 +701,12 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ121 | Warning | [Pinned-Type Ledger Entry Has No Living Type](whiz121.md) |
 | WHIZ122 | Warning | [Pinned-Type Ledger Could Not Be Parsed](whiz122.md) |
 | WHIZ123 | Error | [A strong id is pinned two ways](whiz123.md) |
+| WHIZ124 | Error | [Fan-out Targets does not name a key property](whiz124.md) |
+| WHIZ125 | Error | [Fan-out key is not a physical field](whiz125.md) |
+| WHIZ126 | Error | [Fan-out key is not indexed](whiz126.md) |
+| WHIZ127 | Error | [Fan-out key cannot hold a stream id](whiz127.md) |
+| WHIZ128 | Error | [Fan-out key is assigned by a set-based apply](whiz128.md) |
+| WHIZ129 | Error | [Fan-out names a type the generated registry cannot reach](whiz129.md) |
 | WHIZ130 | Warning | [Perspective mixes ephemeral and Sourced Apply methods](whiz130.md) |
 | WHIZ131 | Error | [Rebuild or rewind of an ephemeral-only perspective](whiz131.md) |
 | WHIZ132 | Warning | [Receptor turns an ephemeral message into a Sourced event](whiz132.md) |
@@ -659,6 +720,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ140 | Warning | [Perspective shares stream event types with a group but joins none](whiz140.md) |
 | WHIZ141 | Warning | [Stream group has no announcing member with a row evictor](whiz141.md) |
 | WHIZ142 | Warning | [Bridge on a sole stream-group membership](whiz142.md) |
+| WHIZ143 | Error | [Fan-out of a collective event](whiz143.md) |
 | WHIZ150 | Warning | [Minted composite constructed outside the mint](whiz150.md) |
 | WHIZ151 | Error | [Command type has more than one inbox receptor](whiz151.md) |
 | WHIZ160 | Warning | [Type Name Composed By Hand](whiz160.md) |
@@ -695,7 +757,8 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ608 | Error | [Type-Naming Exception Without a Reason](whiz608.md) (repository check) |
 | WHIZ609 | Error | [Test Fixture Tears Down Twice](whiz609.md) (repository check) |
 | WHIZ610 | Error | [Type Name Read Before the Log Level Is Checked](whiz610.md) (repository check) |
-| WHIZ611 | Error | [Channel Wait Raced in Task.WhenAny Is Never Released](whiz611.md) (repository check) |
+| WHIZ611 | Retired | [Channel Wait Raced in Task.WhenAny Is Never Released](whiz611.md) (retired in #2617: folded into WHIZ612, ID never reused) |
+| WHIZ612 | Error | [Wait Raced in Task.WhenAny by Hand Instead of on a WakeSet](whiz612.md) (repository check) |
 | WHIZ701 | Info | [EF Core Perspective Discovery](whiz701.md) |
 | WHIZ702 | Info | [EF Core Migration Files Discovery](whiz702.md) |
 | WHIZ703 | Info | [No DbContext Found](whiz703.md) |
@@ -721,6 +784,9 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ832 | Warning | [Stored-Form Declaration Inside a Collection Element](whiz832.md) |
 | WHIZ833 | Warning | [Stored-Form Migrations Share an Order](whiz833.md) |
 | WHIZ900 | Error | [Perspective Sync in Inline Receptor](whiz900.md) |
+| WHIZ901 | Warning | [No Stream Model Exists for This Model](whiz901.md) |
+| WHIZ902 | Warning | [Receptor Reads Its Own Stream Through a Lens](whiz902.md) |
+| WHIZ903 | Warning | [[AwaitPerspectiveSync] on a Command Receptor](whiz903.md) |
 
 ---
 

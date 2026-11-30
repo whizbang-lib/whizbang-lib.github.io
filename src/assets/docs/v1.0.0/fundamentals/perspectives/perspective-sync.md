@@ -270,6 +270,10 @@ internal static void InitializeSyncEventTypeRegistry() {
 }
 ```
 
+**No event types listed.** An attribute with no `EventTypes` (absent, `null` or empty) registers the event types its
+perspective applies, single-stream or global. It used to register none, so nothing was tracked and the wait returned
+at once having waited for nothing (#2640).
+
 **Key Features**:
 - Fully qualified type names prevent ambiguity
 - CLR format for perspective names (`Namespace.Type` or `Namespace.Parent+Nested`)
@@ -853,6 +857,14 @@ This enables cross-scope sync even though the events weren't emitted in the curr
 
 The `[AwaitPerspectiveSync]` attribute configures perspective synchronization on a receptor class. It can be applied multiple times to wait for multiple perspectives.
 
+:::warning
+The attribute is for **event** receptors. No perspective applies a command: on a command receptor the attribute does not
+wait before a local send, and holds an inbox delivery until the perspective catches up, so the build reports
+[WHIZ903](../../operations/diagnostics/whiz903). A command receptor that must see its stream's earlier events reads
+[IStreamModel](fold-on-read) instead, which folds them onto the stored row without waiting. On the inbox path, a
+command's own id is never awaited: the stream's tracked events are.
+:::
+
 ```csharp{title="AwaitPerspectiveSyncAttribute API" description="Attribute properties for configuring perspective sync" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Perspectives", "AwaitPerspectiveSyncAttribute", "API"] tests=["SyncFireBehaviorTests.AwaitPerspectiveSyncAttribute_Constructor_StoresPerspectiveTypeAsync", "SyncFireBehaviorTests.AwaitPerspectiveSyncAttribute_TimeoutMs_DefaultsToNegativeOneAsync", "SyncFireBehaviorTests.AwaitPerspectiveSyncAttribute_FireBehavior_DefaultsToFireOnSuccessAsync", "SyncFireBehaviorTests.AwaitPerspectiveSyncAttribute_DefaultTimeoutMs_Is5000Async", "SyncFireBehaviorTests.AwaitPerspectiveSyncAttribute_AllowsMultipleOnClassAsync"]}
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
 public sealed class AwaitPerspectiveSyncAttribute(Type perspectiveType) : Attribute {
@@ -869,7 +881,7 @@ public sealed class AwaitPerspectiveSyncAttribute(Type perspectiveType) : Attrib
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `PerspectiveType` | `Type` | (required) | The perspective type to wait for |
-| `EventTypes` | `Type[]?` | `null` | Event types to wait for. If null/empty, waits for ALL pending events on the stream. |
+| `EventTypes` | `Type[]?` | `null` | Event types to wait for. If null/empty, the events the perspective applies: an event receptor waits for its own event, and the stream's tracked events of those types otherwise. |
 | `TimeoutMs` | `int` | `-1` | Timeout in ms for this sync operation. `-1` uses `DefaultTimeoutMs`. |
 | `EffectiveTimeoutMs` | `int` | (computed) | Returns `TimeoutMs` if explicitly set, otherwise `DefaultTimeoutMs`. |
 | `FireBehavior` | `SyncFireBehavior` | `FireOnSuccess` | Controls handler invocation behavior on sync completion or timeout. |
