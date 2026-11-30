@@ -1988,9 +1988,10 @@ FROM wh_integrity_unaudited_seals();
 
 {verified: SealPinReportSqlTests.Pins_NameTheLowestDiscrepancyRepairGaveUpOn_AtOrAboveTheSeal_OfEachAuditedOriginAsync, SealPinReportSqlTests.Step_WarnsOncePerPinnedOrigin_NotPerStreamOrRun_AndAgainOnlyOnceThePinClearedAndReturnedAsync, SealPinReportSqlTests.Step_WithNoIntegrityOptions_CountsTheDefaultRepairBudget_AndFromServicesUsesTheHostsMemoryAsync, SealPinReportSqlTests.ThePostgresDriver_RegistersTheSealPinReportStep_OverOneMemoryAsync}
 
-An origin's seal advances only when the whole window above it matches. A discrepancy repair gave up on (unhealable, or
-exhausted: `exhausted_at` set or its repair budget spent) at or above the seal never will match, so it pins the seal,
-and the gate then holds every stream holding that origin's events above it.
+An origin's seal advances only over a window that starts at it and matches. A discrepancy repair gave up on (unhealable,
+or exhausted: `exhausted_at` set or its repair budget spent) at or above the seal never will match, so it pins the seal
+[just below itself](#a-seal-advances-below-a-gap), and the gate then holds every stream holding that origin's events at
+or above the seal.
 
 `SealPinReportStep` (`seal-pin-report`, registered by the EF Core Postgres driver) reads `wh_integrity_seal_pins()`
 each maintenance cycle (migration 796) and logs one Warning per pinned origin ("Integrity seal vs origin ... cannot
@@ -2025,9 +2026,43 @@ not stored here and cannot be excluded yet ([#2616](https://github.com/whizbang-
 such discrepancy is left at or above the seal, the next audit advances it, the [released streams](#a-held-stream-backs-off)
 are made due, and `whizbang.maintenance.eligible_not_yet_deleted_by_origin` falls.
 
-Whether a seal should advance past such a gap on its own is an open question,
-[#2668](https://github.com/whizbang-lib/whizbang/issues/2668). Until it is decided, the step only makes the pin
-visible.
+A seal never advances past such a gap on its own; it advances up to it ([below](#a-seal-advances-below-a-gap)).
+
+#### A seal advances below a gap {#a-seal-advances-below-a-gap}
+
+{verified: IntegrityManifestReceptorTests.ManifestReceptor_AWindowHoldingAGapRepairGaveUpOn_AsksForTheHistoryBelowIt_AndSealsOnlyThatFarAsync, IntegrityManifestReceptorTests.ManifestReceptor_AGapAtTheSeal_KeepsTheSealWhereItIs_AndAsksNothingBelowItAsync, IntegrityManifestReceptorTests.ManifestReceptor_AGapThatWasHealed_LetsTheNextWindowSealPastWhereItWasAsync, SealAdvancesBelowGapSqlTests.Floor_IsTheLowestWindowRepairGaveUpOn_ThatReachesTheSeal_OfThatOriginOnlyAsync, SealAdvancesBelowGapSqlTests.Floor_CountsUnhealableExhaustedAndTheBudget_EachOnItsOwnAsync, SealAdvancesBelowGapSqlTests.Floor_OfARowComparedOverTheWholeHistory_IsTheStart_AndAnOriginWithNoSealIsReadFromZeroAsync, SealAdvancesBelowGapSqlTests.Floor_MovesUp_WhenTheLowestGapIsHealedOrReArmed_AndTheSealAdvancesToItAsync, SealAdvancesBelowGapSqlTests.Floor_LeavesOutAGapWhoseStoredEventsAnOperatorExcludedAsync}
+
+The seal advances through matched history up to, but never past, the lowest discrepancy repair gave up on (#2668).
+
+An audit compares windows from the seal, and a window holding such a gap does not match, so before this the seal stayed
+at that window's start however much of the window matched. Now, when a window that starts at the seal does not match,
+the consumer reads where the lowest such discrepancy begins (`wh_integrity_lowest_unresolved_floor`, migration 797).
+When that floor lies above the seal and inside the window, it asks the origin for the window from the seal to the
+floor. That answer is compared like any other window, and when it matches, the seal advances to the floor.
+
+- **A gap at the very start keeps the seal where it is.** When the lowest gap reaches the seal, or was compared over the
+  whole history (its position is then unknown and counts as 0), there is nothing below it to seal. Repair it or
+  [exclude](integrity-exclusions#selections) its events.
+- **Only a given-up discrepancy counts.** A ledger row that is unhealable, exhausted or at its repair budget
+  (`MaxRepairAttemptsPerBucket`), and that reaches the seal: its window ends at or above it, or it has none. A difference
+  repair is still working on heals on its own; the seal then advances over it as over any clean window.
+- **Excluded events never pin.** An [integrity exclusion](integrity-exclusions) removes the ledger rows of the buckets it
+  touched, so a gap whose stored events were excluded is no longer read.
+- **A healed or re-armed gap stops pinning.** The ledger forgets a healed bucket, and a re-armed one is being repaired
+  again, so the next audit seals past where the gap was, up to the next one if any.
+- **The streams the seal holds follow it.** A stream whose received events from that origin all sit below the new seal
+  can be cut, and the [held streams](#a-held-stream-backs-off) it passes are made due at once. A stream holding events at
+  or above it keeps waiting.
+- **The pin stays visible.** `wh_integrity_seal_pins()` and the [seal pin report](#a-seal-repair-gave-up-on) still name
+  the gap, and `whizbang.maintenance.eligible_not_yet_deleted_by_origin` still counts the streams it holds.
+
+| Choice | Why |
+|---|---|
+| The seal advances only on a compare that proves it. | The floor says where to cut the window, never that the history below it matched. The narrowed window is compared like any other; if it does not match, the seal stays and that difference is repaired as usual. |
+| Never past the gap, whatever matches above it. | Nothing is archived past an unconfirmed gap without an operator's decision: a repair, or an explicit exclusion. |
+| Only a window that starts at the seal asks, and only when the floor is inside it. | A window starting above the seal cannot advance it, and a floor at or past the window's end means the window failed for another reason, which repair handles. |
+| One ask per answer, never one per chunk, and its answer walks no further. | A multi-chunk answer arrives as several messages; the window that did not match already continues the walk. |
+| Read only when such a window did not match. | A clean audit costs nothing more; the read is one probe of the ledger by origin. |
 
 ### Carried detail rests, then rolls off {#carried-detail-rests-then-rolls-off}
 
