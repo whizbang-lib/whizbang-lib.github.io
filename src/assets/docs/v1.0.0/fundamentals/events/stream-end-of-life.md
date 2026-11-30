@@ -74,6 +74,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedStreamRowsSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamEndOfLifePolicySqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/StreamEndOfLifeDeclarationsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HeldStreamBackoffSqlTests.cs
 ---
 
 # Stream End of Life
@@ -479,7 +480,7 @@ stays readable through [read-through](archive-store.md#read-through). The `strea
 this (`StreamDispositionStep`), registered by both Postgres drivers with its ledger (`PostgresStreamDispositionLedger`,
 migration 280). It runs in the maintenance cycle, so under the maintainer duty when role assignment manages it.
 
-```mermaid{caption="A sealed stream's scheduled disposition, from the seal to the archive." tests=["StreamDispositionStepTests.AReadyStream_GetsItsFinalSnapshot_ThenTheHook_ThenIsArchivedWhole_ThenItsScheduleIsClearedAsync", "StreamDispositionStepTests.ABlockedOrHeldStream_IsDeferredForTheBackoff_AndNothingElseRunsAsync", "StreamDispositionStepTests.AHookThatCancels_DefersForTheBackoff_AndOneThatDefers_MovesTheDueTimeToItsInstantAsync"]}
+```mermaid{caption="A sealed stream's scheduled disposition, from the seal to the archive." tests=["StreamDispositionStepTests.AReadyStream_GetsItsFinalSnapshot_ThenTheHook_ThenIsArchivedWhole_ThenItsScheduleIsClearedAsync", "StreamDispositionStepTests.AWholeStreamArchiveTheSealHolds_BacksOffByItsRefusalsInARow_DoublingUpToTheCapAsync", "StreamDispositionStepTests.ABlockedOrHeldStream_IsDeferredForTheBackoff_AndNothingElseRunsAsync", "StreamDispositionStepTests.AHookThatCancels_DefersForTheBackoff_AndOneThatDefers_MovesTheDueTimeToItsInstantAsync"]}
 flowchart TD
   S[Sealed, no disposition] -->|scheduled: due = later of seal and now, plus FinalizeGrace| D[Due]
   D -->|a perspective owes an event, or an active hold| W[Deferred for the retry backoff]
@@ -491,6 +492,8 @@ flowchart TD
   H -->|proceed| X[Disposition: Archive by default]
   X -->|ran| C[Schedule cleared, PostDestruction fires]
   X -->|refused or unavailable| W
+  X -->|held by the seal gate| B[Backed off by its refusals in a row, up to a day]
+  B --> D
 ```
 
 ```csharp{title="Keep sealed order streams hot for thirty days" description="appsettings: sealed streams are archived thirty days after their seal, at most 200 per maintenance cycle." category="Configuration" difficulty="BEGINNER" tags=["stream-lifecycle", "end-of-life", "disposition", "configuration"] unverified="configuration shape; the binding is verified in StreamLifecycleOptionsBinderTests"}
@@ -511,7 +514,7 @@ flowchart TD
 | `SweepBatchSize` (500 by default, 1 or more) bounds both the streams a cycle schedules and the streams it disposes of, oldest due first. | A backlog of sealed streams drains over several cycles instead of holding one cycle for a long run of archives. | {verified: StreamDispositionSqlTests.Schedule_TakesAtMostItsLimit_AndTheNextCallTheRestAsync, StreamDispositionSqlTests.GetDue_ReturnsTheDueStreamsOldestFirst_WithWhetherEachCanGo_AndOnlyUpToItsLimitAsync, StreamDispositionStepTests.EachRun_SchedulesWithTheGraceAndBatchSize_OnTheHostsClock_AndTakesAtMostABatchAsync} |
 | A stream a perspective still owes events, or that an active destruction hold covers, is deferred for `MaintenanceWorkerOptions.DestructionRetryBackoffSeconds` (300 by default) and nothing else runs. | These are the whole-stream archive's own gates, read first so the final snapshot is taken only once every perspective has consumed the stream; the backoff is the one every other destruction retries on. | {verified: StreamDispositionStepTests.ABlockedOrHeldStream_IsDeferredForTheBackoff_AndNothingElseRunsAsync, StreamDispositionSqlTests.GetDue_ReturnsTheDueStreamsOldestFirst_WithWhetherEachCanGo_AndOnlyUpToItsLimitAsync} |
 | The PreDestruction hook is told the reason (`FinalizeGraceElapsed`), the stream, and that `Archive` is declared. A cancel defers for the backoff; a defer moves the due time to its instant; a throw defers. | A veto defers rather than ending the schedule: a sealed stream is meant to end, so it is offered again. A failed hook never lets the disposition run. | {verified: StreamDispositionStepTests.TheHook_IsToldTheReason_TheStream_AndThatArchiveIsDeclaredAsync, StreamDispositionStepTests.AHookThatCancels_DefersForTheBackoff_AndOneThatDefers_MovesTheDueTimeToItsInstantAsync, StreamDispositionStepTests.AHookThatThrows_Defers_AndNothingIsDisposedAsync} |
-| An archive the store refuses defers and logs its status; a disposition that ran clears the schedule and fires PostDestruction, whose failure is logged and changes nothing. | The schedule is cleared only once the stream is really gone from the hot store. | {verified: StreamDispositionStepTests.AnArchiveTheStoreRefuses_Defers_AndLogsItsStatusAsync, StreamDispositionStepTests.APostDestructionHookThatThrows_IsLogged_AndTheDispositionStaysDoneAsync} |
+| An archive the store refuses defers and logs its status, except a seal-gate hold (`awaiting_seal`), which [backs off per stream](../../resilience/stream-integrity#a-held-stream-backs-off) by its refusals in a row and is logged at Debug; a disposition that ran clears the schedule and fires PostDestruction, whose failure is logged and changes nothing. | The schedule is cleared only once the stream is really gone from the hot store. A held stream that retried on the base backoff was picked first again on every retry, so held streams filled every batch and the streams behind them were never reached (#2666). | {verified: StreamDispositionStepTests.AnArchiveTheStoreRefuses_Defers_AndLogsItsStatusAsync, StreamDispositionStepTests.AWholeStreamArchiveTheSealHolds_BacksOffByItsRefusalsInARow_DoublingUpToTheCapAsync, HeldStreamBackoffSqlTests.Step_MoreHeldStreamsThanABatch_StillReachesTheArchivableStreamsBehindThem_WithinBoundedRunsAsync, StreamDispositionStepTests.APostDestructionHookThatThrows_IsLogged_AndTheDispositionStaysDoneAsync} |
 | A stream that is due but no longer `Sealed` (already archived) only has its schedule cleared. | An archive between the schedule and the run already did the work. | {verified: StreamDispositionStepTests.AStreamThatIsDone_OnlyHasItsScheduleClearedAsync} |
 | One stream's failure is logged and deferred, and the next stream still runs; a shutdown propagates and defers nothing. | One broken stream must not hold back the sweep; cancellation is not a failure. | {verified: StreamDispositionStepTests.AFinalSnapshotThatFails_Defers_AndNothingIsDisposedAsync, StreamDispositionStepTests.Cancellation_Propagates_AndDefersNothingAsync} |
 | The step runs on the host's registered `TimeProvider` (the system clock otherwise). | The grace is the host's to measure, and a test host's fake clock decides it. | {verified: StreamDispositionStepTests.FromServices_UsesTheHostsClockAndLogger_OrTheSystemClockAndNoLogAsync} |
