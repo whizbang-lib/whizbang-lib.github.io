@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "46499402420",
-    "sha": "e3054f08a2d72512b93efb4f9c50b2a072f2b7dc",
+    "runId": "46522961837",
+    "sha": "ad72d981207e4bff4ba1443f35e5b06ffa987efa",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1004",
-    "completedAt": "2026-11-30T19:52:50.548Z"
+    "libraryVersion": "0.4522.0-alpha.1031",
+    "completedAt": "2026-11-30T22:15:59.316Z"
   },
   "total": {
-    "passed": 47016,
+    "passed": 47118,
     "failed": 0,
     "skipped": 12
   },
@@ -33,12 +33,12 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1775,
+      "passed": 1785,
       "failed": 0,
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 12195,
+      "passed": 12261,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 25397,
+      "passed": 25423,
       "failed": 0,
       "skipped": 8
     }
@@ -192,7 +192,7 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 3808,
+      "passed": 3834,
       "failed": 0,
       "skipped": 0
     },
@@ -210,13 +210,13 @@
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1775,
+      "passed": 1785,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 12193,
+      "passed": 12259,
       "failed": 0,
       "skipped": 0
     },
