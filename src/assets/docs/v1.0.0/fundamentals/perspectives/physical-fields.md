@@ -1,8 +1,8 @@
 ---
 title: Physical Fields
 pageType: concept
-verifiedAgainstCommit: 0bc6065b
-verifiedDate: 2026-08-05
+verifiedAgainstCommit: 2087858d7
+verifiedDate: 2026-11-30
 version: 1.0.0
 category: Perspectives
 codeReferences:
@@ -18,6 +18,7 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/PerspectiveStorageReconcile.cs
   - src/Whizbang.Data.Postgres/Migrations/259_PerspectiveStorageManualTables.sql
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/PhysicalJsonbContainmentRewriter.cs
+  - src/Whizbang.Data.EFCore.Postgres/SplitDocumentRegistry.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/JsonbDocument.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveDocumentSerialization.cs
   - src/Whizbang.Core/Perspectives/ColumnStorage.cs
@@ -686,7 +687,7 @@ write. Whether it is due is decided before the write, so a run that takes no sna
 extra. A rewind from either snapshot keeps the columns' values.
 
 ### A projected document carries its promoted fields {#a-projected-document-carries-its-promoted-fields}
-{verified: InitOnlyPhysicalFieldHydrationTests.SplitRecord_AProjectedDocumentRead_CarriesThePromotedFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitRecord_AProjectedDocumentRead_WithASortAndPaging_CarriesThePromotedFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitRecord_AProjectedFirstOrDefault_CarriesThePromotedFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitClass_WithAnInitOnlyPromotedField_AProjectedDocumentRead_CarriesItAsync, InitOnlyPhysicalFieldHydrationTests.ExtractedRecord_AProjectedDocumentRead_IsUnchanged_TheDocumentHoldsTheFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitRecord_ACountOverTheProjection_IsUnaffectedAsync, SplitDocumentProjectionGenerationTests.SplitRecord_RegistersAProjectionThatReadsEveryPromotedColumn_AndACopyWithAWithExpressionAsync, SplitDocumentProjectionGenerationTests.ExtractedModel_RegistersNoProjection_ItsDocumentAlreadyHoldsTheFieldsAsync, SplitDocumentRegistryTests.Rewrite_AnyOtherShape_IsLeftAsItWasAsync}
+{verified: InitOnlyPhysicalFieldHydrationTests.SplitRecord_AProjectedDocumentRead_CarriesThePromotedFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitRecord_AProjectedDocumentRead_WithASortAndPaging_CarriesThePromotedFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitRecord_AProjectedFirstOrDefault_CarriesThePromotedFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitClass_WithAnInitOnlyPromotedField_AProjectedDocumentRead_CarriesItAsync, InitOnlyPhysicalFieldHydrationTests.ExtractedRecord_AProjectedDocumentRead_IsUnchanged_TheDocumentHoldsTheFieldsAsync, InitOnlyPhysicalFieldHydrationTests.SplitRecord_ACountOverTheProjection_IsUnaffectedAsync, SplitDocumentProjectionGenerationTests.SplitRecord_RegistersAProjectionThatReadsEveryPromotedColumn_AndACopyWithAWithExpressionAsync, SplitDocumentProjectionGenerationTests.ExtractedModel_RegistersNoProjection_ItsDocumentAlreadyHoldsTheFieldsAsync, SplitDocumentRegistryTests.Rewrite_AnyOtherShape_IsLeftAsItWasAsync, SplitDocumentProjectionGenerationTests.SplitRecord_WithJsonbColumns_ReadsEachAsATypedMemberBesideTheScalarsAsync, SplitDocumentProjectionGenerationTests.ExtractedModel_WithAJsonbColumn_RegistersAProjection_ItsDocumentMappingLeavesThatFieldOutAsync, SplitProjectionShapesIntegrationTests.JsonbColumnsBesideScalarColumns_AreReadEveryWayAsync, SplitProjectionShapesIntegrationTests.ManyPromotedColumnsOfEveryKind_AreReadEveryWayAsync, SplitProjectionShapesIntegrationTests.AnExtractedModel_WithAPromotedDictionary_IsReadEveryWay_FromItsDocumentAsync}
 
 A query that ends in `Select(r => r.Data)`, the shape an `IQueryable` composer such as a GraphQL list field returns,
 materializes only the document, not the row, so no hydrator runs; in `Split` mode the document does not hold the
@@ -695,6 +696,13 @@ promoted columns beside the document and copies them in by the rules above, and 
 it when the document projection is the query's last and only paging or an element operator without a predicate
 (`Skip`, `Take`, `First`, `Single`, `Last` and their `OrDefault` forms) follows it. EF Core reads the columns with the
 document and runs the copy on each result.
+
+The projection reads the columns as the typed members of one object (`SplitDocumentRegistry.Register<TModel, TColumns>`,
+`r => WithColumns(r.Data, new { C0 = ..., C1 = ... })`), so each column is its own projection column under its own
+mapping. Every kind of promoted column reads back this way: jsonb objects, records, lists and dictionaries at any
+depth, primitive collections, native arrays, enumerations, strong ids, and nullable and temporal values, alone or
+mixed. An earlier form read the columns as one array of values, which the PostgreSQL provider builds as a database
+array; that array cannot be typed over a jsonb column, so such a model failed while the query compiled.
 
 ```csharp{title="A projected document read of a Split model" description="The promoted fields arrive with their column values, as on a whole-row read." category="Querying" difficulty="INTERMEDIATE" tags=["perspectives", "physical-fields", "split", "querying"]}
 var products = await lens.Query
@@ -708,7 +716,9 @@ var products = await lens.Query
 
 A filter, sort or other operator written over the model after the projection keeps the query as it was, because the
 copy runs on the client after the query; write it over the row before the projection, as above. A count over the
-projection, and `Extracted` and `JsonOnly` models, whose documents hold their fields, are not rewritten.
+projection, and `JsonOnly` models, whose documents hold their fields, are not rewritten. An `Extracted` model is
+rewritten only when it has a promoted jsonb field (an object, list or dictionary): the mapped document leaves such a
+field out in every storage mode, so the projection reads it from its column; its scalar fields stay in the document.
 
 ### Groupings and aggregates over a projected model {#grouping-a-projected-model}
 {verified: PhysicalFieldGroupingSqlTests.GroupBy_APromotedField_GroupsByItsColumnAsync, PhysicalFieldGroupingSqlTests.GroupBy_ACompositeKey_GroupsByEachColumnAsync, PhysicalFieldGroupingSqlTests.GroupBy_AnAggregateOverTheMembers_ReadsTheColumnAsync, PhysicalFieldGroupingSqlTests.GroupBy_AFilterOverTheMembersBeforeAnAggregate_ReadsTheColumnAsync, PhysicalFieldGroupingSqlTests.GroupBy_WithAnElementSelector_ReadsTheColumnAsync, PhysicalFieldGroupingSqlTests.GroupBy_WithAResultSelector_ReadsTheColumnAsync, PhysicalFieldGroupingSqlTests.GroupBy_WithAnElementAndAResultSelector_ReadsTheColumnAsync, PhysicalFieldGroupingSqlTests.GroupBy_AMemberUseTheColumnFormCannotExpress_StillGroupsByTheColumnAsync, SplitModeProductionTests.GroupBy_OverTheProjectedModel_GroupsAndSumsByTheColumnsAsync, SplitModeProductionTests.Aggregate_OverTheProjectedModel_ReadsTheColumnAsync}
