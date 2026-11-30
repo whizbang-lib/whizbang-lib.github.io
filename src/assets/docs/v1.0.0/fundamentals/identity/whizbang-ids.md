@@ -1,8 +1,8 @@
 ---
 title: "WhizbangIds: Strongly-Typed Identity Values"
 pageType: concept
-verifiedAgainstCommit: '147ab39b'
-verifiedDate: 2026-11-26
+verifiedAgainstCommit: '9487f2b7b'
+verifiedDate: 2026-11-30
 version: 1.0.0
 category: "Core Concepts"
 order: 24
@@ -118,7 +118,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/ThirdPartyGuidInterceptionTests.cs
   - tests/Whizbang.Generators.Tests/GuidUsageAnalyzerTests.cs
   - tests/Whizbang.Migrate.Tests/Transformers/GuidToTrackedGuidTransformerTests.cs
-lastMaintainedCommit: '9ea505e81'
+lastMaintainedCommit: '9487f2b7b'
 ---
 
 # WhizbangIds: Strongly-Typed Identity Values
@@ -1141,9 +1141,10 @@ The declarations of one id must agree:
   `AcceptAnyVersion` opt-in is still [WHIZ029](../../operations/diagnostics/whiz029) then, naming the UUIDv7 fallback.
 - A bit that names no version, such as `(UuidVersions)1` or a bit above 8, is the error
   [WHIZ044](../../operations/diagnostics/whiz044).
-- A [pinned](#derived-ids) id whose list leaves out `V7` is the error [WHIZ046](../../operations/diagnostics/whiz046):
-  its pin is there for `DeriveFrom`, which derives a UUIDv7 its own `From` would refuse
-  {verified: WhizbangIdDeriveFromTests.APinnedIdThatRefusesUuidV7_ReportsWhiz046Async, WhizbangIdDeriveFromTests.AnIdThatAcceptsUuidV7_OrIsNotPinned_IsNotWhiz046Async}.
+- A call to `DeriveFrom` on a [pinned](#derived-ids) id whose list leaves out `V7` is the error
+  [WHIZ046](../../operations/diagnostics/whiz046), reported at the call: `DeriveFrom` derives a UUIDv7 the id's own
+  `From` would refuse. The pin alone is not an error, so a pinned id that is never derived reports nothing
+  {verified: WhizbangIdDeriveFromTests.ADeriveFromCall_OnAPinnedIdThatRefusesUuidV7_ReportsWhiz046AtTheCallAsync, WhizbangIdDeriveFromTests.APinnedIdThatRefusesUuidV7_WithNoDeriveFromCall_StaysQuietAsync, WhizbangIdDeriveFromTests.ADeriveFromCall_OnAnIdThatAcceptsUuidV7_OrIsNotPinned_IsNotWhiz046Async}.
 
 ### Grandfathered values {#grandfathered-values}
 
@@ -1278,6 +1279,9 @@ and registers the factory with `ReplaceService<IQueryTranslationPostprocessorFac
 `UseWhizbangFunctions()`, so both run. Options that replace it with one not derived from Whizbang's fail when the model
 is built, naming it
 {verified: WhizbangIdDocumentStorageTests.Convention_AQueryPostprocessorDerivedFromWhizbangs_RunsBesideItAsync, WhizbangIdDocumentStorageTests.Convention_AnUnrelatedQueryPostprocessor_FailsNamingHowToDeriveFromWhizbangsAsync}.
+`ContainmentPostprocessor` derives from Npgsql's own postprocessor, so every pass Npgsql runs (type mapping, unnest,
+set-operation typing and tree pruning) runs first, and a query Npgsql answers is answered the same on a Whizbang context
+{verified: NpgsqlPostprocessingParityTests.TheShapesThatLackedATypeMapping_AreAnsweredOnAWhizbangContextAsync, NpgsqlPostprocessingParityTests.EveryShape_IsAnsweredAsOnAPlainNpgsqlContextAsync}.
 A collective setter does the same, and a collective comparison on an id matches a row in either form
 {verified: CollectiveSettersRewriterTests.CollectAssignments_AStrongIdWhileTheGateIsClosed_IsSerializedInTheObjectFormAsync, CollectiveDispatcherEFCoreIntegrationTests.DispatchAsync_AComparisonOnAStrongId_MatchesItInEitherStoredFormAsync}.
 Reads take either form and count the object form on `whizbang.perspective.identifier_form_fallbacks`. SQL of your own
@@ -1291,14 +1295,15 @@ UUID string {verified: WhizbangIdDocumentStorageTests.Structural_CannotReadARowI
 rolling deploy both releases are live against the same tables, so nothing writes the UUID string until every live
 instance can read it. It takes one package; there is no ordered pair of releases to deploy:
 
-1. **Each instance announces what it reads.** Its heartbeat writes `stored_form_level` into its row of
-   `wh_service_instances.metadata`: `3` for this release, which reads the UUID string; `2` (the release that reads
-   packed vectors), `1` or nothing for an earlier one. What an instance announces decides, not its version, so two
-   prereleases of one release are told apart
-   {verified: StrongIdDocumentGateTests.AnInstanceAtThePackedVectorLevel_HoldsTheWriteFormAndTheRewriteAsync}.
+1. **Each instance announces what it reads.** Its heartbeat writes `strong_id_document_level` into its row of
+   `wh_service_instances.metadata`: `1` for this release, which reads the UUID string; an earlier release writes
+   nothing. The marker is the strong ids' own: the gate reads it alone, never `stored_form_level`, which belongs to
+   other features and is frozen at `2`, so one feature's level never opens another's gate. What an instance announces
+   decides, not its version, so two prereleases of one release are told apart
+   {verified: StrongIdDocumentGateTests.AnInstanceWithoutTheStrongIdMarker_HoldsTheWriteFormAndTheRewrite_WhateverItsStoredFormLevelAsync, StrongIdDocumentGateTests.TheStrongIdMarker_OpensTheGate_WithoutAnyStoredFormLevelAsync, HeartbeatMarkerGateGuardTests.NoTwoFeatures_GateOnTheSameMarkerAsync}.
 2. **The gate latches once every live instance reads it.** `wh_strong_id_document_gate()`, asked by both drivers (Entity
    Framework and Dapper) at every start and every maintenance cycle, latches the `wh_settings` row `strong_id_uuid_string_documents` once at least one instance is live
-   and every live instance is at level 3 or higher. Until then both writers write the object form every release reads
+   and every live instance announces `strong_id_document_level` 1 or higher. Until then both writers write the object form every release reads
    {verified: StrongIdDocumentGateTests.AnInstanceThatDoesNotReadTheUuidString_HoldsTheWriteFormAndTheRewrite_WhateverItsVersionAsync, StrongIdDocumentGateTests.WhileAnEarlierInstanceIsLive_NeitherWriterWritesTheUuidStringAsync, WhizbangIdDocumentStorageTests.Whizbang_WhileTheGateIsClosed_WritesTheObjectForm_WhichTheEarlierReleaseReadsAsync}.
 3. **Each instance switches its writes and says so, per schema.** The form is decided for each database schema a
    process writes documents to: the upsert, a collective setter and `ExecuteUpdate` write the UUID string into a schema
@@ -1354,7 +1359,7 @@ because rows have been written, and rewritten, in a form an earlier release cann
 - **Rolling back below this release after the switch is not supported.** An instance of an earlier release fails on
   every row written or converted since.
 - **An earlier instance that joins after the switch is reported, by name.** Every gate check counts the live instances
-  below level 3: the gate's answer says how many (`; 1 live instances cannot read them`), a Warning names each one
+  without `strong_id_document_level` 1, including one that announces no marker at all: the gate's answer says how many (`; 1 live instances cannot read them`), a Warning names each one
   (instance, service, host and the level it announces) whenever that set changes, and the
   `whizbang.perspective.strong_id_unreadable_instances` gauge reports 1 per such instance, tagged by database, schema,
   instance, service and host, for as long as it is live. Upgrade or stop it
@@ -1376,7 +1381,7 @@ SELECT wh_strong_id_document_status();
 -- closed (2 of 3 live instances read strong ids as UUID strings)
 
 SELECT * FROM wh_strong_id_document_unreadable_instances();
--- instance_id | service_name | host_name | stored_form_level
+-- instance_id | service_name | host_name | strong_id_document_level
 ```
 
 Do not call `wh_strong_id_document_gate()` to look: it is the one that flips the switch, and it does so whenever every
@@ -1423,6 +1428,10 @@ renamed, then altered
 A `<column>_Value` with no `<column>` to go to, which Entity Framework would rename to another id's column, fails
 `migrations add`, naming both; write that migration's renames by hand
 {verified: WhizbangIdEntityColumnTests.MigrationsAdd_RefusesToMoveAnIdsValuesToAnotherIdAsync}.
+Only a strong id's column counts: a value object of your own with a `Value` member, such as `Money { Value, Currency }`,
+is renamed as Entity Framework pairs it. The differ tells them apart in the compiled model snapshot `dotnet ef`
+diffs against too, where a complex type is known only by its name
+{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_ANewIdOfAnExistingIdsType_IsAdded_AndTheExistingIdKeepsItsColumnAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RefusesToMoveAnIdsValuesToAnotherIdAsync}.
 `UseWhizbangFunctions()` and the generated `OnConfiguring` register the differ, unless your options replace it:
 
 ```csharp{title="The migration for an id's column" description="migrations add scaffolds the move from the complex id's Value column as a rename" category="Implementation" difficulty="INTERMEDIATE" tags=["Fundamentals", "Identity", "WhizbangId", "EF Core", "Migrations"] tests=["WhizbangIdEntityColumnTests.MigrationsAdd_FromAnEarlierModel_RenamesTheValueColumn_AndKeepsItsDataAsync"]}

@@ -1,8 +1,8 @@
 ---
 title: 'WHIZ044: WhizbangId Versions Outside 1 To 8'
 pageType: troubleshooting
-verifiedAgainstCommit: '7a65287a'
-verifiedDate: 2026-11-23
+verifiedAgainstCommit: '9487f2b7b'
+verifiedDate: 2026-11-30
 description: >-
   Error when a [WhizbangId] Versions value has bits that name no UUID version, such as a cast like
   (UuidVersions)1 or a bit above version 8.
@@ -21,7 +21,7 @@ codeReferences:
   - src/Whizbang.Core/UuidVersions.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs
-lastMaintainedCommit: '7a65287a'
+lastMaintainedCommit: '9487f2b7b'
 ---
 
 # WHIZ044: WhizbangId Versions Outside 1 To 8
