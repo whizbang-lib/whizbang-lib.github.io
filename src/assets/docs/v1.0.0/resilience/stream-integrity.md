@@ -356,6 +356,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsAwaitingSealSqlTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamDispositionStepTests.cs
   - tests/Whizbang.Core.Tests/Observability/MaintenanceMetricsEligibleTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityDigestMathBranchCoverageTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceSettleClockSkewTests.cs
 verifiedAgainstCommit: a64ba9a0
 verifiedDate: 2026-08-04
 ---
@@ -1027,7 +1029,7 @@ buckets from the store and alarms on drift between the digest table and reality.
 **Comparison protocol.**
 
 - Manifests settle **by time**, not by commit-sequence watermark: buckets updated inside
-  `AuditSettleWindowMinutes` (default 60) on either side are settle-skipped, so in-flight events
+  `AuditSettleWindowMinutes` (default 60) on either side are settle-skipped ([the window reads two clocks](#settle-window-two-clocks)), so in-flight events
   never read as divergence. (The original commit-sequence watermark — "complete up to origin
   commit sequence ≤ N" — remains design intent; as built the audit reports a mismatch on the
   first settled cycle, while two-cycle confirmation is Phase B's checkpoint discipline.)
@@ -1059,6 +1061,23 @@ control messages plus the repair payload itself. The steady-state hum
 belongs to Phase B's checkpoints (one doorbell-sized ephemeral event per origin per interval),
 tunable as emit-on-publish with a slow max-idle heartbeat — never fully silent, because
 checkpoint absence is the transport-liveness alarm.
+
+#### The settle window reads two clocks {#settle-window-two-clocks}
+
+{verified: IntegrityDigestMathBranchCoverageTests.IsInsideSettle_NoWindow_OriginStampedAheadOfThisClock_IsOutsideAsync, TwoServiceSettleClockSkewTests.Audit_NoSettleWindow_ABucketTheOriginsClockStampedAhead_IsStillComparedAsync}
+
+A digest bucket's update time is stamped by the database's clock, while the settle floor (now minus
+`AuditSettleWindowMinutes`) is read from the comparing host's clock. The two disagree by milliseconds to seconds; a
+database in a container VM commonly runs a little ahead of its host. Inside a positive window that skew only moves the
+edge of a window measured in minutes by the same amount. A window of zero or less holds nothing back, so a database
+clock running ahead can never make a just-refolded bucket read as still settling and skip comparison
+([#2676](https://github.com/whizbang-lib/whizbang/issues/2676)). Before this, with the window at `0`, such a bucket read
+as stamped after "now", the audit skipped it and its divergence was never recorded.
+
+| Choice | Why | Verified |
+|---|---|---|
+| A window of zero or less holds no bucket back, whatever clock stamped it | Turning the window off must mean every bucket is compared; a database clock running ahead must not quietly bring a hold back | {verified: IntegrityDigestMathBranchCoverageTests.IsInsideSettle_NoWindow_OriginStampedAheadOfThisClock_IsOutsideAsync, TwoServiceSettleClockSkewTests.Audit_NoSettleWindow_ABucketTheOriginsClockStampedAhead_IsStillComparedAsync} |
+| A positive window still holds back a bucket changed inside it, measured from the host's clock | Clock skew only moves the edge of a window measured in minutes; measuring the floor on the database's clock would cost an extra query per comparison | {verified: IntegrityDigestMathBranchCoverageTests.IsInsideSettle_OriginChangedRecently_IsInsideAsync} |
 
 ### Windowed manifests read only their window {#windowed-manifests}
 {verified: WindowedDigestLaneReadTests.ManifestStreamWindow_ReadsTheWindow_NotTheLaneAsync, WindowedDigestLaneReadTests.TypeDigestWindow_ReadsTheWindow_NotTheLaneAsync}
