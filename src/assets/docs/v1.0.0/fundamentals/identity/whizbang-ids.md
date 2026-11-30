@@ -831,7 +831,9 @@ A purpose that is empty or white space is refused with `ArgumentException`. {ver
 **It needs a pinned id.** Pin the type with `[PinnedId("<guid>")]` on its struct, or `[WhizbangId(PinnedId = "<guid>")]`
 where it is declared (see [Pinned identity: strong ids](pinned-identity#strong-ids)). A pin is required only where
 `DeriveFrom` is called: a call on an unpinned id does not compile ([WHIZ118](../../operations/diagnostics/whiz118)), and
-if that is suppressed it throws `NotSupportedException`. `New()` is unchanged and needs no pin. {verified: StrongIdDeriveFromAnalyzerTests.DeriveFromOnAnUnpinnedId_ReportsWhiz118Async, WhizbangIdDeriveFromTests.DeriveFrom_AnUnpinnedId_ThrowsNamingHowToPinItAsync}
+if that is suppressed it throws `NotSupportedException`. `New()` is unchanged and needs no pin. Every derived id is a
+UUIDv7, so a pinned id must accept version 7: one whose `Versions` leave it out is
+[WHIZ046](../../operations/diagnostics/whiz046). {verified: StrongIdDeriveFromAnalyzerTests.DeriveFromOnAnUnpinnedId_ReportsWhiz118Async, WhizbangIdDeriveFromTests.DeriveFrom_AnUnpinnedId_ThrowsNamingHowToPinItAsync}
 
 | Choice | Reason | Verified |
 |---|---|---|
@@ -1048,6 +1050,9 @@ The declarations of one id must agree:
   `AcceptAnyVersion` opt-in is still [WHIZ029](../../operations/diagnostics/whiz029) then, naming the UUIDv7 fallback.
 - A bit that names no version, such as `(UuidVersions)1` or a bit above 8, is the error
   [WHIZ044](../../operations/diagnostics/whiz044).
+- A [pinned](#derived-ids) id whose list leaves out `V7` is the error [WHIZ046](../../operations/diagnostics/whiz046):
+  its pin is there for `DeriveFrom`, which derives a UUIDv7 its own `From` would refuse
+  {verified: WhizbangIdDeriveFromTests.APinnedIdThatRefusesUuidV7_ReportsWhiz046Async, WhizbangIdDeriveFromTests.AnIdThatAcceptsUuidV7_OrIsNotPinned_IsNotWhiz046Async}.
 
 ### Grandfathered values {#grandfathered-values}
 
@@ -1176,6 +1181,12 @@ rather than write an id in a form the fleet cannot read yet: a hand-written cont
 pooled context without the extension, whose options are frozen before `OnConfiguring` runs (the generated registration
 always adds the extension)
 {verified: WhizbangIdDocumentStorageTests.Convention_OnOptionsWithoutThePostprocessor_FailsWhenTheModelIsBuiltAsync}.
+A context with a query postprocessor of its own derives its factory from `ContainmentPostprocessorFactory`, overriding
+`Create`, and its postprocessor from `ContainmentPostprocessor`, calling `base.Process` before or after its own step,
+and registers the factory with `ReplaceService<IQueryTranslationPostprocessorFactory, TFactory>()` after
+`UseWhizbangFunctions()`, so both run. Options that replace it with one not derived from Whizbang's fail when the model
+is built, naming it
+{verified: WhizbangIdDocumentStorageTests.Convention_AQueryPostprocessorDerivedFromWhizbangs_RunsBesideItAsync, WhizbangIdDocumentStorageTests.Convention_AnUnrelatedQueryPostprocessor_FailsNamingHowToDeriveFromWhizbangsAsync}.
 A collective setter does the same, and a collective comparison on an id matches a row in either form
 {verified: CollectiveSettersRewriterTests.CollectAssignments_AStrongIdWhileTheGateIsClosed_IsSerializedInTheObjectFormAsync, CollectiveDispatcherEFCoreIntegrationTests.DispatchAsync_AComparisonOnAStrongId_MatchesItInEitherStoredFormAsync}.
 Reads take either form and count the object form on `whizbang.perspective.identifier_form_fallbacks`. SQL of your own
@@ -1190,11 +1201,13 @@ rolling deploy both releases are live against the same tables, so nothing writes
 instance can read it. It takes one package; there is no ordered pair of releases to deploy:
 
 1. **Each instance announces what it reads.** Its heartbeat writes `stored_form_level` into its row of
-   `wh_service_instances.metadata`: `2` for this release, which reads the UUID string; `1` or nothing for an earlier
-   one. What an instance announces decides, not its version, so two prereleases of one release are told apart.
+   `wh_service_instances.metadata`: `3` for this release, which reads the UUID string; `2` (the release that reads
+   packed vectors), `1` or nothing for an earlier one. What an instance announces decides, not its version, so two
+   prereleases of one release are told apart
+   {verified: StrongIdDocumentGateTests.AnInstanceAtThePackedVectorLevel_HoldsTheWriteFormAndTheRewriteAsync}.
 2. **The gate latches once every live instance reads it.** `wh_strong_id_document_gate()`, asked by both drivers (Entity
    Framework and Dapper) at every start and every maintenance cycle, latches the `wh_settings` row `strong_id_uuid_string_documents` once at least one instance is live
-   and every live instance is at level 2 or higher. Until then both writers write the object form every release reads
+   and every live instance is at level 3 or higher. Until then both writers write the object form every release reads
    {verified: StrongIdDocumentGateTests.AnInstanceThatDoesNotReadTheUuidString_HoldsTheWriteFormAndTheRewrite_WhateverItsVersionAsync, StrongIdDocumentGateTests.WhileAnEarlierInstanceIsLive_NeitherWriterWritesTheUuidStringAsync, WhizbangIdDocumentStorageTests.Whizbang_WhileTheGateIsClosed_WritesTheObjectForm_WhichTheEarlierReleaseReadsAsync}.
 3. **Each instance switches its writes and says so, per schema.** The form is decided for each database schema a
    process writes documents to: the upsert, a collective setter and `ExecuteUpdate` write the UUID string into a schema
@@ -1205,8 +1218,9 @@ instance can read it. It takes one package; there is no ordered pair of releases
    UUID string into it; the gate is asked again each maintenance cycle
    {verified: StrongIdDocumentGateTests.ASchemaWithoutTheGate_IsUnavailable_AndHeld_SoNothingWritesTheUuidStringIntoItAsync}.
    A save that writes rows into several schemas (a context that maps perspectives in two) writes the UUID string only
-   while every one of their gates is open
-   {verified: StrongIdTrackedSaveFormTests.ASaveIntoAnOpenAndAHeldSchema_WritesTheObjectFormIntoBoth_AndAloneTheOpenOneWritesTheUuidStringAsync}.
+   while every one of their gates is open: the perspective store's `FlushAsync` and the upsert's Entity Framework path
+   name the schema of every tracked row they save, without a change scan of their own
+   {verified: StrongIdTrackedSaveFormTests.FlushAsync_IntoAnOpenAndAHeldSchema_WritesTheObjectFormIntoBoth_AndAloneTheOpenOneWritesTheUuidStringAsync, StrongIdTrackedSaveFormTests.TheUpsert_SavingAHeldSchemasTrackedRowToo_WritesTheObjectForm_AndAloneTheUuidStringAsync, StrongIdTrackedSaveFormTests.FlushAsync_ARowOfAHeldSchemaChangedButNotYetDetected_StillHoldsTheFormAsync, StrongIdTrackedSaveFormTests.FlushAsync_ScansForChangesOnceAsync}.
    A write of your own that names no schema (SaveChanges on a context of yours) writes the UUID string only once every
    schema the process knows is open. The [Dapper driver](#stored-form-drivers) says which form it writes from its
    first beat.
@@ -1249,7 +1263,7 @@ because rows have been written, and rewritten, in a form an earlier release cann
 - **Rolling back below this release after the switch is not supported.** An instance of an earlier release fails on
   every row written or converted since.
 - **An earlier instance that joins after the switch is reported, by name.** Every gate check counts the live instances
-  below level 2: the gate's answer says how many (`; 1 live instances cannot read them`), a Warning names each one
+  below level 3: the gate's answer says how many (`; 1 live instances cannot read them`), a Warning names each one
   (instance, service, host and the level it announces) whenever that set changes, and the
   `whizbang.perspective.strong_id_unreadable_instances` gauge reports 1 per such instance, tagged by database, schema,
   instance, service and host, for as long as it is live. Upgrade or stop it
@@ -1308,12 +1322,16 @@ An earlier release mapped an unconfigured id as a complex type of its own, insid
 context without the Whizbang extension, so its column was the one its `Value` had: `Depot_DepotId_Value`, or
 `OrderId_Value`. Run `migrations add`: it scaffolds the move as a rename, never a drop and an add, so the values stay
 {verified: WhizbangIdEntityColumnTests.MigrationsAdd_FromAnEarlierModel_RenamesTheValueColumn_AndKeepsItsDataAsync, WhizbangIdEntityColumnTests.MigrationsAdd_OnAContextWithoutTheExtension_RenamesTooAsync}.
-Whizbang's migrations model differ pairs each `<column>_Value` with `<column>` by name. Entity Framework alone pairs the
-two by shape, since the old column belongs to a property named `Value`, and two ids of one shape (`Route.From` and
-`Route.FromHub`) would be paired in name order, swapping their values with no error. A pair the differ cannot make by
-name, because the two columns differ in type or nullability, fails `migrations add`, naming the columns; write those
-renames by hand
-{verified: WhizbangIdEntityColumnTests.MigrationsAdd_PairsEachValueColumnWithItsOwnId_NeverSwappingTwoOfOneShapeAsync, WhizbangIdEntityColumnTests.MigrationsAdd_RefusesAPairingItCannotMakeByName_RatherThanSwapAsync}.
+Whizbang's migrations model differ pairs each `<column>_Value` with `<column>` by name, before anything else. Entity
+Framework alone pairs them by shape, since the old column belongs to a property named `Value`, and pairs columns of one
+shape in name order: two ids of one shape (`Route.From` and `Route.FromHub`) would swap their values, and a new id
+beside an existing one of the same type (`Route.To` added beside `Route.Ta`) would take the existing id's values while
+the existing id's column was added empty, with no error either way. A pair whose type or nullability changed is
+renamed, then altered
+{verified: WhizbangIdEntityColumnTests.MigrationsAdd_PairsEachValueColumnWithItsOwnId_NeverSwappingTwoOfOneShapeAsync, WhizbangIdEntityColumnTests.MigrationsAdd_ANewIdOfAnExistingIdsType_IsAdded_AndTheExistingIdKeepsItsValuesAsync, WhizbangIdEntityColumnTests.MigrationsAdd_PairsByNameAcrossANullabilityChange_AndAltersEachColumnAsync}.
+A `<column>_Value` with no `<column>` to go to, which Entity Framework would rename to another id's column, fails
+`migrations add`, naming both; write that migration's renames by hand
+{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RefusesToMoveAnIdsValuesToAnotherIdAsync}.
 `UseWhizbangFunctions()` and the generated `OnConfiguring` register the differ, unless your options replace it:
 
 ```csharp{title="The migration for an id's column" description="migrations add scaffolds the move from the complex id's Value column as a rename" category="Implementation" difficulty="INTERMEDIATE" tags=["Fundamentals", "Identity", "WhizbangId", "EF Core", "Migrations"] tests=["WhizbangIdEntityColumnTests.MigrationsAdd_FromAnEarlierModel_RenamesTheValueColumn_AndKeepsItsDataAsync"]}
