@@ -2535,6 +2535,33 @@ together while the stale rows clear, then fall to near zero. Rechecked rising wi
 still divergent under the current rule: the rows are real, and the drain and audit handle them as before.
 {verified: IntegrityLedgerRecheckSqlTests.Claim_TakesTheStalestRowsFirst_BoundedAsync, IntegrityLedgerRecheckSqlTests.Claim_ARowItClaimed_IsNotClaimedAgainUntilTheThresholdPassesAsync, IntegrityLedgerRecheckSqlTests.Claim_SkipsRowsItCannotAsk_AndSpendsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_RemovesTheRowWhoseBucketNowMatches_AndCountsItAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_RemovesAnUndecidedRow_AndCountsItAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_WithADeficit_NeverAsksForARepairAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnOrdinaryAnswer_DoesNotCountAsARecheckAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckPage_FollowsItsCursorAsARecheckAsync, IntegrityManifestReceptorTests.RequestReceptor_EchoesTheRecheckFlag_OnItsAnswerAsync}
 
+#### A bucket absent on both sides is healed {#a-bucket-absent-on-both-sides-is-healed}
+{verified: IntegrityManifestReceptorTests.Recheck_ACompleteAnswer_HealsTheRowsWhoseBucketIsAbsentOnBothSides_AndCountsThemAsync, IntegrityManifestReceptorTests.Recheck_ACompleteAnswerWithNoDigests_HealsTheAbsentRows_AndComparesNothingAsync, IntegrityManifestReceptorTests.Recheck_AnUnwindowedCompleteAnswer_HealsTheRowsWithNoWindowAsync, IntegrityManifestReceptorTests.Recheck_AnswerThatIsNotComplete_HealsNothingAsync, IntegrityManifestReceptorTests.Recheck_AnAnswerThatDoesNotNameItsTypes_HealsNothingAsync, IntegrityManifestReceptorTests.Recheck_AnOrdinaryAnswer_HealsNothingByAbsenceAsync, IntegrityManifestReceptorTests.Recheck_TypesThisServiceDoesNotCompare_AreLeftOutOfTheHealAsync, IntegrityHealPathsSqlTests.HealBucketsAbsentOnBothSides_ForgetsOnlyTheCoveredRowsNeitherSideHoldsAsync}
+
+A comparison only walks the buckets the origin's answer names. A ledger row whose bucket exists on neither side was
+therefore never healed by a re-check: the origin named no digest for it and this service held none, so nothing ever
+read it as matched. The usual cause is a stream whose every event is ephemeral, which no digest counts on either side.
+Such a row kept `unhealed_buckets` up and, as a gap repair could not close, pinned the origin's seal
+([#2702](https://github.com/whizbang-lib/whizbang/issues/2702)).
+
+**What heals.** A re-check answer that is **complete** (stream level, one chunk, no paging cursor, and naming the
+types it was asked for in `RequestedEventTypes`) is also read for what it leaves out. Of the asked types this service
+compares (it keeps them and the origin is authoritative for them), every per-stream row the answer covered whose stream
+the answer did not name, and of which this service holds no digest, is removed
+(`IWorkCoordinator.IntegrityHealBucketsAbsentOnBothSidesAsync`, `wh_integrity_heal_absent_buckets`, migration 798).
+A windowed answer covers a row whose window lies inside the answer's window; an answer over the whole history covers a
+row with no window. Each removal counts on `ledger_rows_recheck_cleared` and `bucket_heal_seconds`, and an answer with no
+digest at all heals and compares nothing else.
+
+**What heals nothing.** A page of a longer answer or one chunk of several (the stream may be on another), an ordinary
+audit answer, an answer from an origin that does not echo the asked types, a row whose window reaches past the answer's
+watermark, a stream the answer named (the comparison judges it), and a stream this service holds any digest of (that is
+a surplus, not an absence).
+
+**Why absence is proof here.** A complete answer lists every stream of the asked types that holds a settled event in the
+window, so a stream it leaves out holds none at the origin. A gap the ledger recorded for it can only be a gap in events
+that no longer count on either side, and nothing a repair could ship would change that.
+
 ### A matching type heals its type lane {#a-matching-type-heals-its-type-lane}
 {verified: IntegrityManifestReceptorTests.TypeLevel_AFullHistoryMatch_HealsTheTypeLaneRow_AndRecordsTheHealAsync, IntegrityManifestReceptorTests.TypeLevel_AWindowAtTheSeal_ThatReachedTheSettledHead_HealsTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowAboveTheSeal_LeavesTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowTheOriginCapped_LeavesTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AnUndecidedType_LeavesTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_OneTypeMatchesAndAnotherDiverges_HealsOnlyTheMatchingTypesLaneAsync, IntegrityManifestReceptorTests.TypeLevel_AnUnstampedWindowStartWithNoMetrics_StillHealsTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AFullHistoryMatch_ForgetsEveryStreamRowOfTheType_AndRecordsEachHealAsync, IntegrityManifestReceptorTests.TypeLevel_AWindowAtTheSeal_ThatReachedTheSettledHead_ForgetsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_AStreamGenuinelyMissing_KeepsEveryStreamRowOfTheTypeAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowAboveTheSeal_KeepsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowTheOriginCapped_KeepsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_AnUndecidedType_KeepsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_OneTypeMatchesAndAnotherDiverges_ForgetsOnlyTheMatchingTypesStreamRowsAsync}
 
@@ -2600,6 +2627,36 @@ drill-down and the drain to repair.
 every one of its streams, so keeping a per-stream row after it keeps a claim the comparison just disproved. A type that
 agrees is never drilled into, so without this its rows would wait for the [idle re-check](#idle-ledger-recheck), which
 reaches them a bounded batch at a time, while the drain keeps asking for those that record a deficit.
+
+### A proven surface heals every type lane {#a-proven-surface-heals-every-type-lane}
+{verified: IntegrityManifestReceptorTests.TypeLevel_AFullMatchFromTheSeal_HealsEveryTypeLaneThroughItsWatermark_AndRecordsTheHealsAsync, IntegrityManifestReceptorTests.TypeLevel_AFullMatchTheOriginCapped_HealsNoTypeLaneAsync, IntegrityManifestReceptorTests.TypeLevel_AFullMatchAboveTheSeal_HealsNoTypeLaneAsync, IntegrityManifestReceptorTests.TypeLevel_AFullMatchInSeveralChunks_HealsNoTypeLaneAsync, IntegrityManifestReceptorTests.TypeLevel_AMismatchFromTheSeal_HealsNoTypeLaneAsync, IntegrityManifestReceptorTests.TypeLevel_NothingSettledAboveAWindowFromTheSeal_HealsEveryTypeLaneThroughItsStartAsync, IntegrityManifestReceptorTests.TypeLevel_NothingSettledAboveAWindowAboveTheSeal_HealsNoTypeLaneAsync, IntegrityManifestReceptorTests.TypeLevel_AProvenSurfaceWithNoMetricsRegistered_StillHealsAsync, IntegrityHealPathsSqlTests.HealTypeLanesThrough_ForgetsTheOriginsTypeLanesTheProofCovers_AndNothingElseAsync}
+
+[A matching type](#a-matching-type-heals-its-type-lane) heals only the types its answer names. A type whose whole
+history sits below the seal has nothing in the window above it, so it is in no windowed answer, and the
+[idle re-check](#idle-ledger-recheck) never claims a type lane: such a type's type-lane row had no heal path at all,
+whether open, [unhealable](#unhealable-buckets) or out of attempts
+([#2699](https://github.com/whizbang-lib/whizbang/issues/2699)).
+
+**What heals.** The type-level audit asks for the whole consumed surface. When its answer proves that surface through a
+watermark, every type-lane row of the origin whose window ends at or below the watermark, or that has no window, is
+removed and each heal recorded on `bucket_heal_seconds`
+(`IWorkCoordinator.IntegrityHealTypeLanesThroughAsync`, `wh_integrity_heal_type_lanes_through`, migration 798). The
+answer proves the surface when:
+
+- it is a window that **starts at or below the seal**, **was not capped**, came in **one chunk** with no paging cursor,
+  and **every bucket matched** (the same conditions that advance the seal, plus reaching the settled head): proven
+  through its watermark; or
+- the origin had **nothing settled above** a window that starts at or below the seal: everything it settled lies
+  below the window's start, which the seal certifies, so the surface is proven through that start.
+
+**What heals nothing.** A window above the seal, a capped window, one chunk of several, a mismatch, an undecided type,
+and a type-lane row whose window reaches past the watermark (its gap may lie in history the proof did not see). A
+per-stream row is not touched here; those heal by their own comparison or re-check.
+
+**Why this design.** The audit already makes the proof on its own schedule, so healing from it costs one statement per
+proving answer and asks the origin for nothing. The alternative, letting the idle re-check claim type lanes and ask each
+one's origin for a full-history type-level answer, would add a request kind, an answer path and a claim lane to reach
+the same conclusion the seal already holds.
 
 ### Report-only is bilateral {#report-only-is-bilateral}
 
@@ -3042,6 +3099,40 @@ page's window already stops at the commit sequence the page reached, so only its
 A full page names its last stream even when that stream happened to end there; that only leaves the bucket repairable
 for another try. A bundle from an origin on an earlier release names none and is judged as before.
 {verified: RedeliveryPumpWindowTests.PublishAnswer_AStreamSplitAcrossBundles_IsNamedPartialInEach_AWholeStreamInNoneAsync, RedeliveryPumpWindowTests.PublishAnswer_AStreamTheCallerSaysContinues_IsNamedPartialInTheBundleThatCarriesItAsync, RedeliveryRequestReceptorTests.Receptor_AStreamThatRunsAcrossPages_IsNamedPartialOnEveryPageItIsOnAsync, RedeliveryRequestReceptorTests.Receptor_AStreamCutAtTheOriginsCap_IsNamedPartialAsync, RedeliveryRequestReceptorTests.Receptor_StreamsThatEndInsideTheLastPage_AreNotNamedPartialAsync, IntegrityAnswerCoverageSqlTests.RecordBundleAnswer_AStreamTheBundleCarriedOnlyInPart_IsAnsweredButStaysRepairableAsync, IntegrityAnswerCoverageSqlTests.RecordBundleAnswer_AnotherStreamCarriedInPart_DoesNotStopTheMarkOfAStreamCarriedWholeAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_ABundleThatCarriedAStreamOfTheTypeInPart_LeavesTheTypeLaneRepairableAsync, RedeliveryAnswerCoverageTests.TheDrain_ReadsThePartialStreamsBack_AndLeavesTheirBucketsRepairableAsync}
+
+### An answer heals a gap already closed {#an-answer-heals-a-gap-already-closed}
+{verified: IntegrityHealPathsSqlTests.RecordBundleAnswer_AWholeTypeRowWhoseEventsAreStoredHere_IsHealedByAnAnswerThatBringsNothingAsync, IntegrityHealPathsSqlTests.RecordBundleAnswer_AWholeTypeAnswerJudgedOnceAllOfItIsIn_HealsTheTypeLaneItSettlesAsync, IntegrityHealPathsSqlTests.RecordBundleAnswer_AWholeTypeRowWhoseLocalFoldDiffers_IsStillMarkedAsync, IntegrityHealPathsSqlTests.RecordBundleAnswer_APerStreamRowComparedOverTheWholeHistory_IsHealedWhenItsFoldMatchesAsync, IntegrityHealPathsSqlTests.RecordBundleAnswer_ARowAlreadyMarked_IsHealedWhenItsFoldMatches_WithoutClosingItTwiceAsync, IntegrityHealPathsSqlTests.RecordBundleAnswer_ARowWithAWindow_IsNotHealedByTheWholeHistoryFoldAsync, IntegrityHealPathsSqlTests.RecordBundleAnswer_ABucketTheAnswerBroughtAnEventFor_IsNotHealedAtCommitAsync, IntegrityHealPathsSqlTests.LocalMatchesOrigin_AnOriginDigestOfZero_MatchesNothingAsync, RedeliveryAnswerCoverageTests.Reconcile_ABucketTheAnswerFoundHealed_IsReportedAsHealed_NotMarkedAsync}
+
+An answer that brings nothing new used to [mark](#unhealable-buckets) its row as one repair cannot change without
+comparing the bucket again. When this service already held the events (the gap closed through ordinary delivery, or a
+checkpoint overtook data still in transit), the row then stayed open for good and pinned the origin's seal
+([#2699](https://github.com/whizbang-lib/whizbang/issues/2699)).
+
+**What heals.** Before the commit-time record marks anything, it folds again every row compared over the whole history
+(no window) whose bucket the bundle carried whole with every event already present: a per-stream bucket, a type lane
+whose (tenant, type) had every event present in the bundle, or a type lane a completed
+[whole-type answer](#a-whole-type-answer-is-judged-once-all-of-it-is-in) settles. When this service's stored digest of
+the bucket (the stream, or every stream of the type for a type lane) equals the origin digest the row recorded, the
+row is removed as healed instead of marked (`wh_integrity_record_bundle_answer_with_heals`, migration 798). The answer lists it in
+`IntegrityBundleAnswer.Healed`, the reconcile logs it once at Information, and a row that was still open counts once on
+`ledger_buckets_closed` with `how=healed` (a row a mark had already closed is not closed again).
+
+**What still marks.** A fold that disagrees with the origin, a row with a window (it recorded the digest of its window,
+which a whole-history fold does not measure), a bucket the bundle brought an event for (its fold changes once the
+event is stored, and the next comparison judges it), and an origin digest of zero (an empty bucket folds to zero, so
+equality would prove nothing).
+
+**Why fold again rather than count.** Equality of the fold with the origin's own digest is proof: it says this service
+holds exactly the events the origin counted. A count, such as "the answer carried at least the deficit", is not: the
+events can be present here under another origin's lane, or uncounted by this side's digest, and the next comparison
+would report the deficit again, ask again, and heal again, the loop the mark exists to stop. A windowed row is left to
+the paths that compare windows: a per-stream row is re-checked once answered
+([answered rows first](#answered-rows-are-rechecked-first)), and a type lane is healed by a
+[proven surface](#a-proven-surface-heals-every-type-lane).
+
+**Cost.** The fold runs only for those rows, reading `wh_stream_digests` by its primary key (a stream) or its
+(origin, tenant, type) prefix (a type lane), and the rows it removes are locked in primary key order only when one is
+found, so a bundle with nothing to heal takes the single lock it took before.
 
 ### A whole-type answer that brings nothing stops the asking {#a-whole-type-answer-that-brings-nothing-stops-the-asking}
 {verified: IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatStoredNothing_CoveringTheTypeLanesRequest_MarksTheTypeLaneAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatStoredSomething_LeavesTheTypeLaneRepairableAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerNarrowerThanTheTypeLanesRequest_LeavesItRepairableAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatDoesNotSayItsWindow_LeavesTheTypeLaneRepairableAsync}
