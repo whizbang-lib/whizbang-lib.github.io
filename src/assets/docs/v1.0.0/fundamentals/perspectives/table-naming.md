@@ -254,6 +254,29 @@ public class OrderAdminPerspective : IPerspectiveFor<OrderModel, Noted> {
 Resolve it by renaming one model so the stripped names differ (`OrderModel` → `OrderAdminModel` gives
 `wh_per_order_admin`), or by naming one table with `[PerspectiveTable]`.
 
+## DbSet names {#dbset-names}
+{verified: DbSetNamingTests.TwoModelsNestedInOneType_GetDistinctNamesAsync, DbSetNamingTests.TwoTopLevelModelsOfOneNameInTwoNamespaces_GetDistinctNamesAsync, DbSetNamingTests.ANestedModelNamedLikeATopLevelOne_GetsADistinctNameAsync, DbSetNamingTests.AModelNoOtherClaimsTheNameOf_KeepsItsNameAsync, DbSetNamingTests.ModelsNoNameTellsApart_AreNumberedInTheOrderOfTheirTypesAsync}
+
+The Entity Framework driver adds one `DbSet` property per perspective model to the context's generated partial. A model
+keeps the name it has always had when no other model of the context claims it: a top-level model takes its name plus
+`s` (`Invoice` gives `Invoices`), and a nested one its containing type plus `Models` (`Order.Model` gives
+`OrderModels`).
+
+When two models of one context would claim the same name, each of them is named by its nesting path instead, then by
+its namespace and nesting path, so the context always compiles:
+
+| Models in one context | DbSet names |
+|-----------------------|-------------|
+| `Split.First`, `Split.Second` | `Split_Firsts`, `Split_Seconds` |
+| `Sales.Order`, `Billing.Order` (with `[PerspectiveTable]` names) | `App_Sales_Orders`, `App_Billing_Orders` |
+| `Order.Model`, `OrderModel` (with a `[PerspectiveTable]` name) | `Order_Models`, `App_OrderModels` |
+| `Box<Alpha>.Model`, `Box<Beta>.Model` | `App_Box_Models`, `App_Box_Models2` |
+
+The last row is the rare case nothing in the names tells apart (one generic container closed two ways): the models
+are numbered in the order of their fully qualified types. Only names that collided change, and a context with those
+models did not compile before, so no existing `DbSet` is renamed. Two models nested in one type also get two tables
+(`wh_per_split_first`, `wh_per_split_second`).
+
 ## Renaming perspectives {#renaming-perspectives}
 {verified: DapperPerspectiveTableRenameTests.Initializer_WhenTheModelsTableNameChanges_RenamesTheExistingTableInPlaceAndKeepsItsRowsAsync, DapperPerspectiveTableRenameTests.Initializer_WhenBothTablesExist_LeavesBothAndWarnsAsync, DapperPerspectiveTableRenameTests.Initializer_WhenAReleasedBuildLeftTheTableUnderItsPerspectiveName_FollowsItWithNoRegistryRowAsync, DapperPerspectiveTableRenameTests.Initializer_WhenTwoPerspectivesOfOneModelLeftTwoTables_RenamesTheRegisteredOneAndWarnsAboutTheOtherAsync, DapperPerspectiveTableRenameTests.Initializer_WhenAFormerNameIsAnotherModelsTable_LeavesItToThatModelAsync, PerspectiveTableRenameTests.Initialize_WhenTheModelsTableNameChanged_RenamesTheTableInPlaceAndKeepsItsRowsAsync, PerspectiveTableRenameTests.Initialize_WhenBothTablesExist_LeavesBothInPlaceAsync}
 

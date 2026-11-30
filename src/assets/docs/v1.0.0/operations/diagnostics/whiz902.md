@@ -40,9 +40,34 @@ or accepted although it is not ([the problem](../../fundamentals/perspectives/fo
 - the call is in the receptor's handler: `HandleAsync` or `Handle` of a class that implements `IReceptor<...>` or
   `ISyncReceptor<...>`, whose first parameter is the message it receives;
 - the id is the message's stream id: its `[StreamId]` property, that property's `.Value` for a strongly typed id, or
-  `StreamId` of a message that implements `IHasStreamId`.
+  `StreamId` of a message that implements `IHasStreamId`;
+- the receptor can fire before the perspectives have applied the message: it has no `[FireAt]` (its default stage), or
+  at least one of its `[FireAt]` stages is not one of the stages below.
 
 A helper method the handler passes the message to is not judged, nor is a read of any other id.
+
+### Receptors that fire after the perspectives
+
+At these stages the perspectives have applied the event, so the lens row already holds the stream's latest events and
+WHIZ902 is not reported for a receptor whose every `[FireAt]` stage is one of them:
+
+| Stage family | Stages |
+|---|---|
+| PostPerspective | `PostPerspectiveDetached`, `PostPerspectiveInline` |
+| PostAllPerspectives | `PostAllPerspectivesDetached`, `PostAllPerspectivesInline` |
+| PostLifecycle | `PostLifecycleDetached`, `PostLifecycleInline` |
+
+A receptor that also fires at an earlier stage (`[FireAt(LifecycleStage.PostInboxDetached)]` beside
+`[FireAt(LifecycleStage.PostAllPerspectivesDetached)]`, say) is still reported: its read at the earlier stage can miss
+the latest events. A `#pragma warning disable WHIZ902` added for a receptor that fires only after the perspectives can be
+removed.
+
+{verified: OwnStreamLensReadAnalyzerTests.Analyzer_AReceptorFiredAfterThePerspectivesApplied_ReportsNothingAsync, OwnStreamLensReadAnalyzerTests.Analyzer_AReceptorFiredOnlyAtStagesAfterThePerspectives_ReportsNothingAsync, OwnStreamLensReadAnalyzerTests.Analyzer_AReceptorFiredBeforeThePerspectivesApplied_ReportsWHIZ902Async, OwnStreamLensReadAnalyzerTests.Analyzer_AReceptorWithoutFireAt_FiresAtItsDefaultStageAndReportsWHIZ902Async, OwnStreamLensReadAnalyzerTests.Analyzer_AReceptorFiredBothBeforeAndAfterThePerspectives_ReportsWHIZ902Async}
+
+:::updated
+WHIZ902 was reported at every stage, so a receptor fired at `PostAllPerspectivesDetached` had to suppress a read that
+is current by design ([#2673](https://github.com/whizbang-lib/whizbang/issues/2673)).
+:::
 
 ## Diagnostic Message
 
