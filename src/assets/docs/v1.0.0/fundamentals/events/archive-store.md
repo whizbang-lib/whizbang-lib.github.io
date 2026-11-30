@@ -1091,6 +1091,11 @@ A [stream purge](../../operations/infrastructure/purging-streams) removes every 
 included. Every object a manifest row stops naming is queued in `wh_archive_object_deletions` (migration 269), and the
 `archive-object-deletion` maintenance step that the package registers deletes the queued objects.
 
+The purge also removes, with the manifest rows, the commit positions the archive kept for the stream's events
+(`wh_archived_event_positions`), which let the service answer a consumer's
+[origin-position request](/v1.0.0/resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position)
+for an event it archived to an object store. A restore and an archive delete remove them the same way.
+
 | Choice | Reason | Verified |
 |---|---|---|
 | The queue is written by a trigger on `wh_archive_manifest`, in the transaction that removes the rows: a purge (by the cascade from the lifecycle row), a restore or a delete. A purge that rolls back queues nothing. | The objects to delete are recorded atomically with the rows that named them, so a committed purge always has them queued and a rolled-back one never does. The trigger covers every way a row can go without redefining `wh_purge_streams`. | {verified: ArchiveStoreSqlTests.Purge_QueuesTheObjectsItsManifestRowsNamed_InItsOwnTransactionAsync} |
