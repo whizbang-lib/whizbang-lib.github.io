@@ -1934,7 +1934,7 @@ A cut removes only history this service has sealed. Asked for above the seal, it
 
 #### A cut waits for a received event's position {#a-cut-waits-for-a-received-events-position}
 
-{verified: CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnAuditedOrigin_WaitsForIt_AndTheClosedWindowAnswersTheSameAsync, CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnOriginNothingAudits_IsNotHeld_AsItsSealIsNotAsync, CutWaitsForOriginPositionSqlTests.Record_OfACutHeldForAPosition_NamesTheOrigin_StaysHeldOnAnUnknownAnswer_AndLetsGoOnceExcludedAsync, CutWaitsForOriginPositionSqlTests.Fill_OfThePositionAHeldStreamWaitsOn_MakesItDueAtOnce_AndLeavesAStreamTheSealHoldsAsync, CutWaitsForOriginPositionSqlTests.ACutWithTheGateOff_RecordsWhatItCarriesUnplaced_TheAskAsksForIt_AndTheFillPlacesItInItsClosedWindowAsync, CutWaitsForOriginPositionSqlTests.ACarriedEventAnsweredUnknown_IsNotAskedAgain_StaysWaiting_AndKeepsCountingInTheOpenWindowAsync, CutWaitsForOriginPositionSqlTests.Restore_OfPlacedAndUnplacedCarriedEvents_LeavesTheAnswerAsBeforeTheArchive_AndForgetsTheirRecordsAsync, CutWaitsForOriginPositionSqlTests.Backfill_RecordsArchivedUnpositionedEventsACutCarried_NotABucketThatCarriedNothing_NorASupersedingOneAsync}
+{verified: CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnAuditedOrigin_WaitsForIt_AndTheClosedWindowAnswersTheSameAsync, CutWaitsForOriginPositionSqlTests.Archive_OfAReceivedEventWithNoPosition_FromAnOriginNothingAudits_IsNotHeld_AsItsSealIsNotAsync, CutWaitsForOriginPositionSqlTests.Record_OfACutHeldForAPosition_NamesTheOrigin_StaysHeldOnAnUnknownAnswer_AndLetsGoOnceExcludedAsync, CutWaitsForOriginPositionSqlTests.Fill_OfThePositionAHeldStreamWaitsOn_MakesItDueAtOnce_AndLeavesAStreamTheSealHoldsAsync, CutWaitsForOriginPositionSqlTests.ACutWithTheGateOff_RecordsWhatItCarriesUnplaced_TheAskAsksForIt_AndTheFillPlacesItInItsClosedWindowAsync, CutWaitsForOriginPositionSqlTests.ACarriedEventAnsweredUnknown_IsNotAskedAgain_StaysWaiting_AndKeepsCountingInTheOpenWindowAsync, CutWaitsForOriginPositionSqlTests.ACarriedEventAnsweredUnknown_IsAskedAgainAfterTheRecheckInterval_ButNeverByThePreviousReleasesFormAsync, CutWaitsForOriginPositionSqlTests.Restore_OfPlacedAndUnplacedCarriedEvents_LeavesTheAnswerAsBeforeTheArchive_AndForgetsTheirRecordsAsync, CutWaitsForOriginPositionSqlTests.Backfill_RecordsArchivedUnpositionedEventsACutCarried_NotABucketThatCarriedNothing_NorASupersedingOneAsync}
 
 A received event stored without its origin position is counted only in its origin lane's open window
 ([events held without an origin sequence](#events-held-without-an-origin-sequence)). Before migration 801 a cut removed
@@ -1953,8 +1953,9 @@ so a cut now waits for it (#2700):
   themselves are counted on `whizbang.stream_integrity.origin_positions_unfilled`.
 - **The release.** When an answer fills a position of an event of a held stream, that stream is made due at the time it
   was first held, so the next run retries it.
-- **An origin that cannot answer.** An event its origin answered `unknown` is not asked again, keeps holding its stream,
-  and stays counted as waiting: nothing is held silently. Excluding the event from integrity
+- **An origin that cannot answer.** An event its origin answered `unknown` is asked again only after the
+  [recheck interval](#filling-missing-origin-positions) (`OriginPositionFill:UnknownRecheckAfter`), keeps holding its
+  stream, and stays counted as waiting: nothing is held silently. Excluding the event from integrity
   ([integrity exclusions](./integrity-exclusions)) is what lets the stream go, because an excluded event is counted by no
   digest.
 
