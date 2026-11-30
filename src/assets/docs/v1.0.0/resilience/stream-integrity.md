@@ -896,7 +896,9 @@ answer that reached the cap simply stopped, and nothing told the requester, so a
 completed. A window is clamped to the same cap, but its answer reports the last commit sequence it covered and that
 more remains, and the next window starts exactly there: a type of any size arrives whole across several windows. A
 window that selected only events of types the owner does not own ships nothing but still moves the position past them,
-so it cannot ask for the same events forever.
+so it cannot ask for the same events forever. The answer's event count is what the window shipped, not what it
+selected: a window of such events reports 0 events, while its position still moves
+([#2703](https://github.com/whizbang-lib/whizbang/issues/2703)).
 
 An ordinary (non-window) request has no position to continue from. When one reaches the cap with more selected, the
 owner counts it on `redelivery_answers_capped` with `kind=ordinary` and logs it; a non-zero rate means requests wider
@@ -5726,6 +5728,49 @@ checkpoint rides) neither applies the receive rule nor corrects anything. Nothin
 first checkpoint from each owner adds its domains, the fingerprint changes, and the correction walks the store again.
 :::
 
+#### An origin answers every request {#an-origin-answers-every-request}
+{verified: RedeliveryRequestReceptorTests.Receptor_ARequestForATypeItDoesNotOwn_IsAnsweredWithAnEmptyBundleNamingItNotServedAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedAndUnownedTypes_ShipsTheOwned_AndNamesTheRestOnTheLastBundleAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedTypesOnly_NamesNothingNotServedAsync, RedeliveryRequestReceptorTests.Receptor_EmptySelection_AnswersWithOneEmptyBundleAsync, RedeliveryRequestReceptorTests.Receptor_AnAnswerThatSelectsNothing_EndsWithOneEmptyBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AnAnswerThatCarriedNothing_PublishesOneEmptyLastBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AfterBundles_NamesTheTypesNotServedOnTheLastBundleOnlyAsync, RedeliveryReconcilerNotServedTests.Reconcile_AnAnswerNamingATypeNotServed_ForgetsThatOriginsRowsOfItAloneAsync, RedeliveryReconcilerNotServedTests.NotServedEventTypes_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync}
+
+An origin ships only events of the types it owns, even among the events it wrote
+([redelivery ships only what the origin wrote](#redelivery-ships-only-what-the-origin-wrote)). A service can still
+write events of a type outside its owned domains, such as the events a saga hook emits, and a consumer's comparison can
+then ask that origin for them.
+
+**The failure mode.** The origin selected the events, dropped every one of them as not its own, and, with nothing left
+to ship, sent nothing at all. The requester could not tell silence from a slow answer, so it waited out each answer
+timeout and asked again until the row's repair budget was spent. The exhausted row then
+[held the origin's seal](#an-origin-that-does-not-own-the-type) and the unhealed gauge for good, while every request for
+the origin's own types from the same origin was answered
+([#2703](https://github.com/whizbang-lib/whizbang/issues/2703)).
+
+**The rule.** Every request the origin serves ends with a bundle:
+
+- An answer that carried events ends as before, with its last bundle.
+- An answer that carried nothing ends with **one empty bundle**: no events, the window the request asked for, and its
+  place as the answer's only and last bundle.
+- The last bundle names the requested types the origin does not serve (`RedeliveryComposite.NotServedEventTypes`),
+  each once. A request that named no type, or only types the origin owns, names none.
+
+**What the requester does with it.** On receipt, the requester forgets its repair-ledger rows of the named types
+**under that origin only**: no answer from it will ever bring them. Another origin's rows of the same type, and the
+origin's rows of every other type, stay. The rows go through the same call the audit's ownership sweep uses
+(`IntegrityForgetNonOwnerLedgerRowsAsync`), logged at Information with the count, the origin and the types. If the
+ledger cannot be reached, a Warning names the origin and the types, and the rows are left to the
+[age-out](#a-type-no-service-owns).
+
+**Older peers in a rolling deploy.** The field is optional and additive. An older requester ignores it and expands the
+empty bundle to no events, so nothing changes there. An older origin never sends it, so a newer requester forgets
+nothing on its account and relies on the age-out.
+
+##### Design choices {#an-origin-answers-every-request-design-choices}
+
+| Choice | Why | Verified |
+|---|---|---|
+| An answer that carried nothing is still published, as one empty bundle | Silence is indistinguishable from a slow answer; the requester would spend its whole repair budget waiting | {verified: RedeliveryRequestReceptorTests.Receptor_EmptySelection_AnswersWithOneEmptyBundleAsync} |
+| The types not served ride the answer's last bundle only | The last bundle is the one the requester knows ends the answer; earlier bundles stay as they were | {verified: RedeliveryPumpWindowTests.CompleteWhole_AfterBundles_NamesTheTypesNotServedOnTheLastBundleOnlyAsync} |
+| The requester forgets the rows rather than marking them unhealable | A row repair gave up on still holds the origin's seal; a forgotten row holds nothing, and a later comparison that still finds a divergence records it afresh | {verified: RedeliveryReconcilerNotServedTests.Reconcile_AnAnswerNamingATypeNotServed_ForgetsThatOriginsRowsOfItAloneAsync} |
+| A new optional field, not a new message | An older requester reads the bundle it already handles and ignores the field; no peer needs to upgrade first | {verified: RedeliveryReconcilerNotServedTests.NotServedEventTypes_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync} |
+
 #### Ledger rows filed under an origin that does not own the type {#non-owner-ledger-rows}
 {verified: IntegrityLedgerForgetNonOwnerSqlTests.Forget_RemovesEveryRowOfAJudgedPair_AndKeepsTheRestAsync, IntegrityLedgerForgetNonOwnerSqlTests.Forget_WhenNothingIsJudged_RemovesNothingAsync, IntegrityLedgerForgetNonOwnerSqlTests.Forget_AnEmptyPairList_RemovesNothingAsync, IntegrityLedgerForgetNonOwnerSqlTests.Forget_ANullJudge_ThrowsAsync, IntegrityLedgerForgetNonOwnerSqlTests.Forget_ACanceledCall_IsCanceled_NotSwallowedAsync, IntegrityLedgerForgetNonOwnerSqlTests.Forget_ThroughAThroughputGatedCoordinator_ForgetsAsync, IntegrityLedgerForgetNonOwnerSqlTests.Forget_WithTheFunctionsUnavailable_ForgetsNothing_AndDoesNotThrowAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_LedgerRowsOfAnOriginThatDoesNotOwnTheType_AreForgottenAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_WithNoNonOwnerRows_LogsNothingAboutThemAsync, IntegrityDomainOwnershipTests.IsNotAuthoritative_ATypeAnotherServiceOwns_IsNotTheAdvertisingOriginsAsync, IntegrityDomainOwnershipTests.IsNotAuthoritative_ATypeThisServiceOwns_IsNoOtherOriginsAsync, IntegrityDomainOwnershipTests.IsNotAuthoritative_AnOriginTheMapNamesAsOwner_StandsEvenInADomainThisServiceAlsoOwnsAsync, IntegrityDomainOwnershipTests.IsNotAuthoritative_WithoutTheLocalDomains_ThrowsAsync, IntegrityManifestReceptorTests.ManifestReceptor_DigestsOfATypeThisServiceOwns_AreNotComparedAsync}
 
@@ -5801,7 +5846,7 @@ Each choice below is locked by the test beside it, which fails if the behavior f
 | A failed sweep forgets nothing and does not throw | The audit cycle keeps running; the next cycle sweeps | {verified: IntegrityLedgerForgetNonOwnerSqlTests.Forget_WithTheFunctionsUnavailable_ForgetsNothing_AndDoesNotThrowAsync, IntegrityLedgerForgetNonOwnerSqlTests.Forget_ACanceledCall_IsCanceled_NotSwallowedAsync} |
 
 #### A type no service owns {#a-type-no-service-owns}
-{verified: IntegrityDomainOwnershipTests.HasNoOwner_ATypeNoClaimAndNoOwnDomainContains_HasNoOwnerAsync, IntegrityDomainOwnershipTests.HasNoOwner_WithoutTheLocalDomains_ThrowsAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_UnownedTypeRowsOfAnOriginSilentPastTheThreshold_AreForgottenAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_UnownedTypeRowsOfThisServicesOwnDomain_AreForgottenWhateverTheOriginsSilenceAsync, IntegrityLedgerUnownedAgeOutSqlTests.Read_ReportsEachPairsOriginLastReport_TheLaterOfItsCheckpointAndItsRowsAsync, IntegrityLedgerUnownedAgeOutSqlTests.Forget_ThePairsTheJudgeAgesOut_GoesWithTheOthersInOneSweepAsync, StreamIntegrityOptionsValidatorTests.UnownedTypeOriginSilence_DefaultsToSevenDaysAsync, StreamIntegrityOptionsValidatorTests.Validate_AnUnownedTypeSilenceBelowOneDay_FailsNamingTheKeyAsync}
+{verified: IntegrityDomainOwnershipTests.HasNoOwner_ATypeNoClaimAndNoOwnDomainContains_HasNoOwnerAsync, IntegrityDomainOwnershipTests.HasNoOwner_WithoutTheLocalDomains_ThrowsAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_UnownedTypeRowsOfAnOriginSilentPastTheThreshold_AreForgottenAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_UnownedTypeRowsOfThisServicesOwnDomain_AreForgottenWhateverTheOriginsSilenceAsync, IntegrityLedgerUnownedAgeOutSqlTests.Read_ReportsEachPairsOwnLastReport_NeverTheOriginsCheckpointAsync, IntegrityLedgerUnownedAgeOutSqlTests.Forget_ARowOfAnUnownedTypeReportedTenDaysAgo_GoesThoughItsOriginCheckpointsOtherTypesTodayAsync, IntegrityLedgerUnownedAgeOutSqlTests.Forget_ThePairsTheJudgeAgesOut_GoesWithTheOthersInOneSweepAsync, StreamIntegrityOptionsValidatorTests.UnownedTypeOriginSilence_DefaultsToSevenDaysAsync, StreamIntegrityOptionsValidatorTests.Validate_AnUnownedTypeSilenceBelowOneDay_FailsNamingTheKeyAsync}
 
 The sweep above forgets rows whose origin is **not** the owner. A third case is a type with **no** owner: no claim in
 the ownership map contains it (or the most specific one is contested), and it is outside this service's own owned
@@ -5813,23 +5858,32 @@ to another service), nothing compares the row again, and there is no owner to re
 `whizbang.stream_integrity.unhealed_buckets` up exactly like a non-owner's row.
 
 **The rule.** In the same sweep, the audit also forgets every row of an (origin, type) pair when the type has no owner
-**and** the origin's last report is older than `Whizbang:StreamIntegrity:UnownedTypeOriginSilenceDays` (default
-**7**). The origin's last report is the later of:
+**and** the pair's last report is older than `Whizbang:StreamIntegrity:UnownedTypeOriginSilenceDays` (default **7**).
+The pair's last report is the latest report across its rows on the ledger (`last_reported_at`, or `first_seen_at` for a
+row never reported again). A comparison that still sights the pair's bucket refreshes it, so a pair its origin still
+reports is never silent.
 
-- its last checkpoint (`wh_integrity_known_origins.last_checkpoint_at`), the origin's liveness clock; and
-- the pair's own last report on the ledger (`last_reported_at`, or `first_seen_at` for a row never reported again),
-  which covers an origin whose last checkpoint was never recorded.
+**The origin's checkpoints do not count.** Migration 372 took the later of the origin's last checkpoint and the
+pair's report. An origin that checkpoints the types it owns every cycle then never read as silent, however long ago it
+last said anything about the unowned type, so that type's rows (asked for until their budget ran out, never answered)
+pinned the origin's seal for good. A checkpoint is evidence the origin is alive, not that it still answers for the type.
+Migration 799 judges each pair by its own reports only
+([#2703](https://github.com/whizbang-lib/whizbang/issues/2703)). An origin that answers a request for such a type now
+says so, and the requester forgets the rows at once
+([an origin answers every request](#an-origin-answers-every-request)); the age-out covers an origin that predates that
+answer.
 
 `last_touched` is deliberately not used: the drain's claims and pending marks move it while the origin says nothing.
 
-Migration 372 re-creates `wh_integrity_ledger_origin_types` with this third column, so the audit still reads the
-ledger's pairs once and judges each once, in application code, and hands every judged pair, non-owner or silent, to
-the same `wh_integrity_forget_origin_types` call. The Information line the sweep logs names the silence threshold.
+`wh_integrity_ledger_origin_types` returns this clock as its third column (the name `origin_last_reported_at` is kept,
+so an older application reads the same shape during a rolling deploy). The audit still reads the ledger's pairs once
+and judges each once, in application code, and hands every judged pair, non-owner or silent, to the same
+`wh_integrity_forget_origin_types` call. The Information line the sweep logs names the silence threshold.
 
 **Why seven days.** A week outlasts a weekend outage or a paused deployment, so an origin that is only down for a while
 keeps its rows. An origin that comes back after the rows are forgotten loses nothing: its next audit finds the
 divergence again and records it afresh. The threshold must be at least one day; host start fails otherwise, naming the
-key, because below a day an origin between two checkpoints could read as silent.
+key, because below a day a pair between two comparisons could read as silent.
 
 Rows filed under an origin that does not own the type are forgotten at once, whatever the threshold says. A type in
 this service's own owned domains is never "no one's": a row for it under another origin goes at once, as above.
@@ -5840,9 +5894,9 @@ this service's own owned domains is never "no one's": a row for it under another
 |---|---|---|
 | A type no service owns is forgotten only after its origin is silent | While the origin reports, its comparison heals or refreshes the row, and no owner exists to judge it otherwise | {verified: IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_UnownedTypeRowsOfAnOriginSilentPastTheThreshold_AreForgottenAsync} |
 | "No owner" means no claim **and** outside this service's own domains | A service's own types are judged by `IsNotAuthoritative` and go at once, whatever the silence | {verified: IntegrityDomainOwnershipTests.HasNoOwner_ATypeNoClaimAndNoOwnDomainContains_HasNoOwnerAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_UnownedTypeRowsOfThisServicesOwnDomain_AreForgottenWhateverTheOriginsSilenceAsync} |
-| Silence is the later of the last checkpoint and the row's last report | The checkpoint is the liveness clock; the row's report covers an origin whose checkpoint was never kept; `last_touched` moves without the origin | {verified: IntegrityLedgerUnownedAgeOutSqlTests.Read_ReportsEachPairsOriginLastReport_TheLaterOfItsCheckpointAndItsRowsAsync} |
+| Silence is the (origin, type) pair's own last report, never the origin's checkpoint | An origin that checkpoints its own types says nothing about one it never answers for; with the checkpoint counted, such rows never aged out (#2703); `last_touched` moves without the origin | {verified: IntegrityLedgerUnownedAgeOutSqlTests.Read_ReportsEachPairsOwnLastReport_NeverTheOriginsCheckpointAsync, IntegrityLedgerUnownedAgeOutSqlTests.Forget_ARowOfAnUnownedTypeReportedTenDaysAgo_GoesThoughItsOriginCheckpointsOtherTypesTodayAsync} |
 | Folded into the non-owner sweep, one read and one delete | Ownership stays judged in one place in application code, and the ledger is read once per cycle | {verified: IntegrityLedgerUnownedAgeOutSqlTests.Forget_ThePairsTheJudgeAgesOut_GoesWithTheOthersInOneSweepAsync} |
-| Default 7 days, at least 1 | Outlasts a weekend outage; below a day an origin between checkpoints would read as silent | {verified: StreamIntegrityOptionsValidatorTests.UnownedTypeOriginSilence_DefaultsToSevenDaysAsync, StreamIntegrityOptionsValidatorTests.Validate_AnUnownedTypeSilenceBelowOneDay_FailsNamingTheKeyAsync} |
+| Default 7 days, at least 1 | Outlasts a weekend outage; below a day a pair between comparisons would read as silent | {verified: StreamIntegrityOptionsValidatorTests.UnownedTypeOriginSilence_DefaultsToSevenDaysAsync, StreamIntegrityOptionsValidatorTests.Validate_AnUnownedTypeSilenceBelowOneDay_FailsNamingTheKeyAsync} |
 
 #### One ownership judgment {#one-ownership-judgment}
 {verified: IntegrityOwnershipRuleSourceGuardTests.ComparisonPaths_JudgeOwnershipOnlyThroughTheSharedRuleAsync, IntegrityOwnershipRuleSourceGuardTests.TheMapOnlyCheck_IsUsedNowhereAsync, IntegrityOwnershipRuleSourceGuardTests.EverySiteThatBuildsTheMap_IsClassifiedAsync, IntegrityOwnershipRuleSourceGuardTests.OnlyAttributionSites_ReadTheOwnerDirectlyAsync, IntegrityCheckpointReceptorTests.Checkpoint_ABucketOfATypeThisServiceOwns_IsNotVerifiedAgainstAnotherOriginAsync, IntegrityCheckpointReceptorTests.Checkpoint_APendingGapOfATypeThisServiceOwns_IsDroppedAsync, IntegrityManifestReceptorTests.ManifestReceptor_DigestsOfATypeThisServiceOwns_AreNotComparedAsync}
