@@ -19,6 +19,8 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/PendingStreamEvents.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.StreamFold.cs
   - src/Whizbang.Core/Perspectives/StreamModelReadException.cs
+  - src/Whizbang.Core/Perspectives/StreamFoldOptions.cs
+  - src/Whizbang.Core/Lenses/ScopeFilterMatcher.cs
   - src/Whizbang.Generators/PerspectiveRunnerRegistryGenerator.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseStreamFoldTests.cs
@@ -28,6 +30,10 @@ testReferences:
   - tests/Whizbang.Generators.Tests/PerspectiveStreamModelRegistrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamModels/StreamModelBackToBackIntegrationTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Perspectives/DapperStreamModelTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/StreamModelScopeTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseStreamFoldScopeTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Lenses/ScopeFilterMatcherTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamModels/StreamModelScopeIntegrationTests.cs
 ---
 
 # Reading a Stream's Model as of Its Latest Events
@@ -86,7 +92,53 @@ perspective keyed by a single stream ([registration](#registration)). The recept
 so every local sender keeps finding it.
 
 `GetAsync` returns null when the stream has no model: no row and no event that creates one, or a stream its last
-event purged.
+event purged. It also returns null for a stream the caller's scope does not cover, as a lens read does
+([scope](#scope)).
+
+## Scope {#scope}
+
+`GetAsync` applies the caller's scope, the same filter a lens's `DefaultScope` applies: `WhizbangCoreOptions.DefaultQueryScope`
+(`Tenant` unless configured) over the ambient scope context. The safe read is the one a receptor gets without thinking
+about it, so a command receptor that moves from `ILensQuery<T>.DefaultScope.GetByIdAsync` to the stream model keeps its
+tenant isolation.
+
+The read is judged on the scope the stream's row has **after** the folded events, decided the way the perspective will
+write it:
+
+| The stream | The scope judged |
+|---|---|
+| has a stored row | the row's stored scope, which the perspective keeps; the model's `[InheritScope(Always = ...)]` fields and a scope event (`IScopeEvent`, with the perspective's `IPerspectiveScopeFor`) change it as they will on the row |
+| has no row yet | the scope of the committed and pending events that create it, filtered by `[InheritScope]` |
+
+| Read under `Tenant` scope | Result |
+|---|---|
+| a stream the caller's tenant wrote, or a row it owns | the model |
+| a stream another tenant wrote, or a row another tenant owns | null |
+| a row with no stored tenant | null, as the lens reads it |
+| no scope context established, or one without a tenant | `InvalidOperationException`, as the lens throws, before anything is read |
+
+A store whose apply read carries no scope (a custom store that tracks no row versions) cannot show that a row is the
+caller's, so a scoped read answers null.
+
+{verified: StreamModelScopeIntegrationTests.AStreamAnotherTenantWrote_IsNoneThroughGetAsync_AndGetUnscopedAsyncReadsItAsync, StreamModelScopeIntegrationTests.AStoredRowOfAnotherTenant_IsNone_AsTheLensReadsItAsync, StreamModelScopeIntegrationTests.AStoredRowWithNoTenant_IsNone_AsTheLensReadsItAsync, RunnerBaseStreamFoldScopeTests.FoldAsync_AnExistingRowKeepsItsTenant_ALaterEventOfAnotherTenantDoesNotMoveItAsync, RunnerBaseStreamFoldScopeTests.FoldAsync_ATenantTheModelInheritsAlways_FollowsTheLatestEventAsync, RunnerBaseStreamFoldScopeTests.FoldAsync_AScopeEvent_SetsTheScopeTheReadIsJudgedOnAsync, RunnerBaseStreamFoldScopeTests.FoldAsync_PendingEventsOfAnotherTenant_AreNone_AndTheirOwnerSeesThemAsync, RunnerBaseStreamFoldScopeTests.FoldAsync_AStoreThatReadsNoScope_AnswersAScopedReadWithNoneAsync, StreamModelScopeTests.GetAsync_WithNoScopeContext_RefusesBeforeReading_AndNamesTheUnscopedReadAsync, DapperStreamModelTests.GetAsync_ARowOfAnotherTenant_IsNone_AndItsTenantAndGetUnscopedAsyncReadItAsync}
+
+### Reading across scopes {#reading-across-scopes}
+
+System work that must see every tenant's streams calls `GetUnscopedAsync`, which folds the same way and applies no
+scope:
+
+```csharp{title="System work reads a stream whatever its tenant" description="GetUnscopedAsync is the explicit read across scopes; GetAsync, the shorter call, is scoped." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["Perspectives", "Stream Model", "Scope", "Multi-tenancy"] testFile="StreamModelScopeIntegrationTests.cs" testMethod="AStreamAnotherTenantWrote_IsNoneThroughGetAsync_AndGetUnscopedAsyncReadsItAsync" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/StreamModels/StreamModelScopeIntegrationTests.cs" tests=["StreamModelScopeIntegrationTests.AStreamAnotherTenantWrote_IsNoneThroughGetAsync_AndGetUnscopedAsyncReadsItAsync", "StreamModelScopeTests.GetUnscopedAsync_HandsTheFoldNoScope_WhateverTheCallersScopeAsync"]}
+var lists = scope.ServiceProvider.GetRequiredService<IStreamModel<RowList>>();
+var asCaller = await lists.GetAsync(listId);          // null for another tenant's stream
+var anyTenant = await lists.GetUnscopedAsync(listId); // the model, whatever its tenant
+```
+
+A host whose `DefaultQueryScope` is `Global` reads every stream through `GetAsync` too, as its lenses do.
+
+:::updated
+`GetAsync` read every stream whatever its tenant until [#2674](https://github.com/whizbang-lib/whizbang/issues/2674). A
+call that relied on that, or that runs with no scope context, calls `GetUnscopedAsync` or establishes the caller's scope.
+:::
 
 ## How the read works {#how-the-read-works}
 
@@ -171,7 +223,8 @@ the two belong together. It has a single writer in practice, so this matters onl
 
 | Read | Use it for |
 |---|---|
-| `IStreamModel<TModel>.GetAsync(streamId)` | a receptor deciding on its own stream: validation, limits, existence checks |
+| `IStreamModel<TModel>.GetAsync(streamId)` | a receptor deciding on its own stream: validation, limits, existence checks, under the caller's scope |
+| `IStreamModel<TModel>.GetUnscopedAsync(streamId)` | system work deciding on a stream whatever its tenant |
 | `ILensQuery<TModel>` | queries across streams, lists, search, anything shown to a user |
 | `[AwaitPerspectiveSync]` | an **event** receptor that must see the perspective after its event is applied |
 
@@ -183,9 +236,9 @@ is reported as [WHIZ902](../../operations/diagnostics/whiz902).
 
 - **Several instances sending to one stream locally.** Inbox delivery runs a stream's messages one at a time, so two
   commands for one stream received through the inbox are checked and written in order. Two local `SendAsync` calls for
-  one stream on different instances are not serialized: both can read the same model and both can append. Closing
-  that needs appends that require an expected stream version, an open question
-  ([#2659](https://github.com/whizbang-lib/whizbang/issues/2659)).
+  one stream on different instances both read the same model; the read carries the stream's version to the handling's
+  append, so exactly one of them commits and the other's caller gets `StreamVersionConflictException`
+  ([optimistic concurrency](../event-store/optimistic-concurrency)).
 - **Pending events come from the open unit of work only.** The read folds the events an ambient outbox collector
   holds, and nothing a work coordinator strategy has queued. With the `Scoped` strategy (the default) an event is
   written before its dispatch returns, so the next command's read finds it in the event store. With the `Interval` or
@@ -211,8 +264,11 @@ is reported as [WHIZ902](../../operations/diagnostics/whiz902).
 | `[AwaitPerspectiveSync]` on a command receptor is a build warning pointing to the stream model, not a new waiting mode | A local send does not wait, and a wait before a command ties its latency to the backlog and holds the stream | `PerspectiveSyncOnCommandReceptorAnalyzerTests.Analyzer_OnACommandReceptor_ReportsWHIZ903AtTheAttributeAsync` |
 | A lens read of the receptor's own stream is a build warning | The easy read is the stale one; the analyzer points to the right one | `OwnStreamLensReadAnalyzerTests.Analyzer_AReceptorReadingItsMessagesStreamThroughTheDefaultScope_ReportsWHIZ902Async` |
 | A sync with no event types listed waits for the perspective's events | It used to track nothing and return at once | `SyncEventTypeRegistryGeneratorTests.Generator_NoEventTypesListed_RegistersTheEventsThePerspectiveAppliesAsync`, `ReceptorInvokerTests.InvokeAsync_CommandSync_WithoutEventTypes_DoesNotWaitForTheCommandsOwnIdAsync` |
-| No expected-version appends | Out of scope for this change; an open question | [#2659](https://github.com/whizbang-lib/whizbang/issues/2659) |
-| Both drivers | The read uses only the store and event store contracts | `StreamModelBackToBackIntegrationTests` (EF Core), `DapperStreamModelTests.GetAsync_FoldsTheEventsAfterTheStoredRowsPosition_OntoTheRowAsync` (Dapper) |
+| The read carries the stream's version to the handling's append, which the store checks | Two handlings that read the same version must not both append | `StreamModelConcurrencyIntegrationTests.TwoLocalSendsThatReadTheSameVersion_TheFirstToCommitWins_AndTheOtherCallerGetsTheConflictAsync` ([optimistic concurrency](../event-store/optimistic-concurrency)) |
+| `GetAsync` applies the caller's scope by default, judged on the row's scope after the folded events | A receptor moving from a scoped lens read must keep its tenant isolation; the safe read is the shorter call (gravity) | `StreamModelScopeIntegrationTests.AStreamAnotherTenantWrote_IsNoneThroughGetAsync_AndGetUnscopedAsyncReadsItAsync`, `StreamModelScopeTests.GetAsync_HandsTheFoldTheCallersTenant_WhenNothingIsConfiguredAsync` |
+| A stream model and a lens agree on what is visible | One rule for in-memory and SQL scope checks | `StreamModelScopeIntegrationTests.AStoredRowOfAnotherTenant_IsNone_AsTheLensReadsItAsync`, `ScopeFilterMatcherTests` |
+| `GetUnscopedAsync` is a separate, explicitly named read | Crossing tenants is a decision the code must state | `StreamModelScopeTests.GetUnscopedAsync_HandsTheFoldNoScope_WhateverTheCallersScopeAsync` |
+| Both drivers | The read uses only the store and event store contracts | `StreamModelBackToBackIntegrationTests` (EF Core), `DapperStreamModelTests.GetUnscopedAsync_FoldsTheEventsAfterTheStoredRowsPosition_OntoTheRowAsync` (Dapper) |
 
 ## Related
 

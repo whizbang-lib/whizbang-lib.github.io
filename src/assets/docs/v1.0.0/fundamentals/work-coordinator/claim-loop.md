@@ -606,6 +606,12 @@ Since migration 551 (#1630) a waiting row says so, in the columns operators alre
 The state costs nothing extra: it is written by the statement that already refunds the attempt, and cleared by the
 statement that already stamps the stored row. Neither column is in an index.
 
+Since migration 853 (#1627) a received order-critical event can also wait for its **predecessor**, the event of its
+stream that its producer published before it, when the transport delivered the two out of order. Such a row shows
+`failure_reason` 32, `MessageFailureReason.AwaitingPredecessor`, with an error naming the predecessor's position and
+when its bounded wait ends; the rows behind it show the stream-head wait. The same rules apply: no attempt is charged,
+and the state clears when the row is stored. See [ordered delivery](../messaging/sequence-integrity#ordered-delivery).
+
 To list the rows waiting now, and the streams they wait on:
 
 ```sql{title="Rows waiting for their stream head" description="Lists inbox rows held back behind an unstored stream head" category="Operations" difficulty="INTERMEDIATE" tags=["Inbox", "SQL", "Operations"]}

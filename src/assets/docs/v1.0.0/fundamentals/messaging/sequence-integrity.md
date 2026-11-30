@@ -11,8 +11,11 @@ description: >-
   second. An ambient scope sets it for everything dispatched inside, and what a
   receptor produces inherits its parent's explicit setting, as priority does. A
   held event holds its stream behind it, the stamp releases it at once, and a
-  gauge reports how long the oldest held event has waited.
-tags: 'sequence integrity, commit sequence, stamper, outbox, ordering, origin position, hold, bounded, ambient scope, inheritance'
+  gauge reports how long the oldest held event has waited. An UntilStamped event
+  also names its stream's previous published event, and a receiver that
+  consumes that event's type holds it for a bounded gap wait until the
+  predecessor arrives.
+tags: 'sequence integrity, commit sequence, stamper, outbox, ordering, origin position, hold, bounded, ambient scope, inheritance, gap wait, ordered delivery, predecessor'
 codeReferences:
   - src/Whizbang.Core/Messaging/SequenceIntegrity.cs
   - src/Whizbang.Core/Messaging/SequenceIntegrityPolicy.cs
@@ -27,6 +30,12 @@ codeReferences:
   - src/Whizbang.Core/Observability/SequenceHoldMetrics.cs
   - src/Whizbang.Generators/MessageTypeCatalogGenerator.cs
   - src/Whizbang.Data.Postgres/Migrations/558_EventsWaitForTheirCommitOrderStamp.sql
+  - src/Whizbang.Core/Messaging/SequenceGapWaitPolicy.cs
+  - src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs
+  - src/Whizbang.Data.Postgres/Migrations/850_TheStampRecordsEachEventsPublishedPredecessor.sql
+  - src/Whizbang.Data.Postgres/Migrations/851_AnOrderCriticalEventCarriesItsPredecessor.sql
+  - src/Whizbang.Data.Postgres/Migrations/852_AReceivedEventRecordsWhatItWaitsFor.sql
+  - src/Whizbang.Data.Postgres/Migrations/853_AReceivedEventWaitsForItsPredecessor.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/SequenceIntegrityPolicyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DispatcherSequenceIntegrityTests.cs
@@ -38,6 +47,13 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSequenceHoldTests.cs
   - tests/Whizbang.Core.Component.Tests/Observability/SequenceHoldWorkerTests.cs
   - tests/Whizbang.Core.Tests/Configuration/ProcessWideOptionsBindingTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/SequenceGapWaitPolicyTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedInboxMessageBuilderGapWaitTests.cs
+  - tests/Whizbang.Core.Tests/Observability/EnvelopePredecessorWireTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StampPredecessorSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxPredecessorWireSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxGapWaitSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OrderedDeliveryE2ETests.cs
 ---
 
 # Sequence Integrity
@@ -65,7 +81,7 @@ publish, and priority orders the ones that are.
 |---|---|---|
 | `None` | Publishes at once, racing the stamp. | The event's order does not matter to anyone who receives it (a heartbeat, a notification nobody replays), and the lowest publish latency matters more than an origin position. This is how every event was published before sequence integrity existed. |
 | `Bounded` | Holds the event until it is stamped or its hold time passes, then publishes it anyway. **The default, holding up to 1 second.** | Almost every event. The stamp normally lands within milliseconds, and the stamper wakes the outbox the moment it does, so the hold costs only as long as stamping takes. The hold time caps the cost when the stamper is slow or stopped: the event is published anyway, without its position, rather than waiting indefinitely. |
-| `UntilStamped` | Holds the event until it is stamped, however long that takes. | Events whose position is a correctness requirement at the receiver: a ledger posting, anything a receiver folds in order and cannot afford to rebuild. The cost is that under a bulk import the stamper can fall hours behind, and these events wait with it. [Watch the held age](#watching-held-messages). |
+| `UntilStamped` | Holds the event until it is stamped, however long that takes, and names the stream's previous published event on the wire, so a receiver [waits for it](#ordered-delivery) when the transport delivers the two out of order. | Events whose position is a correctness requirement at the receiver: a ledger posting, anything a receiver folds in order and cannot afford to rebuild, or whose handlers must run in order across separate deliveries. The cost is that under a bulk import the stamper can fall hours behind, and these events wait with it ([watch the held age](#watching-held-messages)), and that a receiver may hold the event for up to its gap wait. |
 
 Only an event that is published can be held. A command is never held (it has no commit sequence), and
 neither is an event that is only stored and never sent.
@@ -251,6 +267,67 @@ instance holding them. A held event therefore goes out as soon as its stamp land
 runs out: a `Bounded` hold's deadline is the fallback for a stamper that is slow or stopped, not the
 normal path. The probe is one index lookup per stamped stream.
 
+## Ordered delivery at the receiver {#ordered-delivery}
+
+{verified: StampPredecessorSqlTests.Stamp_EachEventRecordsTheStreamsPreviousPublishedEvent_InOneBatchAsync, StampPredecessorSqlTests.Stamp_AnEventThatIsNotPublished_IsPassedOver_InTheBatchAndAcrossBatchesAsync, StampPredecessorSqlTests.Stamp_AnEventPublishedBeforeItsStamp_IsNotAPredecessorAsync, OutboxPredecessorWireSqlTests.Fetch_AnEventHeldUntilStamped_CarriesItsRecordedPredecessorAsync, OutboxPredecessorWireSqlTests.Fetch_AnEventOfTheNormalFlow_CarriesNoPredecessorAsync, InboxGapWaitSqlTests.Reordered_TheEventWaits_UntilItsPredecessorArrives_ThenBothAreStoredInTheOriginsOrderAsync, OrderedDeliveryE2ETests.InOrder_ThenReordered_TheConsumerStoresEachStreamInTheProducersOrderAsync}
+
+Holding an event until it is stamped gives it a position, and the outbox publishes a stream in order. Neither stops a
+**transport** from delivering two separate messages out of order: a broker can redeliver, a consumer can scale out,
+and a later event of a stream can reach the receiver first. In the normal flow that is fine. The receiver stores the
+late event after the ones that arrived before it, a replay folds the origin's order, and the late event triggers a
+[rewind](../perspectives/rewind#detection) that corrects the read model. The scheduled
+[re-sequence](../../operations/infrastructure/resequencing-received-streams#on-a-schedule) then stores the stream in
+that order too.
+
+For an `UntilStamped` event that is not enough when its handlers must also run in order. So such an event carries one
+more thing: its stream's **previous published event**.
+
+1. **The producer records it with the stamp.** When the commit-order stamper stamps an event, it also records the
+   commit sequence and type of the stream's previous event that went out carrying its own sequence (written here, and
+   still waiting in the outbox for a destination). An event that raced its stamp went out with no position and an event
+   that is only stored never reaches a receiver, so neither is a predecessor. This rides on the update the stamper
+   already makes: no extra write.
+2. **The wire carries it beside the event's position**, as `pseq` (the predecessor's commit sequence) and `ptyp` (its
+   type). Only an `UntilStamped` event written by this service carries them. `None` and `Bounded` events put nothing new
+   on the wire.
+3. **The receiver waits only for what it consumes.** On receive, the consumer asks its
+   [consumer registry](../../extending/internals/receptor-registry-query#what-a-service-consumes) whether it consumes the
+   predecessor's type. If not, the predecessor never arrives here, and the event is stored at once. If it does, the inbox
+   row records the predecessor and the longest wait.
+4. **The wait is bounded.** The step that copies received events into the event store holds the row, unstored and
+   undispatched, until an event of the same origin at the predecessor's position is stored, or the gap wait runs out,
+   whichever comes first. The rows of the stream behind it wait with it, so the stream is stored in order. At the bound
+   the event proceeds, and when the predecessor arrives later the normal rewind corrects the read model. A lost,
+   at-most-once or filtered predecessor never stalls a stream.
+
+```csharp{title="Give an order-critical type its own gap wait" description="The receiver holds an event of this type for at most 5 seconds for its missing predecessor" category="Configuration" difficulty="INTERMEDIATE" tags=["Messaging","Sequence Integrity","Ordering"] tests=["MessageTypeCatalogGeneratorTests.Generator_StampsTheGapWaitOnEntriesAsync","SequenceGapWaitPolicyTests.TheEventTypesOwnGapWait_WinsOverTheConfiguredOneAsync"]}
+[SequenceIntegrity(SequenceIntegrity.UntilStamped, GapWaitMilliseconds = 5000)]
+public record LedgerPosted([property: StreamId] Guid LedgerId) : IEvent;
+```
+
+The gap wait comes from the event type's own `GapWaitMilliseconds`, read from the receiver's catalog, else
+`Whizbang:Core:SequenceGapWait` (default 30 seconds; zero or less turns the wait off). It counts from the event's
+arrival, on the claim's clock.
+
+{verified: SequenceGapWaitPolicyTests.OutOfTheBox_AnEventWaitsThirtySecondsForAConsumedPredecessorAsync, SequenceGapWaitPolicyTests.APredecessorOfATypeThisServiceDoesNotConsume_IsNotWaitedForAsync, SequenceGapWaitPolicyTests.NoPredecessor_IsTheNormalFlowAsync, OrderedDeliveryE2ETests.APredecessorOfATypeTheConsumerDoesNotConsume_HoldsNothingAsync, OrderedDeliveryE2ETests.APredecessorThatNeverArrives_ProceedsAtTheBound_AndTheRewindCorrectsTheReadModelAsync, OrderedDeliveryE2ETests.MixedModesOnOneStream_OnlyTheOrderCriticalEventWaits_ForThePublishedEventBeforeItAsync, OrderedDeliveryE2ETests.ARollingDeploy_WhereTheProducerSendsNoPredecessor_IsTheNormalFlowAsync}
+
+**Mixed modes on one stream.** The predecessor is the previous *published* event whatever its own mode: an
+`UntilStamped` event behind a `Bounded` one waits for the `Bounded` one. A `None` event that raced its stamp went out
+without a position, so the stamper passes over it and names the published event before it instead.
+
+**A rolling deploy.** A producer that predates the field sends no predecessor, and a receiver treats a missing field as
+the normal flow. A receiver that predates it ignores the field. Either side can be upgraded first.
+
+**What an operator sees.** A row waiting for its own predecessor shows `MessageFailureReason.AwaitingPredecessor` (32)
+on `wh_inbox_state`, with an error naming the predecessor's position and when the wait ends; the rows behind it show
+[`AwaitingStreamHead`](../work-coordinator/claim-loop#a-row-waiting-for-its-stream-head). The wait is charged no attempt,
+and both states clear when the row is stored.
+
+**Cost.** The stamper reads one primary-key probe of the outbox per stamped event and one probe of the stream index per
+stamped stream, and writes nothing more than the rows it already stamps. The drain reads the values from the
+event-store row its fetch already joins. On the receiver, a row that records no predecessor reads nothing new; a
+waiting row reads one index probe per claim until it is stored.
+
 ## Watching held messages {#watching-held-messages}
 
 {verified: SequenceHoldWorkerTests.OnItsInterval_ReadsThisInstancesOldestHold_AndPublishesItsAgeAsync, SequenceHoldWorkerTests.AHoldOlderThanTheWarningAge_IsLoggedAsAWarningAsync, SequenceHoldWorkerTests.NothingHeld_ReadsZero_AndAFailedReading_ReportsNothingAsync, SequenceIntegritySqlTests.OldestHeld_IsTheArrivalOfTheOldestEventThisInstanceHoldsForItsStampAsync, SequenceIntegritySqlTests.OldestHeld_StopsAtItsBoundAsync}
@@ -279,6 +356,7 @@ first held row in that order is the oldest one.
 | `Whizbang:Core:SequenceHoldTime` | `TimeSpan` | `00:00:01` | The longest a `Bounded` event is held when nothing more specific names a hold time |
 | `Whizbang:Core:SequenceHoldWarningAge` | `TimeSpan` | `00:01:00` | The held age past which the instance logs a warning |
 | `Whizbang:Core:SequenceHoldSampleInterval` | `TimeSpan` | `00:00:15` | How often each instance measures the held age; zero or less turns it off |
+| `Whizbang:Core:SequenceGapWait` | `TimeSpan` | `00:00:30` | The longest a received `UntilStamped` event waits for its missing predecessor when its type names no gap wait; zero or less turns the wait off |
 
 ## What it does not do {#what-it-does-not-do}
 
@@ -287,6 +365,8 @@ first held row in that order is the oldest one.
   origin position. Filling those in afterwards, through the integrity engine's request and answer
   exchange, is separate work.
 - **It is not decided at the receiver.** A receiver cannot ask an origin to wait; the origin knows
-  what its events need.
+  what its events need. The receiver decides only whether to wait for a predecessor it consumes, and for how long.
+- **It does not wait for an unpositioned predecessor.** A predecessor is matched by its origin position, so an event
+  published without one is passed over, and the bound covers a predecessor that never comes.
 - **It is not inherited across services.** A [scope or a parent's setting](#ambient-scope) passes to
   what the handling produces in the same service, never to a message after it crosses the transport.
