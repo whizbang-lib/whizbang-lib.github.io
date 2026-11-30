@@ -341,6 +341,11 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/WrittenHereProofSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceWrittenHereProofTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.WrittenHere.cs
+  - src/Whizbang.Data.Postgres/Migrations/793_AWholeHistoryAskWalksTheHistory.sql
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityTypeLaneWalkSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceTypeLaneWalkTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/BackfillWindowAnswerReceptorTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/RepairDrainWorkerTests.cs
 verifiedAgainstCommit: a64ba9a0
 verifiedDate: 2026-08-04
 ---
@@ -3200,9 +3205,15 @@ type-lane deficit ends healed, exhausted or unhealable, on the same ladder as a 
 ([repair waits for its answer](#repair-waits-for-its-answer)).
 
 **Windowed and windowless rows.** A row with a recorded window is asked again over that window. A row without one is
-asked over the whole history, at most one such ask per origin at a time, and none while one of the origin's
-whole-history asks is still waiting for its answer, because each one re-ships a whole type. Windowed rows are not held
-by each other.
+asked over the whole history, as one step of a [walk](#a-whole-history-ask-walks-the-history), at most one such ask
+per origin at a time, and none while one of the origin's whole-history asks is still waiting for its answer, because
+each one re-ships a whole type. Windowed rows are not held by each other.
+
+At most one whole-history ask per origin is in flight. An ask whose answer is still pending holds the origin's next one
+until its answer timeout, even when the claim that sent it spent the row's last attempt and marked it exhausted
+(migration 793, through `idx_integrity_ledger_whole_history_pending`;
+[#2665](https://github.com/whizbang-lib/whizbang/issues/2665)).
+{verified: IntegrityTypeLaneWalkSqlTests.Claim_AnExhaustedWholeHistoryAsk_StillAwaitingItsAnswer_HoldsTheOriginsNextOneUntilItsTimeoutAsync}
 
 **What is sent.** The drain re-sends the ask as it was first made: a state-only bulk backfill that names no stream,
 sent on its own rather than grouped with per-stream rows. It records the wait over the window it asks for, which also
@@ -3224,9 +3235,65 @@ probes per candidate, never a join over the ledger.
 **After upgrading.** Rows already stuck need no data step and no action: the first drain pass after the upgrade claims
 them through the type lane.
 
-**Known limit.** A whole-history ask is capped at the origin's `MaxEventsPerRequest`. A gap larger than the cap may
-re-ship the same first events on each attempt and end exhausted rather than healed. Deriving a window for those rows
-is the follow-up if they should heal.
+**Larger than the origin's cap.** A whole-history ask is answered at most `MaxEventsPerRequest` events at a time, so
+the drain asks it as one window of a walk that continues from where the last answer stopped: see
+[a whole-history ask walks the history](#a-whole-history-ask-walks-the-history).
+
+### A whole-history ask walks the history {#a-whole-history-ask-walks-the-history}
+
+{verified: RepairDrainWorkerTests.DrainTick_AWholeHistoryTypeLane_AsksAsAWalkStep_FromWhereItsLastAnswerStoppedAsync, BackfillWindowAnswerReceptorTests.AnAnswerToNoBackfill_IsOfferedToTheWholeHistoryRepairWalk_AndCountsNothingAsync, BackfillWindowAnswerReceptorTests.AnAnswerToABackfill_IsNotOfferedToTheWalkAsync, IntegrityTypeLaneWalkSqlTests.Walk_AnAnswerThatStoppedAtTheOriginsCap_IsWhereTheNextAskStartsAsync, IntegrityTypeLaneWalkSqlTests.Walk_AnAnswerThatReachedTheHead_StartsTheNextWalkFromTheBeginningAsync, IntegrityTypeLaneWalkSqlTests.Walk_AnAnswerToAStepNoLongerAwaited_MovesNothingAsync, TwoServiceTypeLaneWalkTests.Drain_AWindowlessTypeLaneDeficitLargerThanTheOriginsCap_IsWalked_AndHealsWithinTheBudgetAsync, TwoServiceTypeLaneWalkTests.Drain_AWindowlessTypeLaneDeficitTheOriginNoLongerHolds_EndsExhaustedAsync, WorkCoordinatorDefaultsTests.IntegrityMarkAnswerPendingAsync_WithAWalkRequest_WithoutProviderSupport_MarksAsTheOverloadWithoutItAsync, WorkCoordinatorDefaultsTests.IntegrityRecordTypeLaneWalkAsync_WithoutProviderSupport_TakesNothingAsync}
+
+A type-level deficit recorded with no window is asked over the type's whole history. The origin answers at most its
+per-request event cap (`RedeliveryPumpOptions.MaxEventsPerRequest`), and an ordinary request selects from the start
+with no continuation, so every attempt used to re-ship the same first events and a gap larger than the cap ended
+exhausted with the rest still missing ([#2664](https://github.com/whizbang-lib/whizbang/issues/2664)).
+
+The paced drain now asks such a deficit as one window of a walk, reusing the [paced backfill](#paced-backfill) window:
+the origin selects the type's events in commit order after the walk's position and answers with a window answer
+(`BackfillWindowAnswer`) saying [where it stopped and whether more remains](#answers-say-where-they-stopped). The
+ledger row keeps that position (`walk_after`) and the next attempt continues from it. Each attempt spends one of the
+bucket's `MaxRepairAttemptsPerBucket`. A walk that reaches the origin's head starts again from the beginning, so a
+deficit whose events the origin no longer holds still ends exhausted, or [unhealable](#unhealable-buckets) when a whole
+answer brought nothing new. An answer to an earlier step, or to a row since asked another way, moves nothing.
+
+```mermaid{caption="Two steps of a whole-history walk: each attempt asks one window after the row's walk position, and the window answer moves the position or, at the origin's head, clears it." tests=["RepairDrainWorkerTests.DrainTick_AWholeHistoryTypeLane_AsksAsAWalkStep_FromWhereItsLastAnswerStoppedAsync", "IntegrityTypeLaneWalkSqlTests.Walk_AnAnswerThatStoppedAtTheOriginsCap_IsWhereTheNextAskStartsAsync", "IntegrityTypeLaneWalkSqlTests.Walk_AnAnswerThatReachedTheHead_StartsTheNextWalkFromTheBeginningAsync", "TwoServiceTypeLaneWalkTests.Drain_AWindowlessTypeLaneDeficitLargerThanTheOriginsCap_IsWalked_AndHealsWithinTheBudgetAsync"]}
+sequenceDiagram
+  participant D as Asker (paced drain)
+  participant L as Ledger row (type lane)
+  participant O as Origin
+  D->>L: Claim (attempt 1), walk_after is empty
+  D->>L: Record the wait and the walk step it awaits (walk_request_id)
+  D->>O: Window request, from the beginning
+  O-->>D: Events in commit order, up to its cap
+  O-->>D: BackfillWindowAnswer (stopped at sequence N, more remains)
+  D->>L: walk_after = N, the step is no longer awaited
+  D->>L: Claim (attempt 2), after its backoff
+  D->>O: Window request, after N
+  O-->>D: The rest of the type's events
+  O-->>D: BackfillWindowAnswer (reached the head, nothing remains)
+  D->>L: walk_after cleared: a next walk starts from the beginning
+  Note over D,L: The next comparison judges the bucket, and it heals
+```
+
+**How the row keeps its place.** Migration 793 adds two columns to `wh_integrity_ledger`: `walk_after`, the origin
+commit sequence the walk continues after (empty: from the beginning), and `walk_request_id`, the walk step whose answer
+the row awaits. The drain records the step with the wait, in the same `wh_integrity_mark_answer_pending` update (its
+new `p_walk_request_id` parameter defaults to none, and any other ask of the row clears the step). The step's window
+answer is applied by `wh_integrity_record_type_lane_walk`, found in one probe through
+`idx_integrity_ledger_walk_request`: it moves `walk_after` to where the answer stopped when more remains, and clears
+it when the answer reached the head. The window-answer receptor offers it only answers that no subscription backfill
+awaits.
+
+**What is not walked.** The walk selects by commit sequence, so events never stamped with one
+([history the stamper has not reached](#unstamped-history)) are not walked.
+
+**Served like a backfill window.** A walk step is a backfill window request, so the origin serves it as it serves any
+request carrying a backfill id, without the [pair guard](#the-pair-guard) check. That is safe because the bundles are
+state-only and are deduplicated by event id, so a step re-shipping events the asker already holds changes nothing.
+
+**Rolling deploys.** A provider without the walk marks the wait as before and takes no walk answer, so a row asks from
+the beginning on each attempt, as it did before this release. A walk in progress when 793 is reversed starts again
+from the beginning.
 
 ### Outstanding repair answers are capped {#outstanding-repair-answers-are-capped}
 
@@ -5429,6 +5496,14 @@ sequenceDiagram
 
 **Nothing moves without that answer.** The asker never moves a row on its own evidence here, an id the origin did not
 name stays, and a row already local or now under another origin is left. Nothing is deleted.
+
+**The proof travels alone when there is nothing else to send.** The proof travels on every answer to a re-check that
+named candidates. When the origin has no digest of its own to answer with (none of the type, or nothing settled in the
+window) it sends the proof alone, with no digests, no watermark and no cursor; the asker returns the named events to
+its own lane and compares nothing. Before, the origin stayed silent in that case and the proof went with the silence
+([#2665](https://github.com/whizbang-lib/whizbang/issues/2665)). When nothing is proven either, the origin still sends
+nothing. A bucket whose proof never arrives stays on the ledger and is re-checked on the normal schedule.
+{verified: IntegrityManifestReceptorTests.RequestReceptor_WithNoDigestsToAnswer_StillSendsTheProof_AloneAsync, IntegrityManifestReceptorTests.RequestReceptor_WithNoDigestsToAnswer_AndNothingProven_StaysSilentAsync, IntegrityManifestReceptorTests.ManifestReceptor_AProofAloneAnswer_ReturnsTheEvents_AndComparesNothingAsync, TwoServiceWrittenHereProofTests.Recheck_TheOriginHasNoDigestsToAnswer_StillReturnsTheNamedEventsAsync, IntegrityTypeLaneWalkSqlTests.Recheck_ASurplusBucketWhoseProofNeverCame_IsReCheckedOnTheNormalScheduleAsync}
 
 **Rolling deploys are safe.** Both fields are optional. A requester on an older release sends no candidates, and an
 origin on an older release ignores them and names nothing, so nothing moves until both sides run this release
