@@ -512,7 +512,8 @@ an unbounded answer path takes the origin down with it. Four knobs on `Redeliver
 | `MaxEventsPerRequest` | 10,000 | Hard per-request clamp — a requester's `MaxEvents` is never raised above the origin's cap (the storm-cap rung) |
 | `SelectPageSize` | 500 | The origin selects and publishes in **keyset-continued pages** — memory holds one page of bodies regardless of how wide the request is |
 | `MaxInnerEventsPerComposite` | 500 | Per-composite chunk bound by **count** (`CompositeEventBase.MaxInnerEventsAllowed` defends the receiver) |
-| `MaxBytesPerComposite` | 192,000 | Per-composite chunk bound by **raw stored body bytes** — large-bodied histories flush below the count bound instead of exhausting memory during serialization or exceeding the broker's message-size limit; a single event larger than the budget still ships alone |
+| `MaxBytesPerComposite` | 192,000 | Per-composite chunk bound by **raw stored body bytes**: large-bodied histories flush below the count bound instead of exhausting memory during serialization or exceeding the broker's message-size limit; a single event larger than the budget still ships alone, within the transport's limit ([a repair answer fits the transport](#a-repair-answer-fits-the-transport)) |
+| `TransportHeadroomBytes` | 16,384 | Bytes kept free under the transport's message size limit; each bundle is measured serialized and split until it fits, and an event that cannot fit alone is offloaded or refused |
 
 Pages continue strictly after the previous page's last (stream, version) — no loss, no overlap,
 per-stream order preserved across page boundaries. Additionally, an origin runs **one repair
@@ -3017,6 +3018,48 @@ A bundle answers the bucket of every stream it carried. A bundle that changed no
 A bundle that changed anything marks none of them: a stream whose events were all present, bundled with a stream the
 answer repaired, is answered, and is marked by the next answer to it that changes nothing.
 
+### A repair answer fits the transport {#a-repair-answer-fits-the-transport}
+
+{verified: RedeliveryPumpTransportLimitTests.Publish_AnEventLargerThanTheTransportLimit_IsRefused_AndEveryOtherEventShipsAsync, RedeliveryPumpTransportLimitTests.Publish_ABundleOverTheTransportLimit_IsSplitUntilEachPartFits_InOrderAsync, RedeliveryPumpTransportLimitTests.Publish_WithoutATransportLimit_ShipsTheOversizedEvent_AsBeforeAsync, RedeliveryPumpTransportLimitTests.Publish_WhenTheServiceOffloadsBodies_TheOversizedEventShipsAsAClaimAsync, RedeliveryPumpTransportLimitTests.PublishAnswer_ARefusedEvent_NamesItsStreamPartial_AndTheAnswerStillCompletesAsync, RedeliveryWindowAnswerTests.Ordinary_AnEventLargerThanTheTransportLimit_IsRefusedAndCounted_AndTheRestIsAnsweredAsync, RedeliveryWindowAnswerTests.Ordinary_WithBodyOffloadConfigured_TheOversizedEventShipsThroughTheHookChainAsync}
+
+`MaxBytesPerComposite` bounds a bundle by the raw length of the stored bodies it carries. That bounds the origin's
+memory, but it is not what the broker measures: the serialized envelope adds the children's type names, ids, streams
+and positions, the hop and the answer's own fields, and a single body can be larger than the budget on its own. A bundle
+could therefore serialize over the transport's message size limit (Azure Service Bus standard: 256 KB), the broker
+refused it, the send was retried until the serve failed, and the request was never answered, so every event it named,
+not only the large one, stayed missing (#2704).
+
+When the transport reports a limit (`ITransport.MaxMessageSizeBytes`), the origin now measures each planned bundle as it
+serializes it and fits it to the limit less `TransportHeadroomBytes` (16 KB by default, for the broker's headers and the
+answer fields stamped at publish):
+
+1. **Split.** A bundle over the limit is split in half, and each half again, until each part fits. Order is kept: a
+   stream's events stay contiguous and in version order, on the answer's one session.
+2. **Offload.** An event too large to fit alone ships when the service offloads message bodies (a body store is
+   configured, see [the message body store](/v1.0.0/fundamentals/offloads/message-body-store)): every bundle runs through
+   the same post-serialize hooks the outbox's publishes run, so the body-offload hook sends it as a claim, which the
+   receiver rehydrates on receive.
+3. **Refuse.** Without a body store, an event too large to fit alone is left out of the answer. The rest of the answer
+   ships; the event's stream is named partial on the answer's bundle (`AnsweredPartialStreamIds`), so the receiver
+   never marks its bucket covered by an answer that did not carry it, and the refusal is counted on
+   `whizbang.stream_integrity.redelivery_events_refused` (tag `reason`: `too_large`) and logged at Warning with the
+   first event's id. A selection whose every event is refused publishes nothing, and the answer still ends with the
+   bundles it has.
+
+A transport with no limit (RabbitMQ, the in-process transport) is not measured, and every bundle ships as before. The
+receiver needs no change: a split answer is more bundles of the same answer, a claim is rehydrated like any other, and a
+partial stream is the shape [an answer that covers only part of a stream](#an-answer-marks-only-what-it-covered) already
+has.
+
+**Design choice: measure the serialized bundle, rather than tighten the raw-byte budget.** Any fixed allowance for the
+envelope is wrong for some bodies (an escaped or non-ASCII body serializes larger than its stored length), and no budget
+fits a single body that is itself over the limit. Measuring costs one serialization per bundle, and only on a transport
+with a limit.
+
+| Setting (`Whizbang:Redelivery:`) | Default | Meaning |
+| --- | --- | --- |
+| `TransportHeadroomBytes` | `16384` | Bytes kept free under the transport's message size limit for broker headers and the answer's own fields |
+
 ### An answer marks only what it covered {#an-answer-marks-only-what-it-covered}
 
 {verified: IntegrityAnswerCoverageSqlTests.RecordBundleAnswer_AWindowedAnswer_LeavesAWholeHistoryBucketRepairable_ButAnsweredAsync, IntegrityAnswerCoverageSqlTests.RecordBundleAnswer_AWholeHistoryAnswerThatStoredNothing_MarksAWholeHistoryBucketAsync, IntegrityAnswerCoverageSqlTests.RecordBundleAnswer_AWindowedBucket_IsMarkedOnlyByAnAnswerThatCoversItsWindowAsync, IntegrityAnswerCoverageSqlTests.RecordBundleAnswer_AnAnswerCarryingTheNamedMissingEvent_MarksHoweverNarrowItsWindowAsync, IntegrityAnswerCoverageSqlTests.MarkUnhealable_WithAWindow_MarksOnlyTheRowsTheAnswerCoveredAsync, RedeliveryAnswerCoverageTests.Reconcile_AWindowedAnswerThatChangedNothing_LeavesTheBucketRepairableAsync, RedeliveryAnswerCoverageTests.Reconcile_AWholeHistoryAnswerThatChangedNothing_MarksTheBucketAsync}
@@ -5056,7 +5099,7 @@ sequenceDiagram
   participant O as Origin (integrity delivery drain)
   C->>C: wh_origin_position_ask: next batch of one origin's held rows
   C->>O: RequestOriginPositions (event ids), on the origin's announced address
-  O->>O: wh_origin_positions_of: store, else archive table
+  O->>O: wh_origin_positions_of: store, else its archive (table or object store)
   O->>C: OriginPositionsAnswer (positions, not yet stamped, unknown)
   C->>C: wh_fill_origin_positions: fill NULL only, refold sealed epochs, rewind each reordered perspective
 ```
@@ -5070,12 +5113,13 @@ sequenceDiagram
    the next lap. Both messages are [integrity deliveries](#integrity-deliveries-are-queued): they run on the
    maintainer's drain.
 3. **The answer.** The origin looks each id up in its own store (`wh_origin_positions_of`): its commit sequence; *not
-   stamped yet* while its stamper has not reached the event; the commit sequence its archive table kept when the store no
-   longer holds the event; or *unknown* (it never wrote the event, or no longer holds it with a sequence).
+   stamped yet* while its stamper has not reached the event; the commit sequence its archive kept when the store no
+   longer holds the event, whether the archive is the archive table or [an object store](#events-archived-to-an-object-store-keep-their-position);
+   or *unknown* (it never wrote the event, or no longer holds it with a sequence).
 4. **The fill.** In one transaction the consumer locks the streams the fill touches, fills only positions that are still
    NULL (through the [redelivery reconcile's batch call](#redelivery-reconciles-run-as-a-batch), which refolds each
    sealed epoch that now holds a filled event once), records the unknown ids in `wh_origin_position_unknown` so they are
-   never asked again, and rewinds each perspective whose own replay order the fill changed. A not-yet answer changes nothing: the event is
+   not asked again until [`UnknownRecheckAfter`](#an-unknown-answer-is-asked-again) has passed, and rewinds each perspective whose own replay order the fill changed. A not-yet answer changes nothing: the event is
    asked again on the next lap. One Information line per batch on each side says what it did.
 
 What the fill keeps consistent:
@@ -5106,6 +5150,7 @@ What the fill keeps consistent:
 | `BatchSize` | `500` | Held rows one request names |
 | `MaxBatchesPerCycle` | `10` | Requests one maintenance cycle sends |
 | `LapPause` | `00:30:00` | The wait before a finished walk starts over |
+| `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
 
 | Instrument | Kind | Meaning |
 | --- | --- | --- |
@@ -5141,6 +5186,52 @@ To watch a fill on a receiver, the per-origin count still waiting and the events
 SELECT origin_service_id, unfilled FROM wh_origin_positions_unfilled();
 SELECT origin_service_id, count(*) AS unknown_to_origin FROM wh_origin_position_unknown GROUP BY 1;
 ```
+
+##### Events archived to an object store keep their position {#events-archived-to-an-object-store-keep-their-position}
+
+{verified: ArchivedEventPositionsTests.PositionsOf_AnEventArchivedThroughTheManifest_AnswersItsPositionAndBucketAsync, ArchivedEventPositionsTests.PositionsOf_APrefixArchivedThroughTheManifest_AnswersTheArchivedAndTheHotEventsAsync, ArchivedEventPositionsTests.Restore_AndDelete_ForgetTheArchivedPositions_WithTheirManifestRowsAsync, ArchivedEventPositionsTests.Index_ObjectsArchivedBeforeTheIndex_AreIndexedFromTheObjects_OnceAsync, ArchivedEventPositionsTests.Index_KeepsOnlyEventsWrittenHereWithAPosition_AndMarksTheObjectIndexedAnywayAsync, ArchivedEventPositionsTests.Index_AnObjectRemovedBeforeItIsRecorded_RecordsNothingAsync, ArchivedEventPositionsTests.Index_ReadsOnlyObjectsOfTheConfiguredLocation_AndNothingWhereThisDatabaseNeverWroteAsync, ArchivedEventPositionsTests.Step_IndexesThroughTheRegisteredCoordinator_AndDoesNothingWithTheTableStoreAsync}
+
+An origin whose archive writes to an [object store](/v1.0.0/fundamentals/events/archive-store#object-stores-and-the-coordinator)
+moves archived events out of the database: the objects hold them, and the archive manifest lists the objects by stream
+and version range. The origin's answer used to look an event up in its store and its archive table only, so it answered
+*unknown* for every event it had archived that way, and the consumer recorded the answer and stopped asking: those
+events stayed received without a position, and the windows holding them stayed undecided (#2701).
+
+The archive now keeps each archived event's position (migration 800):
+
+- **On write.** In the transaction that lists a stream's new objects, the coordinator records, for each event written
+  here that has a commit sequence, its position, tenant, type and stream against the object that holds it
+  (`wh_archived_event_positions`). The answer reads it when neither the store nor the archive table holds the event.
+- **On restore, delete and purge.** Each removes the manifest rows of the objects, and the positions go with them (a
+  cascading foreign key): a restored event is answered from the store again, and an event whose archive was deleted is
+  unknown.
+- **Objects listed before.** An object an earlier release wrote, or one an instance of the previous release writes during
+  a rolling deploy, has no positions recorded. The `archived-position-index` maintenance step reads up to 20 such objects
+  per cycle through the configured object store, checks each like any read, records the positions of the events written
+  here, and marks the object indexed so it is read once. It reads only objects of the configured location, and does
+  nothing when the archive is the table store, which keeps its events in the database already.
+
+| Cost | |
+| --- | --- |
+| Per archived event | One narrow row (ids, position, tenant, type), a small fraction of the body the archive removed |
+| Per asked event | One primary-key probe more in the answer |
+| Backfill | Reads only objects not indexed yet, through a partial index that is empty once it caught up |
+
+##### An unknown answer is asked again {#an-unknown-answer-is-asked-again}
+
+{verified: OriginPositionFillSqlTests.Ask_AnUnknownAnswerOlderThanTheRecheck_IsAskedOnceMore_AndWaitsTheIntervalAgainAsync, OriginPositionFillSqlTests.Ask_WithoutARecheck_NeverAsksAnUnknownAnswerAgainAsync, OriginPositionFillOptionsTests.OriginPositionFill_IsOnByDefault_WithTheDocumentedBoundsAsync}
+
+An *unknown* answer is not always final: an origin can come to place an event it could not, as one does once its
+maintenance step indexed [an object it archived before](#events-archived-to-an-object-store-keep-their-position). So an
+unknown answer stands for `UnknownRecheckAfter` (one day by default), after which the walk asks for the event once more
+and restarts the wait. A still-unknown event is therefore asked once per interval, never on every lap, and a consumer
+that recorded unknown answers before an origin could place them fills them within a day of the origin catching up.
+
+**Design choice: re-ask on an interval, rather than clear the recorded answers on upgrade.** Clearing them once would
+re-ask every event at the moment of the upgrade, before the origin's maintenance step has indexed its older objects, and
+the origin would answer *unknown* again for all of them; the consumer would then never ask again. An interval re-asks
+after the origin has had time to catch up, and keeps doing so for any later reason an origin learns a position. An
+instance of the previous release calls the ask without an interval and keeps the old rule (never asked again).
 
 ##### A rewind never reaches below the reap floor {#a-rewind-never-reaches-below-the-reap-floor}
 
@@ -6488,6 +6579,7 @@ silently unfireable.
 | `ownership_conflicts` (tag `domain`) | Domains two services claim on their checkpoints, once per contesting pair and domain; neither claimant is used. Non-zero means two services' `OwnDomains` declarations overlap. See [ownership is exchanged on the checkpoint](#ownership-is-exchanged-on-the-checkpoint). |
 | `backfill_windows_requested` / `backfill_events_received` (tag `event_type`), `backfills_ended` (tag `outcome`) | The [paced backfill](#watching-a-backfill): windows asked for, events the answers selected, and backfills that ended `complete` or `unanswered`. |
 | `redelivery_answers_capped` (tag `kind`) | Answers an origin stopped at `MaxEventsPerRequest` with more selected: `window` (the next window continues) or `ordinary` (nothing continues; [the request was wider than the cap](#answers-say-where-they-stopped)). |
+| `redelivery_events_refused` (tag `reason`) | Events an origin left out of an answer: `too_large`, an event alone over the transport's message size limit with no body store to offload it ([a repair answer fits the transport](#a-repair-answer-fits-the-transport)). |
 | `redelivery_requests_ignored` (tag `reason`) | Redelivery requests an origin declined to answer: `own_request` (its own backfill broadcast came back to it). |
 | `origins_reattributed` | Stored events received before origins were recorded that [re-attribution](#re-attribution) gave their owner as origin. Rises while the walk covers that history, then stops. |
 | `origins_unattributed` | Stored events of a type this service does not own whose owner is not known. They move once an owner announces the domain. |
