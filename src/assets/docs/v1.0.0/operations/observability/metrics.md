@@ -861,6 +861,8 @@ admitted ([housekeeping arbitration](../workers/housekeeping-arbitration#the-sta
 | Metric Name | Unit / Type | Description |
 |-------------|-------------|-------------|
 | `whizbang.maintenance.pending_rows` | Gauge\<long\> | Rows a maintenance task would remove now; tagged by `task` (the same values as `rows_affected`) and `capped` (`true` when the count stopped at `PendingReclamationCountCap`, meaning at least that many) |
+| `whizbang.maintenance.eligible_not_yet_deleted` | Gauge\<long\> | Streams due for a cut that the stream-integrity seal gate holds back; tagged by `task` (`truncate` or `archive`) and `capped`. See [integrity instruments](../../resilience/stream-integrity#integrity-instruments) |
+| `whizbang.maintenance.eligible_not_yet_deleted_by_origin` | Gauge\<long\> | The same held streams per audited origin whose seal holds them; tagged by `origin_service_id` and `capped` (counted up to 100,000). Read beside that origin's `sealed_through` and its derived `verified_percent` ([integrity gauges](../../resilience/stream-integrity#integrity-gauges)); see [a seal a repair gave up on](../../resilience/stream-integrity#a-seal-repair-gave-up-on) |
 | `whizbang.ephemeral.history_walk_remaining` | Gauge\<long\> | Events an incomplete ephemeral history walk has yet to visit (its type's event count at the walk's start, less the events its cursor has passed); tagged by `event_type`. A completed walk reports nothing |
 
 **Which tasks report.** Each count copies the task's own predicate and the setting it reads, with the same default,
