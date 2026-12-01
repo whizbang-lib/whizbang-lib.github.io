@@ -865,3 +865,5 @@ builder.Services.AddHostedServiceAtStage(
 - [Capabilities and Duties](capabilities-and-duties) — the holdings the fleet section reads
 - [Rolling Upgrades](rolling-upgrades) — watching a mixed-version rollout land
 - [Database Readiness](../workers/database-readiness#the-startup-status-surface) — the readiness machinery around it
+- [Operating mode](../operating-mode/observability#startup-report): Preflight also resolves the operating mode and logs
+  one line per source before any transport connects

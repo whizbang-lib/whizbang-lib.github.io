@@ -436,3 +436,12 @@ lets the host do that, and the exit is recorded like every other.
 
 See [Managed-Resource Health](managed-resource-health) for the observe face (the same phase decides what
 each resource's health *means*) and the [availability gate](database-availability-middleware).
+
+## Operating mode {#operating-mode}
+
+Pause and stop are all-or-nothing: the instance takes no work. The [operating mode](../operations/operating-mode/operating-mode)
+is the finer control built on the same state: a mode such as `Isolated` keeps the instance working while it holds or
+suppresses individual capabilities (relay, consume, provisioning, schedules, outbound effects). The run permit is a
+projection of the operating state, so pause, stand-down and stop keep their meaning and there is still one state
+machine. Use the operating mode for a disaster-recovery drill, production data in another environment, a failover, or
+incident containment that must not stop internal work.
