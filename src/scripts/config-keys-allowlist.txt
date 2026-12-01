@@ -28,3 +28,4 @@ Whizbang:StreamIntegrity:ArchivedPositionIndex:BatchSize         # temporary: re
 Whizbang:StreamIntegrity:ArchivedPositionIndex:MaxCycleDuration  # temporary: read by whizbang#2729; drop once it merges
 Whizbang:Operations:FinishedRetention          # temporary: read by whizbang#2730 (#2724); drop once it merges
 Whizbang:Sagas:ClosingSummaryFailureLimit      # temporary: read by whizbang#2730 (#2690); drop once it merges
+Whizbang:Operations                            # temporary: read by whizbang#2730 (#2724); drop once it merges
