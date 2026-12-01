@@ -1238,7 +1238,15 @@ When a database is restored from a backup, failed over for disaster recovery, or
 records still name the location they were written to. Under the default [`LocationMismatch`](#location-mismatch)
 (`Error`) the store refuses them until an operator says where the objects now are; under `Warning` or `Info` it goes
 ahead in the configured location and logs each mismatch until the location is repointed, and under `Ignore` it goes
-ahead silently, so repointing is what stops the log entries and lets the setting go back to `Error`. The procedure:
+ahead silently, so repointing is what stops the log entries and lets the setting go back to `Error`.
+
+Repointing covers the object store only. The rest of a restored or copied environment (relaying the restored outbox,
+consuming from a broker, firing overdue schedules, reaching the outside world) is governed by the
+[operating mode](../../operations/operating-mode/operating-mode) and its [environment fence](../../operations/operating-mode/environment-fence),
+which detects the same restore from the database's side and isolates the copy until it is
+[rebound](../../operations/operating-mode/changing-the-mode#rebind-environment).
+
+The procedure:
 
 1. Make sure the objects are in the configured location. If they are not there yet, copy them first (for example with
    AzCopy), keeping each object's path from the stream unchanged.
