@@ -151,6 +151,11 @@ is disabled with `Whizbang:Temporal:Enabled=false`, or its run permit is closed)
 | `Whizbang:Temporal:LeaseDurationSeconds` | `300` | Outbox lease of a spawned occurrence's first publish |
 | `Whizbang:Temporal:OverdueWarningMilliseconds` | `60000` | How long past due a schedule may stay unfired before it is reported; `0` turns the check off |
 
+`Whizbang:Temporal:Enabled` is a per-service switch. For a fleet-wide, audited hold (a disaster-recovery drill, a restored
+copy whose schedules are all overdue) use the [operating mode](../../operations/operating-mode/framework-behavior#schedules):
+`whizbang.schedules` is held in `Isolated` and `ReadOnly`, so restored overdue schedules do not fire until the
+capability returns.
+
 A custom provider implements `IScheduleClaimer`: `ClaimDueSchedulesAsync`, `GetNextFireTimeAsync` and
 `GetOverdueSchedulesAsync`, which returns `ScheduleOverdueReading.None` when nothing is overdue and `null` when it
 cannot read.
