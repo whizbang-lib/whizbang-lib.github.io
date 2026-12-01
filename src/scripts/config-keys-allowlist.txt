@@ -24,3 +24,5 @@ Whizbang:OperatingMode                          # temporary: read by whizbang#27
 Whizbang:OperatingModes                         # temporary: read by whizbang#2716; drop once it merges
 Whizbang:EnvironmentFence                       # temporary: read by whizbang#2716; drop once it merges
 Whizbang:EnvironmentId                          # temporary: read by whizbang#2716; drop once it merges
+Whizbang:StreamIntegrity:ArchivedPositionIndex:BatchSize         # temporary: read by whizbang#2729; drop once it merges
+Whizbang:StreamIntegrity:ArchivedPositionIndex:MaxCycleDuration  # temporary: read by whizbang#2729; drop once it merges
