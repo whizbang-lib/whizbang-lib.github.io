@@ -215,6 +215,20 @@ cursors and snapshots are keyed by) in `wh_perspective_registry.perspective_name
 written before the names were recorded has none, and an eviction from it removes only the row until
 the next startup records them. {verified: EvictionCompanionCleanupSqlTests.TtlReap_RemovesTheEvictedRowsCursors_KeepsItsLatestSnapshot_LeavesTheRestAsync, EvictionCompanionCleanupSqlTests.CapReap_RemovesTheEvictedRowsCursors_KeepsItsLatestSnapshot_LeavesTheRestAsync, EvictionCompanionCleanupSqlTests.Cascade_RemovesTheEvictedRowsCursors_KeepsItsLatestSnapshot_LeavesTheRestAsync, EvictionCompanionCleanupSqlTests.StampedExpiryReap_RemovesTheEvictedRowsCursors_KeepsItsLatestSnapshot_LeavesTheRestAsync, EvictionCompanionCleanupSqlTests.Eviction_KeepsTheSnapshotARewindCanPlace_NotANewerVersionlessOneAsync, EvictionCompanionCleanupSqlTests.Eviction_ModelWithNoKnownPerspectives_RemovesOnlyTheRowAsync, EvictionCompanionCleanupSqlTests.Reconcile_RecordsEveryPerspectiveOfTheModelAsync, DapperEvictionCompanionCleanupTests.Cascade_OnADapperMigratedDatabase_RemovesCursor_KeepsLatestSnapshotAsync}
 
+### An eviction records how far the row had folded {#an-eviction-records-how-far-the-row-folded}
+
+{verified: EvictedRowCoverageSqlTests.ATtlEvictedRow_IsNoCoverageGap_UntilAnEventPastTheEvictionArrivesAsync, EvictedRowCoverageSqlTests.ARowEvictedAgain_IsCoveredThroughThePositionOfItsLatestEvictionAsync, EvictedRowCoverageSqlTests.AnEvictionOnlyTheJournalRemembers_IsRecordedWhenTheJournalIsDrainedAsync, MaintenanceWorkerStreamGroupCascadeTests.WithNoGroupsRegistered_NothingCascades_AndTheJournalIsStillDrainedAsync, MaintenanceWorkerStreamGroupCascadeTests.WithNoGroupsRegistered_JournalRowsDoNotAccumulateAcrossCyclesAsync, MaintenanceWorkerStreamGroupCascadeTests.WithNoGroupsRegistered_ACycleDrainsABoundedNumberOfBatchesAsync}
+
+An eviction also records how far the evicted row had folded: the commit sequence of its cursor's last event, in
+`wh_perspective_evictions` (one row per evicted stream and perspective, migration 854, #2726). A later eviction of the
+same pair moves it to the new position. The [integrity coverage audit](../../resilience/stream-integrity#phase-l-local-perspective-coverage-audit)
+treats the stream as covered for that perspective until an event past that point arrives, so an evicted row is neither
+reported as a coverage gap nor rebuilt by auto-repair, which would undo retention. A later event rebuilds the row
+through the runner, as before. A cursor with no stored last event records nothing, and the pair stays a gap.
+
+The eviction journal (`wh_row_eviction_journal`) is drained every maintenance cycle, whether or not a stream group is
+registered, at most 20 batches of `RowCascadeDrainLimit` per cycle. Each drained eviction is recorded the same way.
+
 ### The next event rebuilds the row
 
 When an event arrives for a stream whose row is missing, the generated runner asks the event store
