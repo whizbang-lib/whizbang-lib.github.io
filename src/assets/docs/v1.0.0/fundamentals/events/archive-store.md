@@ -534,6 +534,9 @@ stream lock it already holds, the way a [sealed stream refuses](stream-end-of-li
 `NewGeneration` needs a snapshot at the event every parked cursor names; without one it acts as `AutoRestore` (see
 [a new generation](#new-generation)).
 
+A repair redelivery to a stream archived under `Refuse` is settled with `repair refused: stream archived`, not
+dead-lettered ([an archived stream is healed by its stored digest](../../resilience/stream-integrity#an-archived-stream-is-healed-by-its-stored-digest)).
+
 ```csharp{
 title: "Declare the append-to-archived policy of a stream type"
 description: "appsettings for a service whose order streams restore themselves when a late event arrives; every other type refuses."

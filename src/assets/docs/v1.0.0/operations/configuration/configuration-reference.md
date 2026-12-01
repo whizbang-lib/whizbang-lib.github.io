@@ -296,6 +296,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:DetachedStages` | `DetachedStageOptions` | Automatic (`TryAddWhizbangDefaults`, so every host) |
 | `Whizbang:Perspectives:Snapshots`, `Whizbang:Perspectives:Rewind`, `Whizbang:Perspectives:StreamLock` | `PerspectiveSnapshotOptions`, `PerspectiveRewindOptions`, `PerspectiveStreamLockOptions` | Automatic (worker pipeline) |
 | `Whizbang:Perspectives:Rebuild` | `PerspectiveRebuildOptions` | Automatic |
+| `Whizbang:Operations` | `OperationLedgerOptions` | Automatic; read by the Postgres drivers' background rebuild worker; see [Operations ledger](#operation-ledger-options) |
 | `Whizbang:Workers:PerspectiveAffinity` | `PerspectiveStreamAffinityOptions` | Automatic (worker pipeline) |
 | `Whizbang:AspNet:Availability`, `Whizbang:AspNet:Correlation`, `Whizbang:AspNet:SecurityHeaders` | `WhizbangAvailabilityOptions`, `WhizbangCorrelationOptions`, `WhizbangSecurityHeadersOptions` | Automatic (`AddWhizbangAspNet`, folded into `AddWhizbang`) |
 | `Whizbang:Sagas` | `SagaOptions` (all but `PerItemStreamNamespace`) | Automatic (`AddWhizbangSagas`) |
@@ -1523,6 +1524,20 @@ Settings of every perspective rebuild, whatever its mode. **Configure:** bound a
 |----------|------|---------|----------------------|---------|
 | `StreamReadBatchSize` | `int` | `100` | `Whizbang__Perspectives__Rebuild__StreamReadBatchSize` | How many streams a rebuild reads the events of with one read; each stream is then folded on its own, in its own order. `1` or below reads each stream on its own |
 
+### OperationLedgerOptions {#operation-ledger-options}
+
+The service's ledger of long-running operations, starting with perspective rebuilds: every rebuild request is recorded
+there, a queued rebuild is claimed from it, and an operator reads an operation's outcome from it. **Configure:** bound
+automatically from `Whizbang:Operations` by `AddWhizbang`, whichever data layer the host runs;
+`services.Configure<OperationLedgerOptions>(…)` also applies. **Details:** [The operations ledger](../../fundamentals/perspectives/rebuild#operations-ledger).
+
+| Property | Type | Default | Environment variable | Purpose |
+|----------|------|---------|----------------------|---------|
+| `FinishedRetention` | `TimeSpan` | `7.00:00:00` | `Whizbang__Operations__FinishedRetention` | How long a finished operation (succeeded, failed, refused or abandoned) is kept, for its outcome to be read, before it is reaped. Unfinished operations are never reaped. Must be greater than zero; the background rebuild worker refuses to start otherwise |
+
+The reap runs on the background rebuild worker at most once an hour and deletes at most 1,000 finished operations per
+run, oldest first. {verified: OperationLedgerSqlTests.ReapAsync_DeletesOnlyFinishedOperationsPastTheRetention_UpToTheLimitAsync, OperationLedgerTypesTests.TheRetention_IsBoundFromConfiguration_AndDefaultsToSevenDaysAsync}
+
 ### PerspectiveStreamLockOptions
 
 **Configure:** bound automatically from `Whizbang:Perspectives:StreamLock`; `services.Configure<PerspectiveStreamLockOptions>(…)` also applies. **Details:** no dedicated page yet.
@@ -1588,7 +1603,7 @@ Operator rung of the row-retention override ladder. **Configure:** bound automat
 | `LifecycleCompletionRetentionDays` | `int` | `7` | `Whizbang__Workers__Maintenance__LifecycleCompletionRetentionDays` | Days a lifecycle-completion marker is kept before the sweep removes it; `0` disables the sweep. Once `wh_lifecycle_completions` is partitioned, also the window past which a daily partition is dropped, and `0` keeps every partition ([partitioned ledgers](../infrastructure/partitioned-ledgers#row-sweeps)) |
 | `RowCapSweepClaimWindowMinutes` | `int` | `60` | `Whizbang__Workers__Maintenance__RowCapSweepClaimWindowMinutes` | Minimum minutes between cap sweeps service-wide |
 | `RowGuardCollectLimit` | `int` | `500` | `Whizbang__Workers__Maintenance__RowGuardCollectLimit` | Rows offered per guarded perspective per cycle |
-| `RowCascadeDrainLimit` | `int` | `1000` | `Whizbang__Workers__Maintenance__RowCascadeDrainLimit` | Origin evictions claimed from the journal per cycle |
+| `RowCascadeDrainLimit` | `int` | `1000` | `Whizbang__Workers__Maintenance__RowCascadeDrainLimit` | Origin evictions claimed from the journal per batch: one batch per cycle with a stream group registered, up to 20 batches per cycle without one ([#2726](https://github.com/whizbang-lib/whizbang/issues/2726)) |
 | `SettledFoldIdleDays` | `int` | `90` | `Whizbang__Workers__Maintenance__SettledFoldIdleDays` | Idle days before a stream counts as settled |
 | `SettledFoldBatchSize` | `int` | `1000` | `Whizbang__Workers__Maintenance__SettledFoldBatchSize` | Streams folded per settled-fold sweep |
 | `SettledFoldClaimWindowHours` | `int` | `24` | `Whizbang__Workers__Maintenance__SettledFoldClaimWindowHours` | Minimum hours between settled folds service-wide |
@@ -1721,6 +1736,8 @@ Self-healing continuity checking; the defaults are the recommended posture. **Co
 | `OriginPositionFill:MaxBatchesPerCycle` | `int` | `10` | `Whizbang__StreamIntegrity__OriginPositionFill__MaxBatchesPerCycle` | Position requests one maintenance cycle sends; with `BatchSize` it bounds the held rows one cycle reads. Must be at least 1 (checked at host start) |
 | `OriginPositionFill:LapPause` | `TimeSpan` | `00:30:00` | `Whizbang__StreamIntegrity__OriginPositionFill__LapPause` | The pause before an origin's walk starts over once it reached the end; an event the origin had not stamped yet is asked again on the next lap. Must be positive (checked at host start) |
 | `OriginPositionFill:UnknownRecheckAfter` | `TimeSpan` | `1.00:00:00` | `Whizbang__StreamIntegrity__OriginPositionFill__UnknownRecheckAfter` | How long an origin's unknown answer stands before the event is asked once more; asking again restarts the wait. Must be positive (checked at host start). See [an unknown answer is asked again](/v1.0.0/resilience/stream-integrity#an-unknown-answer-is-asked-again) |
+| `ArchivedPositionIndex:BatchSize` | `int` | `20` | `Whizbang__StreamIntegrity__ArchivedPositionIndex__BatchSize` | Archived objects one read lists when the maintenance step reads back objects archived to an object store before the archive kept their events' positions; a cycle takes as many reads as its time budget allows. Must be at least 1 (checked at host start). See [events archived to an object store keep their position](/v1.0.0/resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position) |
+| `ArchivedPositionIndex:MaxCycleDuration` | `TimeSpan` | `00:00:10` | `Whizbang__StreamIntegrity__ArchivedPositionIndex__MaxCycleDuration` | The time one maintenance cycle spends reading those objects back; the cycle also stops once nothing is left or it has read every remaining object once, and the next cycle continues where it stopped. Must be positive (checked at host start) |
 | `Exclusions:BatchSize` | `int` | `1000` | `Whizbang__StreamIntegrity__Exclusions__BatchSize` | Events one maintenance batch marks or unmarks when it applies a queued integrity exclusion request. Must be at least 1 (checked at host start). See [integrity exclusions](/v1.0.0/resilience/integrity-exclusions#configuration) |
 | `Exclusions:InlineLimit` | `int` | `100` | `Whizbang__StreamIntegrity__Exclusions__InlineLimit` | The most event ids an exclude or unexclude call marks at once; a call naming more, and every selection, is queued for the maintenance step. `0` queues every call. Must not be negative (checked at host start) |
 | `Exclusions:LogRetention` | `TimeSpan` | `365.00:00:00` | `Whizbang__StreamIntegrity__Exclusions__LogRetention` | How long the integrity exclusion audit log and finished requests are kept before the maintenance step removes them. Must be positive (checked at host start) |
@@ -2242,6 +2259,7 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 | `StrandedSagaIdleGuard` | `TimeSpan` | `00:05:00` | `Whizbang__Sagas__StrandedSagaIdleGuard` | How long a saga must be idle before the maintenance sweep treats its watchdog chain as ended |
 | `StrandedSagaRearmInterval` | `TimeSpan` | `01:00:00` | `Whizbang__Sagas__StrandedSagaRearmInterval` | How often the sweep re-arms stranded sagas; must be positive |
 | `ClaimRetention` | `TimeSpan` | `7.00:00:00` | `Whizbang__Sagas__ClaimRetention` | How long spent saga claims are kept before pruning; must be positive |
+| `ClosingSummaryFailureLimit` | `int` | `1000` | `Whizbang__Sagas__ClosingSummaryFailureLimit` | The most failed items a run's [closing event](../../fundamentals/sagas/closing-the-books#the-closing-event) names; the rest are counted. Must be positive |
 
 ## Per-Call Options (Not Startup Configuration)
 
