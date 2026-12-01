@@ -1588,7 +1588,7 @@ Operator rung of the row-retention override ladder. **Configure:** bound automat
 | `LifecycleCompletionRetentionDays` | `int` | `7` | `Whizbang__Workers__Maintenance__LifecycleCompletionRetentionDays` | Days a lifecycle-completion marker is kept before the sweep removes it; `0` disables the sweep. Once `wh_lifecycle_completions` is partitioned, also the window past which a daily partition is dropped, and `0` keeps every partition ([partitioned ledgers](../infrastructure/partitioned-ledgers#row-sweeps)) |
 | `RowCapSweepClaimWindowMinutes` | `int` | `60` | `Whizbang__Workers__Maintenance__RowCapSweepClaimWindowMinutes` | Minimum minutes between cap sweeps service-wide |
 | `RowGuardCollectLimit` | `int` | `500` | `Whizbang__Workers__Maintenance__RowGuardCollectLimit` | Rows offered per guarded perspective per cycle |
-| `RowCascadeDrainLimit` | `int` | `1000` | `Whizbang__Workers__Maintenance__RowCascadeDrainLimit` | Origin evictions claimed from the journal per cycle |
+| `RowCascadeDrainLimit` | `int` | `1000` | `Whizbang__Workers__Maintenance__RowCascadeDrainLimit` | Origin evictions claimed from the journal per batch: one batch per cycle with a stream group registered, up to 20 batches per cycle without one ([#2726](https://github.com/whizbang-lib/whizbang/issues/2726)) |
 | `SettledFoldIdleDays` | `int` | `90` | `Whizbang__Workers__Maintenance__SettledFoldIdleDays` | Idle days before a stream counts as settled |
 | `SettledFoldBatchSize` | `int` | `1000` | `Whizbang__Workers__Maintenance__SettledFoldBatchSize` | Streams folded per settled-fold sweep |
 | `SettledFoldClaimWindowHours` | `int` | `24` | `Whizbang__Workers__Maintenance__SettledFoldClaimWindowHours` | Minimum hours between settled folds service-wide |

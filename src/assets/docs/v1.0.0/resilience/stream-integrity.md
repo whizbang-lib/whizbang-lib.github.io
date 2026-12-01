@@ -2712,7 +2712,7 @@ that no longer count on either side, and nothing a repair could ship would chang
 A bulk backfill or a checkpoint gap records its deficit for a whole (tenant, type) on the **type lane**: the ledger row
 whose stream id is the empty uuid. Before [#2207](https://github.com/whizbang-lib/whizbang/issues/2207) that row was
 deleted only by a later checkpoint window heal for the same type. The type-level comparison moved on after a match
-without touching it, and the [idle re-check](#idle-ledger-recheck) skips the type lane, so a type with no new traffic
+without touching it, and the [idle re-check](#idle-ledger-recheck) skipped the type lane, so a type with no new traffic
 kept its row, often written under an older compare rule, in `unhealed_buckets` for good.
 
 **What heals.** When the type-level comparison finds a (tenant, type) whose roll-up matches, it deletes that type's
@@ -2777,9 +2777,11 @@ reaches them a bounded batch at a time, while the drain keeps asking for those t
 
 [A matching type](#a-matching-type-heals-its-type-lane) heals only the types its answer names. A type whose whole
 history sits below the seal has nothing in the window above it, so it is in no windowed answer, and the
-[idle re-check](#idle-ledger-recheck) never claims a type lane: such a type's type-lane row had no heal path at all,
+[idle re-check](#idle-ledger-recheck) claimed no type lane before
+[#2723](https://github.com/whizbang-lib/whizbang/issues/2723): such a type's type-lane row had no heal path at all,
 whether open, [unhealable](#unhealable-buckets) or out of attempts
-([#2699](https://github.com/whizbang-lib/whizbang/issues/2699)).
+([#2699](https://github.com/whizbang-lib/whizbang/issues/2699)). The re-check now claims a type lane repair
+[gave up on](#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history); an open one still heals here.
 
 **What heals.** The type-level audit asks for the whole consumed surface. When its answer proves that surface through a
 watermark, every type-lane row of the origin whose window ends at or below the watermark, or that has no window, is
@@ -2800,7 +2802,10 @@ per-stream row is not touched here; those heal by their own comparison or re-che
 **Why this design.** The audit already makes the proof on its own schedule, so healing from it costs one statement per
 proving answer and asks the origin for nothing. The alternative, letting the idle re-check claim type lanes and ask each
 one's origin for a full-history type-level answer, would add a request kind, an answer path and a claim lane to reach
-the same conclusion the seal already holds.
+the same conclusion the seal already holds. The one exception is a type lane repair gave up on: it can pin the seal
+itself, so no proof from the seal ever reaches it, and the re-check asks for it
+([#2723](https://github.com/whizbang-lib/whizbang/issues/2723),
+[below](#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history)).
 
 ### A type lane is asked for the window it is short in {#a-type-lane-is-asked-for-the-window-it-is-short-in}
 {verified: IntegrityManifestReceptorTests.TypeLevel_ABulkDeficit_ReArmsTheTypeLaneForTheWindowItIsShortIn_BeforeAskingAsync, IntegrityManifestReceptorTests.TypeLevel_ADeficitBelowTheBulkThreshold_ReArmsNothingAsync, IntegrityTypeLaneRearmSqlTests.Rearm_AnExhaustedTypeLaneShortInAnotherWindow_TakesThatWindow_AndIsGrantedAgainAsync, IntegrityTypeLaneRearmSqlTests.Rearm_AnUnhealableTypeLaneShortInAnotherWindow_IsReopenedAsync, IntegrityTypeLaneRearmSqlTests.Rearm_InTheWindowTheRowAlreadyHolds_LeavesItAsItIsAsync, IntegrityTypeLaneRearmSqlTests.Rearm_LeavesARowStillBeingRepaired_APerStreamRow_AndAnotherTypeAloneAsync, IntegrityTypeLaneRearmSqlTests.Rearm_WithNoKeys_ReArmsNothingAsync, EFCoreWorkCoordinatorIntegrityLedgerDegradationTests.IntegrityRearmTypeLanesForWindow_WithTheLedgerUnavailable_ReArmsNothingAsync, EFCoreWorkCoordinatorIntegrityLedgerDegradationTests.IntegrityRearmTypeLanesForWindow_WhenTheHostStops_PropagatesTheCancellationAsync}
@@ -3581,7 +3586,7 @@ windowed neighbors.
 A whole-type ask (a bulk backfill of one tenant and type over a compared window, or a confirmed checkpoint gap) is
 recorded on the type lane: the ledger row with the empty stream id. Only the type-level comparison that found the
 deficit used to grant it: the paced drain left the type lane out, as the [idle re-check](#idle-ledger-recheck) still
-does. So an ask whose answer never came, or whose answer left the bucket short, was asked again only if a later
+does for an open type lane (it claims only one repair [gave up on](#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history)). So an ask whose answer never came, or whose answer left the bucket short, was asked again only if a later
 type-level comparison of the same window sighted the bucket again. Once that comparison stopped recurring (the window
 was sealed past, or fell out of the windows an audit asks for), nothing asked again and nothing marked the row
 exhausted or [unhealable](#unhealable-buckets). The row stayed open for good, and
