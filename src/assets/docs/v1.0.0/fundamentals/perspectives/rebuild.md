@@ -882,7 +882,7 @@ requests a rebuild: an operator's `RebuildPerspectiveCommand` and the integrity 
 through it, so both get a row without opting in. The audit's rows are recorded as requested by `integrity-audit`
 (`OperationRequesters.INTEGRITY_AUDIT`); a command that names no `RequestedBy` is recorded as `operator`.
 
-```mermaid
+```mermaid{caption="The states of a rebuild in the operations ledger: a queued rebuild is claimed by a live instance, handed back when its host stops, retried after a failed attempt, and reaped once finished and past the retention." tests=["OperationLedgerSqlTests.RequestAsync_Queued_IsRecordedRequested_AndOnceAsync", "OperationLedgerSqlTests.ClaimAsync_TakesTheOldestQueuedOperation_AndLeasesItAsync", "OperationLedgerSqlTests.ReleaseAsync_HandsTheOperationBack_WithoutCountingTheAttemptAsync", "OperationLedgerSqlTests.FinishAsync_WithARetry_QueuesItAgain_AndItIsNotClaimedBeforeItIsDueAsync", "OperationLedgerSqlTests.ClaimAsync_AnOperationThatLostItsHolderOnItsLastAttempt_IsAbandonedAsync", "RebuildRequestsAreRecordedTests.ARebuildRunHereThatRefusesItsStreams_IsFinishedRefused_WithTheRebuildsErrorAsync", "OperationLedgerSqlTests.ReapAsync_DeletesOnlyFinishedOperationsPastTheRetention_UpToTheLimitAsync"]}
 stateDiagram-v2
     [*] --> requested: queued (whole-perspective blue-green)
     [*] --> running: run here, or recorded as a multi-stream run
