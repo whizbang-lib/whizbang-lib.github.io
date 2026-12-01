@@ -265,6 +265,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:BacklogAge` | `BacklogAgeOptions` | Automatic |
 | `Whizbang:TableStatistics` | `TableStatisticsOptions` | Automatic (PostgreSQL driver, EF Core or Dapper) |
 | `Whizbang:StreamIntegrity` | `StreamIntegrityOptions` | Automatic |
+| `Whizbang:ReceivedStreamResequence` (`Enabled`, `Interval`, `BatchSize`, `MaxStreamsPerCycle`) | `ReceivedStreamResequenceOptions` | Automatic (worker pipeline); see [re-sequencing received streams](../infrastructure/resequencing-received-streams#on-a-schedule) |
 | `Whizbang:DeadLetterRecovery` | `DeadLetterRecoveryOptions` | Automatic |
 | `Whizbang:DeadLetterLogging` | `DeadLetterLoggingOptions` | Automatic (worker pipeline, and the transport consumer on its own); see [Dead-letter logging](#dead-letter-logging) |
 | `Whizbang:DatabaseFailureEscalation` | `DatabaseFailureEscalationOptions` | Automatic (worker pipeline); see [Database failure escalation](#database-failure-escalation) |
@@ -843,6 +844,7 @@ Entry point to subsystem configuration. **Configure:** `AddWhizbang(options => �
 | `SequenceHoldTime` | `TimeSpan` | `00:00:01` | `Whizbang__Core__SequenceHoldTime` | The longest a `Bounded` event is held for its stamp when nothing more specific names a hold time |
 | `SequenceHoldWarningAge` | `TimeSpan` | `00:01:00` | `Whizbang__Core__SequenceHoldWarningAge` | Age past which the oldest event an instance holds for its stamp is logged as a warning ([held-age metric](../../fundamentals/messaging/sequence-integrity#watching-held-messages)) |
 | `SequenceHoldSampleInterval` | `TimeSpan` | `00:00:15` | `Whizbang__Core__SequenceHoldSampleInterval` | How often each instance measures that age; zero or less turns the measurement off |
+| `SequenceGapWait` | `TimeSpan` | `00:00:30` | `Whizbang__Core__SequenceGapWait` | The longest a received `UntilStamped` event waits for its missing predecessor when its type names no gap wait; zero or less turns the wait off ([ordered delivery](../../fundamentals/messaging/sequence-integrity#ordered-delivery)) |
 | `ShowBanner` | `bool` | `true` | `Whizbang__ShowBanner` | Print the ASCII banner on startup (the key is `Whizbang:ShowBanner`, see [Service Name and Banner](#service-name-and-banner)) |
 | `AutoRegisterAspNetHosting` | `bool` | `true` | — *code-only* | Fold in `AddWhizbangAspNet()` automatically when the Hosting.AspNet assembly is loaded; decided while services are registered, before configuration can be read |
 | `AutoRegisterStorageProviders` | `bool` | `true` | — *code-only* | Run every loaded storage provider package's registration (such as `Whizbang.Storage.AzureBlob`), each feature activating from its configuration; `false` keeps the package loaded but inactive. Decided while services are registered ([opting out](../../fundamentals/storage/azure-blob#opting-out)) |
