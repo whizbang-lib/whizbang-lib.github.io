@@ -1,8 +1,8 @@
 ---
 title: 'WHIZ045: WhizbangId Declares IsAccepted'
 pageType: troubleshooting
-verifiedAgainstCommit: '9487f2b7b'
-verifiedDate: 2026-11-30
+verifiedAgainstCommit: '5e8f820cf'
+verifiedDate: 2026-12-01
 description: >-
   Error when a [WhizbangId] type declares its own member named IsAccepted, which every generated id declares for its
   version rule.
@@ -21,7 +21,7 @@ codeReferences:
   - src/Whizbang.Generators/Templates/Snippets/WhizbangIdRuleSnippets.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs
-lastMaintainedCommit: '9487f2b7b'
+lastMaintainedCommit: '5e8f820cf'
 ---
 
 # WHIZ045: WhizbangId Declares IsAccepted

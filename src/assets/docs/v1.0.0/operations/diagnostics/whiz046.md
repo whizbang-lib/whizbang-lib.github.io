@@ -1,8 +1,8 @@
 ---
 title: 'WHIZ046: DeriveFrom On A WhizbangId That Refuses UUIDv7'
 pageType: troubleshooting
-verifiedAgainstCommit: '9487f2b7b'
-verifiedDate: 2026-11-30
+verifiedAgainstCommit: '5e8f820cf'
+verifiedDate: 2026-12-01
 description: >-
   Error at a DeriveFrom call on a pinned [WhizbangId] whose versions leave out UUIDv7, the version every id DeriveFrom derives is.
 version: 1.0.0
@@ -21,7 +21,7 @@ codeReferences:
   - src/Whizbang.Generators/WhizbangIdGenerator.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/WhizbangIdDeriveFromTests.cs
-lastMaintainedCommit: '9487f2b7b'
+lastMaintainedCommit: '5e8f820cf'
 ---
 
 # WHIZ046: DeriveFrom On A WhizbangId That Refuses UUIDv7

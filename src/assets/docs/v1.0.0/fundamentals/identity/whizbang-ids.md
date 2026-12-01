@@ -1,8 +1,8 @@
 ---
 title: "WhizbangIds: Strongly-Typed Identity Values"
 pageType: concept
-verifiedAgainstCommit: '9487f2b7b'
-verifiedDate: 2026-11-30
+verifiedAgainstCommit: '5e8f820cf'
+verifiedDate: 2026-12-01
 version: 1.0.0
 category: "Core Concepts"
 order: 24
@@ -118,7 +118,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/ThirdPartyGuidInterceptionTests.cs
   - tests/Whizbang.Generators.Tests/GuidUsageAnalyzerTests.cs
   - tests/Whizbang.Migrate.Tests/Transformers/GuidToTrackedGuidTransformerTests.cs
-lastMaintainedCommit: '9487f2b7b'
+lastMaintainedCommit: '5e8f820cf'
 ---
 
 # WhizbangIds: Strongly-Typed Identity Values
@@ -1429,9 +1429,11 @@ A `<column>_Value` with no `<column>` to go to, which Entity Framework would ren
 `migrations add`, naming both; write that migration's renames by hand
 {verified: WhizbangIdEntityColumnTests.MigrationsAdd_RefusesToMoveAnIdsValuesToAnotherIdAsync}.
 Only a strong id's column counts: a value object of your own with a `Value` member, such as `Money { Value, Currency }`,
-is renamed as Entity Framework pairs it. The differ tells them apart in the compiled model snapshot `dotnet ef`
-diffs against too, where a complex type is known only by its name
-{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_ANewIdOfAnExistingIdsType_IsAdded_AndTheExistingIdKeepsItsColumnAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RefusesToMoveAnIdsValuesToAnotherIdAsync}.
+is renamed as Entity Framework pairs it. In the compiled model snapshot `dotnet ef` diffs against, a complex type is
+known only by the name of a type that may since have been renamed or deleted, so there the differ knows an id by its
+shape: `Value` alone, stored as `uuid`. An id whose type is gone is still paired by name, or refused, and a
+`{ string Value }` that shares an id's name is renamed like any value object
+{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_ANewIdOfAnExistingIdsType_IsAdded_AndTheExistingIdKeepsItsColumnAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RefusesToMoveAnIdsValuesToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AnIdWhoseTypeWasDeleted_IsRefused_NotMovedToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_IdsWhoseTypeWasRenamed_ArePairedByName_NeverSwappedAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AValueObjectNamedLikeAnId_IsRenamed_NotRefusedAsync}.
 `UseWhizbangFunctions()` and the generated `OnConfiguring` register the differ, unless your options replace it:
 
 ```csharp{title="The migration for an id's column" description="migrations add scaffolds the move from the complex id's Value column as a rename" category="Implementation" difficulty="INTERMEDIATE" tags=["Fundamentals", "Identity", "WhizbangId", "EF Core", "Migrations"] tests=["WhizbangIdEntityColumnTests.MigrationsAdd_FromAnEarlierModel_RenamesTheValueColumn_AndKeepsItsDataAsync"]}
