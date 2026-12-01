@@ -47,6 +47,10 @@ codeReferences:
   - src/Whizbang.Core/Workers/IntegrityAuditWorker.cs
   - src/Whizbang.Core/Workers/PerspectiveApplyBatch.cs
   - src/Whizbang.Core/Perspectives/IPerspectiveWriteSink.cs
+  - src/Whizbang.Core/Operations/IOperationLedger.cs
+  - src/Whizbang.Data.Postgres/Operations/PgOperationLedger.cs
+  - src/Whizbang.Data.Postgres/RebuildBackgroundQueue.cs
+  - src/Whizbang.Data.Postgres/Migrations/870_EachServiceKeepsALedgerOfItsOperations.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/RebuildCreatedAtIntegrationTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveSnapshotFloorTests.cs
@@ -87,6 +91,12 @@ testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderBatchedWriteTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseEntryPointTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/IPerspectiveRunnerDefaultsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/OperationLedgerSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/RebuildRequestsAreRecordedTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/MultiStream/RebuildBackgroundWorkerTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Operations/OperationLedgerTypesTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/RebuildOnAHostWithoutPerspectivesTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderWithoutRegistryTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -846,6 +856,133 @@ service rebuilds what it hosts.
 | An operator's command stays broadcast. | An operator names a perspective without knowing which service hosts it, asks for every perspective with `null`, or names one that two services host. Only a broadcast reaches all of them. | {verified: RebuildCommandReceptorRegistrarTests} |
 | One handler type, used by the receptor and the audit. | The selection, the stream filter and the routing to owners or the queue are written once, so the two paths cannot drift apart. | {verified: PerspectiveRebuilderIntegrationTests.TheAuditsRepair_RebuildsItsOwnGap_AndPutsNothingOnTheWireAsync} |
 | A host with no rebuild handling reports the gap and repairs nothing. | Sending the command instead would hand the repair to other services, the very thing the first row rules out. The report says no rebuild was asked for, and a warning names the missing registration. | {verified: IntegrityAuditWorkerTests.AutoRepair_WithNoRebuildHandling_ReportsTheGapAsNotRepairedAndSendsNothingAsync} |
+
+### A service with no perspectives {#a-service-with-no-perspectives}
+
+An operator's `RebuildPerspectiveCommand` reaches every service, including one that hosts no perspectives at all. Such
+a service has no generated perspective registry, and it answers the command the way a service answers a perspective it
+does not host: it logs, at Warning, that the command has nothing to rebuild on this service, and returns. The rebuilder
+on such a service answers a direct rebuild with a failed result that says no runner was found, and lists no streams to
+replay.
+
+| Choice | Why | |
+|---|---|---|
+| No registry is read as no perspectives, not as a missing service. | The rebuild receptor is registered on every service and the command is broadcast, so a service with no perspectives receives every operator's rebuild. Resolving the registry as required made each delivery throw (#2718). | {verified: RebuildOnAHostWithoutPerspectivesTests.ABroadcastRebuild_OnAHostWithNoPerspectives_LogsNothingToRebuild_AndDoesNotThrowAsync, PerspectiveRebuilderWithoutRegistryTests.RebuildStreamsAsync_OnAHostWithNoRegistry_ReportsNoRunner_NotAMissingServiceAsync} |
+
+## The operations ledger {#operations-ledger}
+
+Each service keeps a durable ledger of the long-running operations it was asked to run, starting with perspective
+rebuilds: one row per requested operation in the framework table `wh_operations`, on the service's own database. A row
+says what was asked for (the perspective, the mode, the streams or all of them), who asked, where it stands, how many
+times it was started, the counts its last attempt reported, why it failed, and when it was requested, started, finished
+and is next due.
+
+The rebuild request handler records every rebuild it accepts, whichever way the rebuild runs. It is the one path that
+requests a rebuild: an operator's `RebuildPerspectiveCommand` and the integrity audit's coverage-gap repair both go
+through it, so both get a row without opting in. The audit's rows are recorded as requested by `integrity-audit`
+(`OperationRequesters.INTEGRITY_AUDIT`); a command that names no `RequestedBy` is recorded as `operator`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> requested: queued (whole-perspective blue-green)
+    [*] --> running: run here, or recorded as a multi-stream run
+    requested --> running: claimed by an instance
+    running --> requested: the host stops (attempt not counted), or an attempt throws and is retried later
+    running --> succeeded: the rebuild reported success
+    running --> refused: streams refused, none failed
+    running --> failed: the rebuild failed, or threw on its last attempt
+    running --> abandoned: its instance stopped on the last attempt, or its run is no longer recorded
+    succeeded --> [*]: reaped after the retention
+    refused --> [*]: reaped after the retention
+    failed --> [*]: reaped after the retention
+    abandoned --> [*]: reaped after the retention
+```
+
+### Operation states {#operation-states}
+
+| State | Meaning |
+|---|---|
+| `Requested` | Recorded and waiting to be claimed: a queued blue-green rebuild, one handed back by a stopping host, or one waiting out the retry delay (`NextAttemptAt`). |
+| `Running` | Claimed by an instance and running there, or recorded as a multi-stream run that each stream's owner works. |
+| `Succeeded` | The rebuild reported success. |
+| `Refused` | The rebuild refused streams (state-based streams, or writes the ordering guard refused) and none failed. |
+| `Failed` | The rebuild reported failure, or threw on its last attempt. |
+| `Abandoned` | Given up: the instance running it stopped without finishing it on its last attempt, or the multi-stream run it was recorded as is no longer recorded. |
+
+### Claimed by lease {#claimed-by-lease}
+
+A whole-perspective blue-green rebuild is queued as a ledger row, not in memory. The background rebuild worker claims
+rows from the ledger, one at a time, so a rebuild survives the host stopping:
+
+- A host that stops while running a rebuild hands it back to the queue without counting the attempt. A blue-green
+  rebuild swaps nothing until it completes, so the live table stands. The worker's stop log says the queued rebuilds
+  stay queued in the operations ledger.
+- A row left `Requested`, or `Running` on an instance that is no longer live, is claimed by the next pass of any
+  instance: after a restart, or by a sibling. A lease is the instance that claimed the row, and holds while that
+  instance is live by the [one liveness rule](../workers/instance-liveness).
+- Each claim takes one row `FOR UPDATE SKIP LOCKED`, so two instances never run the same operation.
+- An attempt that throws is tried again after a minute, up to three attempts; a rebuild that returns a failed result is
+  finished, since running it again would fail the same way. A row whose instance stopped on its last attempt is
+  abandoned rather than started again, so a rebuild that takes its host down cannot take down every host in turn.
+
+A rebuild run where it was received (no multi-stream store) is recorded `Running` on that instance and finished with its
+outcome. If the host stops during it, it is handed back too, and the background worker runs it again from the ledger in
+the mode it was asked for.
+
+A request whose operation is already recorded (a redelivered command with the same `RequestId`) is not run again.
+
+| Choice | Why | |
+|---|---|---|
+| The background queue is the ledger, not an in-memory channel. | An in-memory queue dropped every pending rebuild when its host stopped, so each deploy lost the repair work in flight (#2721). | {verified: RebuildBackgroundWorkerTests.AHostStoppedWithQueuedRebuilds_CompletesThemAfterRestartAsync} |
+| A lease holds while its instance is live, not for a fixed time. | A blue-green rebuild of a large perspective can run for hours; a timed lease would need renewing or would expire under a healthy rebuild and let a second instance start the same one. | {verified: RebuildBackgroundWorkerTests.TwoInstances_NeverRunTheSameOperationAsync, OperationLedgerSqlTests.ClaimAsync_ARunningOperationWhoseHolderIsNoLongerLive_IsClaimedByAnotherAsync} |
+| The request handler is the one way in. | Every caller gets a row without opting in, so the ledger answers for operator commands and the integrity audit alike. | {verified: RebuildRequestsAreRecordedTests.ABlueGreenRebuild_IsRecordedQueued_UnderTheIdDerivedFromTheRequestAsync, RebuildRequestsAreRecordedTests.ARebuildRunHere_IsRecordedRunning_AndFinishedWithItsOutcomeAsync} |
+
+### Rebuilds recorded as a multi-stream run {#routed-rebuilds}
+
+With a multi-stream store, a rebuild of named streams, or an in-place rebuild, is worked per stream by each stream's
+owner. Its row is recorded under the run's own id and stays `Running` while the run's streams are worked; each pass of
+the background worker settles a row whose run has completed: `Succeeded` when no stream failed, otherwise `Failed`
+with the first stream's error. Such a row reports only how many streams were rebuilt and how many failed, since each
+stream succeeds or fails on its owner. A row whose run is no longer recorded is abandoned.
+
+### Reading an operation {#reading-an-operation}
+
+`IOperationLedger.ReadOperationAsync` reads one operation by id. A rebuild's id is the run id derived from the caller's
+`RequestId` and the perspective name (`OperationIds.ForRebuild`), so an operator who sent a command with a request id
+reads its outcome on each service under the same id. `LastOutcome` carries the counts the last attempt reported:
+rebuilt, already correct, refused as state-based, purged, write refused, skipped for archived data, and failed.
+
+```csharp{title="Reading how a rebuild ended" description="Sends a rebuild with a request id, then reads the operation this service recorded for it." category="Operations" difficulty="INTERMEDIATE" tags=["rebuild", "operations-ledger"] unverified="Composition of a dispatcher send and the ledger read; the read itself is covered by OperationLedgerSqlTests.ReadOperationAsync_ReturnsTheRecordedOutcomeAsync"}
+var requestId = Guid.CreateVersion7();
+await dispatcher.SendAsync(new RebuildPerspectiveCommand(
+    PerspectiveNames: ["OrderPerspective"],
+    Mode: RebuildMode.BlueGreen,
+    RequestId: requestId));
+
+// Later, on the service that hosts OrderPerspective:
+var ledger = services.GetRequiredService<IOperationLedger>();
+var operation = await ledger.ReadOperationAsync(
+    OperationIds.ForRebuild(requestId, "OrderPerspective"), cancellationToken);
+// operation?.State: Requested, Running, Succeeded, Failed, Refused or Abandoned
+// operation?.LastOutcome: the counts the last attempt reported
+```
+
+A host with no Postgres data layer has `NullOperationLedger`, which reports `IsConfigured` false and knows no
+operation.
+
+### The last rebuild of a stream {#the-last-rebuild-of-a-stream}
+
+`IOperationLedger.ReadLastStreamRebuildAsync(perspectiveName, streamId)` returns the most recently requested rebuild of
+the perspective that covered the stream (named it, or rebuilt every stream), whatever its state, and `EventsSince`:
+whether the stream has events stored after that rebuild started (or, unstarted, after it was requested). A reader such
+as the integrity audit can tell a repair still pending, a repair that ended refused or purged with nothing new since,
+and a stream whose history moved on.
+
+### Retention {#ledger-retention}
+
+Finished operations are reaped after `Whizbang:Operations:FinishedRetention` (default 7 days; see
+[OperationLedgerOptions](../../operations/configuration/configuration-reference#operation-ledger-options)), at most
+1,000 per reap, at most once an hour per instance. Unfinished operations are never reaped.
 
 ### Large stream selections {#large-stream-selections}
 

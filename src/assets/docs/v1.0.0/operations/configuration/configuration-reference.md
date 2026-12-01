@@ -296,6 +296,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:DetachedStages` | `DetachedStageOptions` | Automatic (`TryAddWhizbangDefaults`, so every host) |
 | `Whizbang:Perspectives:Snapshots`, `Whizbang:Perspectives:Rewind`, `Whizbang:Perspectives:StreamLock` | `PerspectiveSnapshotOptions`, `PerspectiveRewindOptions`, `PerspectiveStreamLockOptions` | Automatic (worker pipeline) |
 | `Whizbang:Perspectives:Rebuild` | `PerspectiveRebuildOptions` | Automatic |
+| `Whizbang:Operations` | `OperationLedgerOptions` | Automatic; read by the Postgres drivers' background rebuild worker; see [Operations ledger](#operation-ledger-options) |
 | `Whizbang:Workers:PerspectiveAffinity` | `PerspectiveStreamAffinityOptions` | Automatic (worker pipeline) |
 | `Whizbang:AspNet:Availability`, `Whizbang:AspNet:Correlation`, `Whizbang:AspNet:SecurityHeaders` | `WhizbangAvailabilityOptions`, `WhizbangCorrelationOptions`, `WhizbangSecurityHeadersOptions` | Automatic (`AddWhizbangAspNet`, folded into `AddWhizbang`) |
 | `Whizbang:Sagas` | `SagaOptions` (all but `PerItemStreamNamespace`) | Automatic (`AddWhizbangSagas`) |
@@ -1523,6 +1524,20 @@ Settings of every perspective rebuild, whatever its mode. **Configure:** bound a
 |----------|------|---------|----------------------|---------|
 | `StreamReadBatchSize` | `int` | `100` | `Whizbang__Perspectives__Rebuild__StreamReadBatchSize` | How many streams a rebuild reads the events of with one read; each stream is then folded on its own, in its own order. `1` or below reads each stream on its own |
 
+### OperationLedgerOptions {#operation-ledger-options}
+
+The service's ledger of long-running operations, starting with perspective rebuilds: every rebuild request is recorded
+there, a queued rebuild is claimed from it, and an operator reads an operation's outcome from it. **Configure:** bound
+automatically from `Whizbang:Operations` by `AddWhizbang`, whichever data layer the host runs;
+`services.Configure<OperationLedgerOptions>(…)` also applies. **Details:** [The operations ledger](../../fundamentals/perspectives/rebuild#operations-ledger).
+
+| Property | Type | Default | Environment variable | Purpose |
+|----------|------|---------|----------------------|---------|
+| `FinishedRetention` | `TimeSpan` | `7.00:00:00` | `Whizbang__Operations__FinishedRetention` | How long a finished operation (succeeded, failed, refused or abandoned) is kept, for its outcome to be read, before it is reaped. Unfinished operations are never reaped. Must be greater than zero; the background rebuild worker refuses to start otherwise |
+
+The reap runs on the background rebuild worker at most once an hour and deletes at most 1,000 finished operations per
+run, oldest first. {verified: OperationLedgerSqlTests.ReapAsync_DeletesOnlyFinishedOperationsPastTheRetention_UpToTheLimitAsync, OperationLedgerTypesTests.TheRetention_IsBoundFromConfiguration_AndDefaultsToSevenDaysAsync}
+
 ### PerspectiveStreamLockOptions
 
 **Configure:** bound automatically from `Whizbang:Perspectives:StreamLock`; `services.Configure<PerspectiveStreamLockOptions>(…)` also applies. **Details:** no dedicated page yet.
@@ -2244,6 +2259,7 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 | `StrandedSagaIdleGuard` | `TimeSpan` | `00:05:00` | `Whizbang__Sagas__StrandedSagaIdleGuard` | How long a saga must be idle before the maintenance sweep treats its watchdog chain as ended |
 | `StrandedSagaRearmInterval` | `TimeSpan` | `01:00:00` | `Whizbang__Sagas__StrandedSagaRearmInterval` | How often the sweep re-arms stranded sagas; must be positive |
 | `ClaimRetention` | `TimeSpan` | `7.00:00:00` | `Whizbang__Sagas__ClaimRetention` | How long spent saga claims are kept before pruning; must be positive |
+| `ClosingSummaryFailureLimit` | `int` | `1000` | `Whizbang__Sagas__ClosingSummaryFailureLimit` | The most failed items a run's [closing event](../../fundamentals/sagas/closing-the-books#the-closing-event) names; the rest are counted. Must be positive |
 
 ## Per-Call Options (Not Startup Configuration)
 
