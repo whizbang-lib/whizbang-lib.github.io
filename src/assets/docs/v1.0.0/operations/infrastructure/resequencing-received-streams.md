@@ -17,7 +17,10 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/ReplayEventOrder.cs
   - src/Whizbang.Data.Postgres/PostgresReceivedStreamResequencer.cs
   - src/Whizbang.Data.Postgres/Migrations/555_ReceivedStreamsAreResequencedInTheirOriginsOrder.sql
+  - src/Whizbang.Core/Workers/ReceivedStreamResequenceStep.cs
+  - src/Whizbang.Core/Messaging/ReceivedStreamResequenceOptions.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReceivedStreamOrderTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
@@ -33,7 +36,12 @@ version** still saw the stored order: a read from a version, a rewind's snapshot
 copies without origin sequences, and a driver whose reads carry no origin.
 
 `IReceivedStreamResequencer`, registered by both Postgres drivers, stores such streams in the order a replay folds them.
-Run it once, dry run first, on a receiver that stored events before the fix.
+It runs [on a schedule](#on-a-schedule) by default; run it by hand, dry run first, to see or repair a receiver at once.
+
+A late event in the normal flow leaves the same shape behind: a transport that delivers a stream's events out of order
+gets the later one stored first, the late one after it, and the read model rewound so a replay folds the origin's order
+(see [ordered delivery](../../fundamentals/messaging/sequence-integrity#ordered-delivery)). The scheduled re-sequence
+then stores the stream in that order too.
 
 ## The order {#the-order}
 
@@ -88,6 +96,39 @@ The re-sequence is built to run while the service runs:
   says where the next run starts.
 
 {verified: ReceivedStreamResequenceSqlTests.Resequence_AStreamBeingWritten_IsReportedBusy_AndARerunFixesItAsync, ReceivedStreamResequenceSqlTests.Apply_AnAppendDuringTheRun_WaitsForIt_AndLandsAfterTheStreamsLastVersionAsync, ReceivedStreamResequenceSqlTests.Resequence_AnEventRemovedByAPathThatTakesNoStreamLock_LeavesTheStreamForARerunAsync, ReceivedStreamResequenceSqlTests.Apply_APlanTheStreamNoLongerMatches_ChangesNothingAsync, ReceivedStreamResequenceSqlTests.Resequence_ACrashMidRun_RollsBackItsBatchWhole_AndARerunFinishesAsync, ReceivedStreamResequenceSqlTests.Resequence_ABoundedRun_StopsWhereItSays_AndResumesFromThereAsync}
+
+## On a schedule {#on-a-schedule}
+
+{verified: ReceivedStreamResequenceStepTests.AFirstCycle_WalksABoundedNumberOfStreams_FromTheStart_AndSaysWhoAndWhyAsync, ReceivedStreamResequenceStepTests.ACycleThatStopsPartWay_IsResumedByTheNextCycle_AndOnlyAWholeLapWaitsTheIntervalAsync, ReceivedStreamResequenceStepTests.Disabled_OrWithoutARepairRegistered_DoesNothingAsync, ReceivedStreamResequenceStepTests.TheTurnkeyPipeline_BindsTheOptionsFromConfiguration_AndValidatesThemAsync, DapperStreamPurgeTests.AddWhizbangPostgres_RegistersPurgeMarkersAndStreamPurger_BothOverloadsAsync}
+
+Both Postgres drivers register the `received-stream-resequence` [maintenance step](../../fundamentals/workers/maintenance-steps),
+so the repair runs without anyone asking. It runs inside the maintenance cycle, so it is idle-gated and deferred under a
+bulk import like the rest of maintenance. Each cycle examines a bounded number of streams and resumes where the previous
+cycle stopped; once a lap has walked the whole store, the next lap waits the interval. A run is recorded as requested
+by `maintenance`, with the reason naming #1627, and its report is logged at Information when it re-sequenced or left
+something alone, at Debug otherwise.
+
+```json{title="Configure the scheduled re-sequence" description="The defaults: on, a lap an hour, at most 1,000 streams a cycle" category="Configuration" difficulty="BEGINNER" tags=["Operations","Configuration","Ordering"] tests=["ReceivedStreamResequenceStepTests.TheDefaults_RunTheRepair_HourlyInBoundedCyclesAsync","ReceivedStreamResequenceStepTests.TheTurnkeyPipeline_BindsTheOptionsFromConfiguration_AndValidatesThemAsync"]}
+{
+  "Whizbang": {
+    "ReceivedStreamResequence": {
+      "Enabled": true,
+      "Interval": "01:00:00",
+      "BatchSize": 100,
+      "MaxStreamsPerCycle": 1000
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Whizbang:ReceivedStreamResequence:Enabled` | `true` | Run the repair in the maintenance cycle |
+| `Whizbang:ReceivedStreamResequence:Interval` | `01:00:00` | The pause after a lap has walked the whole store; must be positive |
+| `Whizbang:ReceivedStreamResequence:BatchSize` | `100` | Streams per batch (one transaction); at least 1 |
+| `Whizbang:ReceivedStreamResequence:MaxStreamsPerCycle` | `1000` | The most streams one maintenance cycle examines; at least 1 |
+
+Values that would walk nothing or spin are refused at host start.
 
 ## Running it {#running-it}
 
