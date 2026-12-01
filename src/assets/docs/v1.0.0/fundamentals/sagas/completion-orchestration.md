@@ -31,6 +31,8 @@ codeReferences:
   - src/Whizbang.Sagas/Services/ISagaWakeLookup.cs
   - src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs
   - src/Whizbang.Data.Postgres/StreamsWithPendingMessagesSql.cs
+  - src/Whizbang.Sagas/Helpers/SagaClosedGuard.cs
+  - src/Whizbang.Sagas/Helpers/SagaOutcomeGuard.cs
   - src/Whizbang.Sagas/Models/IncompleteSaga.cs
   - src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs
   - src/Whizbang.Core/Dispatcher.cs
@@ -48,6 +50,7 @@ testReferences:
   - tests/Whizbang.Sagas.Tests/SagaFrameworkEventStreamTests.cs
   - tests/Whizbang.Sagas.Tests/SagaWatchdogTickDeliveryCountTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherLocalDispatchRecordTests.cs
+  - tests/Whizbang.Sagas.Tests/Services/SagaClaimPruneStepTests.cs
 ---
 
 # Completion Orchestration & Adaptive Watchdog
@@ -156,15 +159,21 @@ The snapshot lives on the tick event itself — no new table, no per-pod in-memo
 
 ## Watchdog tick outcomes
 
-`TryRecoverViaWatchdogTickAsync` returns a `WatchdogTickOutcome`. Three of them end the watchdog chain; the other two keep it going or hand it to an operator.
+`TryRecoverViaWatchdogTickAsync` returns a `WatchdogTickOutcome`. Four of them end the watchdog chain; the other two keep it going or hand it to an operator.
 
 | Outcome | What the tick found | What happens next |
 |---|---|---|
 | `Recovered` | Every item terminal; the tick drove `SagaCompletedEvent` | Chain ends |
-| `AlreadyComplete` | The saga projection carries `CompletionEventDispatched` | Chain ends |
+| `AlreadyComplete` | The run is [closed](./closing-the-books#the-closed-marker), or its ending was already decided (the tick finishes and closes it) | Chain ends |
 | `SagaNotFound` | The projection loader returned no saga (deleted, or never known) | Chain ends |
+| `AwaitingOperator` | The run's ending was decided but not finished, and the claim store cannot say which ending won | Warning logged; chain ends |
 | `ReArmed` | Saga still in progress | Next tick scheduled at the adaptive delay |
 | `Abandoned` | No progress across `MaxConsecutiveStalls` ticks | `SagaCompletionAbandonedEvent` published |
+
+Closure is read before progress: a tick reads the projection's `ClosedAt`, then the run's closed and
+finality claims in one read, before it reads any count, item row or item stream, so a closed run whose
+progress was reclaimed ends the chain at once. See
+[recovery reads closure first](./closing-the-books#recovery-reads-closure-first).
 
 `AlreadyComplete` is the most common outcome of all: the per-item path usually completes a saga before its watchdog tick fires, and that tick then has nothing to do. It schedules no next tick, counts no stall, resolves no stranded item and never abandons. A late tick cannot fail the items a fail-fast saga left non-terminal when it completed as Failed, and cannot publish an abandon event for a saga that finished normally.
 
@@ -490,20 +499,34 @@ running.
 
 ## Claim retention {#claim-retention}
 
-{verified: SagaClaimPruneStepTests.Run_PrunesSweepCompletionAndContinuationClaimsPastTheRetention_AndKeepsAbandonmentsAsync, SagaClaimPruneStepTests.Run_WithTheMaintainerDutyAssigned_PrunesOnlyOnItsHolderAsync, SagaClaimPruneStepTests.Run_UsesTheConfiguredRetentionAsync, SagaClaimPruneStepTests.AddWhizbangSagas_RetainsEverySagaPrefixFromTheGeneralPrune_OnceEachAsync}
+{verified: SagaClaimPruneStepTests.Run_PrunesSweepCompletionAndContinuationClaimsPastTheRetention_AndKeepsAbandonmentsAsync, SagaClaimPruneStepTests.Run_WithTheMaintainerDutyAssigned_PrunesOnlyOnItsHolderAsync, SagaClaimPruneStepTests.Run_UsesTheConfiguredRetentionAsync, SagaClaimPruneStepTests.AddWhizbangSagas_RetainsEverySagaPrefixFromTheGeneralPrune_OnceEachAsync, SagaClaimPruneStepTests.OwnedClaimPrefixes_IncludeTheOutcomePrefixAsync, SagaClaimPruneStepTests.OutcomeClaims_AreRetainedPastTheGeneralPrune_AndPrunedAfterClaimRetentionAsync, SagaClaimPruneStepTests.ClosedClaims_AreNeverPrunedAsync}
 
-A saga takes claims as it runs: one per stranded-saga sweep tick, one for its completion, and one per
-continuation it requests. A maintenance step, `saga-claim-prune`, deletes them once they are older
-than `SagaOptions.ClaimRetention` (seven days). A sweep claim is dead once its interval has passed, and
-a completion or continuation claim exists only after the saga has completed.
+A saga takes claims as it runs: one per stranded-saga sweep tick, one for its completion (the run's
+[finality claim](./closing-the-books#one-claim-decides-how-a-run-ends)), one for its
+[outcome signal](./commit-rollback#exactly-one-outcome), one per continuation it requests, and one when its
+books close. A maintenance step, `saga-claim-prune`, deletes the spent ones once they are older than
+`SagaOptions.ClaimRetention` (seven days):
 
-The **abandonment claim is kept**. It is the record that stops the sweep re-arming an abandoned saga,
-and it goes only when an operator [re-drives](#abandoned-sagas) the saga.
+| Prefix | Claim | Pruned |
+|---|---|---|
+| `saga-watchdog-sweep:` | One stranded-saga sweep tick | After the retention |
+| `saga-completed:` | The run's finality: completion or fail fast | After the retention |
+| `saga-outcome:` | The run's one commit or rollback | After the retention |
+| `saga-continuation:` | One continuation request | After the retention |
+| `saga-abandoned:` | The watchdog's abandonment (stall) record | Never; released by a [re-drive](#abandoned-sagas) |
+| `saga-closed:` | The run's [closed marker](./closing-the-books#the-closed-marker) | Never |
 
-`AddWhizbangSagas` registers all four saga key prefixes as
+A sweep claim is dead once its interval has passed, and a completion, outcome or continuation claim exists
+only after the run has ended. The **abandonment claim is kept**: it is the record that stops the sweep
+re-arming an abandoned saga, and it goes only when an operator re-drives the saga. The **closed claim is
+kept for good**: recovery reads it before it would read a run's progress, and it is one small row per run.
+
+`AddWhizbangSagas` registers all six saga key prefixes as
 [retained](../dispatcher/publish-once#claim-expiry), so the framework's general expiry prune, which deletes
-other claims a day after they expire, leaves saga claims to this step: a completion claim lives out its
-retention, and an abandonment claim is never pruned.
+other claims a day after they expire, leaves saga claims to this step: a completion or outcome claim lives
+out its retention, and an abandonment or closed claim is never pruned. Before this, the outcome prefix was
+not retained, so the general prune deleted an outcome claim about a day after it was taken, and re-driving
+a rolled-back run could then publish a commit (#2688).
 
 Where role assignment manages the maintainer duty, only its holder prunes. Otherwise every instance
 does; the delete is by age and idempotent. Past the retention window, a completion claim no longer
@@ -515,4 +538,5 @@ watchdog's.
 - [Whizbang.Sagas overview](./whizbang-sagas) — the application block this is part of.
 - [Versioned Apply](../perspectives/versioned-apply) — the opt-in storage-layer guard that closes the cross-pod strand on `SagaItemModel` beyond the v0.740 stream-affinity gate.
 - [PublishOnceAsync](../dispatcher/publish-once) — the exactly-once primitive `CompleteSagaAsync` rides on.
+- [Closing the books](./closing-the-books): how a run's ending is decided once and its books close.
 - [Dispatcher Deep Dive](../dispatcher/dispatcher) — the `Dispatcher.PublishAsync(event, DispatchOptions)` semantics that the cascade fix corrected.
