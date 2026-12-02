@@ -780,6 +780,15 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ180 | Warning | [Audit Settings Not Registered](whiz180.md) |
 | WHIZ181 | Error | [A [RequiresCapability] Receptor Cannot Be Registered](whiz181.md) |
 | WHIZ182 | Error | [An External-Effect Decorator Cannot Be Generated](whiz182.md) |
+| WHIZ183 | Error | [A [LockDefinition] Class Must Be a Top-Level Partial Class](whiz183.md) |
+| WHIZ184 | Error | [A Lock Definition Is Invalid](whiz184.md) |
+| WHIZ185 | Error | [Two Lock Definitions Share a Name](whiz185.md) |
+| WHIZ186 | Error | [Two Lock Definitions Share an Order](whiz186.md) |
+| WHIZ187 | Error | [A Lock Use Cannot Be Registered](whiz187.md) |
+| WHIZ188 | Error | [A Lock Use Waits Without a Timeout](whiz188.md) |
+| WHIZ189 | Warning | [A Command's Locks Disagree About Contention](whiz189.md) |
+| WHIZ190 | Error | [A Command Takes One Read-Write Lock Both Shared and Exclusive](whiz190.md) |
+| WHIZ191 | Error | [A Fenced Step Takes a Lock Out of Order](whiz191.md) |
 | WHIZ200 | Warning | [An array of records stores the perspective model as one opaque document](whiz200.md) |
 | WHIZ201 | Error | [A perspective model holds a circular reference and cannot be saved](whiz201.md) |
 | WHIZ202 | Info | [A recursive type stores the perspective model as one opaque document](whiz202.md) |

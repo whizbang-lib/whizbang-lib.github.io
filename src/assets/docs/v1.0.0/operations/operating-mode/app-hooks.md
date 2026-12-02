@@ -20,6 +20,7 @@ codeReferences:
   - src/Whizbang.Core/OperatingMode/RequiresCapabilityAttribute.cs
   - src/Whizbang.Core/OperatingMode/OperatingModeLocks.cs
   - src/Whizbang.Core/Locks/Locks.cs
+  - src/Whizbang.Core/Locks/NamedLocks.Gate.cs
   - src/Whizbang.Core/OperatingMode/ExternalEffectServiceCollectionExtensions.cs
   - src/Whizbang.Core/OperatingMode/OperatingModeHttpMessageHandlerBuilderFilter.cs
   - src/Whizbang.Testing/OperatingMode/OperatingModeGuard.cs
@@ -166,6 +167,11 @@ capability instead of failing.
 
 {verified: LockSqlTests.Park_KeepsTheRowAsItWas_RefundsTheAttempt_AndRedispatchRestoresItAsync, LockSqlTests.ALaterMessageOfAParkedStream_ParksBehindIt_AndReturnsInOrderAsync, LockSqlTests.Release_HandsOffToTheKeysWaiters_InRequestOrder_AndAStaleTokenIsANoOpAsync, LockSqlTests.TwoRedispatchersAtOnce_ReturnEveryMessageOnce_EachStreamWholeAsync, InboxDispatchWorkerReceptorDenialTests.Dispatch_AMessageOfAParkedStream_ParksBehindIt_BeforeAnyReceptorIsAskedAsync, OperatingModeLocksTests.Reconcile_ReleasesWhatNoLongerHolds_KeepsWhatDoes_OpensWhatANewHoldNeeds_AndRedispatchesAsync}
 
+**Named locks park the same way.** A command whose [named lock](../../fundamentals/locks/named-locks) resolves to
+`Wait` on inbox delivery is parked on that lock's key on the same lock tables, and returned to the inbox by the same
+re-dispatcher when the key is handed to it, holding its key; see
+[parked commands](../../fundamentals/locks/waiting#parked-commands).
+
 **Why park instead of retrying.** A `Hold` can last for a whole drill or a long incident. Retrying a held message
 spends its attempts, ends in the dead-letter store, and loses its place in its stream; a message that is held is not
 failing. Parking keeps it, in order, for exactly as long as the hold lasts.
@@ -214,8 +220,8 @@ were let go. The mode is what decides the hold, so the mode is what has to chang
 hold the key when nobody does closes the loop at the one place every held message passes, whatever released it.
 
 The tables (`wh_locks`, `wh_lock_holdings`, `wh_lock_waiters`, `wh_lock_history`) are created by migration 871 and
-registered by the Postgres drivers. The operating mode is their first user; the general named-locks feature will build
-on the same tables later. The migration's reverse returns every parked message to the inbox before the tables go.
+registered by the Postgres drivers. The operating mode is their first user; the migration's reverse returns every parked
+message to the inbox before the tables go.
 {verified: LockSqlTests.TheReverse_ReturnsEveryParkedMessageToTheInbox_BeforeTheLockTablesGoAsync}
 
 ## AddExternalEffect&lt;T&gt; {#add-external-effect}
