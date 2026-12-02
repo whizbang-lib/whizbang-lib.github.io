@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ185: Two Lock Definitions Share a Name'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when two [LockDefinition] classes in one compilation use the same name.
 version: 1.0.0

@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ191: A Fenced Step Takes a Lock Out of Order'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when a command requires one lock and takes another whose Order is not above it.
 version: 1.0.0

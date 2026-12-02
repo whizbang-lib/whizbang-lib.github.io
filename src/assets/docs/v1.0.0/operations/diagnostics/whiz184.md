@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ184: A Lock Definition Is Invalid'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when a [LockDefinition] has a blank name, no permits, permits on a kind other than a semaphore, or a Lease or WaitTimeout that is not a positive TimeSpan.
 version: 1.0.0

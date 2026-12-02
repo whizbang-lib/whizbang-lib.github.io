@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ190: A Command Takes One Read-Write Lock Both Shared and Exclusive'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when one command takes the same read-write lock both shared and exclusive.
 version: 1.0.0

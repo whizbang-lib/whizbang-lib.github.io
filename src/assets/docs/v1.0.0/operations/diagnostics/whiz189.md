@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ189: A Command''s Locks Disagree About Contention'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Warning when one command takes several locks with different contention policies: the whole acquire waits only when every lock resolves to Wait.
 version: 1.0.0

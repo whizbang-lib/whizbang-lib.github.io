@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ186: Two Lock Definitions Share an Order'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when two [LockDefinition] classes use the same Order, which makes the acquisition order partial.
 version: 1.0.0

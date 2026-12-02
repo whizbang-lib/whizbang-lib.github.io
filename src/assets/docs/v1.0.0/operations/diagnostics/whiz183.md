@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ183: A [LockDefinition] Class Must Be a Top-Level Partial Class'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when a class carries [LockDefinition] but is not a top-level, non-generic partial class, so the generator cannot add its Definition.
 version: 1.0.0

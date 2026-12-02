@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ187: A Lock Use Cannot Be Registered'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when a [TakesLock], [ReleasesLock] or [RequiresLock] cannot be registered: a missing or unreadable key or operation property, an operation id that is not a Guid, a session lock taken declaratively, an event taking a lock, or a mode or permit count the lock does not allow.
 version: 1.0.0

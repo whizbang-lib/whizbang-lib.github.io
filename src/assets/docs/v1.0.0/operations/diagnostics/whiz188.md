@@ -1,6 +1,8 @@
 ---
 title: 'WHIZ188: A Lock Use Waits Without a Timeout'
 pageType: troubleshooting
+verifiedAgainstCommit: 21c5f416
+verifiedDate: 2026-12-02
 description: >-
   Error when a lock use resolves to Wait on contention but neither the use nor the lock's definition names a WaitTimeout.
 version: 1.0.0
