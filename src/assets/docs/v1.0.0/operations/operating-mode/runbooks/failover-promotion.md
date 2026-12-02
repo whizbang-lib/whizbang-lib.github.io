@@ -39,14 +39,15 @@ The rule is the one distributed systems use for leases: **fence the old holder b
    `ProtectedNamespaces` so the namespace's `Owner` is the recovered environment's id.
 4. **Promote, once:**
 
-   ```bash{title="Promote the recovered copy" description="Set for one start, then remove RebindEnvironment; the rebind is audited and logged" category="Operations" difficulty="ADVANCED" tags=["OperatingMode","Runbook","Failover"] tests=["OperatingStateEngineTests.RebindEnvironment_RebindsOnce_Audited_AndWarnsWhileTheSettingRemainsAsync"]}
+   ```bash{title="Promote the recovered copy" description="Set for one start, then remove RebindEnvironment; the rebind is audited and emits EnvironmentRebound" category="Operations" difficulty="ADVANCED" tags=["OperatingMode","Runbook","Failover"] tests=["OperatingStateEngineTests.RebindEnvironment_RebindsOnce_Audited_AndWarnsWhileTheSettingRemainsAsync"]}
    Whizbang__OperatingMode=Normal
    Whizbang__EnvironmentFence__RebindEnvironment=true
    ```
 
    The rebind records the new place with a new binding id, writes the broker marker (when `Whizbang:EnvironmentId` is
-   set, which every deployment should do), appends an audit row and logs the rebind at Warning. Held outbox rows and
-   schedules are released, once each.
+   set, which every deployment should do), appends an audit row, logs the rebind at Warning and emits
+   [`EnvironmentRebound`](../system-commands-and-events#events). Held outbox rows and schedules are released, once
+   each, and messages parked on a held capability return to the inbox in order.
 5. **Remove `RebindEnvironment`** from the configuration. Every start logs a warning while it remains.
 6. **Verify**: the startup lines show `Operating mode from environment fence: nothing (Match)` and
    `Operating state resolved: mode Normal`, `whizbang.operating_mode.restricted` is 0, and the held backlog drains.
