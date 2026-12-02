@@ -1175,6 +1175,12 @@
     "symbol": "ContinuesWithAttribute",
     "docs": "fundamentals/sagas/continuations"
   },
+  "SagaAttribute": {
+    "file": "src/Whizbang.Sagas.Contracts/SagaAttribute.cs",
+    "line": 52,
+    "symbol": "SagaAttribute",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
   "SagaContinuation": {
     "file": "src/Whizbang.Sagas.Contracts/SagaContinuation.cs",
     "line": 24,
@@ -1217,11 +1223,11 @@
     "symbol": "ISagaCompensatingEvent",
     "docs": "fundamentals/sagas/commit-rollback#stage-then-apply"
   },
-  "ISagaCompletionAbandonedEvent": {
-    "file": "src/Whizbang.Sagas.Contracts/Events/ISagaCompletionAbandonedEvent.cs",
-    "line": 29,
-    "symbol": "ISagaCompletionAbandonedEvent",
-    "docs": "fundamentals/sagas/completion-orchestration"
+  "ISagaCompletionStalledEvent": {
+    "file": "src/Whizbang.Sagas.Contracts/Events/ISagaCompletionStalledEvent.cs",
+    "line": 24,
+    "symbol": "ISagaCompletionStalledEvent",
+    "docs": "fundamentals/sagas/closing-the-books#stalled-runs"
   },
   "ISagaCompletionWatchdogTickEvent": {
     "file": "src/Whizbang.Sagas.Contracts/Events/ISagaCompletionWatchdogTickEvent.cs",
@@ -1253,6 +1259,12 @@
     "symbol": "ISagaStreamEvent",
     "docs": "fundamentals/sagas/whizbang-sagas#stream-key"
   },
+  "CancelSagaCommand": {
+    "file": "src/Whizbang.Sagas/CancelSagaCommand.cs",
+    "line": 32,
+    "symbol": "CancelSagaCommand",
+    "docs": "fundamentals/sagas/closing-the-books#canceling-from-another-service"
+  },
   "FirstRegistrationSlot": {
     "file": "src/Whizbang.Sagas/FirstRegistrationSlot.cs",
     "line": 10,
@@ -1264,6 +1276,30 @@
     "line": 22,
     "symbol": "ISagaItemStreamIdDeriver",
     "docs": "fundamentals/sagas/whizbang-sagas#per-item-streams-cross-pod-safe-fan-out"
+  },
+  "SagaAbandonDeadlineEvent": {
+    "file": "src/Whizbang.Sagas/SagaAbandonDeadlineEvent.cs",
+    "line": 27,
+    "symbol": "SagaAbandonDeadlineEvent",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
+  "SagaAbandonRegistry": {
+    "file": "src/Whizbang.Sagas/SagaAbandonRegistry.cs",
+    "line": 27,
+    "symbol": "SagaAbandonRegistry",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
+  "SagaAbandonedEvent": {
+    "file": "src/Whizbang.Sagas/SagaAbandonedEvent.cs",
+    "line": 25,
+    "symbol": "SagaAbandonedEvent",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
+  "SagaCancelAccepted": {
+    "file": "src/Whizbang.Sagas/SagaCancelAccepted.cs",
+    "line": 18,
+    "symbol": "SagaCancelAccepted",
+    "docs": "fundamentals/sagas/closing-the-books#canceling-from-another-service"
   },
   "SagaCancelStatus": {
     "file": "src/Whizbang.Sagas/SagaCancelResult.cs",
@@ -1301,11 +1337,11 @@
     "symbol": "SagaCommittedEvent",
     "docs": "fundamentals/sagas/commit-rollback"
   },
-  "SagaCompletionAbandonedEvent": {
-    "file": "src/Whizbang.Sagas/SagaCompletionAbandonedEvent.cs",
-    "line": 26,
-    "symbol": "SagaCompletionAbandonedEvent",
-    "docs": "fundamentals/sagas/completion-orchestration"
+  "SagaCompletionStalledEvent": {
+    "file": "src/Whizbang.Sagas/SagaCompletionStalledEvent.cs",
+    "line": 25,
+    "symbol": "SagaCompletionStalledEvent",
+    "docs": "fundamentals/sagas/closing-the-books#stalled-runs"
   },
   "SagaCompletionWatchdogTickEvent": {
     "file": "src/Whizbang.Sagas/SagaCompletionWatchdogTickEvent.cs",
@@ -1357,43 +1393,49 @@
   },
   "SagaOptions": {
     "file": "src/Whizbang.Sagas/SagaOptions.cs",
-    "line": 19,
+    "line": 21,
     "symbol": "SagaOptions",
     "docs": "fundamentals/sagas/completion-orchestration"
   },
   "StrandedSagaIdleGuard": {
     "file": "src/Whizbang.Sagas/SagaOptions.cs",
-    "line": 99,
+    "line": 101,
     "symbol": "StrandedSagaIdleGuard",
     "docs": "fundamentals/sagas/completion-orchestration#stranded-sagas"
   },
   "StrandedSagaRearmInterval": {
     "file": "src/Whizbang.Sagas/SagaOptions.cs",
-    "line": 116,
+    "line": 118,
     "symbol": "StrandedSagaRearmInterval",
     "docs": "fundamentals/sagas/completion-orchestration#stranded-sagas"
   },
   "ClosingSummaryFailureLimit": {
     "file": "src/Whizbang.Sagas/SagaOptions.cs",
-    "line": 143,
+    "line": 145,
     "symbol": "ClosingSummaryFailureLimit",
     "docs": "fundamentals/sagas/closing-the-books#the-closing-event"
   },
   "RunStateCacheTtl": {
     "file": "src/Whizbang.Sagas/SagaOptions.cs",
-    "line": 174,
+    "line": 176,
     "symbol": "RunStateCacheTtl",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "CanceledRunQuietPeriod": {
     "file": "src/Whizbang.Sagas/SagaOptions.cs",
-    "line": 196,
+    "line": 198,
     "symbol": "CanceledRunQuietPeriod",
     "docs": "fundamentals/sagas/closing-the-books#canceling-a-run"
   },
+  "DeclareAbandonAfter": {
+    "file": "src/Whizbang.Sagas/SagaOptions.cs",
+    "line": 232,
+    "symbol": "DeclareAbandonAfter",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
   "ClaimRetention": {
     "file": "src/Whizbang.Sagas/SagaOptions.cs",
-    "line": 227,
+    "line": 275,
     "symbol": "ClaimRetention",
     "docs": "fundamentals/sagas/completion-orchestration#claim-retention"
   },
@@ -1429,15 +1471,21 @@
   },
   "AddWhizbangSagas": {
     "file": "src/Whizbang.Sagas/SagaServiceCollectionExtensions.cs",
-    "line": 45,
+    "line": 51,
     "symbol": "AddWhizbangSagas",
     "docs": "fundamentals/sagas/completion-orchestration#hand-written-sagas"
   },
-  "_bindFromConfiguration": {
+  "TryAddWhizbangSagas": {
     "file": "src/Whizbang.Sagas/SagaServiceCollectionExtensions.cs",
-    "line": 133,
-    "symbol": "_bindFromConfiguration",
-    "docs": "fundamentals/sagas/completion-orchestration#hand-written-sagas"
+    "line": 90,
+    "symbol": "TryAddWhizbangSagas",
+    "docs": "fundamentals/sagas/whizbang-sagas#registering-a-saga"
+  },
+  "SagaAbandonDeclaration": {
+    "file": "src/Whizbang.Sagas/SagaServiceCollectionExtensions.cs",
+    "line": 195,
+    "symbol": "SagaAbandonDeclaration",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
   },
   "BaseSagaService": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
@@ -1459,67 +1507,67 @@
   },
   "GetRunStateAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 271,
+    "line": 296,
     "symbol": "GetRunStateAsync",
     "docs": "fundamentals/sagas/closing-the-books#starting-over"
   },
   "ItemsDispatchedAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 312,
+    "line": 337,
     "symbol": "ItemsDispatchedAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "UpdateItemAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 333,
+    "line": 358,
     "symbol": "UpdateItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "FailItemAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 370,
+    "line": 395,
     "symbol": "FailItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "SagaContext": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 669,
+    "line": 702,
     "symbol": "SagaContext",
     "docs": "fundamentals/sagas/completion-orchestration#watchdog-tick-outcomes"
   },
   "_refuseIfFinalAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 735,
+    "line": 780,
     "symbol": "_refuseIfFinalAsync",
-    "docs": "fundamentals/sagas/completion-orchestration#abandoned-sagas"
+    "docs": "fundamentals/sagas/closing-the-books#stalled-runs"
   },
-  "either": {
+  "it": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 907,
-    "symbol": "either",
+    "line": 949,
+    "symbol": "it",
     "docs": "fundamentals/sagas/completion-orchestration#stranded-sagas"
   },
   "measurement": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1156,
+    "line": 1226,
     "symbol": "measurement",
     "docs": "fundamentals/sagas/completion-orchestration#items-that-never-started"
   },
   "_isClosedAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1619,
+    "line": 1704,
     "symbol": "_isClosedAsync",
     "docs": "fundamentals/sagas/closing-the-books#canceling-a-run"
   },
   "CancelSagaAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1691,
+    "line": 1882,
     "symbol": "CancelSagaAsync",
     "docs": "fundamentals/sagas/commit-rollback#canceling-a-run"
   },
   "ResetItemAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1855,
+    "line": 2047,
     "symbol": "ResetItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
@@ -1529,9 +1577,15 @@
     "symbol": "ISagaEventEmitter",
     "docs": "fundamentals/sagas/whizbang-sagas"
   },
+  "PublishAsync": {
+    "file": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
+    "line": 62,
+    "symbol": "PublishAsync",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
   "work": {
     "file": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-    "line": 63,
+    "line": 87,
     "symbol": "work",
     "docs": "fundamentals/sagas/closing-the-books#one-claim-decides-how-a-run-ends"
   },
@@ -1547,9 +1601,27 @@
     "symbol": "ISagaWatchdogParticipant",
     "docs": "fundamentals/sagas/completion-orchestration#hand-written-sagas"
   },
+  "SagaAbandonDeadlineRouter": {
+    "file": "src/Whizbang.Sagas/Services/SagaAbandonDeadlineRouter.cs",
+    "line": 19,
+    "symbol": "SagaAbandonDeadlineRouter",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
+  "SagaAbandonDeclarationCheck": {
+    "file": "src/Whizbang.Sagas/Services/SagaAbandonDeclarationCheck.cs",
+    "line": 27,
+    "symbol": "SagaAbandonDeclarationCheck",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
+  "SagaCancelRouter": {
+    "file": "src/Whizbang.Sagas/Services/SagaCancelRouter.cs",
+    "line": 29,
+    "symbol": "SagaCancelRouter",
+    "docs": "fundamentals/sagas/closing-the-books#canceling-from-another-service"
+  },
   "SagaClaimPruneStep": {
     "file": "src/Whizbang.Sagas/Services/SagaClaimPruneStep.cs",
-    "line": 36,
+    "line": 37,
     "symbol": "SagaClaimPruneStep",
     "docs": "fundamentals/sagas/completion-orchestration#claim-retention"
   },
@@ -1561,7 +1633,7 @@
   },
   "SagaWatchdogTickRouterRegistrar": {
     "file": "src/Whizbang.Sagas/Services/SagaWatchdogTickRouterRegistrar.cs",
-    "line": 42,
+    "line": 44,
     "symbol": "SagaWatchdogTickRouterRegistrar",
     "docs": "fundamentals/sagas/completion-orchestration#hand-written-sagas"
   },
@@ -1601,15 +1673,27 @@
     "symbol": "MarkRunningIfPending",
     "docs": "fundamentals/sagas/closing-the-books#the-closed-marker"
   },
-  "TryCancel": {
+  "TryStall": {
+    "file": "src/Whizbang.Sagas/Models/BaseSagaModel.cs",
+    "line": 200,
+    "symbol": "TryStall",
+    "docs": "fundamentals/sagas/closing-the-books#stalled-runs"
+  },
+  "TryAbandon": {
     "file": "src/Whizbang.Sagas/Models/BaseSagaModel.cs",
     "line": 223,
+    "symbol": "TryAbandon",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
+  "TryCancel": {
+    "file": "src/Whizbang.Sagas/Models/BaseSagaModel.cs",
+    "line": 247,
     "symbol": "TryCancel",
     "docs": "fundamentals/sagas/closing-the-books#canceling-a-run"
   },
   "TryClose": {
     "file": "src/Whizbang.Sagas/Models/BaseSagaModel.cs",
-    "line": 242,
+    "line": 266,
     "symbol": "TryClose",
     "docs": "fundamentals/sagas/closing-the-books#the-closing-event"
   },
@@ -1619,27 +1703,33 @@
     "symbol": "IncompleteSaga",
     "docs": "fundamentals/sagas/completion-orchestration#stranded-sagas"
   },
-  "SagaAbandonGuard": {
-    "file": "src/Whizbang.Sagas/Helpers/SagaAbandonGuard.cs",
-    "line": 25,
-    "symbol": "SagaAbandonGuard",
-    "docs": "fundamentals/sagas/completion-orchestration#abandoned-sagas"
+  "TrackStalled": {
+    "file": "src/Whizbang.Sagas/Helpers/SagaApplyHelper.cs",
+    "line": 146,
+    "symbol": "TrackStalled",
+    "docs": "fundamentals/sagas/closing-the-books#stalled-runs"
+  },
+  "TrackAbandoned": {
+    "file": "src/Whizbang.Sagas/Helpers/SagaApplyHelper.cs",
+    "line": 165,
+    "symbol": "TrackAbandoned",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
   },
   "TrackCanceled": {
     "file": "src/Whizbang.Sagas/Helpers/SagaApplyHelper.cs",
-    "line": 166,
+    "line": 186,
     "symbol": "TrackCanceled",
     "docs": "fundamentals/sagas/closing-the-books#canceling-a-run"
   },
   "TrackClosed": {
     "file": "src/Whizbang.Sagas/Helpers/SagaApplyHelper.cs",
-    "line": 188,
+    "line": 208,
     "symbol": "TrackClosed",
     "docs": "fundamentals/sagas/closing-the-books#the-closing-event"
   },
   "TrackOutcome": {
     "file": "src/Whizbang.Sagas/Helpers/SagaApplyHelper.cs",
-    "line": 210,
+    "line": 230,
     "symbol": "TrackOutcome",
     "docs": "fundamentals/sagas/commit-rollback#recording-it-on-the-projection"
   },
@@ -1654,6 +1744,12 @@
     "line": 27,
     "symbol": "SagaContinuationGuard",
     "docs": "fundamentals/sagas/continuations"
+  },
+  "SagaDeadlineGuard": {
+    "file": "src/Whizbang.Sagas/Helpers/SagaDeadlineGuard.cs",
+    "line": 14,
+    "symbol": "SagaDeadlineGuard",
+    "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
   },
   "SagaFinalityGuard": {
     "file": "src/Whizbang.Sagas/Helpers/SagaFinalityGuard.cs",
@@ -1673,10 +1769,16 @@
     "symbol": "SagaOutcomeGuard",
     "docs": "fundamentals/sagas/commit-rollback#exactly-one-outcome"
   },
-  "SagasJsonContext": {
+  "SagaStallGuard": {
+    "file": "src/Whizbang.Sagas/Helpers/SagaStallGuard.cs",
+    "line": 21,
+    "symbol": "SagaStallGuard",
+    "docs": "fundamentals/sagas/closing-the-books#stalled-runs"
+  },
+  "answer": {
     "file": "src/Whizbang.Sagas/Generated/SagasJsonContext.cs",
     "line": 28,
-    "symbol": "SagasJsonContext",
+    "symbol": "answer",
     "docs": "fundamentals/sagas/completion-orchestration"
   },
   "EligibilitySql": {
@@ -2291,6 +2393,12 @@
     "symbol": "PinnedIdCodeFixProvider",
     "docs": "fundamentals/identity/pinned-identity"
   },
+  "SagaAbandonAfterCodeFixProvider": {
+    "file": "src/Whizbang.Generators.CodeFixes/SagaAbandonAfterCodeFixProvider.cs",
+    "line": 32,
+    "symbol": "SagaAbandonAfterCodeFixProvider",
+    "docs": "operations/diagnostics/whiz038"
+  },
   "ArrayTypeInfo": {
     "file": "src/Whizbang.Generators/ArrayTypeInfo.cs",
     "line": 12,
@@ -2713,13 +2821,13 @@
   },
   "effects": {
     "file": "src/Whizbang.Generators/ReceptorDiscoveryGenerator.cs",
-    "line": 845,
+    "line": 843,
     "symbol": "effects",
     "docs": "fundamentals/dispatcher/message-cascade#auto-cascade-to-outbox"
   },
   "StringBuilder": {
     "file": "src/Whizbang.Generators/ReceptorDiscoveryGenerator.cs",
-    "line": 944,
+    "line": 942,
     "symbol": "StringBuilder",
     "docs": "fundamentals/dispatcher/message-cascade#auto-cascade-to-outbox"
   },
@@ -2935,7 +3043,7 @@
   },
   "SagaRecoveryReceptorShapes": {
     "file": "src/Whizbang.Generators/Sagas/SagaRecoveryReceptorShapes.cs",
-    "line": 38,
+    "line": 41,
     "symbol": "SagaRecoveryReceptorShapes",
     "docs": "fundamentals/sagas/completion-orchestration"
   },
@@ -2998,12 +3106,6 @@
     "line": 32,
     "symbol": "MintedCompositeConstructionAnalyzer",
     "docs": "fundamentals/messaging/composite-events#minting"
-  },
-  "it": {
-    "file": "src/Whizbang.Generators/Analyzers/MintedCompositeConstructionAnalyzer.cs",
-    "line": 52,
-    "symbol": "it",
-    "docs": "operations/diagnostics/whiz150"
   },
   "OptionalInjectedParameterAnalyzer": {
     "file": "src/Whizbang.Generators/Analyzers/OptionalInjectedParameterAnalyzer.cs",
@@ -9937,7 +10039,7 @@
   },
   "TransportConsumerWorkerGate": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerBuilderExtensions.cs",
-    "line": 499,
+    "line": 502,
     "symbol": "TransportConsumerWorkerGate",
     "docs": "operations/operating-mode/framework-behavior#consumers"
   },
@@ -10462,12 +10564,6 @@
     "line": 59,
     "symbol": "Capabilities",
     "docs": "resilience/managed-resource-health"
-  },
-  "PublishAsync": {
-    "file": "src/Whizbang.Core/Transports/ITransport.cs",
-    "line": 87,
-    "symbol": "PublishAsync",
-    "docs": "messaging/transports/transports#max-message-size"
   },
   "ITransportDeadLetterDrainer": {
     "file": "src/Whizbang.Core/Transports/ITransportDeadLetterDrainer.cs",
@@ -13151,6 +13247,30 @@
     "symbol": "RoutingOptionsConfigurationBinder",
     "docs": "fundamentals/dispatcher/routing#namespace-outbox"
   },
+  "IRuntimeCommandSubscription": {
+    "file": "src/Whizbang.Core/Routing/RuntimeCommandSubscription.cs",
+    "line": 26,
+    "symbol": "IRuntimeCommandSubscription",
+    "docs": "fundamentals/dispatcher/routing#runtime-command-subscriptions"
+  },
+  "RuntimeCommandSubscription": {
+    "file": "src/Whizbang.Core/Routing/RuntimeCommandSubscription.cs",
+    "line": 35,
+    "symbol": "RuntimeCommandSubscription",
+    "docs": "fundamentals/dispatcher/routing#runtime-command-subscriptions"
+  },
+  "RuntimeCommandSubscriptionExtensions": {
+    "file": "src/Whizbang.Core/Routing/RuntimeCommandSubscription.cs",
+    "line": 43,
+    "symbol": "RuntimeCommandSubscriptionExtensions",
+    "docs": "fundamentals/dispatcher/routing#runtime-command-subscriptions"
+  },
+  "HandledMessageInfo": {
+    "file": "src/Whizbang.Core/Routing/RuntimeCommandSubscription.cs",
+    "line": 52,
+    "symbol": "HandledMessageInfo",
+    "docs": "fundamentals/dispatcher/routing#runtime-command-subscriptions"
+  },
   "IRuntimeEventSubscription": {
     "file": "src/Whizbang.Core/Routing/RuntimeEventSubscription.cs",
     "line": 28,
@@ -13231,13 +13351,13 @@
   },
   "fallback": {
     "file": "src/Whizbang.Core/Routing/TransportSubscriptionBuilder.cs",
-    "line": 150,
+    "line": 146,
     "symbol": "fallback",
-    "docs": "fundamentals/dispatcher/routing#transport-subscription-builder"
+    "docs": "fundamentals/dispatcher/routing#runtime-command-subscriptions"
   },
   "TryAddTopologyManifest": {
     "file": "src/Whizbang.Core/Routing/TransportSubscriptionBuilder.cs",
-    "line": 302,
+    "line": 312,
     "symbol": "TryAddTopologyManifest",
     "docs": "fundamentals/dispatcher/routing#topology-manifest"
   },
@@ -18082,12 +18202,6 @@
     "line": 16,
     "symbol": "HandledLedgerAnswer",
     "docs": "resilience/stream-integrity#repaired-events-and-receptors"
-  },
-  "HandledMessageInfo": {
-    "file": "src/Whizbang.Core/Messaging/HandledMessageInfo.cs",
-    "line": 30,
-    "symbol": "HandledMessageInfo",
-    "docs": "extending/internals/receptor-registry-query"
   },
   "HandlerCommitRequest": {
     "file": "src/Whizbang.Core/Messaging/HandlerCommitRequest.cs",

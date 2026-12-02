@@ -2254,14 +2254,15 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 | `MinWatchdogDelay` | `TimeSpan` | `00:00:30` | `Whizbang__Sagas__MinWatchdogDelay` | Floor for the watchdog's next-fire delay |
 | `MaxWatchdogDelay` | `TimeSpan` | `00:30:00` | `Whizbang__Sagas__MaxWatchdogDelay` | Ceiling, so a stalled saga is still re-checked |
 | `WatchdogSafetyMargin` | `TimeSpan` | `00:00:30` | `Whizbang__Sagas__WatchdogSafetyMargin` | Slack added to the ETA-based next-tick delay |
-| `MaxConsecutiveStalls` | `int` | `4` | `Whizbang__Sagas__MaxConsecutiveStalls` | Zero-progress ticks before the saga is abandoned |
+| `MaxConsecutiveStalls` | `int` | `4` | `Whizbang__Sagas__MaxConsecutiveStalls` | Zero-progress ticks before the run is [stalled](../../fundamentals/sagas/closing-the-books#stalled-runs) (not final; its abandon deadline still runs) |
 | `StallBackoffMultiplier` | `double` | `2.0` | `Whizbang__Sagas__StallBackoffMultiplier` | Exponential widening of the next-tick delay per stalled tick |
 | `StrandedSagaIdleGuard` | `TimeSpan` | `00:05:00` | `Whizbang__Sagas__StrandedSagaIdleGuard` | How long a saga must be idle before the maintenance sweep treats its watchdog chain as ended |
 | `StrandedSagaRearmInterval` | `TimeSpan` | `01:00:00` | `Whizbang__Sagas__StrandedSagaRearmInterval` | How often the sweep re-arms stranded sagas; must be positive |
 | `ClaimRetention` | `TimeSpan` | `7.00:00:00` | `Whizbang__Sagas__ClaimRetention` | How long spent saga claims are kept before pruning; must be positive |
 | `ClosingSummaryFailureLimit` | `int` | `1000` | `Whizbang__Sagas__ClosingSummaryFailureLimit` | The most failed items a run's [closing event](../../fundamentals/sagas/closing-the-books#the-closing-event) names; the rest are counted. Must be positive |
 | `RunStateCacheTtl` | `TimeSpan` | `00:00:02` | `Whizbang__Sagas__RunStateCacheTtl` | How long the [refusal gate](../../fundamentals/sagas/closing-the-books#refusing-new-work) trusts an answer that a run is open before reading its claims again; a final or closed answer is kept for good. Zero reads every call; must not be negative |
-| `CanceledRunQuietPeriod` | `TimeSpan` | `00:00:30` | `Whizbang__Sagas__CanceledRunQuietPeriod` | How long a [canceled run](../../fundamentals/sagas/closing-the-books#canceling-a-run)'s items must be still before its books close; must not be negative |
+| `CanceledRunQuietPeriod` | `TimeSpan` | `00:00:30` | `Whizbang__Sagas__CanceledRunQuietPeriod` | How long a [canceled run](../../fundamentals/sagas/closing-the-books#canceling-a-run)'s items must be still before its books close; must not be negative. Also the quiet period of a run [abandoned at its deadline](../../fundamentals/sagas/closing-the-books#abandon-timeframe) |
+| `Types:<SagaName>:AbandonAfter` | `TimeSpan` | the saga's `[Saga(AbandonAfter = ...)]` or `AddSagaService` declaration | `Whizbang__Sagas__Types__<SagaName>__AbandonAfter` | Overrides one saga's declared [abandon timeframe](../../fundamentals/sagas/closing-the-books#abandon-timeframe) in this environment; never replaces the declaration. Must be greater than zero, or the host fails at start naming the key |
 
 ## Per-Call Options (Not Startup Configuration)
 

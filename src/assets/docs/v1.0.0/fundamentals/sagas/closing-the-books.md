@@ -10,11 +10,27 @@ description: >-
   and a closing event plus a retained closed marker record the run's books. A
   final or closed run refuses new work, a closed run is started over as a new
   linked run, and every recovery path reads the marker before it would read the
-  run's progress.
-tags: 'sagas, finality, closing, closed marker, cancel, refusal, start over, recovery, rolling deploy'
+  run's progress. Every saga declares how long a run may go without an outcome;
+  a run that reaches it is abandoned and rolled back, and a run can be canceled
+  from another service.
+tags: 'sagas, finality, closing, closed marker, cancel, refusal, start over, recovery, rolling deploy, abandon, deadline, stall'
 codeReferences:
   - src/Whizbang.Sagas/SagaClosedEvent.cs
   - src/Whizbang.Sagas/SagaCanceledEvent.cs
+  - src/Whizbang.Sagas/SagaAbandonedEvent.cs
+  - src/Whizbang.Sagas/SagaAbandonDeadlineEvent.cs
+  - src/Whizbang.Sagas/SagaAbandonRegistry.cs
+  - src/Whizbang.Sagas/SagaCompletionStalledEvent.cs
+  - src/Whizbang.Sagas/CancelSagaCommand.cs
+  - src/Whizbang.Sagas/SagaCancelAccepted.cs
+  - src/Whizbang.Sagas/Services/SagaCancelRouter.cs
+  - src/Whizbang.Sagas/Services/SagaAbandonDeadlineRouter.cs
+  - src/Whizbang.Sagas/Services/SagaAbandonDeclarationCheck.cs
+  - src/Whizbang.Sagas/Helpers/SagaDeadlineGuard.cs
+  - src/Whizbang.Sagas/Helpers/SagaStallGuard.cs
+  - src/Whizbang.Sagas.Contracts/SagaAttribute.cs
+  - src/Whizbang.Sagas.Generators/SagaGenerator.cs
+  - src/Whizbang.Generators.CodeFixes/SagaAbandonAfterCodeFixProvider.cs
   - src/Whizbang.Sagas/SagaCancelResult.cs
   - src/Whizbang.Sagas/SagaRunClosedException.cs
   - src/Whizbang.Sagas/SagaRunOpenException.cs
@@ -38,6 +54,10 @@ testReferences:
   - tests/Whizbang.Sagas.Tests/SagaRefusalTests.cs
   - tests/Whizbang.Sagas.Tests/SagaStartOverTests.cs
   - tests/Whizbang.Sagas.Tests/SagaCancelTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaAbandonmentTests.cs
+  - tests/Whizbang.Sagas.Component.Tests/SagaAbandonDeclarationTests.cs
+  - tests/Whizbang.Sagas.Component.Tests/SagaCancelCommandTests.cs
+  - tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorAbandonAfterTests.cs
   - tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaStartOverGeneratorTests.cs
   - tests/Whizbang.Sagas.Component.Tests/SagaRefusalTests.cs
@@ -62,16 +82,20 @@ were pruned after a week.
 
 This page covers how a run ends exactly once, how it records that it is finished (its books are
 **closed**), why every recovery path reads that record first, how a final run refuses new work, how a
-closed run is started over, and how a caller cancels a run. Read it when you write a saga projection or an
-item handler, call the reconciler yourself, cancel a run, or need to know what a run's state is.
+closed run is started over, how a caller cancels a run (in its own service or from another one), and how a run
+that never ends is abandoned at the timeframe its saga declares. Read it when you declare a saga, write a saga
+projection or an item handler, call the reconciler yourself, cancel a run, or need to know what a run's state is.
 
 ## The lifecycle of a run {#lifecycle}
 
 ```mermaid{caption="A run's lifecycle: it is open until one ending is decided under the finality claim, final once it is decided (and refusing new work from then on), and closed once every follow-up of that ending is done and the closing event is published. A canceled run closes only once its in-flight items are quiet. A closed run is never reopened; it can be started over as a new run." tests=["SagaClosingTests.CompletedRun_IsClosedWithTheBooksOnTheClosingEventAsync", "SagaClosingTests.CompletedRun_FollowUpFailed_IsFinalButNotClosedAsync", "SagaClosingTests.Completion_ClosedRun_PublishesNothingAsync", "TryRecoverViaWatchdogTickAsyncTests.FinalUnclosedRun_TickReadsTheHolderAndFinishesThatDecisionAsync", "SagaCancelTests.Cancel_SignalsRollbackImmediately_AndClosesOnlyAfterTheQuietPeriodAsync", "SagaRefusalTests.Operation_FinalOrClosedRun_IsRefusedAndPublishesNothingAsync", "SagaStartOverTests.StartOver_ClosedRun_InitiatesANewRunLinkedToItAsync"]}
 stateDiagram-v2
     [*] --> Open: InitiateSagaAsync or StartOverAsync
-    Open --> Final: completion, fail fast or CancelSagaAsync wins the finality claim
-    Final --> Final: a follow-up failed, or canceled items not yet quiet (the next watchdog tick finishes it)
+    Open --> Stalled: the watchdog's stall limit
+    Stalled --> Open: ReDriveStalledSagaAsync, before the deadline
+    Open --> Final: completion, fail fast, CancelSagaAsync or the abandon deadline wins the finality claim
+    Stalled --> Final: CancelSagaAsync or the abandon deadline
+    Final --> Final: a follow-up failed, or canceled or abandoned items not yet quiet (the next watchdog tick finishes it)
     Final --> Closed: continuations requested, outcome signaled, SagaClosedEvent published
     Closed --> [*]
 ```
@@ -80,8 +104,10 @@ Words used precisely on this page:
 
 - **Final.** The run's ending is decided, exactly once, under the run's
   [finality claim](#one-claim-decides-how-a-run-ends). Today the endings are completion
-  (`Completed`, `CompletedWithFailures`), fail fast (`Failed`) and [cancel](#canceling-a-run) (`Canceled`).
-  From this moment the run [refuses new work](#refusing-new-work).
+  (`Completed`, `CompletedWithFailures`), fail fast (`Failed`), [cancel](#canceling-a-run) (`Canceled`) and
+  [abandonment](#abandon-timeframe) (`Abandoned`). From this moment the run [refuses new work](#refusing-new-work).
+- **Stalled.** The watchdog's stall limit was reached. Not final: the run may be re-driven until its deadline
+  ([stalled runs](#stalled-runs)).
 - **Closed.** Final, every follow-up of the ending done (continuations requested, outcome signaled), and
   the [closing event](#the-closing-event) published under the [closed marker](#the-closed-marker).
   Nothing about the run changes after it.
@@ -237,7 +263,7 @@ Once a run is final, its saga service refuses every call that would add work to 
 | `FailItemAsync` | final or closed |
 | `ResetItemAsync` | final or closed |
 | `ItemsDispatchedAsync` | final or closed |
-| `ReDriveAbandonedSagaAsync` | final or closed |
+| `ReDriveStalledSagaAsync` | final or closed |
 
 The refusal is `SagaRunClosedException`, a [`CommandRefusedException`](../receptors/command-refusal.md) with code
 `saga-run-closed` that carries `SagaName`, `SagaId` and `IsClosed` (`false` while the run is final but its books
@@ -352,10 +378,120 @@ transaction (a call to an external system) is yours to compensate: make compensa
 `CancelSagaAsync` replaces `RollbackSagaAsync`, which is obsolete as an error: an explicit rollback that left the run
 running and able to complete was the trap ([commit and rollback](./commit-rollback.md#canceling-a-run)).
 
+## Canceling from another service {#canceling-from-another-service}
+
+{verified: SagaCancelCommandTests.CancelCommand_AcceptedRun_RespondsAcceptedAsync, SagaCancelCommandTests.CancelCommand_FinalRun_IsRefusedWithSagaRunClosedAsync, SagaCancelCommandTests.CancelCommand_NonOwner_CompletesWithoutRefusingAndLogsAtDebugAsync, SagaCancelCommandTests.CancelCommand_TwoHostsWithDifferentSagas_ExactlyOneAnswersAndNoneRefusesAsync, SagaCancelCommandTests.CancelCommand_HandWrittenSaga_RoutesThroughTheParticipantAsync, SagaCancelCommandTests.CancelCommand_GeneratedSaga_IsLeftToItsOwnReceptorAsync, SagaGeneratorTests.Generator_EmitsTheCancelHandlerFilteredBySagaNameAsync}
+
+A run belongs to the service that registers its saga: its claims, outbox and projection live in that service's store.
+Another service cancels it by sending `CancelSagaCommand`, routed like any command:
+
+```csharp{title="Canceling a run another service owns" category="Sagas" unverified="caller wiring; the command's handling is verified by SagaCancelCommandTests"}
+await _dispatcher.SendAsync(new CancelSagaCommand("BulkOrderImport", sagaId, entityId, "the customer withdrew the order"));
+```
+
+The owning service receives it at the pre-inbox stage: a `[Saga]` through its generated `SagaCancelHandler` (filtered
+by saga name), a saga service registered with `AddSagaService` through the framework's `SagaCancelRouter`, which hands
+it to the participant of that name (`ISagaWatchdogParticipant.CancelAsync`). Either cancels the run exactly as
+[`CancelSagaAsync`](#canceling-a-run) does.
+
+**Every saga host receives the command, and only the owner answers.** Command routing is by message type, so the one
+`CancelSagaCommand` type reaches every service that hosts any saga. A host that does not own the named saga drops the
+command: it completes there with no refusal, no retry and no dead letter, and a Debug line names the saga. The sender
+therefore gets exactly one answer, from the owner. A cancel naming a saga that no host owns gets **no answer at all**,
+so a sender that waits for one sets a timeout. Routing the command to its owner alone is tracked as
+[#2740](https://github.com/whizbang-lib/whizbang/issues/2740).
+
+The owner answers:
+
+| The run | The sender receives |
+|---|---|
+| Canceled by this command, or by an earlier cancel | `SagaCancelAccepted` (`Status` `Canceled` or `AlreadyCanceled`, and `IsClosed`), an ephemeral answer on a stream of its own |
+| Committed, failed, completed or abandoned first | `CommandRefused` with code [`saga-run-closed`](../../operations/diagnostics/error-reference.md#saga-run-closed) |
+
+A refusal completes the command with no retry and no dead letter. The run's end arrives as the ordinary
+`SagaRolledBackEvent` and `SagaClosedEvent`. The owning service subscribes to the command with nothing from you:
+registering a saga declares it as a [runtime command subscription](../dispatcher/routing.md#runtime-command-subscriptions).
+The framework never reaches into another service's store; item handlers in another service keep reporting through the
+owning service, where the [refusal gate](#refusing-new-work) applies.
+
+## Abandon timeframe {#abandon-timeframe}
+
+{verified: SagaAbandonmentTests.Deadline_RunWithNoOutcome_IsAbandonedRolledBackAndClosedAsync, SagaAbandonmentTests.Deadline_RunAlreadyFinal_DoesNothingAsync, SagaAbandonmentTests.Deadline_ArmedOnceAcrossRedeliveredInitiationAsync, SagaAbandonmentTests.Deadline_RunOpenAtDeploy_IsArmedByTheFirstTickAsync, SagaAbandonmentTests.Abandonment_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync, SagaAbandonmentTests.ConfiguredAbandonAfter_OverridesTheDeclarationAsync, SagaFinalityTests.AbandonmentAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync}
+
+Every saga declares how long a run may go without an outcome before it is abandoned. How long that is belongs to the
+domain (an import of a million rows and a two-step approval have nothing in common), so there is no default:
+
+```csharp{title="Declaring the abandon timeframe" category="Sagas" tests=["SagaGeneratorAbandonAfterTests.Generator_AbandonAfter_IsRegisteredByTheModuleInitializerAsync"]}
+[Saga("ImportCatalog", AbandonAfter = "2.00:00:00")]
+public partial class ImportCatalogSaga;
+
+[Saga<AuditedEvent>("ApproveOrder", AbandonAfter = "00:30:00")]
+public partial class ApproveOrderSaga;
+```
+
+`AbandonAfter` is a duration in the invariant `TimeSpan` form, `d.hh:mm:ss`. The saga generator parses it when the
+project builds and registers it from a module initializer, so nothing is parsed at run time and nothing is registered
+by the host; `GenerateService = false` does not exempt a saga. A saga without it, or with a value that is not a positive
+duration, fails the build with [WHIZ038](../../operations/diagnostics/whiz038.md), whose code fix inserts
+`AbandonAfter = "d.hh:mm:ss"`: the placeholder is not a duration, so the build stays red until you write a real one.
+
+A saga service written by hand declares it where it registers, and the host refuses to start, naming the saga, when a
+registered saga service has none:
+
+```csharp{title="A hand-written saga service's timeframe" category="Sagas" tests=["SagaAbandonDeclarationTests.AddSagaService_ParticipantWithoutAbandonAfter_FailsHostStartAsync"]}
+services.AddSagaService<ImportSagaService>("Import", abandonAfter: TimeSpan.FromDays(1));
+```
+
+**Size it from measured run durations**: the longest time a run may legitimately take before it should be rolled back.
+A timeframe too short rolls back runs that would have finished; `whizbang.sagas.runs_abandoned` (tagged `saga_name`)
+and the `AbandonAfter` the closing event records make a bad value visible.
+`Whizbang:Sagas:Types:<SagaName>:AbandonAfter` overrides it per environment (a test environment may want minutes); it
+never replaces the declaration.
+
+**How a run is abandoned.** `InitiateSagaAsync` arms the run's deadline once, under the claim
+`saga-deadline:{sagaName}:{sagaId}`: a `SagaAbandonDeadlineEvent` scheduled for the initiation plus the timeframe. The
+outbox's `scheduled_for` is the timer; nothing scans. The deadline is fixed from the initiation: a re-drive does not
+move it. When it arrives on a run that is still not final, the run is abandoned the way a cancel ends a run, with the
+framework as the caller:
+
+1. `SagaAbandonedEvent { AbandonAfter, InitiatedAt, AbandonedAt }` is published under the
+   [finality claim](#one-claim-decides-how-a-run-ends). A completion or a cancel that won first keeps the run, and the
+   deadline does nothing.
+2. `SagaRolledBackEvent { FinalStatus = Abandoned }` is signaled for every saga, whether or not it declared
+   `[SignalsOutcome]`. Continuations start only when their trigger names `Abandoned` ([continuations](./continuations.md#triggers)).
+3. The run [refuses new work](#refusing-new-work), and closes as `Abandoned` once its items have been quiet for
+   `CanceledRunQuietPeriod`.
+
+Apply `SagaAbandonedEvent` in the saga projection with `SagaApplyHelper.TrackAbandoned(saga, abandoned)`. A receptor
+that should react to a run ending at its deadline handles `SagaAbandonedEvent`.
+
+**Runs open before this release** have no deadline. The first watchdog tick that finds one still open arms it, from the
+initiation its projection records (from the arming time when it records none); the stranded-saga sweep arms it for a
+run the stall limit already parked. A run already past its timeframe is then abandoned and rolled back shortly after
+the deploy, which is the first effect of this release you will see: choose `AbandonAfter` from real run durations.
+
+## Stalled runs {#stalled-runs}
+
+{verified: TryRecoverViaWatchdogTickAsyncTests.StallLimit_RunIsStalledNotFinalAsync, StrandedSagaSweepTests.ReDrive_StalledRunBeforeItsDeadline_IsAllowedAsync, StrandedSagaSweepTests.ReDrive_AbandonedRun_IsRefusedAsync, StrandedSagaSweepTests.ReDrive_DoesNotMoveTheDeadlineAsync, SagaAbandonmentTests.StalledEvent_StoredUnderTheFormerName_StillLoadsAsync}
+
+The watchdog's stall limit (nothing moved across `MaxConsecutiveStalls` checks and stranded items could not be
+resolved) no longer abandons a run. It **stalls** it: the run becomes `SagaStatus.Stalled`, `SagaCompletionStalledEvent`
+is published once under the stall claim, the sweep leaves it alone, and nothing is rolled back. A stalled run is not
+final: an operator may re-drive it with `ReDriveStalledSagaAsync` any number of times before its deadline, and the
+deadline abandons it if it is still not finished. A run that needs longer is started over, or its saga declares a longer
+`AbandonAfter`.
+
+The stall used to be called abandonment. `SagaCompletionAbandonedEvent` is now `SagaCompletionStalledEvent` (rows and
+messages under the former name still load), `ReDriveAbandonedSagaAsync` is `ReDriveStalledSagaAsync`,
+`SagaApplyHelper.TrackAbandoned(saga, timestamp)` is `TrackStalled`, and `WatchdogTickOutcome.Abandoned` is `Stalled`.
+The stall claim keeps its key, `saga-abandoned:{sagaName}:{sagaId}`, so an older instance reads it. A run an earlier
+release parked as `Abandoned` is treated as stalled until its deadline.
+
 ## Configuration
 
 | Key | Default | Effect |
 |---|---|---|
+| `Whizbang:Sagas:Types:<SagaName>:AbandonAfter` | the saga's declaration | Overrides the saga's declared abandon timeframe in this environment. Must be greater than zero; a host whose value is not fails at start, naming the key. |
 | `Whizbang:Sagas:ClosingSummaryFailureLimit` | `1000` | The most failed items a closing event names; the rest are counted in `FailuresOmitted`. Must be positive. |
 | `Whizbang:Sagas:RunStateCacheTtl` | `00:00:02` | How long the refusal gate trusts an answer that a run is open. Zero reads the claims on every call; must not be negative. |
 | `Whizbang:Sagas:CanceledRunQuietPeriod` | `00:00:30` | How long a canceled run's items must be still before its books close. Must not be negative. |
@@ -368,6 +504,9 @@ This change carries no migration. During a rolling deploy:
   decided, and the newer instance's tick closes a run the older one completed.
 - An older instance does not know `saga-closed:` is retained, but its general prune deletes only claims a
   day past their expiry, and it never takes a closed claim itself.
+- An older instance does not know the abandon deadline and has no receiver for it, and its stall limit still rolls
+  back a run it stalls. The abandon timeframe and the cross-service cancel carry no migration, so a rolling deploy runs
+  both builds until the older instances are gone.
 - An older instance has no `Apply` for `SagaClosedEvent`, so its saga projection does not record
   `ClosedAt` until a newer build rebuilds or applies it; the closed claim, which every newer instance reads,
   is the authority in the meantime.
@@ -400,6 +539,30 @@ This change carries no migration. During a rolling deploy:
 - **The closing event carries everything of record**: after reclaim it is all a
   rebuild sees. Locked by `SagaApplyHelperTests.ProjectionRebuiltFromTheClosingEventAlone_EqualsTheLiveClosedRowAsync`
   and `SagaClosingTests.ClosingEvent_MoreFailuresThanTheLimit_CarriesTheLimitAndTheRestCountAsync`.
+- **Every saga declares its abandon timeframe; there is no default**: how long a run may take belongs to the domain,
+  and a framework default would either end long runs that were legitimate or never end stuck ones. Locked by
+  `SagaGeneratorAbandonAfterTests.Generator_SagaWithoutAbandonAfter_ReportsTheErrorAsync` and
+  `SagaGeneratorAbandonAfterTests.CodeFix_InsertsThePlaceholder_AndTheBuildStaysRedUntilItIsSetAsync`.
+- **Abandonment is final and rolls back; the stall limit only stalls**: a run that reached its deadline left effects
+  nothing will finish, and the stall limit (about an hour by default) would end long runs the saga declared as
+  legitimate. Locked by `SagaAbandonmentTests.Deadline_RunWithNoOutcome_IsAbandonedRolledBackAndClosedAsync` and
+  `TryRecoverViaWatchdogTickAsyncTests.StallLimit_RunIsStalledNotFinalAsync`.
+- **The abandon deadline is a scheduled framework event, not a command**: it is scheduled and received by the run's own
+  service, so it takes the route the watchdog tick already proves (a runtime event subscription, the pre-inbox router
+  for a hand-written saga, a generated receptor for a `[Saga]`), with no command routing to another service involved.
+  It is a type of its own rather than a flavor of the tick, because the stranded-saga sweep counts any pending tick as a
+  wake still coming, and a deadline days away would stop it from re-arming a stranded run. Locked by
+  `SagaAbandonmentTests.Deadline_ArmedOnceAcrossRedeliveredInitiationAsync` and
+  `SagaWatchdogTickRoutingTests.DeadlineRouter_DeliversADeadlineToTheSagaThatArmedItAsync`.
+- **The deadline is fixed from the initiation, not sliding**: a run that trickles one item a day would never end.
+  Locked by `StrandedSagaSweepTests.ReDrive_DoesNotMoveTheDeadlineAsync`.
+- **Cross-service cancel is a command, answered or refused**: the owning service holds the run's claims, so the
+  framework never reaches into another service's store. Locked by
+  `SagaCancelCommandTests.CancelCommand_FinalRun_IsRefusedWithSagaRunClosedAsync`.
+- **A host that does not own the saga drops the cancel rather than refusing it**: every saga host receives the command
+  until owner-only routing ([#2740](https://github.com/whizbang-lib/whizbang/issues/2740)), so a refusal from each
+  non-owner would answer the sender once per host. Locked by
+  `SagaCancelCommandTests.CancelCommand_TwoHostsWithDifferentSagas_ExactlyOneAnswersAndNoneRefusesAsync`.
 - **Closing does not seal the stream**: late ticks and hook events legitimately reach
   it after a run is final; sealing would turn each into a dead letter. Locked by
   `SagaClosedRunLateTickTests.ClosedRun_LateWatchdogTick_IsAbsorbedWithoutADeadLetterAsync`.
