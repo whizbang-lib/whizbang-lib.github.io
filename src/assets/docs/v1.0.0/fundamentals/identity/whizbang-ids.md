@@ -1,7 +1,7 @@
 ---
 title: "WhizbangIds: Strongly-Typed Identity Values"
 pageType: concept
-verifiedAgainstCommit: '78e39d1fa'
+verifiedAgainstCommit: '120540769'
 verifiedDate: 2026-12-01
 version: 1.0.0
 category: "Core Concepts"
@@ -118,7 +118,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/ThirdPartyGuidInterceptionTests.cs
   - tests/Whizbang.Generators.Tests/GuidUsageAnalyzerTests.cs
   - tests/Whizbang.Migrate.Tests/Transformers/GuidToTrackedGuidTransformerTests.cs
-lastMaintainedCommit: '78e39d1fa'
+lastMaintainedCommit: '120540769'
 ---
 
 # WhizbangIds: Strongly-Typed Identity Values
@@ -1132,7 +1132,7 @@ meaningless, so `GetTimestamp()` would lie and ordering would be random. An hone
 The declarations of one id must agree:
 
 - When they list different versions, the id accepts the versions they have in common, whatever order the attributes
-  are found in, and [WHIZ047](../../operations/diagnostics/whiz047) is reported at each list that was narrowed. An
+  are found in, and [WHIZ048](../../operations/diagnostics/whiz048) is reported at each list that was narrowed. An
   omitted `Versions` counts as `V7`.
 - Writing `Versions` together with `AcceptAnyVersion = true` is the error
   [WHIZ039](../../operations/diagnostics/whiz039).

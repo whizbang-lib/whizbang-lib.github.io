@@ -1,7 +1,7 @@
 ---
 title: 'WHIZ039: WhizbangId AcceptAnyVersion With Versions'
 pageType: troubleshooting
-verifiedAgainstCommit: '78e39d1fa'
+verifiedAgainstCommit: '120540769'
 verifiedDate: 2026-12-01
 description: >-
   Error when one [WhizbangId] writes both AcceptAnyVersion = true and Versions, which contradict each other.
@@ -21,7 +21,7 @@ codeReferences:
   - src/Whizbang.Core/UuidVersions.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs
-lastMaintainedCommit: '78e39d1fa'
+lastMaintainedCommit: '120540769'
 ---
 
 # WHIZ039: WhizbangId AcceptAnyVersion With Versions

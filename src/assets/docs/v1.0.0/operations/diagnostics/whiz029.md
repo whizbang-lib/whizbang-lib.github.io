@@ -91,6 +91,6 @@ Do not suppress WHIZ029: it means an opt-in has no effect. Make the declarations
 ## Related
 
 - [WhizbangIds: Ids that are not UUIDv7](../../fundamentals/identity/whizbang-ids#accept-any-version)
-- [WHIZ047: WhizbangId Versions Narrowed](whiz047)
+- [WHIZ048: WhizbangId Versions Narrowed](whiz048)
 - [WHIZ024: Duplicate WhizbangId Type Name](whiz024)
 - [WHIZ021: WhizbangId Must Be Partial](whiz021)
