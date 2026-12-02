@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "46790604490",
-    "sha": "3020b30cc223f441ce70f2c6b26537e58d947998",
+    "runId": "46812660555",
+    "sha": "aa9347537a8be9ca7d08134fce3545ede35af94d",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1144",
-    "completedAt": "2026-12-02T02:05:43.592Z"
+    "libraryVersion": "0.4522.0-alpha.1152",
+    "completedAt": "2026-12-02T05:03:03.625Z"
   },
   "total": {
-    "passed": 47793,
+    "passed": 47863,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6589,
+      "passed": 6595,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 25875,
+      "passed": 25939,
       "failed": 0,
       "skipped": 8
     }
@@ -366,13 +366,13 @@
     },
     "Whizbang.Sagas.Component.Tests": {
       "file": "Whizbang.Sagas.Component.Tests.json",
-      "passed": 23,
+      "passed": 29,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Sagas.Tests": {
       "file": "Whizbang.Sagas.Tests.json",
-      "passed": 444,
+      "passed": 508,
       "failed": 0,
       "skipped": 0
     },
