@@ -1169,16 +1169,22 @@
     "symbol": "AddWhizbangSignalR",
     "docs": "apis/signalr/signalr"
   },
+  "back": {
+    "file": "src/Whizbang.Sagas.Generators/SagaGenerator.cs",
+    "line": 54,
+    "symbol": "back",
+    "docs": "operations/diagnostics/whiz038"
+  },
   "ContinuesWithAttribute": {
     "file": "src/Whizbang.Sagas.Contracts/ContinuesWithAttribute.cs",
     "line": 20,
     "symbol": "ContinuesWithAttribute",
     "docs": "fundamentals/sagas/continuations"
   },
-  "SagaAttribute": {
+  "Progress": {
     "file": "src/Whizbang.Sagas.Contracts/SagaAttribute.cs",
     "line": 52,
-    "symbol": "SagaAttribute",
+    "symbol": "Progress",
     "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
   },
   "SagaContinuation": {
@@ -1204,6 +1210,12 @@
     "line": 23,
     "symbol": "SagaOutcomePolicy",
     "docs": "fundamentals/sagas/commit-rollback#which-status-commits"
+  },
+  "SagaProgressDisposition": {
+    "file": "src/Whizbang.Sagas.Contracts/SagaProgressDisposition.cs",
+    "line": 16,
+    "symbol": "SagaProgressDisposition",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
   },
   "SignalsOutcomeAttribute": {
     "file": "src/Whizbang.Sagas.Contracts/SignalsOutcomeAttribute.cs",
@@ -1439,11 +1451,53 @@
     "symbol": "ClaimRetention",
     "docs": "fundamentals/sagas/completion-orchestration#claim-retention"
   },
+  "ClosedRunReclaimGrace": {
+    "file": "src/Whizbang.Sagas/SagaOptions.cs",
+    "line": 294,
+    "symbol": "ClosedRunReclaimGrace",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "ReclaimBatchSize": {
+    "file": "src/Whizbang.Sagas/SagaOptions.cs",
+    "line": 312,
+    "symbol": "ReclaimBatchSize",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "ReclaimGraceFor": {
+    "file": "src/Whizbang.Sagas/SagaOptions.cs",
+    "line": 336,
+    "symbol": "ReclaimGraceFor",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "ProgressDispositionFor": {
+    "file": "src/Whizbang.Sagas/SagaOptions.cs",
+    "line": 349,
+    "symbol": "ProgressDispositionFor",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
   "SagaOutcomeRegistry": {
     "file": "src/Whizbang.Sagas/SagaOutcomeRegistry.cs",
     "line": 24,
     "symbol": "SagaOutcomeRegistry",
     "docs": "fundamentals/sagas/commit-rollback#declaring-it"
+  },
+  "SagaProgressRegistry": {
+    "file": "src/Whizbang.Sagas/SagaProgressRegistry.cs",
+    "line": 17,
+    "symbol": "SagaProgressRegistry",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "SagaReclaimDueEvent": {
+    "file": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+    "line": 27,
+    "symbol": "SagaReclaimDueEvent",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "SagaReclaimOutcome": {
+    "file": "src/Whizbang.Sagas/SagaReclaimOutcome.cs",
+    "line": 7,
+    "symbol": "SagaReclaimOutcome",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
   },
   "SagaRolledBackEvent": {
     "file": "src/Whizbang.Sagas/SagaRolledBackEvent.cs",
@@ -1483,9 +1537,15 @@
   },
   "SagaAbandonDeclaration": {
     "file": "src/Whizbang.Sagas/SagaServiceCollectionExtensions.cs",
-    "line": 195,
+    "line": 197,
     "symbol": "SagaAbandonDeclaration",
     "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
+  },
+  "SagaContext": {
+    "file": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+    "line": 48,
+    "symbol": "SagaContext",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
   },
   "BaseSagaService": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
@@ -1529,12 +1589,6 @@
     "symbol": "FailItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
-  "SagaContext": {
-    "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 702,
-    "symbol": "SagaContext",
-    "docs": "fundamentals/sagas/completion-orchestration#watchdog-tick-outcomes"
-  },
   "_refuseIfFinalAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
     "line": 780,
@@ -1555,37 +1609,43 @@
   },
   "_isClosedAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1704,
+    "line": 1707,
     "symbol": "_isClosedAsync",
     "docs": "fundamentals/sagas/closing-the-books#canceling-a-run"
   },
   "CancelSagaAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1882,
+    "line": 1885,
     "symbol": "CancelSagaAsync",
     "docs": "fundamentals/sagas/commit-rollback#canceling-a-run"
   },
   "ResetItemAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 2047,
+    "line": 2050,
     "symbol": "ResetItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
+  "DispatcherSagaEventEmitter": {
+    "file": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
+    "line": 39,
+    "symbol": "DispatcherSagaEventEmitter",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
   "ISagaEventEmitter": {
     "file": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-    "line": 17,
+    "line": 18,
     "symbol": "ISagaEventEmitter",
     "docs": "fundamentals/sagas/whizbang-sagas"
   },
   "PublishAsync": {
     "file": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-    "line": 62,
+    "line": 63,
     "symbol": "PublishAsync",
     "docs": "fundamentals/sagas/closing-the-books#abandon-timeframe"
   },
   "work": {
     "file": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-    "line": 87,
+    "line": 88,
     "symbol": "work",
     "docs": "fundamentals/sagas/closing-the-books#one-claim-decides-how-a-run-ends"
   },
@@ -1624,6 +1684,12 @@
     "line": 37,
     "symbol": "SagaClaimPruneStep",
     "docs": "fundamentals/sagas/completion-orchestration#claim-retention"
+  },
+  "SagaReclaimRouter": {
+    "file": "src/Whizbang.Sagas/Services/SagaReclaimRouter.cs",
+    "line": 19,
+    "symbol": "SagaReclaimRouter",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
   },
   "SagaWatchdogTickRouter": {
     "file": "src/Whizbang.Sagas/Services/SagaWatchdogTickRouter.cs",
@@ -1775,10 +1841,10 @@
     "symbol": "SagaStallGuard",
     "docs": "fundamentals/sagas/closing-the-books#stalled-runs"
   },
-  "answer": {
+  "trigger": {
     "file": "src/Whizbang.Sagas/Generated/SagasJsonContext.cs",
     "line": 28,
-    "symbol": "answer",
+    "symbol": "trigger",
     "docs": "fundamentals/sagas/completion-orchestration"
   },
   "EligibilitySql": {
@@ -3227,6 +3293,12 @@
     "symbol": "QueryExposureIndexAnalyzer",
     "docs": "operations/diagnostics/whiz306"
   },
+  "SagaProjectionClosingAnalyzer": {
+    "file": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+    "line": 21,
+    "symbol": "SagaProjectionClosingAnalyzer",
+    "docs": "fundamentals/sagas/closing-the-books#projections-apply-every-end"
+  },
   "StreamIdAttributeAnalyzer": {
     "file": "src/Whizbang.Generators/Analyzers/StreamIdAttributeAnalyzer.cs",
     "line": 23,
@@ -4120,6 +4192,12 @@
     "line": 32,
     "symbol": "PostgresCapabilityProvisioner",
     "docs": "operations/infrastructure/capabilities#provisioning"
+  },
+  "PostgresClosedRunReclaimer": {
+    "file": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+    "line": 23,
+    "symbol": "PostgresClosedRunReclaimer",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
   },
   "PostgresCollectiveSnapshotFence": {
     "file": "src/Whizbang.Data.Postgres/PostgresCollectiveSnapshotFence.cs",
@@ -6181,79 +6259,79 @@
   },
   "traces": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 385,
+    "line": 390,
     "symbol": "traces",
     "docs": "fundamentals/events/archive-store#restore-requests"
   },
   "open": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 400,
+    "line": 405,
     "symbol": "open",
     "docs": "data/event-store#history-conversion"
   },
   "default": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 413,
+    "line": 418,
     "symbol": "default",
     "docs": "data/event-store#packing-history"
   },
   "rule": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 429,
+    "line": 434,
     "symbol": "rule",
     "docs": "fundamentals/events/system-events#audit-body"
   },
   "types": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 434,
+    "line": 439,
     "symbol": "types",
     "docs": "fundamentals/events/superseding-events#history-stored-before-the-declaration"
   },
   "more": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 444,
+    "line": 449,
     "symbol": "more",
     "docs": "fundamentals/events/retired-event-types"
   },
   "owner": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 450,
+    "line": 455,
     "symbol": "owner",
     "docs": "fundamentals/perspectives/rewind#perspectives-no-longer-registered"
   },
   "lane": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 455,
+    "line": 460,
     "symbol": "lane",
     "docs": "resilience/stream-integrity#an-origin-that-does-not-own-the-type"
   },
   "audit": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 460,
+    "line": 465,
     "symbol": "audit",
     "docs": "resilience/stream-integrity#events-written-here-returned"
   },
   "pins": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 465,
+    "line": 470,
     "symbol": "pins",
     "docs": "resilience/stream-integrity#a-seal-nothing-audits"
   },
   "one": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 470,
+    "line": 475,
     "symbol": "one",
     "docs": "resilience/stream-integrity#a-seal-repair-gave-up-on"
   },
   "checks": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 476,
+    "line": 481,
     "symbol": "checks",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "migration": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 529,
+    "line": 534,
     "symbol": "migration",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
@@ -7051,25 +7129,25 @@
   },
   "ProbeDatabaseName": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 693,
+    "line": 695,
     "symbol": "ProbeDatabaseName",
     "docs": "operations/infrastructure/postgres-extensions#startup-report"
   },
   "_addTableStatistics": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 761,
+    "line": 763,
     "symbol": "_addTableStatistics",
     "docs": "operations/observability/metrics#table-statistics"
   },
   "_addClaimedEmissionStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 800,
+    "line": 802,
     "symbol": "_addClaimedEmissionStore",
     "docs": "fundamentals/dispatcher/publish-once"
   },
   "_addDeadLetterRecoveryService": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 826,
+    "line": 828,
     "symbol": "_addDeadLetterRecoveryService",
     "docs": "operations/dead-letter-queue/recovery"
   },
@@ -18250,6 +18328,36 @@
     "line": 35,
     "symbol": "IChaosInjector",
     "docs": "operations/dependency-injection/injectable-services"
+  },
+  "IClosedRunReclaimer": {
+    "file": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+    "line": 24,
+    "symbol": "IClosedRunReclaimer",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "ClosedRunDisposition": {
+    "file": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+    "line": 36,
+    "symbol": "ClosedRunDisposition",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "ClosedRunReclaimRequest": {
+    "file": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+    "line": 49,
+    "symbol": "ClosedRunReclaimRequest",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "ClosedRunReclaimStatus": {
+    "file": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+    "line": 81,
+    "symbol": "ClosedRunReclaimStatus",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
+  },
+  "ClosedRunReclaimResult": {
+    "file": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+    "line": 122,
+    "symbol": "ClosedRunReclaimResult",
+    "docs": "fundamentals/sagas/closing-the-books#reclaiming-progress"
   },
   "ICollectiveEvent": {
     "file": "src/Whizbang.Core/Messaging/ICollectiveEvent.cs",

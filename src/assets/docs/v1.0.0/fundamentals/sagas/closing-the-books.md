@@ -12,8 +12,10 @@ description: >-
   linked run, and every recovery path reads the marker before it would read the
   run's progress. Every saga declares how long a run may go without an outcome;
   a run that reaches it is abandoned and rolled back, and a run can be canceled
-  from another service.
-tags: 'sagas, finality, closing, closed marker, cancel, refusal, start over, recovery, rolling deploy, abandon, deadline, stall'
+  from another service. A closed run's progress is reclaimed only once its
+  bookkeeping proves it closed for the grace, checked in the statement that
+  deletes.
+tags: 'sagas, finality, closing, closed marker, cancel, refusal, start over, recovery, rolling deploy, abandon, deadline, stall, reclaim, grace, progress disposition, backfill, design choices'
 codeReferences:
   - src/Whizbang.Sagas/SagaClosedEvent.cs
   - src/Whizbang.Sagas/SagaCanceledEvent.cs
@@ -47,9 +49,23 @@ codeReferences:
   - src/Whizbang.Sagas/Services/SagaClaimPruneStep.cs
   - src/Whizbang.Sagas/Services/WatchdogTickOutcome.cs
   - src/Whizbang.Sagas/SagaOptions.cs
+  - src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs
+  - samples/SagaClosingTheBooks/SagaClosingTheBooks.Sample/Projections/ImportCatalogRunProjection.cs
   - src/Whizbang.Core/Dispatch/IClaimedEmissionStore.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperClaimedEmissionStore.cs
+  - src/Whizbang.Sagas/SagaReclaimDueEvent.cs
+  - src/Whizbang.Sagas/SagaReclaimOutcome.cs
+  - src/Whizbang.Sagas/SagaProgressRegistry.cs
+  - src/Whizbang.Sagas.Contracts/SagaProgressDisposition.cs
+  - src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs
+  - src/Whizbang.Sagas/Services/SagaReclaimRouter.cs
+  - src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs
+  - src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs
+  - src/Whizbang.Data.Postgres/Migrations/890_AClosedSagaRunIsReclaimedOnlyWhenItsBooksSaySo.sql
 testReferences:
+  - tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs
+  - tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorItemEventsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/SagaBackfillRecipeTests.cs
   - tests/Whizbang.Sagas.Tests/SagaClosingTests.cs
   - tests/Whizbang.Sagas.Tests/SagaRefusalTests.cs
   - tests/Whizbang.Sagas.Tests/SagaStartOverTests.cs
@@ -68,6 +84,10 @@ testReferences:
   - tests/Whizbang.Sagas.Component.Tests/Services/SagaClosedRunLateTickTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Dispatch/ClaimedEmissionStoreTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimedEmissionStoreTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs
+  - tests/Whizbang.Sagas.Tests/Generators/SagaReclaimGeneratorTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs
 ---
 
 # Closing the Books
@@ -487,6 +507,151 @@ messages under the former name still load), `ReDriveAbandonedSagaAsync` is `ReDr
 The stall claim keeps its key, `saga-abandoned:{sagaName}:{sagaId}`, so an older instance reads it. A run an earlier
 release parked as `Abandoned` is treated as stalled until its deadline.
 
+## Reclaiming progress {#reclaiming-progress}
+
+{verified: ClosedRunReclaimTests.Reclaim_RunNotFinalized_IsNeverCleanedAsync, ClosedRunReclaimTests.Reclaim_FinalButNotClosed_IsNeverCleanedAsync, ClosedRunReclaimTests.Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync, ClosedRunReclaimTests.Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync, ClosedRunReclaimTests.Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync, ClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync, ClosedRunReclaimTests.Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync, SagaReclaimTests.Close_SchedulesTheReclaimForTheEndOfTheGraceAsync, SagaReclaimTests.Reclaim_EarlyCommand_IsNotEligibleAndRescheduledAsync}
+
+A run's progress (its item events and the lifecycle events before its closing event) is what recovery reads while the
+run is open. Once the books are closed nothing reads it again: every recovery path reads the
+[closed marker](#the-closed-marker) first. So, after a grace, it is reclaimed, by default with no action from you.
+
+### Bookkeeping is the gate {#bookkeeping-is-the-gate}
+
+A run's progress is removed only when its bookkeeping proves two things: the run's closed claim
+(`saga-closed:{sagaName}:{sagaId}`) exists, and it was taken at least the grace ago, measured on the **database** clock.
+A run that is open, final but not yet closed, or closed inside the grace is never touched, whatever asked for the
+cleanup.
+
+The check is not made by the application before it deletes. One database function, `wh_reclaim_closed_saga_run`
+(migration 890), called as one statement in a transaction of its own, first locks the closed claim's row
+(`FOR SHARE`) and returns `not_eligible` with nothing changed unless it qualifies. Only then does it remove the progress,
+in the same transaction, so the claim it verified cannot be released or pruned before the removal commits. Every guard
+of the [stream purge](../../operations/infrastructure/purging-streams.md) and the
+[prefix truncate](../events/event-streams.md#truncating-a-stream-prefix) still applies: unprocessed perspective work
+(`blocked`), an active destruction hold (`held`), a cursor that still owes the boundary event (`cursor_behind`), the
+integrity seal (`awaiting_seal`), and `debug_mode`, which keeps everything (`debug_skipped`). A refusal changes nothing.
+
+### When it is attempted {#when-reclaim-is-attempted}
+
+When the books close, the same flush publishes a `SagaReclaimDueEvent` scheduled for the close plus the grace
+(`ClosedRunReclaimGrace`, seven days by default, or the saga's own `Types:<SagaName>:ReclaimGrace`). The outbox's
+`scheduled_for` is the timer; nothing scans. A generated receptor delivers it to a `[Saga]`'s service and the framework's
+router to a saga service written by hand, as for the [abandon deadline](#abandon-timeframe).
+
+The trigger says when to try, never whether. One that arrives early (the host's clock ran ahead of the database's), twice,
+or for a run that is not closed removes nothing. An early one is published again for the moment the database says the
+grace ends; one a guard deferred, after the maintenance worker's `DestructionRetryBackoffSeconds`. A run with no closed
+claim, or whose stream holds no closing event, is logged and left alone. A repeated delivery after a successful one
+removes nothing more: an item stream already purged is not purged again and a truncated prefix has nothing left.
+
+### What it removes {#what-reclaim-removes}
+
+| Topology | `Delete` (the default) | `Archive` |
+|---|---|---|
+| Per-item streams (a saga service with an item repository) | Each item stream is purged whole: events, bodies, the item's projection rows, cursors and work, each stream marked purged so a late item event is skipped instead of recreating its row. Batches of `ReclaimBatchSize` streams, each a transaction of its own. | Each item stream is sealed; the [scheduled disposition](../events/stream-end-of-life.md#scheduled-disposition) archives it after its own grace, readable through read-through on load, rewind and rebuild. |
+| The saga stream (both topologies; a generated saga's only stream) | The prefix before the closing event is truncated. The closing event, and anything appended after it (a late tick, the reclaim trigger itself), remains. | The prefix before the closing event is moved to the archive. |
+
+The run's projection row and its closing event always remain: the closing event carries everything of record, so a
+rebuild that folds it alone reconstructs the closed row ([the closing event](#the-closing-event)). A consumer perspective
+that projects item detail cannot rebuild a reclaimed run's item rows after `Delete`; choose `Archive` for a saga whose
+detail must stay rebuildable.
+
+A hand-written saga service finds its item streams from its item repository and the host's
+`ISagaItemStreamIdDeriver`; one whose item events live on streams of its own choosing overrides
+`LoadItemStreamIdsAsync`.
+
+### What it costs {#what-reclaim-costs}
+
+Measured on a scratch store (PostgreSQL 17, the build servers), for one closed run of 10,000 items with per-item streams
+(two progress events per item, each with a 250-byte body and a processed perspective work row) and four events on the
+saga stream:
+
+| | Before | After |
+|---|---|---|
+| `wh_event_store` rows | 20,004 | 2 (the closing event and the late tick) |
+| `wh_event_body` rows | 20,004 | 2 |
+| `wh_perspective_events` rows | 20,004 | 2 |
+| `wh_stream_purge_markers` rows | 0 | 10,000 (72 bytes each, 1.3 MB) |
+| `wh_stream_purge_audit` rows | 0 | 100 (one per batch) |
+| `wh_stream_digests` rows | one per item stream and event type | the same: a purged stream keeps its buckets, its digest carried, as its tombstone |
+
+The reclaim took 100 calls of 100 item streams each: 2.5 seconds in all, 23 ms per call at the median and 78 ms at the
+most. The gate read is one primary-key lookup of the closed claim, locked `FOR SHARE` (0.04 ms). A call that only
+truncates a saga stream took 11 ms. Space the removed rows held is reused once autovacuum reaches the tables; the
+markers and the audit rows are what the reclaim leaves behind, about 1.7 MB for this run against the 26 MB its
+progress held. None of it runs on a hot path: it happens once per run, in the background, after the grace.
+
+### Choosing a disposition {#choosing-a-disposition}
+
+```csharp{title="Keeping or archiving a saga's progress" category="Sagas" tests=["SagaReclaimGeneratorTests.Generator_ProgressDisposition_IsRegisteredByTheModuleInitializerAsync", "SagaReclaimTests.Reclaim_Keep_SchedulesNothingAsync"]}
+[Saga("ImportCatalog", AbandonAfter = "2.00:00:00", Progress = SagaProgressDisposition.Archive)]
+public partial class ImportCatalogSaga;
+
+[Saga("ApproveOrder", AbandonAfter = "00:30:00", Progress = SagaProgressDisposition.Keep)]
+public partial class ApproveOrderSaga;
+```
+
+`Keep` schedules nothing when a run closes. `Whizbang:Sagas:Types:<SagaName>:ProgressDisposition` overrides the
+declaration per environment, and is how a saga service written by hand chooses one. A trigger already scheduled when a
+saga is switched to `Keep` reclaims nothing when it arrives.
+
+Reclaim needs a Postgres driver: both register the closed-run reclaimer (`IClosedRunReclaimer`). A host without one
+logs that a run is due and reclaims nothing.
+
+**Runs closed before this release** scheduled no trigger, and **runs that finished before closing existed** have no
+closed marker, so neither is reclaimed by this. Reclaim that history with an
+[end-of-life policy](../events/stream-end-of-life.md#policies) (`IdleTtl` with `Action` `Archive` or `Purge`) on the item
+streams' type, with an idle threshold longer than the longest declared `AbandonAfter`, so it cannot catch a run that may
+still finish.
+
+## Projections apply every end {#projections-apply-every-end}
+
+{verified: SagaProjectionClosingAnalyzerTests.SagaProjection_ApplyingNoneOfTheEnds_WarnsOncePerEventAtThePerspectiveAsync, SagaProjectionClosingAnalyzerTests.SagaProjection_MissingOnlyTheAbandonment_WarnsAboutTheAbandonmentAloneAsync, SagaProjectionClosingAnalyzerTests.SagaProjection_ApplyingEveryEnd_IsNotReportedAsync}
+
+A perspective whose model derives `BaseSagaModel` applies `SagaCanceledEvent`, `SagaAbandonedEvent` and
+`SagaClosedEvent`, through `SagaApplyHelper.TrackCanceled`, `TrackAbandoned` and `TrackClosed`. The build warns once for
+each one it misses ([WHIZ047](../../operations/diagnostics/whiz047.md)): without them the row keeps showing an ended run
+as running, and once the run's progress is reclaimed the closing event is all a rebuild sees. Correctness never depends
+on it, because the claims decide; the warning keeps your users' view and your rebuilds true to them.
+
+The sample `samples/SagaClosingTheBooks` is a whole saga projection that applies every ending, with the saga declared
+in a contracts project and the projection in the service.
+
+## Backfill: runs finished before this release {#backfill-runs-finished-before-the-release}
+
+{verified: SagaBackfillRecipeTests.IdleTtlPolicy_ReclaimsARunFinishedBeforeTheRelease_AndLeavesAnOpenRunAsync}
+
+A run that finished before this release has no closed marker, so the bookkeeping gate never reclaims its progress, by
+design: the gate acts only on what the bookkeeping proves. To reclaim that history, use the stream end-of-life policy
+([stream end of life](../events/stream-end-of-life.md#policies)) with an idle threshold **longer than the longest
+`AbandonAfter` any of your sagas declares**:
+
+```json{title="Reclaiming saga runs that finished before the release" category="Sagas" tests=["SagaBackfillRecipeTests.IdleTtlPolicy_ReclaimsARunFinishedBeforeTheRelease_AndLeavesAnOpenRunAsync"]}
+{
+  "Whizbang": {
+    "StreamLifecycle": {
+      "Enabled": true,
+      "Types": {
+        "Acme.Sagas.ImportCatalogSaga+InitiatedEvent": { "IdleTtl": "3.00:00:00", "Action": "Archive" }
+      }
+    }
+  }
+}
+```
+
+- **The key is the stream type**: the type name of the stream's first event, without its assembly. A `[Saga]`'s runs
+  are on its own stream, which starts with its `InitiatedEvent` (`Namespace.SagaClass+InitiatedEvent`). A hand-written
+  saga whose items ride per-item streams lists its item stream type too (the type of the first event on an item
+  stream, usually its item-started event).
+- **The threshold**: an open run appends at least once per `AbandonAfter`, its initiation and then its abandonment at
+  the deadline, so a threshold longer than the longest declared `AbandonAfter` never catches one. The example uses two
+  days of `AbandonAfter` and a day of margin.
+- **The action**: `Archive` keeps the run readable through read-through, which suits the saga stream; the runs closed
+  on this release are reclaimed by the gate first, and an archived stream refuses later appends by default.
+  `Purge` suits per-item streams.
+- **Why it is not the default**: the idle policy acts on time, not on a run's end, so it cannot tell a closed run from
+  a stalled one. It is a one-off for history; runs closed on this release are reclaimed behind the bookkeeping gate.
+
 ## Configuration
 
 | Key | Default | Effect |
@@ -495,10 +660,17 @@ release parked as `Abandoned` is treated as stalled until its deadline.
 | `Whizbang:Sagas:ClosingSummaryFailureLimit` | `1000` | The most failed items a closing event names; the rest are counted in `FailuresOmitted`. Must be positive. |
 | `Whizbang:Sagas:RunStateCacheTtl` | `00:00:02` | How long the refusal gate trusts an answer that a run is open. Zero reads the claims on every call; must not be negative. |
 | `Whizbang:Sagas:CanceledRunQuietPeriod` | `00:00:30` | How long a canceled run's items must be still before its books close. Must not be negative. |
+| `Whizbang:Sagas:ClosedRunReclaimGrace` | `7.00:00:00` | How long a run's books must have been closed, on the database clock, before its progress is [reclaimed](#reclaiming-progress). Must not be negative. |
+| `Whizbang:Sagas:ReclaimBatchSize` | `100` | Item streams per reclaim call, each call a transaction of its own. Must be positive. |
+| `Whizbang:Sagas:Types:<SagaName>:ReclaimGrace` | `ClosedRunReclaimGrace` | One saga's reclaim grace. Must not be negative; a host whose value is negative fails at start, naming the key. |
+| `Whizbang:Sagas:Types:<SagaName>:ProgressDisposition` | the saga's `Progress`, else `Delete` | `Delete`, `Archive` or `Keep`: what happens to one saga's closed runs' progress. Wins over the declaration. |
 
 ## Rolling deploy
 
-This change carries no migration. During a rolling deploy:
+Closing, cancel and abandonment carry no migration. Reclaim adds one new function, `wh_reclaim_closed_saga_run`
+(migration 890), which only a newer instance calls; it changes nothing an older instance reads or writes. Because the
+release carries a migration, the [standby handshake](../../operations/startup/rolling-upgrades.md) stands older
+instances by before it commits, so no older instance meets a `SagaReclaimDueEvent`. During a rolling deploy:
 
 - An older instance completes under the same finality key, so it can never decide a run a newer instance
   decided, and the newer instance's tick closes a run the older one completed.
@@ -513,59 +685,134 @@ This change carries no migration. During a rolling deploy:
 
 ## Design choices {#design-choices}
 
-- **A final run refuses new work by a command refusal, not a return value or a sealed stream**: a refusal ends a
-  late item's command with no retry and no dead letter and drops what it queued, with nothing for the item handler
-  to remember; sealing would turn legitimate late writes into dead letters. Locked by
-  `SagaRefusalTests.ItemStart_AfterFinality_IsRefusedWithoutRetryOrDeadLetterAsync` (component) and
-  `SagaRefusalTests.SagaRunClosedException_IsACommandRefusalWithTheSagaCodeAsync`.
-- **The gate remembers a final answer for good and an open one briefly**: one read per run per interval instead of
-  one per item. Locked by `SagaRefusalTests.GateRead_OpenRun_IsCachedForTheTtl_FinalRunForGoodAsync`.
-- **A closed run is started over, never revived**: its compensators may have discarded what a revived commit would
-  apply. Locked by `SagaStartOverTests.StartOver_ClosedRun_InitiatesANewRunLinkedToItAsync` and
-  `SagaStartOverTests.StartOver_OpenRun_IsRefusedAsync`.
-- **Cancel competes for the finality claim and signals at once**: a separate "canceling" claim checked by completion
-  lets both win, and a delayed signal would leave the caller without an answer. Locked by
-  `SagaFinalityTests.CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync` and
-  `SagaCancelTests.Cancel_SignalsRollbackImmediately_AndClosesOnlyAfterTheQuietPeriodAsync`.
+Each choice the closing-the-books design makes, with its reason and the test that fails if it flips. Each test links
+back here.
 
-- **A retained claim is the closed marker, not a new table**: one row per run in
-  the claim table every saga already uses, against a second store of the same fact and a driver
-  dependency on saga types. Locked by `SagaClaimPruneStepTests.ClosedClaims_AreNeverPrunedAsync` and
-  `TryRecoverViaWatchdogTickAsyncTests.ClosedRun_ItemProgressReclaimed_TickEndsTheChainWithoutReadingAnItemStreamAsync`.
-- **One claim decides the ending, under the existing completion key**: two
-  claims checked one after the other let two endings both win, and a new key would let an older instance
-  and a newer one both complete a run. Locked by
-  `SagaClosingTests.OlderInstance_MeetsAClosedEventRow_DoesNotCompleteItSilentlyAsync`.
-- **The closing event carries everything of record**: after reclaim it is all a
-  rebuild sees. Locked by `SagaApplyHelperTests.ProjectionRebuiltFromTheClosingEventAlone_EqualsTheLiveClosedRowAsync`
-  and `SagaClosingTests.ClosingEvent_MoreFailuresThanTheLimit_CarriesTheLimitAndTheRestCountAsync`.
-- **Every saga declares its abandon timeframe; there is no default**: how long a run may take belongs to the domain,
-  and a framework default would either end long runs that were legitimate or never end stuck ones. Locked by
-  `SagaGeneratorAbandonAfterTests.Generator_SagaWithoutAbandonAfter_ReportsTheErrorAsync` and
-  `SagaGeneratorAbandonAfterTests.CodeFix_InsertsThePlaceholder_AndTheBuildStaysRedUntilItIsSetAsync`.
-- **Abandonment is final and rolls back; the stall limit only stalls**: a run that reached its deadline left effects
-  nothing will finish, and the stall limit (about an hour by default) would end long runs the saga declared as
-  legitimate. Locked by `SagaAbandonmentTests.Deadline_RunWithNoOutcome_IsAbandonedRolledBackAndClosedAsync` and
-  `TryRecoverViaWatchdogTickAsyncTests.StallLimit_RunIsStalledNotFinalAsync`.
-- **The abandon deadline is a scheduled framework event, not a command**: it is scheduled and received by the run's own
-  service, so it takes the route the watchdog tick already proves (a runtime event subscription, the pre-inbox router
-  for a hand-written saga, a generated receptor for a `[Saga]`), with no command routing to another service involved.
-  It is a type of its own rather than a flavor of the tick, because the stranded-saga sweep counts any pending tick as a
-  wake still coming, and a deadline days away would stop it from re-arming a stranded run. Locked by
-  `SagaAbandonmentTests.Deadline_ArmedOnceAcrossRedeliveredInitiationAsync` and
-  `SagaWatchdogTickRoutingTests.DeadlineRouter_DeliversADeadlineToTheSagaThatArmedItAsync`.
-- **The deadline is fixed from the initiation, not sliding**: a run that trickles one item a day would never end.
-  Locked by `StrandedSagaSweepTests.ReDrive_DoesNotMoveTheDeadlineAsync`.
-- **Cross-service cancel is a command, answered or refused**: the owning service holds the run's claims, so the
-  framework never reaches into another service's store. Locked by
-  `SagaCancelCommandTests.CancelCommand_FinalRun_IsRefusedWithSagaRunClosedAsync`.
-- **A host that does not own the saga drops the cancel rather than refusing it**: every saga host receives the command
-  until owner-only routing ([#2740](https://github.com/whizbang-lib/whizbang/issues/2740)), so a refusal from each
-  non-owner would answer the sender once per host. Locked by
-  `SagaCancelCommandTests.CancelCommand_TwoHostsWithDifferentSagas_ExactlyOneAnswersAndNoneRefusesAsync`.
-- **Closing does not seal the stream**: late ticks and hook events legitimately reach
-  it after a run is final; sealing would turn each into a dead letter. Locked by
-  `SagaClosedRunLateTickTests.ClosedRun_LateWatchdogTick_IsAbsorbedWithoutADeadLetterAsync`.
+### A run's progress events stay Sourced while it is open {#design-progress-stays-sourced}
+
+Recovery reads an item's terminal event exactly when the projection lost an update, and consumption-gated reaping (the ephemeral default) would delete that event at that moment. An item stream also holds `ItemFailedEvent`, which must stay Sourced, so ephemeral siblings beside it are refused at write time (WHIZ133). Progress is reclaimed after the run closes instead.
+
+Locked by [`SagaGeneratorItemEventsTests.Generator_ItemEvents_AreNotEphemeralAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorItemEventsTests.cs). Design: [decision 1](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#1-progress-events-stay-sourced-while-the-run-is-open-they-are-not-ephemeral).
+
+### A retained claim is the closed marker, and recovery reads it first {#design-closed-marker-is-a-claim}
+
+One row per run in the claim table every saga already uses, against a second store of the same fact and a driver dependency on saga types. Recovery reads it before any count, item row or item stream, so a run whose progress was reclaimed is never read as stuck.
+
+Locked by [`SagaClaimPruneStepTests.ClosedClaims_AreNeverPrunedAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/SagaClaimPruneStepTests.cs), [`TryRecoverViaWatchdogTickAsyncTests.ClosedRun_ItemProgressReclaimed_TickEndsTheChainWithoutReadingAnItemStreamAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/TryRecoverViaWatchdogTickAsyncTests.cs), [`StrandedSagaSweepTests.Sweep_ClosedRun_IsNotArmedAndIsReadInTheSameClaimCallAsTheStallClaimAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs). Design: [decision 2](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#2-a-closed-run-has-a-durable-marker-and-every-recovery-path-reads-it-before-anything-else).
+
+### One claim decides the ending, under the existing completion key {#design-one-claim-decides-the-ending}
+
+Two claims checked one after the other let two endings both win, and a new key would let an older instance and a newer one both complete a run during a rolling deploy. A winner that died before closing is finished from the claim's holder, never guessed.
+
+Locked by [`SagaFinalityTests.CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs), [`SagaFinalityTests.AbandonmentAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs), [`SagaFinalityTests.OlderReleaseCompleter_LosesToACancelOnTheSameKeyAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs), [`TryRecoverViaWatchdogTickAsyncTests.FinalUnclosedRun_TickReadsTheHolderAndFinishesThatDecisionAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/TryRecoverViaWatchdogTickAsyncTests.cs), [`SagaClosingTests.OlderInstance_MeetsAClosedEventRow_DoesNotCompleteItSilentlyAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaClosingTests.cs). Design: [decision 3](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#3-one-claim-decides-how-a-run-ends-completion-cancel-and-abandonment-compete-for-it).
+
+### Cancel signals the rollback at once and closes when items go quiet {#design-cancel-signals-at-once}
+
+A delayed signal would need a second claim with a window between them, and the caller could not learn the decision synchronously. The refusal of new work removes most of what waiting would buy.
+
+Locked by [`SagaCancelTests.Cancel_SignalsRollbackImmediately_AndClosesOnlyAfterTheQuietPeriodAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaCancelTests.cs). Design: [decision 4](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#4-cancel-rolls-the-run-back-at-once-and-closes-it-when-in-flight-items-go-quiet).
+
+### A final run refuses new work by a command refusal, remembered briefly when open {#design-final-run-refuses-new-work}
+
+A refusal ends a late item's command with no retry and no dead letter and drops what it queued, with nothing for the item handler to remember; a return value would have to be checked by every caller, and a plain exception would retry and dead-letter every late item. The gate remembers a final answer for good and an open one for `RunStateCacheTtl`, so it costs one read per run per interval, not one per item.
+
+Locked by [`SagaRefusalTests.ItemStart_AfterFinality_IsRefusedWithoutRetryOrDeadLetterAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaRefusalTests.cs), [`SagaRefusalTests.ItemCompleted_AfterFinality_DropsTheItemsQueuedWorkAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaRefusalTests.cs), [`SagaRefusalTests.SagaRunClosedException_IsACommandRefusalWithTheSagaCodeAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaRefusalTests.cs), [`SagaRefusalTests.GateRead_OpenRun_IsCachedForTheTtl_FinalRunForGoodAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaRefusalTests.cs). Design: [decision 5](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#5-a-final-or-closed-run-refuses-new-work-with-sagarunclosedexception-a-commandrefusedexception).
+
+### A final run is never re-driven; a closed run is started over {#design-start-over-never-revive}
+
+Its compensators may already have discarded what a revived commit would apply, and once the outcome claim was pruned a revived run could publish a commit. A stalled run is not final, so it may be re-driven until its deadline, which a re-drive does not move.
+
+Locked by [`StrandedSagaSweepTests.ReDrive_StalledRunBeforeItsDeadline_IsAllowedAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs), [`StrandedSagaSweepTests.ReDrive_AbandonedRun_IsRefusedAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs), [`StrandedSagaSweepTests.ReDrive_DoesNotMoveTheDeadlineAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs), [`SagaStartOverTests.StartOver_ClosedRun_InitiatesANewRunLinkedToItAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaStartOverTests.cs), [`SagaStartOverTests.StartOver_OpenRun_IsRefusedAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaStartOverTests.cs). Design: [decision 6](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#6-re-driving-a-final-or-closed-run-is-refused-starting-over-is-a-new-run).
+
+### The closing event carries everything of record {#design-closing-event-is-the-books}
+
+After reclaim it is all a rebuild sees, so it must reconstruct the closed row on its own. The failure list is capped so one event's body stays bounded for a run with mass failures.
+
+Locked by [`SagaApplyHelperTests.ProjectionRebuiltFromTheClosingEventAlone_EqualsTheLiveClosedRowAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs), [`SagaClosingTests.ClosingEvent_MoreFailuresThanTheLimit_CarriesTheLimitAndTheRestCountAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaClosingTests.cs). Design: [decision 8](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#8-the-closing-event-is-the-runs-books).
+
+### Closing does not seal the saga stream {#design-closing-does-not-seal}
+
+Late ticks, hook bookends and in-flight items legitimately reach the stream after a run is final; sealing would turn each into a dead letter held for review. A late tick on a closed run ends its chain on the closed marker instead.
+
+Locked by [`SagaClosedRunLateTickTests.ClosedRun_LateWatchdogTick_IsAbsorbedWithoutADeadLetterAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/Services/SagaClosedRunLateTickTests.cs). Design: [decision 9](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#9-closing-does-not-seal-the-saga-stream).
+
+### Outcome claims live as long as the saga's other spent claims {#design-outcome-claims-retained}
+
+The general one-day prune would let a second outcome be published for a run whose closing is delayed; the saga prune keeps it for `ClaimRetention`, like the completion claim.
+
+Locked by [`SagaClaimPruneStepTests.OutcomeClaims_AreRetainedPastTheGeneralPrune_AndPrunedAfterClaimRetentionAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/SagaClaimPruneStepTests.cs). Design: [decision 10](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#10-outcome-claims-are-pruned-with-the-sagas-spent-claims-not-by-the-general-prune-bug-2688).
+
+### A canceled or abandoned run starts no continuation by default {#design-no-continuation-after-a-stop}
+
+A stopped run left a half-written set, which is what the default triggers already avoid for `Failed`; both endings map to a rollback. A saga that wants compensating follow-on work names `Canceled` or `Abandoned`.
+
+Locked by [`SagaContinuationTests.Continuation_CanceledParent_StartsOnlyWhenTheTriggerNamesCanceledAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaContinuationTests.cs), [`SagaContinuationTests.Continuation_AbandonedParent_StartsOnlyWhenTheTriggerNamesAbandonedAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaContinuationTests.cs), [`SagaOutcomeTests.OutcomeFor_CanceledAndAbandoned_AreRollbackAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaOutcomeTests.cs). Design: [decision 11](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#11-a-canceled-or-abandoned-run-starts-no-continuation-by-default).
+
+### `RollbackSagaAsync` is retired in favor of `CancelSagaAsync` {#design-cancel-replaces-rollback}
+
+An explicit rollback that leaves the run running and completing is the trap cancel exists to remove; it is obsolete as an error, so no caller keeps it by accident.
+
+Locked by [`SagaCancelTests.RollbackSagaAsync_IsObsoleteAsAnErrorAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaCancelTests.cs). Design: [decision 12](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#12-rollbacksagaasync-is-retired-in-favor-of-cancelsagaasync).
+
+### Every saga declares its abandon timeframe; there is no default {#design-abandon-timeframe-required}
+
+How long a run may take belongs to the domain, and a framework default would either end long runs that were legitimate or never end stuck ones. The code fix inserts a placeholder that does not parse, so nothing builds on a value nobody chose.
+
+Locked by [`SagaGeneratorAbandonAfterTests.Generator_SagaWithoutAbandonAfter_ReportsTheErrorAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorAbandonAfterTests.cs), [`SagaGeneratorAbandonAfterTests.Generator_AbandonAfterNotADuration_ReportsTheErrorAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorAbandonAfterTests.cs), [`SagaGeneratorAbandonAfterTests.Generator_AbandonAfterZeroOrNegative_ReportsTheErrorAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorAbandonAfterTests.cs), [`SagaGeneratorAbandonAfterTests.Generator_AbandonAfter_IsRegisteredByTheModuleInitializerAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorAbandonAfterTests.cs), [`SagaGeneratorAbandonAfterTests.CodeFix_InsertsThePlaceholder_AndTheBuildStaysRedUntilItIsSetAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorAbandonAfterTests.cs), [`SagaAbandonDeclarationTests.AddSagaService_ParticipantWithoutAbandonAfter_FailsHostStartAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaAbandonDeclarationTests.cs). Design: [decision 13](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#13-every-saga-declares-its-abandon-timeframe-a-saga-without-one-does-not-build).
+
+### Abandonment is final and rolls back; the stall limit only stalls {#design-abandonment-is-final}
+
+A run that reached its deadline left effects nothing will finish, so compensation is the only safe answer, for every saga whether or not it declares `[SignalsOutcome]`. The stall limit (about an hour by default) would end long runs the saga declared as legitimate, so it only stalls, under its former claim prefix and with its former event name still loading.
+
+Locked by [`SagaAbandonmentTests.Deadline_RunWithNoOutcome_IsAbandonedRolledBackAndClosedAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaAbandonmentTests.cs), [`SagaAbandonmentTests.Deadline_RunAlreadyFinal_DoesNothingAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaAbandonmentTests.cs), [`SagaAbandonmentTests.Deadline_ArmedOnceAcrossRedeliveredInitiationAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaAbandonmentTests.cs), [`SagaAbandonmentTests.Abandonment_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaAbandonmentTests.cs), [`TryRecoverViaWatchdogTickAsyncTests.StallLimit_RunIsStalledNotFinalAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/Services/TryRecoverViaWatchdogTickAsyncTests.cs), [`SagaAbandonmentTests.StalledEvent_StoredUnderTheFormerName_StillLoadsAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaAbandonmentTests.cs). Design: [decision 14](https://github.com/whizbang-lib/whizbang/blob/develop/plans/saga-closing-the-books.md#14-abandonment-is-final-and-rolls-back-the-watchdogs-stall-limit-only-stalls).
+
+### The abandon deadline is a scheduled framework event, not a command {#design-deadline-is-an-event}
+
+It is scheduled and received by the run's own service, so it takes the route the watchdog tick already proves, with no command routing to another service involved. It is a type of its own rather than a flavor of the tick, because the stranded-saga sweep counts any pending tick as a wake still coming, and a deadline days away would stop it from re-arming a stranded run.
+
+Locked by [`SagaAbandonmentTests.Deadline_ArmedOnceAcrossRedeliveredInitiationAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Tests/SagaAbandonmentTests.cs), [`SagaWatchdogTickRoutingTests.DeadlineRouter_DeliversADeadlineToTheSagaThatArmedItAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs).
+
+### Cross-service cancel is a command, answered or refused {#design-cross-service-cancel-is-a-command}
+
+The owning service holds the run's claims, so the framework never reaches into another service's store.
+
+Locked by [`SagaCancelCommandTests.CancelCommand_FinalRun_IsRefusedWithSagaRunClosedAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaCancelCommandTests.cs).
+
+### A host that does not own the saga drops the cancel rather than refusing it {#design-non-owner-drops-the-cancel}
+
+Every saga host receives the command until owner-only routing ([#2740](https://github.com/whizbang-lib/whizbang/issues/2740)), so a refusal from each non-owner would answer the sender once per host.
+
+Locked by [`SagaCancelCommandTests.CancelCommand_TwoHostsWithDifferentSagas_ExactlyOneAnswersAndNoneRefusesAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Sagas.Component.Tests/SagaCancelCommandTests.cs).
+
+### A saga projection that misses an ending is warned about, not failed {#design-projection-warns}
+
+Correctness never depends on the projection: the claims decide, refuse and gate the reclaim. The warning (WHIZ047) keeps the row and a rebuild after reclaim true to them, without failing the build of an application whose projection is deliberately partial.
+
+Locked by [`SagaProjectionClosingAnalyzerTests.SagaProjection_ApplyingNoneOfTheEnds_WarnsOncePerEventAtThePerspectiveAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs).
+
+### Runs that finished before this release are reclaimed by an idle policy, never by the bookkeeping gate {#design-backfill-by-idle-policy}
+
+They have no closed marker, and the gate acts only on what the bookkeeping proves. The end-of-life idle policy cannot tell a closed run from an open one, so its threshold is set longer than the longest `AbandonAfter`: an open run appends at least once in that time.
+
+Locked by [`SagaBackfillRecipeTests.IdleTtlPolicy_ReclaimsARunFinishedBeforeTheRelease_AndLeavesAnOpenRunAsync`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/SagaBackfillRecipeTests.cs).
+
+### Bookkeeping is the cleanup gate, checked in the statement that deletes {#design-bookkeeping-gate}
+
+An application check before the delete leaves a gap between reading the claim and removing the progress, which is exactly what must not exist. The scheduled trigger is a trigger, not a record, so it carries no authority: the function reads the closed claim `FOR SHARE` and measures the grace on the database clock in the same statement that deletes.
+
+Locked by `ClosedRunReclaimTests.Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync` (the function called directly), `ClosedRunReclaimTests.Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync` and `SagaReclaimTests.Reclaim_EarlyCommand_IsNotEligibleAndRescheduledAsync`, on both drivers.
+
+### Progress is reclaimed through the stream end-of-life primitives, not by an idle policy {#design-reclaim-through-end-of-life}
+
+An idle time cannot tell a closed run from a stalled one, and acts on time rather than on the run's own end. The reclaim reuses the existing truncate and purge primitives and every guard they carry.
+
+Locked by `ClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync` and `ClosedRunReclaimTests.Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync`.
+
+### The reclaim trigger is a scheduled framework event, not a command {#design-reclaim-trigger-is-an-event}
+
+Like the abandon deadline, it is scheduled and received by the run's own service, on the route the watchdog tick proves. It is stored after the closing event, which the truncate keeps.
+
+Locked by `SagaReclaimTests.Close_SchedulesTheReclaimForTheEndOfTheGraceAsync` and `SagaWatchdogTickRoutingTests.ReclaimRouter_DeliversATriggerToTheSagaThatScheduledItAsync`.
 
 ## Related
 
