@@ -65,6 +65,8 @@ Producer enqueues item     ─┘      ─ then coalesce additional items for Co
                                           IWorkCoordinator.<MethodPerCategory>(batch)
 ```
 
+An item that arrives while the window is open joins the batch, including one still waiting in the channel when the window closes: the flusher takes what is queued before it flushes, so a batch never leaves behind an item that arrived inside its window.
+
 ## The four batched flush workers
 
 | Worker | Channel item | SQL function | Default tuning |
