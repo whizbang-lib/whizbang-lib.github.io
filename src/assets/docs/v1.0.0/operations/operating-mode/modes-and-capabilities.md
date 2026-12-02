@@ -94,7 +94,7 @@ outcome, the tenant id when there is one, the service, the instance, the effecti
 the payload, an address or any other personal data. Each entry also counts once on
 `whizbang.operating_mode.suppressed` ([metrics](observability#metrics)).
 
-With a Postgres driver the entries go to `wh_operating_dry_run_ledger` in the service's database (migration 861); the
+With a Postgres driver the entries go to `wh_operating_dry_run_ledger` in the service's database (migration 871); the
 table grows only while a mode suppresses and is kept as the drill's record until an operator removes it. Without a
 database each entry is logged at Information. Recording never blocks the caller.
 
