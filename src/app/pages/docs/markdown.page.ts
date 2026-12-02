@@ -1,5 +1,6 @@
 import { Component, inject, signal, OnInit, ViewChild, ViewContainerRef, EnvironmentInjector, ComponentRef, AfterViewInit, effect, OnDestroy, createComponent } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { FragmentLanding, landOnFragment } from '../../shared/scroll-to-fragment';
 import { MarkdownModule } from 'ngx-markdown';
 import { HttpClient } from '@angular/common/http';
 import { WbVideoComponent } from '../../components/wb-video.component';
@@ -308,6 +309,7 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
   private verifiedComponentRefs: ComponentRef<VerifiedBadgeComponent>[] = [];
   private intersectionObserver?: IntersectionObserver;
   private currentActiveHeader?: string;
+  private fragmentLanding?: FragmentLanding;
 
   constructor() {
     // Listen for theme changes and re-render Mermaid diagrams
@@ -1131,9 +1133,21 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     const headerElements = document.querySelectorAll('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]');
     if (headerElements.length === 0) return;
 
+    // Deep link: content rendered after the browser's native anchor jump, so land on
+    // the requested heading now and keep the spy off the URL until the reader scrolls.
+    this.fragmentLanding?.dispose();
+    this.fragmentLanding = landOnFragment(this.router.parseUrl(this.router.url).fragment);
+    if (this.fragmentLanding.id) {
+      this.currentActiveHeader = this.fragmentLanding.id;
+    }
+
     // Create intersection observer to watch headers
     this.intersectionObserver = new IntersectionObserver(
       (entries) => {
+        if (this.fragmentLanding?.held()) {
+          return;
+        }
+
         // Find all visible headers
         const visibleHeaders = entries
           .filter(entry => entry.isIntersecting)
@@ -1186,6 +1200,8 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.fragmentLanding?.dispose();
+
     // Clean up scroll spy observer
     if (this.intersectionObserver) {
       this.intersectionObserver.disconnect();

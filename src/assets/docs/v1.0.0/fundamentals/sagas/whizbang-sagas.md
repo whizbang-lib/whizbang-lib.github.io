@@ -68,7 +68,7 @@ That's it. The `[Saga<T>("Name")]` source generator emits, into a sibling `.g.cs
 
 - `SagaName` const
 - Nine sealed partial nested event classes (`InitiatedEvent`, `ItemsDispatchedEvent`, `ItemStartedEvent`, `ItemCompletedEvent`, `ItemFailedEvent`, `CompletedEvent`, `ResetEvent`, `HookStartedEvent`, `HookCompletedEvent`) — each inherits `AcmeEventBase` and implements the matching `Whizbang.Sagas.Contracts` interface
-- A typed `Service` class derived from `BaseSagaService<...>` with all factory methods filled in
+- A typed `Service` class derived from `BaseSagaService<...>` with all factory methods filled in. Its one constructor takes the emitter, the host's `SagaOptions` and a logger, so the container builds every instance from the options `AddWhizbangSagas` registered: each `Whizbang:Sagas` setting, the host's saga metrics and the refusal gate's memory of each run are shared by every instance, as they are by a hand-written service given those options. It never falls back to defaults: a host that registers the service without `AddWhizbangSagas` (or a `SagaOptions` of its own) fails to resolve it, and a null passed by hand throws
 - Three recovery receptors (`SagaItemCompletedRecoveryHandler`, `SagaItemFailedRecoveryHandler`, `SagaCompletionWatchdogTickHandler`) that bridge per-item terminal events and the auto-armed watchdog tick to the framework's completion-recovery path. The tick handler is received at `PreInboxInline`, so every tick reaches it once on the receiving side, including the scheduled ticks the saga's own service publishes
 - An `AddBulkOrderImportSaga()` DI extension method registering the `Service` as Scoped
 
@@ -121,7 +121,10 @@ services.AddBulkOrderImportSaga();
 
 A saga service written by hand — a `BaseSagaService` subclass without `[Saga]` — is registered with
 `services.AddSagaService<TService>()` rather than `AddScoped`, so its completion watchdog ticks have a
-receiver. See [Hand-written sagas](./completion-orchestration#hand-written-sagas).
+receiver. See [Hand-written sagas](./completion-orchestration#hand-written-sagas). Its constructor takes the host's
+`SagaOptions` and passes them to `BaseSagaService`, whose only constructor requires them (a null throws), so a
+hand-written service reads the same `Whizbang:Sagas` settings, metrics and run-state memory as a generated one; see
+[Customization](#customization).
 
 ## What you get under the covers
 
@@ -336,10 +339,12 @@ public partial class BulkOrderImportSaga;
 ```csharp{title="Custom Service class" unverified="consumer-authored custom Service subclass — illustrative override, not framework code under test"}
 [Saga<AcmeEventBase>("BulkOrderImport", GenerateService = false)]
 public partial class BulkOrderImportSaga {
-  public sealed class Service(ISagaEventEmitter emitter, ILogger<Service> log) :
+  // Take the host's SagaOptions, as the generated service does, so its Whizbang:Sagas settings, metrics and
+  // run-state memory reach this service too.
+  public sealed class Service(ISagaEventEmitter emitter, SagaOptions options, ILogger<Service> log) :
     BaseSagaService<InitiatedEvent, ItemsDispatchedEvent, ItemStartedEvent, ItemCompletedEvent,
                     ItemFailedEvent, CompletedEvent, ResetEvent, HookStartedEvent, HookCompletedEvent>(
-      SagaName, emitter, log) {
+      SagaName, emitter, itemRepository: null, terminalReader: null, options, log) {
     // Custom factory overrides, e.g. populating tenant context onto every event.
     protected override InitiatedEvent BuildInitiatedEvent(SagaContext ctx, IReadOnlyList<string> items, IReadOnlyList<string>? hooks, DateTimeOffset sentAt) =>
       new() { EntityId = ctx.EntityId, ItemIdentifiers = items, TotalItems = items.Count, HookNames = hooks, TenantId = TenantContext.Current };

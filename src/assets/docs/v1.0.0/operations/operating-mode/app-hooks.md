@@ -213,7 +213,7 @@ were let go. The mode is what decides the hold, so the mode is what has to chang
 **Why the park re-holds the key itself.** A guard in one API cannot stop every way a row can be deleted. Making the park
 hold the key when nobody does closes the loop at the one place every held message passes, whatever released it.
 
-The tables (`wh_locks`, `wh_lock_holdings`, `wh_lock_waiters`, `wh_lock_history`) are created by migration 861 and
+The tables (`wh_locks`, `wh_lock_holdings`, `wh_lock_waiters`, `wh_lock_history`) are created by migration 871 and
 registered by the Postgres drivers. The operating mode is their first user; the general named-locks feature will build
 on the same tables later. The migration's reverse returns every parked message to the inbox before the tables go.
 {verified: LockSqlTests.TheReverse_ReturnsEveryParkedMessageToTheInbox_BeforeTheLockTablesGoAsync}

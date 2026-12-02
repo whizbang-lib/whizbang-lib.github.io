@@ -1441,85 +1441,85 @@
   },
   "BaseSagaService": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 140,
+    "line": 132,
     "symbol": "BaseSagaService",
     "docs": "fundamentals/sagas/whizbang-sagas#per-item-streams-cross-pod-safe-fan-out"
   },
   "BuildInitiatedEvent": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 181,
+    "line": 176,
     "symbol": "BuildInitiatedEvent",
     "docs": "fundamentals/sagas/closing-the-books#starting-over"
   },
   "InitiateSagaAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 209,
+    "line": 204,
     "symbol": "InitiateSagaAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "GetRunStateAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 276,
+    "line": 271,
     "symbol": "GetRunStateAsync",
     "docs": "fundamentals/sagas/closing-the-books#starting-over"
   },
   "ItemsDispatchedAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 317,
+    "line": 312,
     "symbol": "ItemsDispatchedAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "UpdateItemAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 338,
+    "line": 333,
     "symbol": "UpdateItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "FailItemAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 375,
+    "line": 370,
     "symbol": "FailItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
   "SagaContext": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 674,
+    "line": 669,
     "symbol": "SagaContext",
     "docs": "fundamentals/sagas/completion-orchestration#watchdog-tick-outcomes"
   },
   "_refuseIfFinalAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 740,
+    "line": 735,
     "symbol": "_refuseIfFinalAsync",
     "docs": "fundamentals/sagas/completion-orchestration#abandoned-sagas"
   },
   "either": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 912,
+    "line": 907,
     "symbol": "either",
     "docs": "fundamentals/sagas/completion-orchestration#stranded-sagas"
   },
   "measurement": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1161,
+    "line": 1156,
     "symbol": "measurement",
     "docs": "fundamentals/sagas/completion-orchestration#items-that-never-started"
   },
   "_isClosedAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1624,
+    "line": 1619,
     "symbol": "_isClosedAsync",
     "docs": "fundamentals/sagas/closing-the-books#canceling-a-run"
   },
   "CancelSagaAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1696,
+    "line": 1691,
     "symbol": "CancelSagaAsync",
     "docs": "fundamentals/sagas/commit-rollback#canceling-a-run"
   },
   "ResetItemAsync": {
     "file": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-    "line": 1860,
+    "line": 1855,
     "symbol": "ResetItemAsync",
     "docs": "fundamentals/sagas/closing-the-books#refusing-new-work"
   },
