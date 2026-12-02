@@ -79,7 +79,8 @@ Repeatable: a saga can be followed by several, each with its own trigger.
 | `Completed` | Every item succeeded | The follow-on assumes a complete set |
 | `CompletedWithFailures` | Ran to the end, some items failed | Rarely alone; usually part of `RanToTheEnd` |
 | `Failed` | Failed fast before all items finished | Compensating or cleanup work |
-| `Canceled` | Canceled (`CancelSagaAsync`) | Compensating work after a stopped run |
+| `Canceled` | Canceled (`CancelSagaAsync` or `CancelSagaCommand`) | Compensating work after a stopped run |
+| `Abandoned` | Abandoned at its declared timeframe ([abandon timeframe](./closing-the-books#abandon-timeframe)) | Compensating work after a run that never ended |
 | `RanToTheEnd` | **Default.** `Completed` or `CompletedWithFailures` | Follow-on work over whatever the run produced |
 
 {verified: SagaContinuationTests.TheDefaultTriggerIsRanToTheEndAsync, SagaContinuationTests.AFailureTriggerStartsOnAbortAsync}
@@ -98,6 +99,11 @@ public partial class BulkImportSaga;
 ```
 
 {verified: SagaContinuationTests.Continuation_CanceledParent_StartsOnlyWhenTheTriggerNamesCanceledAsync, SagaContinuationGeneratorTests.ACanceledTriggerSurvivesGenerationAsync}
+
+An abandoned run is the same: it starts no continuation unless its trigger names `Abandoned`
+(`SagaContinuationTriggers.Abandoned`, outside the default and outside `Failed` and `Canceled`).
+
+{verified: SagaContinuationTests.Continuation_AbandonedParent_StartsOnlyWhenTheTriggerNamesAbandonedAsync, SagaGeneratorTests.Generator_Continuations_RegisterEveryTriggerByNameAsync}
 
 A non-terminal status never starts a continuation, whatever the trigger says. `Running` means the
 saga is still writing and `Reset` is a transition marker rather than a resting state, so a follow-on

@@ -61,6 +61,28 @@ This project includes a Model Context Protocol (MCP) server for programmatic acc
 - Developers prototyping with the library
 - Testing and validation scenarios
 
+### 3. WebMCP tools on the live site (in the reader's browser)
+
+The site itself registers tools for agents running in the reader's browser, through WebMCP
+(`document.modelContext.registerTool`, https://github.com/webmachinelearning/webmcp). This is
+separate from the stdio server above: nothing to install, and it works on whizba.ng itself.
+
+| Tool | Does | Read-only |
+|---|---|---|
+| `search_docs` | Ranked full-text search: current version, a named one, or `all` | yes |
+| `list_versions` | Versions and draft states with page counts | yes |
+| `list_pages` | One version's pages, optionally one category | yes |
+| `get_page` | A page's markdown source (path, same-site URL or slug) | yes |
+| `navigate` | Open a page at an `#anchor`; site paths only | no |
+
+- **Code**: `src/app/webmcp/docs-tools.ts` (framework-free tool definitions) and
+  `webmcp.service.ts` (Angular wiring, registered from `main.ts`).
+- **Tests**: `src/scripts/webmcp-docs-tools.test.mjs`, run by `pnpm run test:scripts` in CI.
+  Keep `docs-tools.ts` to erasable TypeScript: Node strips its types when the test imports it.
+- **Browser support**: a no-op where the API is absent. Chrome and Edge have it behind an
+  origin trial; locally, turn on `chrome://flags/#enable-webmcp-testing` and inspect with the
+  Model Context Tool Inspector extension. Live visitors need an origin-trial token for whizba.ng.
+
 ## Why Two Separate Servers?
 
 **Separation of Concerns**:

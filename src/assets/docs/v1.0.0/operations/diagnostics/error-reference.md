@@ -236,12 +236,13 @@ Command refused (saga-run-closed): Saga '{SagaName}' run {SagaId} has decided ho
 
 **Source**: `SagaRunClosedException`, a `CommandRefusedException` with code `saga-run-closed`, thrown by the saga
 service's `InitiateSagaAsync` (for a run id already final or closed), `UpdateItemAsync`, `FailItemAsync`,
-`ResetItemAsync`, `ItemsDispatchedAsync` and `ReDriveAbandonedSagaAsync`. It carries `SagaName`, `SagaId` and
+`ResetItemAsync`, `ItemsDispatchedAsync` and `ReDriveStalledSagaAsync`, and by a `CancelSagaCommand` for a run another
+ending won first. It carries `SagaName`, `SagaId` and
 `IsClosed` (`false` while the run is final but its books are not yet closed). An item that reports after its run is
 final is also logged at `Warning` and counted on `whizbang.sagas.items_after_final`.
 
 **Trigger**: Work arrived for a run whose ending is already decided: an item started or finished after the run was
-canceled or completed, an operator reset an item of a finished run, or a re-drive was asked for a final run.
+canceled, abandoned or completed, an operator reset an item of a finished run, or a re-drive was asked for a final run.
 
 **What happens next**: A refusal, not a failure. Inside a receptor the command completes with no retry and no dead
 letter, what the receptor queued before it is dropped, and the sender receives `CommandRefused` with code
@@ -692,6 +693,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ035 | Warning | [IHasStreamId Is Written Instead Of A Strong-ID Stream ID](whiz035.md) |
 | WHIZ036 | Error | [Stream ID Is Ambiguous](whiz036.md) |
 | WHIZ037 | Warning | [A Constructed Or Parsed Guid Flows Into An Id](whiz037.md) |
+| WHIZ038 | Error | [Saga Declares No Abandon Timeframe](whiz038.md) |
 | WHIZ040 | Info | [User Service Discovered](whiz040.md) |
 | WHIZ041 | Info | [Abstract Class Skipped](whiz041.md) |
 | WHIZ042 | Retired | [No User Services Found](whiz042.md) (retired: never reported, ID never reused) |

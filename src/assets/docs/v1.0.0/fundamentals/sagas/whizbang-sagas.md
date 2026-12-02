@@ -60,17 +60,21 @@ using Whizbang.Sagas;
 
 namespace AcmeCorp.Sagas;
 
-[Saga<AcmeEventBase>("BulkOrderImport")]
+[Saga<AcmeEventBase>("BulkOrderImport", AbandonAfter = "1.00:00:00")]
 public partial class BulkOrderImportSaga;
 ```
+
+`AbandonAfter` is required: how long a run may go without an outcome before it is abandoned and rolled back. A saga
+without it does not build (WHIZ038); see [abandon timeframe](./closing-the-books#abandon-timeframe).
 
 That's it. The `[Saga<T>("Name")]` source generator emits, into a sibling `.g.cs` file:
 
 - `SagaName` const
 - Nine sealed partial nested event classes (`InitiatedEvent`, `ItemsDispatchedEvent`, `ItemStartedEvent`, `ItemCompletedEvent`, `ItemFailedEvent`, `CompletedEvent`, `ResetEvent`, `HookStartedEvent`, `HookCompletedEvent`) — each inherits `AcmeEventBase` and implements the matching `Whizbang.Sagas.Contracts` interface
 - A typed `Service` class derived from `BaseSagaService<...>` with all factory methods filled in. Its one constructor takes the emitter, the host's `SagaOptions` and a logger, so the container builds every instance from the options `AddWhizbangSagas` registered: each `Whizbang:Sagas` setting, the host's saga metrics and the refusal gate's memory of each run are shared by every instance, as they are by a hand-written service given those options. It never falls back to defaults: a host that registers the service without `AddWhizbangSagas` (or a `SagaOptions` of its own) fails to resolve it, and a null passed by hand throws
-- Three recovery receptors (`SagaItemCompletedRecoveryHandler`, `SagaItemFailedRecoveryHandler`, `SagaCompletionWatchdogTickHandler`) that bridge per-item terminal events and the auto-armed watchdog tick to the framework's completion-recovery path. The tick handler is received at `PreInboxInline`, so every tick reaches it once on the receiving side, including the scheduled ticks the saga's own service publishes
-- An `AddBulkOrderImportSaga()` DI extension method registering the `Service` as Scoped
+- Five recovery receptors (`SagaItemCompletedRecoveryHandler`, `SagaItemFailedRecoveryHandler`, `SagaCompletionWatchdogTickHandler`, `SagaAbandonDeadlineHandler`, `SagaCancelHandler`) that bridge per-item terminal events, the auto-armed watchdog tick, the run's abandon deadline and another service's `CancelSagaCommand` to the framework's paths. The tick, deadline and cancel handlers are received at `PreInboxInline`, so each reaches them once on the receiving side, including the scheduled ticks and deadlines the saga's own service publishes
+- A module initializer registering the saga's abandon timeframe, parsed at build time
+- An `AddBulkOrderImportSaga()` DI extension method registering the `Service` as Scoped, and the saga infrastructure when the container does not have it yet ([registering a saga](#registering-a-saga))
 
 ### One stream per saga: the saga id {#stream-key}
 
@@ -119,8 +123,24 @@ services.AddWhizbangSagas();
 services.AddBulkOrderImportSaga();
 ```
 
+### Registering a saga {#registering-a-saga}
+
+{verified: SagaRegistrationDefaultsTests.AddSagaServiceOnly_ResolvesTheServiceOnConfiguredValuesAsync, SagaRegistrationDefaultsTests.GeneratedSagaRegistrationOnly_ResolvesTheServiceOnConfiguredValuesAsync, SagaRegistrationDefaultsTests.AddWhizbangSagas_BeforeAndAfterTheSagaRegistration_OneOptionsInstanceWithEveryCustomizationAsync, SagaRegistrationDefaultsTests.AddSagaServiceOnly_AfterAnotherNamespaceWasSet_KeepsTheFirstAndWarnsAsync}
+
+Registering a saga brings its defaults. `AddSagaService<TService>(...)` and a `[Saga]`'s generated `Add{Saga}()` both
+call `TryAddWhizbangSagas()`, which registers the saga infrastructure when the container does not have it: the host's
+`SagaOptions` bound from `Whizbang:Sagas`, the saga metrics when the host has metrics, the per-item stream id deriver,
+the default `ISagaEventEmitter`, the routers for ticks, deadlines and cancels with their subscriptions, and the
+maintenance steps. A container with only a saga's registration resolves the saga's service.
+
+`AddWhizbangSagas(configure)` is the way to customize. It is idempotent and order-independent with the saga
+registrations: every call, before or after them, applies to the container's one options instance. The per-item stream
+namespace keeps its rules: a customization applies it process-wide when it is made, the first registration in the
+process is kept ([first registration wins](#process-wide-namespace-first-registration-wins)), and a host that never
+customizes applies its namespace when its options first resolve.
+
 A saga service written by hand — a `BaseSagaService` subclass without `[Saga]` — is registered with
-`services.AddSagaService<TService>()` rather than `AddScoped`, so its completion watchdog ticks have a
+`services.AddSagaService<TService>(sagaName, abandonAfter)` rather than `AddScoped`, so its completion watchdog ticks have a
 receiver. See [Hand-written sagas](./completion-orchestration#hand-written-sagas). Its constructor takes the host's
 `SagaOptions` and passes them to `BaseSagaService`, whose only constructor requires them (a null throws), so a
 hand-written service reads the same `Whizbang:Sagas` settings, metrics and run-state memory as a generated one; see
