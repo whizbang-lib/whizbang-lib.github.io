@@ -1326,6 +1326,7 @@ To find the code that mints non-v7 ids in an existing application, set `Whizbang
 | `Whizbang.Sagas` | `whizbang.sagas.items_reset` | Counter\<long\> | Saga items reset via SagaResetEvent |
 | `Whizbang.Sagas` | `whizbang.sagas.hooks_completed` | Counter\<long\> | Saga hooks that succeeded |
 | `Whizbang.Sagas` | `whizbang.sagas.hooks_failed` | Counter\<long\> | Saga hooks that failed |
+| `Whizbang.Sagas` | `whizbang.sagas.items_after_final` | Counter\<long\> | Saga items that reported (started, completed or failed) after their run was final, and were refused. Tagged `saga_name`. A steady count means item handlers keep working on canceled or finished runs; see [refusing new work](../../fundamentals/sagas/closing-the-books.md#refusing-new-work) |
 
 ## Grafana and Prometheus Integration {#grafana-prometheus}
 
