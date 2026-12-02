@@ -207,7 +207,8 @@ services.AddExternalEffect<IMailClient>("billing.email");
 ```
 
 Register the service first: the decorator wraps that registration, with its lifetime. The decorator is generated at
-compile time and sends each method call through the gate, with the member's name as the ledger target. Under `Suppress`
+compile time and sends each method call through the gate, with the interface and method as the ledger target
+(`IMailClient.SendAsync`). Under `Suppress`
 a method returning `Task` or `ValueTask` completes, and a method returning a value returns `default`; under `Hold` it
 throws `CapabilityHeldException`, under `Deny` `CapabilityDeniedException`. Properties and events pass straight
 through, and setting an init-only property through the decorator throws `NotSupportedException` (it is set when the
@@ -216,8 +217,8 @@ when no decorator was generated for it (the calling project does not reference W
 {verified: ExternalEffectDecoratorTests.AddExternalEffect_RefusesAnUnregisteredService_AndAServiceWithNoGeneratedDecoratorAsync, ExternalEffectDecoratorGeneratorTests.Generator_WritesOneDecoratorPerInterface_ThatCompilesAsync}
 
 **Why generated, not a runtime proxy.** A runtime proxy needs reflection, which Whizbang does not use, so the decorator
-works under Native AOT. A type the generator cannot decorate (a class, or a method with type parameters or a `ref`,
-`out` or `in` parameter or return) fails the build with [WHIZ182](../diagnostics/whiz182) rather than being left
+works under Native AOT. A type the generator cannot decorate (a class, an interface generated code cannot name, or an
+interface with a method that has type parameters or a `ref`, `out` or `in` parameter or return) fails the build with [WHIZ182](../diagnostics/whiz182) rather than being left
 ungated.
 {verified: ExternalEffectDecoratorGeneratorTests.Generator_AnUndecoratableType_IsReportedAsync}
 

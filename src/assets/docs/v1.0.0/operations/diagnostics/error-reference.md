@@ -723,6 +723,9 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ163 | Warning | [Type-Name Key Assigned From A Hand-Built String](whiz163.md) |
 | WHIZ170 | Warning | [[InheritScope] on a Perspective Class Has No Effect](whiz170.md) |
 | WHIZ171 | Info | [[InheritScope] With All-None Flags Gives Rows No Scope](whiz171.md) |
+| WHIZ180 | Warning | [Audit Settings Not Registered](whiz180.md) |
+| WHIZ181 | Error | [A [RequiresCapability] Receptor Cannot Be Registered](whiz181.md) |
+| WHIZ182 | Error | [An External-Effect Decorator Cannot Be Generated](whiz182.md) |
 | WHIZ200 | Warning | [An array of records stores the perspective model as one opaque document](whiz200.md) |
 | WHIZ201 | Error | [A perspective model holds a circular reference and cannot be saved](whiz201.md) |
 | WHIZ202 | Info | [A recursive type stores the perspective model as one opaque document](whiz202.md) |
