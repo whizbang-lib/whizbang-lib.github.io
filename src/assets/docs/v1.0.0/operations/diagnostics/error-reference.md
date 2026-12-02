@@ -694,6 +694,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ036 | Error | [Stream ID Is Ambiguous](whiz036.md) |
 | WHIZ037 | Warning | [A Constructed Or Parsed Guid Flows Into An Id](whiz037.md) |
 | WHIZ038 | Error | [Saga Declares No Abandon Timeframe](whiz038.md) |
+| WHIZ047 | Warning | [Saga Projection Does Not Apply How A Run Ends](whiz047.md) |
 | WHIZ040 | Info | [User Service Discovered](whiz040.md) |
 | WHIZ041 | Info | [Abstract Class Skipped](whiz041.md) |
 | WHIZ042 | Retired | [No User Services Found](whiz042.md) (retired: never reported, ID never reused) |

@@ -8,7 +8,8 @@ category: Application Blocks
 order: 1
 description: >-
   Long-running multi-item workflows on top of Whizbang.Core. One attribute
-  generates the events + service; per-item streams give race-free fan-out;
+  generates the events + service, stored on the saga's own stream; a
+  hand-written saga can fan items out over per-item streams;
   PublishOnceAsync collapses the terminal-emission race; SagaItemCompletionReconciler
   rescues stranded sagas from cross-pod lost-updates.
 tags: 'sagas, workflows, event-sourcing, per-item-streams, exactly-once'
@@ -148,9 +149,24 @@ hand-written service reads the same `Whizbang:Sagas` settings, metrics and run-s
 
 ## What you get under the covers
 
+### Where a run's events are stored: two topologies {#topologies}
+
+{verified: SagaStreamKeyTests.EveryEventAGeneratedSagaEmits_IsStoredOnTheSagasStream_WhenTheEntityIdDiffersAsync}
+
+Where a run's progress events live depends on how the saga was written:
+
+| Topology | Who writes it | Where item events go |
+|---|---|---|
+| **A. Per-item streams** | A hand-written saga service whose item events carry a stream id from `SagaItemStreams.Of(sagaId, item)` (or the host's `ISagaItemStreamIdDeriver`) | One stream per item; the saga's own stream holds its lifecycle facts |
+| **B. One saga stream** | A `[Saga]` declaration: its generated events implement `ISagaStreamEvent` and are keyed by `SagaId` | The saga's own stream, beside its lifecycle facts |
+
+Every generated saga is topology B ([one stream per saga](#stream-key)). Earlier versions of this page said generated
+item events ride per-item streams; they do not. Recovery, refusal and closing handle both topologies
+([closing the books](./closing-the-books)).
+
 ### Per-item streams (cross-pod-safe fan-out) {#per-item-streams-cross-pod-safe-fan-out}
 
-Per-item events (`ItemStartedEvent`, `ItemCompletedEvent`, `ItemFailedEvent`) ride a **per-item stream** derived from the saga id and the item identifier via `SagaItemStreams.Of(sagaId, itemIdentifier)`. Concurrent items don't contend for the saga's stream lease — N pods can process N items in parallel without lost-update races on a single aggregate.
+In topology A, per-item events (`ItemStartedEvent`, `ItemCompletedEvent`, `ItemFailedEvent`) ride a **per-item stream** derived from the saga id and the item identifier via `SagaItemStreams.Of(sagaId, itemIdentifier)`. Concurrent items don't contend for the saga's stream lease: N pods can process N items in parallel without lost-update races on a single aggregate. A `[Saga]` declaration's generated item events are stored on the saga's stream instead (topology B).
 
 `SagaItemStreams` uses an RFC 4122 v5 UUID (SHA-1 over `{namespace_bytes || utf8("{sagaId:D}/{itemIdentifier}")}`). The default namespace is `acb2e0cf-92d5-4f1b-8c5e-2d7f4a5e8b3a`. Override at startup for consumers migrating from a pre-Whizbang scheme:
 

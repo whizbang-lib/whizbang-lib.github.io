@@ -16279,6 +16279,18 @@
         "linkSource": "XmlTag"
       }
     ],
+    "Progress": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/Generators/SagaReclaimGeneratorTests.cs",
+        "testMethod": "Generator_ProgressDisposition_IsRegisteredByTheModuleInitializerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/Generators/SagaReclaimGeneratorTests.cs",
+        "testMethod": "Generator_ProgressDisposition_IsRegisteredByTheModuleInitializerAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "SagaContinuation": [
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaContinuationTests.cs",
@@ -18087,6 +18099,44 @@
         "linkSource": "XmlTag"
       }
     ],
+    "ClosedRunReclaimGrace": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Options_ReclaimSettings_RefuseValuesOutOfRangeAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Close_SchedulesTheReclaimForTheEndOfTheGraceAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReclaimBatchSize": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_GoesInBatches_TheLastCarryingTheSagaStreamAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Options_ReclaimSettings_RefuseValuesOutOfRangeAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReclaimGraceFor": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Configuration_PerSagaGraceAndDisposition_WinOverTheDeclarationAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ProgressDispositionFor": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Configuration_PerSagaGraceAndDisposition_WinOverTheDeclarationAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "SagaOutcomeRegistry": [
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaOutcomeTests.cs",
@@ -18216,6 +18266,25 @@
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaOutcomeTests.cs",
         "testMethod": "TrackingAnOutcomeNeedsAModelAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProgressRegistry": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Registry_FirstDeclarationStands_AndAnUndeclaredSagaHasNoneAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaReclaimDueEvent": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Close_SchedulesTheReclaimForTheEndOfTheGraceAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "ReclaimDueEvent_RoundTripsThroughTheFrameworkContextAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -18406,6 +18475,75 @@
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaRegistrationDefaultsTests.cs",
         "testMethod": "GeneratedSagaRegistrationOnly_ResolvesTheServiceOnConfiguredValuesAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReclaimClosedRunAsync": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_EarlyCommand_IsNotEligibleAndRescheduledAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_GoesInBatches_TheLastCarryingTheSagaStreamAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_IsOneCallCarryingTheSagaStreamAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_Deferred_IsPublishedAgainAfterTheBackoffAndStopsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_NotClosedOrNoClosingEvent_StopsAndSchedulesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_WithNoReclaimerRegistered_StopsAndSchedulesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_KeptSinceItWasScheduled_ReclaimsNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_AsksTheReclaimerToArchiveAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_WithNoReclaimerRegistered_StopsAndSchedulesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "ReclaimClosedRunAsync_PassesTheRequestToTheReclaimer_OrReturnsNullWithoutOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs",
+        "testMethod": "ReclaimRouter_DeliversATriggerToTheSagaThatScheduledItAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "LoadItemStreamIdsAsync": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_GoesInBatches_TheLastCarryingTheSagaStreamAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_IsOneCallCarryingTheSagaStreamAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -19112,6 +19250,139 @@
         "linkSource": "XmlTag"
       }
     ],
+    "DispatcherSagaEventEmitter": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "ReclaimClosedRunAsync_PassesTheRequestToTheReclaimer_OrReturnsNullWithoutOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "PublishAsync_WithScheduledFor_RoutesThroughOptionsOverloadAsync",
+        "testLine": 36,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "PublishAsync_WithNullScheduledFor_FallsBackToImmediatePathAsync",
+        "testLine": 54,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "PublishAsync_NoSchedulingOverload_DelegatesToDispatcherAsync",
+        "testLine": 67,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "PublishOnceInTenantAsync_PublishesAsTheSystemInThatTenantAsync",
+        "testLine": 82,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "PublishOnceInTenantAsync_NoTenant_PublishesForAllTenantsAsync",
+        "testLine": 98,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "RunInTenantAsync_RunsTheWorkAsTheSystemInThatTenantAsync",
+        "testLine": 113,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "RunInTenantAsync_NoTenant_RunsTheWorkInTheCallersContextAsync",
+        "testLine": 132,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "RunInTenantAsync_NullWork_ThrowsAsync",
+        "testLine": 147,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "PublishOnceAsync_ForwardsClaimKeyAndEventToDispatcherAsync",
+        "testLine": 155,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "Constructor_NullDispatcher_ThrowsAsync",
+        "testLine": 170,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "FindClaimedAndRelease_GoToTheClaimStoreAsync",
+        "testLine": 178,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "FindClaimed_StoreCannotTellOrNoStore_ReadsAsNoneHeldAsync",
+        "testLine": 237,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "PublishOnceWithAHolder_AndGetClaimHolder_GoThroughTheDispatcherAndTheStoreAsync",
+        "testLine": 252,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "EmitterDefaults_HolderPublishDelegates_AndNoHolderIsReadAsync",
+        "testLine": 272,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "ScheduledPublishOnce_ClaimsThenPublishesOnSchedule_OnceAsync",
+        "testLine": 288,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "ScheduledPublishOnce_PublishFails_GivesTheClaimBackAsync",
+        "testLine": 305,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "ScheduledPublishOnce_NoClaimStore_PublishesOnScheduleAsync",
+        "testLine": 318,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "EmitterDefaults_ScheduledPublishOnce_PublishesOnScheduleWithoutAClaimAsync",
+        "testLine": 336,
+        "testClass": "DispatcherSagaEventEmitterTests",
+        "linkSource": "Convention"
+      }
+    ],
     "PublishOnceAsync": [
       {
         "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
@@ -19331,6 +19602,11 @@
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
+        "testMethod": "ReclaimClosedRunAsync_PassesTheRequestToTheReclaimer_OrReturnsNullWithoutOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
         "testMethod": "FindClaimed_StoreCannotTellOrNoStore_ReadsAsNoneHeldAsync",
         "linkSource": "XmlTag"
       },
@@ -19445,6 +19721,16 @@
       {
         "testFile": "tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs",
         "testMethod": "DeadlineRouter_WithNoMatchingSaga_DoesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs",
+        "testMethod": "ReclaimRouter_DeliversATriggerToTheSagaThatScheduledItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs",
+        "testMethod": "ReclaimRouter_WithNoMatchingSaga_DoesNothingAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -19588,6 +19874,18 @@
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/SagaClaimPruneStepTests.cs",
         "testMethod": "AddWhizbangSagas_RegistersTheStepOnce_HoweverOftenItIsCalledAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaReclaimRouter": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs",
+        "testMethod": "ReclaimRouter_DeliversATriggerToTheSagaThatScheduledItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs",
+        "testMethod": "ReclaimRouter_WithNoMatchingSaga_DoesNothingAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -41560,6 +41858,63 @@
         "linkSource": "XmlTag"
       }
     ],
+    "SagaProjectionClosingAnalyzer": [
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "SagaProjection_ApplyingNoneOfTheEnds_WarnsOncePerEventAtThePerspectiveAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "SagaProjection_MissingOnlyTheAbandonment_WarnsAboutTheAbandonmentAloneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "SagaProjection_ApplyingEveryEnd_IsNotReportedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "GlobalSagaProjection_ApplyingEveryEnd_IsNotReportedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "SagaProjection_ModelDerivingTheBaseIndirectly_IsReportedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "Projection_OfAModelThatIsNotASagaRun_IsNotReportedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "SagaProjection_EndListedOnlyByAMarker_IsReportedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "AbstractSagaProjection_IsNotReported_ItsConcreteDerivedOneIsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "StructOrInterfaceOverASagaModel_IsNotReportedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "Compilation_WithoutTheSagaModel_ReportsNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs",
+        "testMethod": "SagasPackage_WithoutTheAbandonment_IsHeldOnlyToTheEndsItDeclaresAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "StreamIdAttributeAnalyzer": [
       {
         "testFile": "tests/Whizbang.Generators.Tests/Analyzers/StreamIdAttributeAnalyzerTests.cs",
@@ -54576,6 +54931,203 @@
       {
         "testFile": "tests/Whizbang.Core.Tests/PostgresExtensions/PostgresCapabilityProviderTests.cs",
         "testMethod": "Arguments_AreValidatedAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PostgresClosedRunReclaimer": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_RunNotFinalized_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_FinalButNotClosed_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DestructionHold_DefersAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Redelivered_IsANoOpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DebugMode_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_NoClosingEvent_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_UnknownDisposition_IsRefusedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Driver_RegistersTheClosedRunReclaimerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_WithASchema_CallsTheFunctionInThatSchemaAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ARunStreamWithoutItsClosingEventType_IsRefusedBeforeConnectingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ReadsEveryStatusTheFunctionReturns_AndAnUnknownOneAsUnrecognizedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Result_OnlyTheGuardsOfTheRemovalAndAnUnknownStatusAreDeferralsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_NamesEachDispositionAsTheFunctionDoesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_RunNotFinalized_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_FinalButNotClosed_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DestructionHold_DefersAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Redelivered_IsANoOpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DebugMode_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_NoClosingEvent_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_UnknownDisposition_IsRefusedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "AddWhizbangPostgres_RegistersTheClosedRunReclaimer_AndItReclaimsOnThisDatabaseAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -182955,6 +183507,427 @@
         "linkSource": "XmlTag"
       }
     ],
+    "IClosedRunReclaimer": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_RunNotFinalized_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_FinalButNotClosed_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DestructionHold_DefersAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Redelivered_IsANoOpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DebugMode_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_NoClosingEvent_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_UnknownDisposition_IsRefusedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Driver_RegistersTheClosedRunReclaimerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_WithASchema_CallsTheFunctionInThatSchemaAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ARunStreamWithoutItsClosingEventType_IsRefusedBeforeConnectingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ReadsEveryStatusTheFunctionReturns_AndAnUnknownOneAsUnrecognizedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Result_OnlyTheGuardsOfTheRemovalAndAnUnknownStatusAreDeferralsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_NamesEachDispositionAsTheFunctionDoesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_RunNotFinalized_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_FinalButNotClosed_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DestructionHold_DefersAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Redelivered_IsANoOpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DebugMode_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_NoClosingEvent_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_UnknownDisposition_IsRefusedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs",
+        "testMethod": "AddWhizbangPostgres_RegistersTheClosedRunReclaimer_AndItReclaimsOnThisDatabaseAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimRequest": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_RunNotFinalized_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_FinalButNotClosed_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DestructionHold_DefersAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Redelivered_IsANoOpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DebugMode_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_NoClosingEvent_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_UnknownDisposition_IsRefusedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Driver_RegistersTheClosedRunReclaimerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_WithASchema_CallsTheFunctionInThatSchemaAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ARunStreamWithoutItsClosingEventType_IsRefusedBeforeConnectingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ReadsEveryStatusTheFunctionReturns_AndAnUnknownOneAsUnrecognizedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Result_OnlyTheGuardsOfTheRemovalAndAnUnknownStatusAreDeferralsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_NamesEachDispositionAsTheFunctionDoesAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimResult": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_RunNotFinalized_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_FinalButNotClosed_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DestructionHold_DefersAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Redelivered_IsANoOpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DebugMode_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_NoClosingEvent_RemovesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_UnknownDisposition_IsRefusedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Driver_RegistersTheClosedRunReclaimerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_WithASchema_CallsTheFunctionInThatSchemaAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ARunStreamWithoutItsClosingEventType_IsRefusedBeforeConnectingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ReadsEveryStatusTheFunctionReturns_AndAnUnknownOneAsUnrecognizedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Result_OnlyTheGuardsOfTheRemovalAndAnUnknownStatusAreDeferralsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_NamesEachDispositionAsTheFunctionDoesAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "ICollectiveEvent": [
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveEventContractTests.cs",
@@ -232216,134 +233189,6 @@
         "linkSource": "Convention"
       }
     ],
-    "DispatcherSagaEventEmitter": [
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "PublishAsync_WithScheduledFor_RoutesThroughOptionsOverloadAsync",
-        "testLine": 36,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "PublishAsync_WithNullScheduledFor_FallsBackToImmediatePathAsync",
-        "testLine": 54,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "PublishAsync_NoSchedulingOverload_DelegatesToDispatcherAsync",
-        "testLine": 67,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "PublishOnceInTenantAsync_PublishesAsTheSystemInThatTenantAsync",
-        "testLine": 82,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "PublishOnceInTenantAsync_NoTenant_PublishesForAllTenantsAsync",
-        "testLine": 98,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "RunInTenantAsync_RunsTheWorkAsTheSystemInThatTenantAsync",
-        "testLine": 113,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "RunInTenantAsync_NoTenant_RunsTheWorkInTheCallersContextAsync",
-        "testLine": 132,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "RunInTenantAsync_NullWork_ThrowsAsync",
-        "testLine": 147,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "PublishOnceAsync_ForwardsClaimKeyAndEventToDispatcherAsync",
-        "testLine": 155,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "Constructor_NullDispatcher_ThrowsAsync",
-        "testLine": 170,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "FindClaimedAndRelease_GoToTheClaimStoreAsync",
-        "testLine": 178,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "FindClaimed_StoreCannotTellOrNoStore_ReadsAsNoneHeldAsync",
-        "testLine": 195,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "PublishOnceWithAHolder_AndGetClaimHolder_GoThroughTheDispatcherAndTheStoreAsync",
-        "testLine": 210,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "EmitterDefaults_HolderPublishDelegates_AndNoHolderIsReadAsync",
-        "testLine": 230,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "ScheduledPublishOnce_ClaimsThenPublishesOnSchedule_OnceAsync",
-        "testLine": 246,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "ScheduledPublishOnce_PublishFails_GivesTheClaimBackAsync",
-        "testLine": 263,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "ScheduledPublishOnce_NoClaimStore_PublishesOnScheduleAsync",
-        "testLine": 276,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs",
-        "testMethod": "EmitterDefaults_ScheduledPublishOnce_PublishesOnScheduleWithoutAClaimAsync",
-        "testLine": 294,
-        "testClass": "DispatcherSagaEventEmitterTests",
-        "linkSource": "Convention"
-      }
-    ],
     "SagaApplyHelper": [
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs",
@@ -232474,35 +233319,35 @@
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs",
         "testMethod": "ProjectionRebuiltFromTheClosingEventAlone_EqualsTheLiveClosedRowAsync",
-        "testLine": 320,
+        "testLine": 321,
         "testClass": "SagaApplyHelperTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs",
         "testMethod": "TrackClosed_Twice_RecordsItOnceAsync",
-        "testLine": 357,
+        "testLine": 365,
         "testClass": "SagaApplyHelperTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs",
         "testMethod": "TrackCanceled_RecordsTheCancelFromAnOpenRunOnlyAsync",
-        "testLine": 375,
+        "testLine": 383,
         "testClass": "SagaApplyHelperTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs",
         "testMethod": "TrackCanceled_WithNoSagaOrEvent_SaysWhichArgumentAsync",
-        "testLine": 393,
+        "testLine": 401,
         "testClass": "SagaApplyHelperTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs",
         "testMethod": "TrackClosed_WithNoSagaOrEvent_SaysWhichArgumentAsync",
-        "testLine": 399,
+        "testLine": 407,
         "testClass": "SagaApplyHelperTests",
         "linkSource": "Convention"
       }
@@ -232511,119 +233356,119 @@
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_SignalsRollbackImmediately_AndClosesOnlyAfterTheQuietPeriodAsync",
-        "testLine": 39,
+        "testLine": 40,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_Repeated_IsAlreadyCanceledAsync",
-        "testLine": 88,
+        "testLine": 89,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_CommittedRun_IsAlreadyFinalAsync",
-        "testLine": 102,
+        "testLine": 103,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_FinalOrClosedRun_ReportsHowItStandsAndPublishesNothingAsync",
-        "testLine": 125,
+        "testLine": 126,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync",
-        "testLine": 163,
+        "testLine": 164,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_DiedAfterDeciding_TickFinishesTheSignalAndCloseAsync",
-        "testLine": 178,
+        "testLine": 179,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "CanceledRun_NoItemRepository_TheProjectionsLastChangeDecidesQuietAsync",
-        "testLine": 197,
+        "testLine": 198,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "CanceledRun_ItemsAndProjection_TheLaterChangeDecidesQuietAsync",
-        "testLine": 223,
+        "testLine": 224,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "CanceledRun_NotYetQuiet_ItemRecoveryNeitherClosesNorArmsAsync",
-        "testLine": 246,
+        "testLine": 247,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_SignalFails_IsLoggedAndTheCancelStandsAsync",
-        "testLine": 265,
+        "testLine": 266,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "Cancel_BlankReason_ThrowsAsync",
-        "testLine": 280,
+        "testLine": 281,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "LateItem_AfterCancel_IsCountedAndLoggedAsync",
-        "testLine": 294,
+        "testLine": 295,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "LateItem_NoMetrics_IsStillRefusedAndLoggedAsync",
-        "testLine": 334,
+        "testLine": 335,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "RollbackSagaAsync_IsObsoleteAsAnErrorAsync",
-        "testLine": 351,
+        "testLine": 353,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "CanceledEvent_RoundTripsThroughTheFrameworkContextAsync",
-        "testLine": 370,
+        "testLine": 372,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "CancelCommand_AnswersAcceptedOrRefusesAsALocalCancelDecidesAsync",
-        "testLine": 385,
+        "testLine": 387,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaCancelTests.cs",
         "testMethod": "CancelCommandTypes_RoundTripThroughTheFrameworkContextAsync",
-        "testLine": 407,
+        "testLine": 409,
         "testClass": "SagaCancelTests",
         "linkSource": "Convention"
       }
@@ -233112,6 +233957,127 @@
         "linkSource": "Convention"
       }
     ],
+    "SagaReclaim": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Close_SchedulesTheReclaimForTheEndOfTheGraceAsync",
+        "testLine": 42,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Close_LostToAnotherInstance_SchedulesNothingAsync",
+        "testLine": 60,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_Keep_SchedulesNothingAsync",
+        "testLine": 78,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_EarlyCommand_IsNotEligibleAndRescheduledAsync",
+        "testLine": 92,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_GoesInBatches_TheLastCarryingTheSagaStreamAsync",
+        "testLine": 114,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_IsOneCallCarryingTheSagaStreamAsync",
+        "testLine": 137,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_Deferred_IsPublishedAgainAfterTheBackoffAndStopsAsync",
+        "testLine": 154,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_NotClosedOrNoClosingEvent_StopsAndSchedulesNothingAsync",
+        "testLine": 178,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_WithNoReclaimerRegistered_StopsAndSchedulesNothingAsync",
+        "testLine": 191,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Emitter_WithoutAReclaimBridge_AnswersNullAsync",
+        "testLine": 203,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_KeptSinceItWasScheduled_ReclaimsNothingAsync",
+        "testLine": 211,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_AsksTheReclaimerToArchiveAsync",
+        "testLine": 221,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Reclaim_NullTrigger_ThrowsAsync",
+        "testLine": 237,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Configuration_PerSagaGraceAndDisposition_WinOverTheDeclarationAsync",
+        "testLine": 248,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Options_ReclaimSettings_RefuseValuesOutOfRangeAsync",
+        "testLine": 280,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "Registry_FirstDeclarationStands_AndAnUndeclaredSagaHasNoneAsync",
+        "testLine": 295,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs",
+        "testMethod": "ReclaimDueEvent_RoundTripsThroughTheFrameworkContextAsync",
+        "testLine": 309,
+        "testClass": "SagaReclaimTests",
+        "linkSource": "Convention"
+      }
+    ],
     "SagaServiceCollectionExtensions": [
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaServiceCollectionExtensionsTests.cs",
@@ -233237,217 +234203,217 @@
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_ClosedRun_IsNotArmedAndIsReadInTheSameClaimCallAsTheStallClaimAsync",
-        "testLine": 262,
+        "testLine": 263,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_EmitterThatCannotReadClaims_ArmsAsBeforeAsync",
-        "testLine": 293,
+        "testLine": 294,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "ReDrive_StalledRunBeforeItsDeadline_IsAllowedAsync",
-        "testLine": 310,
+        "testLine": 312,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "ReDrive_SagaNotStalled_ArmsNothingAsync",
-        "testLine": 337,
+        "testLine": 339,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "ReDrive_AbandonedRun_IsRefusedAsync",
-        "testLine": 353,
+        "testLine": 356,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "ReDrive_DoesNotMoveTheDeadlineAsync",
-        "testLine": 373,
+        "testLine": 377,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_StalledRunWithoutADeadline_IsGivenOneOnceAsync",
-        "testLine": 396,
+        "testLine": 400,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_ArmingAStalledRunsDeadlineFails_IsLoggedAndTheOthersAreSweptAsync",
-        "testLine": 422,
+        "testLine": 426,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_AsksAboutEveryCandidateInOneLookupAsync",
-        "testLine": 440,
+        "testLine": 444,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_SameIdleState_ClaimsTheSameKey_NewActivityANewKeyAsync",
-        "testLine": 456,
+        "testLine": 460,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_TickLostAndSagaStillStranded_IsReArmedAfterTheInterval_NotBeforeAsync",
-        "testLine": 482,
+        "testLine": 486,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_SeveralInstancesInOneInterval_ArmOneTickAsync",
-        "testLine": 507,
+        "testLine": 511,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_TickStillComing_IsNotReArmedHoweverManyIntervalsHavePassedAsync",
-        "testLine": 528,
+        "testLine": 532,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Options_RearmInterval_DefaultsToAnHour_AndMustBePositiveAsync",
-        "testLine": 544,
+        "testLine": 548,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_LosingTheClaim_DoesNotCountAsArmedAsync",
-        "testLine": 553,
+        "testLine": 557,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_WithNoItemRepository_JudgesByTheSagaRowAsync",
-        "testLine": 566,
+        "testLine": 570,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_SagaWithNoEntity_ArmsWithAnEmptyEntityAsync",
-        "testLine": 583,
+        "testLine": 587,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "ArmedTick_OnArrival_ResolvesTheStrandedItemAsync",
-        "testLine": 597,
+        "testLine": 601,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "ServiceWithoutALoader_ArmsNothingAsync",
-        "testLine": 615,
+        "testLine": 619,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "RepositoryDefault_LastActivityIsTheNewestItemChangeAsync",
-        "testLine": 626,
+        "testLine": 630,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "RepositoryDefault_NoItems_HasNoLastActivityAsync",
-        "testLine": 637,
+        "testLine": 641,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "EmitterDefault_InTenant_ClaimsLikePublishOnceAsync",
-        "testLine": 644,
+        "testLine": 648,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_ItemRepositoryRequiresTenantScope_ReadsInTheSagasTenantAndArmsTheTickAsync",
-        "testLine": 655,
+        "testLine": 659,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_SagasInDifferentTenants_EachIsReadAndArmedInItsOwnTenantAsync",
-        "testLine": 679,
+        "testLine": 683,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync",
-        "testLine": 707,
+        "testLine": 711,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "EmitterDefault_RunInTenant_RunsTheWorkAsIsAsync",
-        "testLine": 726,
+        "testLine": 730,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "EmitterDefault_RunInTenant_NullWork_ThrowsAsync",
-        "testLine": 737,
+        "testLine": 741,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_OneSagasReadThrows_TheOthersAreStillArmedAndTheFailureIsLoggedAsync",
-        "testLine": 745,
+        "testLine": 749,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_CanceledMidSweep_StopsTheSweepAsync",
-        "testLine": 770,
+        "testLine": 774,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "Sweep_OperationCanceledWithoutTheSweepBeingCanceled_IsTreatedAsThatSagasFailureAsync",
-        "testLine": 790,
+        "testLine": 794,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs",
         "testMethod": "ParticipantDefault_ArmsNothingAsync",
-        "testLine": 807,
+        "testLine": 811,
         "testClass": "StrandedSagaSweepTests",
         "linkSource": "Convention"
       }
@@ -233556,14 +234522,14 @@
       {
         "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaAbandonDeclarationTests.cs",
         "testMethod": "AddSagaService_ParticipantWithoutAbandonAfter_FailsHostStartAsync",
-        "testLine": 27,
+        "testLine": 28,
         "testClass": "SagaAbandonDeclarationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaAbandonDeclarationTests.cs",
         "testMethod": "AddSagaService_DeclaredTimeframe_IsTheHostsAsync",
-        "testLine": 46,
+        "testLine": 47,
         "testClass": "SagaAbandonDeclarationTests",
         "linkSource": "Convention"
       }
@@ -233572,21 +234538,21 @@
       {
         "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs",
         "testMethod": "CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync",
-        "testLine": 31,
+        "testLine": 32,
         "testClass": "SagaFinalityTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs",
         "testMethod": "AbandonmentAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync",
-        "testLine": 83,
+        "testLine": 85,
         "testClass": "SagaFinalityTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs",
         "testMethod": "OlderReleaseCompleter_LosesToACancelOnTheSameKeyAsync",
-        "testLine": 138,
+        "testLine": 141,
         "testClass": "SagaFinalityTests",
         "linkSource": "Convention"
       }
@@ -237209,49 +238175,56 @@
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
         "testMethod": "Generator_EmitsTheCancelHandlerFilteredBySagaNameAsync",
-        "testLine": 48,
+        "testLine": 50,
         "testClass": "SagaGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
         "testMethod": "Generator_NoHooks_GlobalNamespace_StubsTheHooksAndDeclaresNoNamespaceAsync",
-        "testLine": 63,
+        "testLine": 65,
         "testClass": "SagaGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
         "testMethod": "Generator_NotPartial_ReportsAndGeneratesNothingAsync",
-        "testLine": 77,
+        "testLine": 79,
         "testClass": "SagaGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
         "testMethod": "Generator_SagaWithNoName_GeneratesNothingAsync",
-        "testLine": 91,
+        "testLine": 93,
         "testClass": "SagaGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
         "testMethod": "Generator_EventBaseNotANamedType_KeepsTheFrameworkBaseAsync",
-        "testLine": 104,
+        "testLine": 106,
         "testClass": "SagaGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
         "testMethod": "Generator_Continuations_RegisterEveryTriggerByNameAsync",
-        "testLine": 117,
+        "testLine": 119,
         "testClass": "SagaGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
         "testMethod": "Generator_SignalsOutcome_RegistersTheDeclaredOrDefaultPolicyAsync",
-        "testLine": 140,
+        "testLine": 142,
+        "testClass": "SagaGeneratorTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorTests.cs",
+        "testMethod": "Generator_DeclaredProgress_IsRegisteredAtLoad_TheDefaultIsNotAsync",
+        "testLine": 167,
         "testClass": "SagaGeneratorTests",
         "linkSource": "Convention"
       }
@@ -237259,64 +238232,71 @@
     "SagaRecoveryReceptorShapes": [
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
-        "testMethod": "All_ContainsTheFiveRecoveryShapesAsync",
+        "testMethod": "All_ContainsTheSixRecoveryShapesAsync",
         "testLine": 20,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
-        "testMethod": "CancelHandler_IsACommandHandlerForTheFrameworkCancelAsync",
+        "testMethod": "ReclaimDueHandler_UsesTheFrameworkReclaimTrigger_AtThePreInboxStageAsync",
         "testLine": 29,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
+        "testMethod": "CancelHandler_IsACommandHandlerForTheFrameworkCancelAsync",
+        "testLine": 43,
+        "testClass": "SagaRecoveryReceptorShapesTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
         "testMethod": "AbandonDeadlineHandler_UsesTheFrameworkDeadlineType_AtThePreInboxStageAsync",
-        "testLine": 42,
+        "testLine": 56,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
         "testMethod": "All_HasDistinctClassNamesAsync",
-        "testLine": 51,
+        "testLine": 65,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
         "testMethod": "PerItemTerminals_FireInlineAfterAllPerspectivesAsync",
-        "testLine": 58,
+        "testLine": 72,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
         "testMethod": "WatchdogTickHandler_UsesTheFrameworkTickTypeAsync",
-        "testLine": 70,
-        "testClass": "SagaRecoveryReceptorShapesTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
-        "testMethod": "WatchdogTickHandler_IsReceivedAtThePreInboxStageAsync",
         "testLine": 84,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
+        "testMethod": "WatchdogTickHandler_IsReceivedAtThePreInboxStageAsync",
+        "testLine": 98,
+        "testClass": "SagaRecoveryReceptorShapesTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
         "testMethod": "EveryShape_CarriesExactlyOneMessageSourceAsync",
-        "testLine": 92,
+        "testLine": 106,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/Sagas/SagaRecoveryReceptorShapesTests.cs",
         "testMethod": "Shape_HasValueEqualityAsync",
-        "testLine": 102,
+        "testLine": 116,
         "testClass": "SagaRecoveryReceptorShapesTests",
         "linkSource": "Convention"
       }
@@ -241262,6 +242242,162 @@
         "testMethod": "AWorkTableThatDoesNotExist_IsReportedNotVacuumedAsync",
         "testLine": 148,
         "testClass": "WorkTableVacuumTests",
+        "linkSource": "Convention"
+      }
+    ],
+    "ClosedRunReclaim": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_RunNotFinalized_IsNeverCleanedAsync",
+        "testLine": 28,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_FinalButNotClosed_IsNeverCleanedAsync",
+        "testLine": 31,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync",
+        "testLine": 34,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync",
+        "testLine": 37,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync",
+        "testLine": 40,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync",
+        "testLine": 43,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync",
+        "testLine": 46,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync",
+        "testLine": 49,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DestructionHold_DefersAsync",
+        "testLine": 52,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Redelivered_IsANoOpAsync",
+        "testLine": 55,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync",
+        "testLine": 58,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync",
+        "testLine": 61,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_DebugMode_RemovesNothingAsync",
+        "testLine": 64,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_NoClosingEvent_RemovesNothingAsync",
+        "testLine": 67,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync",
+        "testLine": 70,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaim_UnknownDisposition_IsRefusedAsync",
+        "testLine": 73,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Driver_RegistersTheClosedRunReclaimerAsync",
+        "testLine": 76,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_WithASchema_CallsTheFunctionInThatSchemaAsync",
+        "testLine": 91,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ARunStreamWithoutItsClosingEventType_IsRefusedBeforeConnectingAsync",
+        "testLine": 104,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_ReadsEveryStatusTheFunctionReturns_AndAnUnknownOneAsUnrecognizedAsync",
+        "testLine": 117,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Result_OnlyTheGuardsOfTheRemovalAndAnUnknownStatusAreDeferralsAsync",
+        "testLine": 131,
+        "testClass": "ClosedRunReclaimTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs",
+        "testMethod": "Reclaimer_NamesEachDispositionAsTheFunctionDoesAsync",
+        "testLine": 141,
+        "testClass": "ClosedRunReclaimTests",
         "linkSource": "Convention"
       }
     ],
@@ -281762,6 +282898,22 @@
         "linkSource": "XmlTag"
       }
     ],
+    "SagaReclaimGeneratorTests.Generator_ProgressDisposition_IsRegisteredByTheModuleInitializerAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas.Contracts/SagaAttribute.cs",
+        "sourceLine": 62,
+        "sourceSymbol": "Progress",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas.Contracts/SagaAttribute.cs",
+        "sourceLine": 120,
+        "sourceSymbol": "Progress",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
     "SagaOutcomeTests.EveryTerminalStatusHasAnOutcomeAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas.Contracts/SagaOutcome.cs",
@@ -283401,7 +284553,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1854,
+        "sourceLine": 1857,
         "sourceSymbol": "CancelAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283417,7 +284569,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1855,
+        "sourceLine": 1858,
         "sourceSymbol": "CancelAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283449,7 +284601,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaWatchdogParticipant.cs",
-        "sourceLine": 54,
+        "sourceLine": 69,
         "sourceSymbol": "CancelAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283860,7 +285012,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1796,
+        "sourceLine": 1799,
         "sourceSymbol": "AbandonAtDeadlineAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283892,7 +285044,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1706,
+        "sourceLine": 1709,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283914,7 +285066,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1707,
+        "sourceLine": 1710,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283943,7 +285095,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1705,
+        "sourceLine": 1708,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284393,6 +285545,119 @@
         "linkSource": "XmlTag"
       }
     ],
+    "SagaReclaimTests.Options_ReclaimSettings_RefuseValuesOutOfRangeAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaOptions.cs",
+        "sourceLine": 295,
+        "sourceSymbol": "ClosedRunReclaimGrace",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaOptions.cs",
+        "sourceLine": 314,
+        "sourceSymbol": "ReclaimBatchSize",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Close_SchedulesTheReclaimForTheEndOfTheGraceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaOptions.cs",
+        "sourceLine": 296,
+        "sourceSymbol": "ClosedRunReclaimGrace",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceLine": 28,
+        "sourceSymbol": "SagaReclaimDueEvent",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_PerItemStreams_GoesInBatches_TheLastCarryingTheSagaStreamAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaOptions.cs",
+        "sourceLine": 313,
+        "sourceSymbol": "ReclaimBatchSize",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 139,
+        "sourceSymbol": "LoadItemStreamIdsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Configuration_PerSagaGraceAndDisposition_WinOverTheDeclarationAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaOptions.cs",
+        "sourceLine": 337,
+        "sourceSymbol": "ReclaimGraceFor",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaOptions.cs",
+        "sourceLine": 350,
+        "sourceSymbol": "ProgressDispositionFor",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Registry_FirstDeclarationStands_AndAnUndeclaredSagaHasNoneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaProgressRegistry.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "SagaProgressRegistry",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.ReclaimDueEvent_RoundTripsThroughTheFrameworkContextAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceLine": 29,
+        "sourceSymbol": "SagaReclaimDueEvent",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "SagaClosingTests.GetRunState_IsReadFromTheRunsClaimsInOneCallAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/SagaRunState.cs",
@@ -284475,6 +285740,125 @@
         "sourceSymbol": "TryAddWhizbangSagas",
         "sourceType": "Method",
         "linkSource": "XmlTag"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_EarlyCommand_IsNotEligibleAndRescheduledAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 49,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_GeneratedSaga_IsOneCallCarryingTheSagaStreamAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 140,
+        "sourceSymbol": "LoadItemStreamIdsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_Deferred_IsPublishedAgainAfterTheBackoffAndStopsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 52,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_NotClosedOrNoClosingEvent_StopsAndSchedulesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 53,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_WithNoReclaimerRegistered_StopsAndSchedulesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 54,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
+        "sourceLine": 192,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_KeptSinceItWasScheduled_ReclaimsNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 55,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_Archive_AsksTheReclaimerToArchiveAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
+        "sourceLine": 56,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
       }
     ],
     "BaseSagaServiceOptionsTests.HandWrittenService_WithoutOptions_ThrowsAsync": [
@@ -285440,14 +286824,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 162,
+        "sourceLine": 163,
         "sourceSymbol": "FindClaimedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 175,
+        "sourceLine": 176,
         "sourceSymbol": "ReleaseClaimAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286137,7 +287521,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 140,
+        "sourceLine": 141,
         "sourceSymbol": "RunInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286180,7 +287564,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 141,
+        "sourceLine": 142,
         "sourceSymbol": "RunInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286465,7 +287849,7 @@
     "SagaCancelTests.Cancel_FinalOrClosedRun_ReportsHowItStandsAndPublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1708,
+        "sourceLine": 1711,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286480,7 +287864,7 @@
     "SagaCancelTests.Cancel_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1709,
+        "sourceLine": 1712,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286495,7 +287879,7 @@
     "SagaCancelTests.Cancel_SignalFails_IsLoggedAndTheCancelStandsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1710,
+        "sourceLine": 1713,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286510,7 +287894,7 @@
     "SagaFinalityTests.CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1711,
+        "sourceLine": 1714,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286525,7 +287909,7 @@
     "SagaFinalityTests.OlderReleaseCompleter_LosesToACancelOnTheSameKeyAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1712,
+        "sourceLine": 1715,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286540,7 +287924,7 @@
     "SagaAbandonmentTests.Deadline_RunAlreadyFinal_DoesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1797,
+        "sourceLine": 1800,
         "sourceSymbol": "AbandonAtDeadlineAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286549,7 +287933,7 @@
     "SagaAbandonmentTests.Abandonment_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1798,
+        "sourceLine": 1801,
         "sourceSymbol": "AbandonAtDeadlineAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286558,7 +287942,7 @@
     "SagaFinalityTests.AbandonmentAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1799,
+        "sourceLine": 1802,
         "sourceSymbol": "AbandonAtDeadlineAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286573,7 +287957,7 @@
     "SagaCancelTests.RollbackSagaAsync_IsObsoleteAsAnErrorAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1883,
+        "sourceLine": 1886,
         "sourceSymbol": "RollbackSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286588,8 +287972,31 @@
     "SagaRefusalTests.ResetItem_ClosedRun_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 2048,
+        "sourceLine": 2051,
         "sourceSymbol": "ResetItemAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DispatcherSagaEventEmitterTests.ReclaimClosedRunAsync_PassesTheRequestToTheReclaimer_OrReturnsNullWithoutOneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
+        "sourceLine": 40,
+        "sourceSymbol": "DispatcherSagaEventEmitter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
+        "sourceLine": 118,
+        "sourceSymbol": "PublishOnceInTenantAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
+        "sourceLine": 193,
+        "sourceSymbol": "ReclaimClosedRunAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       }
@@ -286597,14 +288004,14 @@
     "DispatcherSagaEventEmitterTests.ScheduledPublishOnce_ClaimsThenPublishesOnSchedule_OnceAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 58,
+        "sourceLine": 74,
         "sourceSymbol": "PublishOnceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286613,14 +288020,14 @@
     "DispatcherSagaEventEmitterTests.ScheduledPublishOnce_PublishFails_GivesTheClaimBackAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 59,
+        "sourceLine": 75,
         "sourceSymbol": "PublishOnceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286629,14 +288036,14 @@
     "DispatcherSagaEventEmitterTests.ScheduledPublishOnce_NoClaimStore_PublishesOnScheduleAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 60,
+        "sourceLine": 76,
         "sourceSymbol": "PublishOnceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286645,59 +288052,27 @@
     "DispatcherSagaEventEmitterTests.PublishOnceWithAHolder_AndGetClaimHolder_GoThroughTheDispatcherAndTheStoreAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 86,
+        "sourceLine": 102,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 136,
+        "sourceLine": 152,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
     "DispatcherSagaEventEmitterTests.PublishOnceInTenantAsync_PublishesAsTheSystemInThatTenantAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 96,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
-        "sourceSymbol": "PublishOnceInTenantAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "DispatcherSagaEventEmitterTests.PublishOnceInTenantAsync_NoTenant_PublishesForAllTenantsAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 97,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
-        "sourceSymbol": "PublishOnceInTenantAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "DispatcherSagaEventEmitterTests.RunInTenantAsync_RunsTheWorkAsTheSystemInThatTenantAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
         "sourceLine": 112,
@@ -286707,13 +288082,13 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
-    "DispatcherSagaEventEmitterTests.RunInTenantAsync_NoTenant_RunsTheWorkInTheCallersContextAsync": [
+    "DispatcherSagaEventEmitterTests.PublishOnceInTenantAsync_NoTenant_PublishesForAllTenantsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
         "sourceLine": 113,
@@ -286723,7 +288098,39 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
+        "sourceSymbol": "PublishOnceInTenantAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DispatcherSagaEventEmitterTests.RunInTenantAsync_RunsTheWorkAsTheSystemInThatTenantAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
+        "sourceLine": 128,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
+        "sourceLine": 118,
+        "sourceSymbol": "PublishOnceInTenantAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DispatcherSagaEventEmitterTests.RunInTenantAsync_NoTenant_RunsTheWorkInTheCallersContextAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
+        "sourceLine": 129,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286732,14 +288139,14 @@
     "DispatcherSagaEventEmitterTests.RunInTenantAsync_NullWork_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 114,
+        "sourceLine": 130,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286748,21 +288155,21 @@
     "DispatcherSagaEventEmitterTests.FindClaimedAndRelease_GoToTheClaimStoreAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 127,
+        "sourceLine": 143,
         "sourceSymbol": "FindClaimedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 141,
+        "sourceLine": 157,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286771,14 +288178,14 @@
     "DispatcherSagaEventEmitterTests.FindClaimed_StoreCannotTellOrNoStore_ReadsAsNoneHeldAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs",
-        "sourceLine": 128,
+        "sourceLine": 144,
         "sourceSymbol": "FindClaimedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286787,14 +288194,14 @@
     "DispatcherSagaEventEmitterTests.EmitterDefaults_ScheduledPublishOnce_PublishesOnScheduleWithoutAClaimAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 63,
+        "sourceLine": 64,
         "sourceSymbol": "PublishOnceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286809,21 +288216,21 @@
     "DispatcherSagaEventEmitterTests.EmitterDefaults_HolderPublishDelegates_AndNoHolderIsReadAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 88,
+        "sourceLine": 89,
         "sourceSymbol": "PublishOnceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 102,
+        "sourceLine": 103,
         "sourceSymbol": "GetClaimHolderAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286838,7 +288245,7 @@
     "DispatcherSagaEventEmitterTests.PublishAsync_WithScheduledFor_RoutesThroughOptionsOverloadAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286853,7 +288260,7 @@
     "DispatcherSagaEventEmitterTests.PublishAsync_WithNullScheduledFor_FallsBackToImmediatePathAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286868,7 +288275,7 @@
     "DispatcherSagaEventEmitterTests.PublishAsync_NoSchedulingOverload_DelegatesToDispatcherAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286883,7 +288290,7 @@
     "DispatcherSagaEventEmitterTests.PublishOnceAsync_ForwardsClaimKeyAndEventToDispatcherAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -286898,7 +288305,7 @@
     "DispatcherSagaEventEmitterTests.Constructor_NullDispatcher_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/ISagaEventEmitter.cs",
-        "sourceLine": 117,
+        "sourceLine": 118,
         "sourceSymbol": "PublishOnceInTenantAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -287105,6 +288512,45 @@
         "sourceFile": "src/Whizbang.Sagas/Services/SagaAbandonDeadlineRouter.cs",
         "sourceLine": 21,
         "sourceSymbol": "SagaAbandonDeadlineRouter",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaWatchdogTickRoutingTests.ReclaimRouter_DeliversATriggerToTheSagaThatScheduledItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaWatchdogParticipant.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "ISagaWatchdogParticipant",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaWatchdogParticipant.cs",
+        "sourceLine": 57,
+        "sourceSymbol": "ReclaimClosedRunAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/SagaReclaimRouter.cs",
+        "sourceLine": 20,
+        "sourceSymbol": "SagaReclaimRouter",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaWatchdogTickRoutingTests.ReclaimRouter_WithNoMatchingSaga_DoesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/ISagaWatchdogParticipant.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "ISagaWatchdogParticipant",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/SagaReclaimRouter.cs",
+        "sourceLine": 21,
+        "sourceSymbol": "SagaReclaimRouter",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       }
@@ -316859,6 +318305,105 @@
         "linkSource": "XmlTag"
       }
     ],
+    "SagaProjectionClosingAnalyzerTests.SagaProjection_ApplyingNoneOfTheEnds_WarnsOncePerEventAtThePerspectiveAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.SagaProjection_MissingOnlyTheAbandonment_WarnsAboutTheAbandonmentAloneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.SagaProjection_ApplyingEveryEnd_IsNotReportedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.GlobalSagaProjection_ApplyingEveryEnd_IsNotReportedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.SagaProjection_ModelDerivingTheBaseIndirectly_IsReportedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.Projection_OfAModelThatIsNotASagaRun_IsNotReportedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.SagaProjection_EndListedOnlyByAMarker_IsReportedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.AbstractSagaProjection_IsNotReported_ItsConcreteDerivedOneIsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.StructOrInterfaceOverASagaModel_IsNotReportedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.Compilation_WithoutTheSagaModel_ReportsNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaProjectionClosingAnalyzerTests.SagasPackage_WithoutTheAbandonment_IsHeldOnlyToTheEndsItDeclaresAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/SagaProjectionClosingAnalyzer.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "SagaProjectionClosingAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "StreamModelRequestAnalyzerTests.Analyzer_TheModelOfOneSingleStreamPerspective_ReportsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/Analyzers/StreamModelRequestAnalyzer.cs",
@@ -321383,7 +322928,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 801,
+        "sourceLine": 803,
         "sourceSymbol": "_addClaimedEmissionStore",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -321405,7 +322950,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 802,
+        "sourceLine": 804,
         "sourceSymbol": "_addClaimedEmissionStore",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -337594,7 +339139,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 694,
+        "sourceLine": 696,
         "sourceSymbol": "ProbeDatabaseName",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -337748,6 +339293,938 @@
         "sourceLine": 33,
         "sourceSymbol": "PostgresCapabilityProvisioner",
         "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_RunNotFinalized_IsNeverCleanedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_FinalButNotClosed_IsNeverCleanedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_DestructionHold_DefersAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_Redelivered_IsANoOpAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_DebugMode_RemovesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_NoClosingEvent_RemovesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaim_UnknownDisposition_IsRefusedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Driver_RegistersTheClosedRunReclaimerAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaimer_WithASchema_CallsTheFunctionInThatSchemaAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaimer_ARunStreamWithoutItsClosingEventType_IsRefusedBeforeConnectingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaimer_ReadsEveryStatusTheFunctionReturns_AndAnUnknownOneAsUnrecognizedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Result_OnlyTheGuardsOfTheRemovalAndAnUnknownStatusAreDeferralsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ClosedRunReclaimTests.Reclaimer_NamesEachDispositionAsTheFunctionDoesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "ClosedRunReclaimRequest",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 123,
+        "sourceSymbol": "ClosedRunReclaimResult",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_RunNotFinalized_IsNeverCleanedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_FinalButNotClosed_IsNeverCleanedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_PendingPerspectiveWork_DefersAndRetriesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_DestructionHold_DefersAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_Redelivered_IsANoOpAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_LateItemEventOnAPurgedStream_IsSkippedNotRecreatedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_DebugMode_RemovesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_NoClosingEvent_RemovesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_ItemBatchWithoutTheRunStream_PurgesOnlyTheItemsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.Reclaim_UnknownDisposition_IsRefusedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "DapperClosedRunReclaimTests.AddWhizbangPostgres_RegistersTheClosedRunReclaimer_AndItReclaimsOnThisDatabaseAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "PostgresClosedRunReclaimer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "IClosedRunReclaimer",
+        "sourceType": "Interface",
         "linkSource": "XmlTag"
       }
     ],
@@ -360215,7 +362692,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 762,
+        "sourceLine": 764,
         "sourceSymbol": "_addTableStatistics",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -360318,7 +362795,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 767,
+        "sourceLine": 769,
         "sourceSymbol": "_addTableStatistics",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -395431,7 +397908,7 @@
     "ServiceCollectionExtensionsTests.AddWhizbangPostgresHealthChecks_RegistersHealthCheckAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 749,
+        "sourceLine": 751,
         "sourceSymbol": "AddWhizbangPostgresHealthChecks",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -395446,7 +397923,7 @@
     "ServiceCollectionExtensions_DeadLetterRegistrationTests.AddDeadLetterStore_RegistersDeadLetterStoreAsSingletonAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 793,
+        "sourceLine": 795,
         "sourceSymbol": "_addClaimedEmissionStore",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -395455,7 +397932,7 @@
     "DapperArchiveRestoreRedriveTests.AddWhizbangPostgres_AnAwaitingRestoreDeadLetter_IsRedrivenThroughTheOutbox_OnceItsRestoreCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-        "sourceLine": 827,
+        "sourceLine": 829,
         "sourceSymbol": "_addDeadLetterRecoveryService",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -602484,7 +604961,7 @@
     ],
     "BaseSagaServiceTests.InitiateSagaAsync_PublishesInitiatedEventWithItemListAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602492,7 +604969,7 @@
     ],
     "BaseSagaServiceTests.InitiateSagaAsync_NullHookNames_DoesNotThrowAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602500,7 +604977,7 @@
     ],
     "BaseSagaServiceTests.ItemsDispatchedAsync_PublishesCountsAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602508,7 +604985,7 @@
     ],
     "BaseSagaServiceTests.UpdateItemAsync_Running_PublishesItemStartedEventAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602516,7 +604993,7 @@
     ],
     "BaseSagaServiceTests.UpdateItemAsync_Completed_PublishesItemCompletedEventAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602524,7 +605001,7 @@
     ],
     "BaseSagaServiceTests.UpdateItemAsync_Failed_ThrowsBecauseRequiresErrorContextAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602532,7 +605009,7 @@
     ],
     "BaseSagaServiceTests.FailItemAsync_PublishesItemFailedEventWithErrorAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602540,7 +605017,7 @@
     ],
     "BaseSagaServiceTests.CompleteSagaAsync_RoutesThroughPublishOnceWithSagaClaimKeyAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602548,7 +605025,7 @@
     ],
     "BaseSagaServiceTests.Watchdog_WhenCompletionAlreadyDispatched_DoesNotEmitAgainAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602556,7 +605033,7 @@
     ],
     "BaseSagaServiceTests.Watchdog_WithNoProjection_ReportsNothingToRecoverAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -602564,7 +605041,7 @@
     ],
     "BaseSagaServiceTests.Watchdog_WithItemsStillOutstanding_DoesNotCompleteEarlyAsync": [
       {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.Reclaim.cs",
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Class",
         "linkSource": "Convention"
@@ -603190,6 +605667,38 @@
       {
         "sourceFile": "src/Whizbang.Sagas/Observability/SagaMetrics.cs",
         "sourceSymbol": "SagaMetrics",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Close_LostToAnotherInstance_SchedulesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_Keep_SchedulesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Emitter_WithoutAReclaimBridge_AnswersNullAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaReclaimTests.Reclaim_NullTrigger_ThrowsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/SagaReclaimDueEvent.cs",
+        "sourceSymbol": "SagaReclaim",
         "sourceType": "Class",
         "linkSource": "Convention"
       }
@@ -608650,7 +611159,23 @@
         "linkSource": "Convention"
       }
     ],
-    "SagaRecoveryReceptorShapesTests.All_ContainsTheFiveRecoveryShapesAsync": [
+    "SagaGeneratorTests.Generator_DeclaredProgress_IsRegisteredAtLoad_TheDefaultIsNotAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas.Generators/SagaGenerator.cs",
+        "sourceSymbol": "SagaGenerator",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaRecoveryReceptorShapesTests.All_ContainsTheSixRecoveryShapesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/Sagas/SagaRecoveryReceptorShapes.cs",
+        "sourceSymbol": "SagaRecoveryReceptorShapes",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaRecoveryReceptorShapesTests.ReclaimDueHandler_UsesTheFrameworkReclaimTrigger_AtThePreInboxStageAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/Sagas/SagaRecoveryReceptorShapes.cs",
         "sourceSymbol": "SagaRecoveryReceptorShapes",
@@ -639659,12 +642184,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-02T08:20:03.892Z",
-    "sourceFiles": 2680,
-    "testFiles": 4837,
-    "totalLinks": 29768,
-    "codeSymbols": 4296,
-    "testMethods": 25472,
+    "generated": "2026-12-02T17:18:10.935Z",
+    "sourceFiles": 2689,
+    "testFiles": 4845,
+    "totalLinks": 29858,
+    "codeSymbols": 4313,
+    "testMethods": 25545,
     "linkHealthFindings": 131
   }
 }

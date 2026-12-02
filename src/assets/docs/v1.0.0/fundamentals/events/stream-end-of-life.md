@@ -674,6 +674,19 @@ flowchart TD
 | A purge by policy says who (`stream-disposition`) and why (the trigger). | A purge must say who asked and why. | {verified: StreamDispositionStepTests.Purge_TheHookFirst_ThenTheStreamIsSealedIfUnchanged_ThenPurged_SayingWhichTriggerAsync} |
 | One picked stream's failure is logged and deferred, and the next pick still runs. | One broken stream must not hold back the sweep. | {verified: StreamDispositionStepTests.APickedStreamThatFails_IsLoggedAndDeferred_AndTheNextPickStillRunsAsync} |
 
+## Sagas reclaim through these primitives {#sagas}
+
+{verified: ClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync, ClosedRunReclaimTests.Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync}
+
+A closed saga run's progress is [reclaimed](../sagas/closing-the-books.md#reclaiming-progress) with the same primitives,
+gated by the run's own bookkeeping rather than by a policy: `wh_reclaim_closed_saga_run` locks the run's closed claim,
+checks its grace on the database clock, and only then purges the run's item streams (`wh_purge_streams`) and truncates
+its saga stream to the closing event (`wh_truncate_stream_prefix`), in one transaction. With the `Archive` disposition it
+seals the item streams instead ([finalizing a stream](#finalizing-a-stream)), and this page's
+[scheduled disposition](#scheduled-disposition) archives them after their grace. A policy cannot do this job: an idle
+time cannot tell a closed run from a stalled one. Policies remain the way to reclaim runs that finished before saga
+closing existed.
+
 ## Tests {#tests}
 
 | Test class | What it locks |
@@ -703,6 +716,7 @@ flowchart TD
 ## Related
 
 - [Event Streams](event-streams.md): truncating a stream's prefix
+- [Closing the Books](../sagas/closing-the-books.md#reclaiming-progress): how a closed saga run's progress is reclaimed
 - [Ephemeral Events](ephemeral-events.md): streams reaped by their time to live, which the ledger leaves out
 - [Purging Streams](../../operations/infrastructure/purging-streams.md)
 - [Stream Integrity](../../resilience/stream-integrity.md): the origin generation
