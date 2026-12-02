@@ -276,7 +276,7 @@ overwrites a newer one, and the fence events change nothing in the view.
 {verified: OperatingFleetStateTests.Stragglers_RespectTheScope_AndANewerRequestApplied_AndAnUnknownRequestNamesEveryoneAsync, OperatingFleetStateTests.TheStore_KeepsTheNewestReport_TheSinceOfAnUnchangedMode_AndAnswersHeardBeforeTheirRequestAsync}
 
 With a Postgres driver the view is kept in the service's database (`wh_operating_fleet_instances`,
-`wh_operating_fleet_requests` and `wh_operating_fleet_answers`, created by migration 861) and shared by every instance
+`wh_operating_fleet_requests` and `wh_operating_fleet_answers`, created by migration 871) and shared by every instance
 of the service. Without one each instance keeps its own view in memory, holding what that instance heard: its own
 events and those it received on the control topic.
 {verified: OperatingFleetSqlTests.FleetView_KeepsTheNewestReport_EveryRequestAndAnswer_AndIgnoresFenceEventsAsync, PostgresOperatingModeRegistrationTests.APostgresDriver_KeepsTheFleetViewAndTheLedgerInItsDatabase_InEitherOrderAsync, OperatingModeControlTopicWorkerTests.Events_PublishedByOneService_AreRecordedInTheOthersFleetViewAsync}
