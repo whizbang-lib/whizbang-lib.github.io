@@ -9,7 +9,7 @@ order: 3
 description: >-
   How the operating mode is set and changed: the Whizbang:OperatingMode setting (missing means Normal), the runtime API,
   why environment configuration is the floor, why the most restrictive source wins, who can loosen, how a change reaches
-  every instance, and the one-time audited RebindEnvironment.
+  every instance (and, with a fleet request, every service), and the one-time audited RebindEnvironment.
 tags: >-
   operating-mode, configuration, runtime, precedence, most-restrictive, loosen, tighten, rebind, history, audit, notify
 codeReferences:
@@ -82,21 +82,26 @@ the same order. An instance that starts later reads the persisted request when i
 The [killswitch](../../resilience/managed-resource-run-control#operator-killswitch) keeps its `PauseAsync`,
 `ResumeAsync` and `StopAsync`; they are run-permit reasons inside the same state, not a second switch.
 
-A runtime request reaches the instances that share one database. Fleet-wide requests sent over the broker (to every
-service at once), with events every service emits for each change, are planned.
+A runtime request reaches the instances that share one database. A fleet request (`RequestFleetAsync`) reaches every
+service at once over Whizbang's own control topic, and every service reports what it did with it; see
+[System commands and events](system-commands-and-events). Both kinds are kept in the same persisted row, so the
+request applied last on a service is the one in force there, and a service releases a fleet request with
+`ReleaseAsync` and its request id like a runtime one.
+{verified: OperatingModeFleetTests.ALocalRelease_KeepsTheFleetSequence_SoAnOlderFleetRequestStaysStaleAsync}
 
 ## Precedence {#precedence}
 
-Three sources propose a mode: **configuration**, **runtime requests** and the **environment fence**. The effective state
-takes, per capability, the most restrictive outcome any source proposes.
+Three sources propose a mode: **configuration**, **runtime requests** (local or [fleet](system-commands-and-events))
+and the **environment fence**. The effective state takes, per capability, the most restrictive outcome any source
+proposes.
 
 | Change | Who can make it |
 |---|---|
 | Tighten (for example `Normal` to `Isolated`, or one capability to `Suppress`) | Any source, at once |
-| Loosen a runtime restriction | A release of that runtime request |
+| Loosen a runtime restriction | A release of that request, or an authorized [fleet request](system-commands-and-events#authorization) to `Normal` |
 | Loosen a configuration restriction | A configuration change |
 | Loosen past the fence | Only [`RebindEnvironment`](#rebind-environment), once, audited |
-| Loosen past configuration from a runtime request | Nobody: refused |
+| Loosen past configuration from a runtime or fleet request | Nobody: refused |
 
 **Why environment configuration is the floor.** A restore brings the source's runtime state back with it: the persisted
 `wh_operating_state` row, and, when the configuration service is copied too, the source's settings. If either could set
@@ -141,7 +146,8 @@ ready for it.
 
 When a copy really becomes the environment (a promoted failover, or a lower environment deliberately re-seeded from
 production that will own its data from now on), the fence has to be told once. `RebindEnvironment` records the current
-place as this database's binding, appends an audit row, and logs the rebind at Warning:
+place as this database's binding, appends an audit row, logs the rebind at Warning, and emits
+[`EnvironmentRebound`](system-commands-and-events#events):
 
 ```bash{title="Rebind once, at promotion" description="Set alongside Normal for one start, then remove; the start logs the rebind and a warning while the setting remains" category="Operations" difficulty="ADVANCED" tags=["OperatingMode","EnvironmentFence","Failover"] tests=["OperatingStateEngineTests.RebindEnvironment_RebindsOnce_Audited_AndWarnsWhileTheSettingRemainsAsync"]}
 Whizbang__OperatingMode=Normal
@@ -162,4 +168,5 @@ says "this is the environment now", and it is audited so the moment can be found
 
 - [The environment fence](environment-fence): what the fence detects and why
 - [Failover and promotion runbook](runbooks/failover-promotion): rebinding in context
+- [System commands and events](system-commands-and-events): fleet-wide requests and the events every transition emits
 - [Observability](observability): how every transition is reported

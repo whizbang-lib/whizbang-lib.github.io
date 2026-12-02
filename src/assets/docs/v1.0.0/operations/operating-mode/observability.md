@@ -7,8 +7,8 @@ version: 1.0.0
 category: Operating Mode
 order: 6
 description: >-
-  How the operating state is reported: the mode on every Whizbang span, the resource and log-scope helpers, the held
-  and denied metrics, health states, the lines logged when the state resolves, the operating-state endpoint, and the
+  How the operating state is reported: the mode on every Whizbang span, the resource and log-scope helpers, the held,
+  denied, suppressed and substituted metrics, the parked-message gauges, health states, the events every service emits, the lines logged when the state resolves, the operating-state endpoint, and the
   diagnostics with their remediation.
 tags: >-
   operating-mode, observability, telemetry, opentelemetry, metrics, health, startup-report, diagnostics, logging
@@ -55,16 +55,20 @@ The meter is `Whizbang.OperatingMode` (`OperatingStateEngine.METER_NAME`):
 | Instrument | Kind | Tags | Meaning |
 |---|---|---|---|
 | `whizbang.operating_mode.held` | ObservableUpDownCounter | `capability` | 1 for each capability held right now, 0 for the others: whether a capability is held, not how many items wait |
-| `whizbang.operating_mode.denied` | Counter | `capability` | Effects refused with `CapabilityDeniedException` (today: new commands refused while `whizbang.commands.accept` is denied) |
-| `whizbang.operating_mode.transitions` | Counter | `from`, `to`, `source` | Effective-mode transitions; `source` is `Configuration`, `Runtime` or `Fence` |
+| `whizbang.operating_mode.denied` | Counter | `capability` | Effects refused with `CapabilityDeniedException`: new commands refused while `whizbang.commands.accept` is denied, and effects the external-effect gate refused under `Deny` |
+| `whizbang.operating_mode.transitions` | Counter | `from`, `to`, `source` | Effective-mode transitions; `source` is `Configuration`, `Runtime`, `Fence` or `Fleet` |
 | `whizbang.operating_mode.restricted` | ObservableGauge | `mode` | 1 while the effective mode is not `Normal` |
+| `whizbang.operating_mode.suppressed` | Counter | `capability` | External effects the [gate](app-hooks#external-effect-gate) suppressed, an allowlist refusal included; each also writes a [dry-run ledger](modes-and-capabilities#dry-run-ledger) entry |
+| `whizbang.operating_mode.substituted` | Counter | `capability` | External effects a registered substitute ran in place of: every substitute, the gate's and a `[RequiresCapability]` receptor's |
+| `whizbang.locks.waiters` | ObservableGauge | none | Messages [parked](app-hooks#parked-messages) on an operating-mode hold, waiting to return to the inbox |
+| `whizbang.locks.waiters.oldest_age` | ObservableGauge (`s`) | none | How long the oldest parked message has waited, in seconds; 0 when none is parked |
 
-{verified: OperatingModeObservabilityTests.HeldAndDenied_AreCountedPerCapabilityAsync, OperatingModeObservabilityTests.Transition_IncrementsTheTransitionsCounter_WithFromToAndSourceAsync}
+{verified: OperatingModeObservabilityTests.HeldAndDenied_AreCountedPerCapabilityAsync, OperatingModeObservabilityTests.Transition_IncrementsTheTransitionsCounter_WithFromToAndSourceAsync, ExternalEffectGateTests.Gate_Suppress_ReturnsSuppressed_RecordsTheLedger_AndIncrementsTheCounterAsync, OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync, RequiresCapabilityTests.RequiresCapability_Substitute_CountsTheSubstitution_AsTheGateDoesAsync}
 
 How much work a hold has kept is reported where the work is: the outbox's held backlog and its age appear under
-[backlog age](../../resilience/managed-resource-health#backlog-age), and overdue schedules stay reported as overdue.
-Counters for suppressed and substituted effects are planned, together with the gate that suppresses and substitutes
-an application's effects; today an application checks the state itself ([application hooks](app-hooks)).
+[backlog age](../../resilience/managed-resource-health#backlog-age), overdue schedules stay reported as overdue, and
+parked messages are counted by the two `whizbang.locks` gauges. The lock gauges are on the same meter and are
+registered with a Postgres driver, which keeps the lock tables.
 
 Alert on `restricted == 1` in production: it means production is not running as production.
 
@@ -76,6 +80,11 @@ reason in the description (`operating mode Isolated (Fence): ...`). Under the de
 for readiness, so the instance stays in rotation and the state stays visible. In `Normal` the component is Operational.
 The outbox's held backlog and its age appear under [backlog age](../../resilience/managed-resource-health#backlog-age).
 {verified: OperatingModeObservabilityTests.Isolated_ReportsPausedByDesign_WithTheModeAndReasonAsync}
+
+With a Postgres driver, the `locks` component reports parked messages the same way: `PausedByDesign` with how many
+messages are [parked](app-hooks#parked-messages) on operating-mode locks and how long the oldest has waited, and
+Operational when none is.
+{verified: OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync}
 
 **Why degraded, not unhealthy.** An isolated drill that its orchestrator restarts in a loop because readiness fails is a
 drill that cannot run. The state is intended, so it is reported, not punished.
@@ -116,6 +125,13 @@ app.MapWhizbangOperatingState().RequireAuthorization("operators");
 **Why opt-in and authorized.** The capability list says which integrations a service has. That is useful to an
 operator and to an attacker; the application decides who may see it.
 
+## Events and the fleet view {#events}
+
+Every service also reports its state as events on Whizbang's control topic: `OperatingModeChanged` once at start and on
+every transition, plus the events for each fleet request and for the fence. `IOperatingFleetState` collects them into
+one view of every instance's mode and the stragglers for a request. See
+[System commands and events](system-commands-and-events#events).
+
 ## Diagnostics {#diagnostics}
 
 Each diagnostic's id leads the message it logs or throws (`WHIZ704: Database restored or moved: ...`), so a search for
@@ -131,8 +147,12 @@ the id finds every occurrence.
 | WHIZ709 | Warning | A request tried to loosen past a source it does not own | Release the restriction through the source that imposed it |
 | WHIZ710 | Warning | `RebindEnvironment` is still set after it was used | Remove the setting |
 
+Two build-time diagnostics keep the application hooks from being skipped silently:
+[WHIZ181](../diagnostics/whiz181) (a `[RequiresCapability]` receptor generated code cannot name) and
+[WHIZ182](../diagnostics/whiz182) (an interface `AddExternalEffect` cannot decorate). Both are errors.
+
 ## Related {#related}
 
 - [The Startup Status Surface](../startup/startup-status): the startup stages the resolution runs in
-- [Metrics Reference](../observability/metrics)
+- [Metrics Reference](../observability/metrics#operating-mode)
 - [Managed-Resource Health](../../resilience/managed-resource-health)

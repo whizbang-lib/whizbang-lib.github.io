@@ -9,7 +9,8 @@ order: 5
 description: >-
   Exactly what Whizbang does at each of its own seams under each outcome: the outbox is never reported sent unless it
   was, Hold keeps rows pending; consumers check before they provision or subscribe; destructive recreate is gated;
-  schedules hold; every direct publish passes the transport guard; dead-letter drains and blob stores.
+  schedules hold; every direct publish passes the transport guard, which lets the operating-mode control topic through
+  a hold; receptors that need a capability; outbound HTTP; dead-letter drains and blob stores.
 tags: >-
   operating-mode, outbox, hold, transport-guard, consumers, provisioning, subscriptions, schedules, dead-letter,
   archive-store, isolated, read-only
@@ -45,6 +46,18 @@ checkpoint and ledger-recheck workers, the dispatcher's transport bridge, the tr
 the next one will be written by someone who has not read this page. A guard at the one seam they all pass through
 covers them all, and a source-guard test fails when any code resolves an unguarded transport.
 {verified: TransportRegistrationSourceGuardTests.EveryTransportResolution_IsTheGuardedOne_SourceGuardAsync, OperatingModeTransportGuardTests.DirectPublishPaths_AllPassTheGuardAsync}
+
+### The operating-mode control topic {#control-topic}
+
+The guard lets one thing through a messaging `Hold`: the operating-mode control topic, `whizbang.operating-mode`, on
+which [fleet requests and the events every service emits](system-commands-and-events) travel. A publish to it passes
+only when its payload's own type is an operating-mode control message, and the service's subscription to it opens
+while messaging is held. It closes when the broker belongs to another environment (a foreign marker, a protected
+namespace, or a restored copy on a broker that is not its own).
+{verified: OperatingModeControlTopicTests.ControlTopic_IsConsumedWhileMessagingIsHeld_NotOnAForeignBrokerAsync, OperatingModeControlTopicTests.ControlExemption_IsDecidedOnThePayloadsRealType_NotItsWrapperAsync}
+
+**Why the exemption.** An isolated fleet must still be movable without a deploy: further (to `ReadOnly`) or back (to
+`Normal`). If the control topic were held with the rest, the only way out of `Isolated` would be configuration.
 
 ## The outbox {#outbox}
 
@@ -119,6 +132,20 @@ and `OPTIONS`) with `503` and the `X-Whizbang-Operating-Mode` header carrying th
 endpoints such as the [operating-state endpoint](observability#endpoint) pass.
 {verified: DatabaseAvailabilityMiddlewareModeTests.ReadOnly_AMutationIs503WithTheMode_AReadAndAProbePassAsync}
 
+## Receptors that need a capability {#requires-capability}
+
+A receptor marked [`[RequiresCapability("...")]`](app-hooks#requires-capability) is checked by Whizbang before it runs,
+on every invocation path. On inbox delivery a capability on `Hold` [parks the message](app-hooks#parked-messages) on a
+lock in the service's database until the capability returns: no attempt is spent, nothing is dead-lettered, and later
+messages of its stream wait behind it. The attribute is the application's one line; the rest is the framework's.
+
+## Outbound HTTP {#http-clients}
+
+Every client created through `IHttpClientFactory` passes the operating state before each request, with no code: an
+unmapped client is governed by `whizbang.external`, so in `Isolated` its requests are not sent and the caller gets a
+`503`. See [the HTTP egress filter](app-hooks#http-egress-filter).
+{verified: OperatingModeHttpFilterTests.HttpFilter_UnmappedClient_IsGatedByWhizbangExternal_DefaultDenyInIsolatedAsync}
+
 ## Dead-letter recovery {#dead-letter}
 
 The [recovery worker](../dead-letter-queue/recovery) and the operator API's replay republish through the guarded
@@ -145,7 +172,8 @@ the right guard for storage, because it compares the exact thing that can go wro
 | Provisioning | creates, recreates | creates; recreate denied | none | denied; subscribes to what exists |
 | Schedules | fire | held | held | held |
 | New commands | accepted | accepted | accepted | refused |
-| `whizbang.external` | allowed | suppressed | suppressed | allowed |
+| Operating-mode control topic | open | open | open; closed on another environment's broker | open |
+| `whizbang.external` (every unmapped `IHttpClientFactory` client) | allowed | suppressed | suppressed | allowed |
 
 ## Related {#related}
 
@@ -153,3 +181,4 @@ the right guard for storage, because it compares the exact thing that can go wro
 - [Managed-Resource Run-Control](../../resilience/managed-resource-run-control#who-obeys-the-permit): the run permit the
   operating state projects
 - [Observability](observability): how held and suppressed work is reported
+- [Application hooks](app-hooks): the same state applied to an application's own effects
