@@ -184,15 +184,18 @@ category: "Testing"
 difficulty: "BEGINNER"
 tags: ["maintenance", "testing", "run context"]
 tests: ["MaintenanceStepRegistrationTests.ADirectRun_GetsADirectUngatedContext_OnTheHostsClockAsync"]
+testFile: "tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceStepRegistrationTests.cs"
+testMethod: "ADirectRun_GetsADirectUngatedContext_OnTheHostsClockAsync"
 }
 var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 2, 3, 0, 0, TimeSpan.Zero));
 await using var sp = new ServiceCollection().AddSingleton<TimeProvider>(clock).BuildServiceProvider();
 var step = new NightlyReportStep();
+using var cts = new CancellationTokenSource();
 
-await step.RunAsync(sp, CancellationToken.None);
+await step.RunAsync(sp, cts.Token);
 
-// step.Runs.Single().Trigger == MaintenanceRunTrigger.Direct
-// step.Runs.Single().StartedAt == clock.GetUtcNow()
+var run = step.Runs.Single();
+// run.Trigger is Direct, run.Admission is Ungated, run.Pass is 0, run.StartedAt is clock.GetUtcNow()
 ```
 
 ## Observing a pass {#observing-a-pass}
