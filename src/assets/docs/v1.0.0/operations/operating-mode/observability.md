@@ -55,11 +55,11 @@ The meter is `Whizbang.OperatingMode` (`OperatingStateEngine.METER_NAME`):
 | Instrument | Kind | Tags | Meaning |
 |---|---|---|---|
 | `whizbang.operating_mode.held` | ObservableUpDownCounter | `capability` | 1 for each capability held right now, 0 for the others: whether a capability is held, not how many items wait |
-| `whizbang.operating_mode.denied` | Counter | `capability` | Effects refused with `CapabilityDeniedException` (today: new commands refused while `whizbang.commands.accept` is denied) |
+| `whizbang.operating_mode.denied` | Counter | `capability` | Effects refused with `CapabilityDeniedException`: new commands refused while `whizbang.commands.accept` is denied, and effects the external-effect gate refused under `Deny` |
 | `whizbang.operating_mode.transitions` | Counter | `from`, `to`, `source` | Effective-mode transitions; `source` is `Configuration`, `Runtime`, `Fence` or `Fleet` |
 | `whizbang.operating_mode.restricted` | ObservableGauge | `mode` | 1 while the effective mode is not `Normal` |
 | `whizbang.operating_mode.suppressed` | Counter | `capability` | External effects the [gate](app-hooks#external-effect-gate) suppressed, an allowlist refusal included; each also writes a [dry-run ledger](modes-and-capabilities#dry-run-ledger) entry |
-| `whizbang.operating_mode.substituted` | Counter | `capability` | External effects the gate ran a registered substitute in place of |
+| `whizbang.operating_mode.substituted` | Counter | `capability` | External effects a registered substitute ran in place of: every substitute, the gate's and a `[RequiresCapability]` receptor's |
 | `whizbang.locks.waiters` | ObservableGauge | none | Messages [parked](app-hooks#parked-messages) on an operating-mode hold, waiting to return to the inbox |
 | `whizbang.locks.waiters.oldest_age` | ObservableGauge (`s`) | none | How long the oldest parked message has waited, in seconds; 0 when none is parked |
 
@@ -154,5 +154,5 @@ Two build-time diagnostics keep the application hooks from being skipped silentl
 ## Related {#related}
 
 - [The Startup Status Surface](../startup/startup-status): the startup stages the resolution runs in
-- [Metrics Reference](../observability/metrics)
+- [Metrics Reference](../observability/metrics#operating-mode)
 - [Managed-Resource Health](../../resilience/managed-resource-health)

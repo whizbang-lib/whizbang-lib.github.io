@@ -159,6 +159,7 @@ Additional subsystem meters:
 | `Whizbang.Sagas` | `SagaMetrics` | Saga initiation, completion, item and hook outcomes |
 | `Whizbang.Liveness` | `InstanceLivenessMetrics` | Heartbeat watchdog and slow beats, death announcements and retractions |
 | `Whizbang.Probes` | `ProbeCadenceMetrics` | Periodic probe ticks by worker and outcome (the idle footprint), suppressed duty attempts |
+| `Whizbang.OperatingMode` | `OperatingStateEngine`, `ExternalEffectGate`, `OperatingModeLocks` | The operating mode: transitions, restriction, held and denied capabilities, suppressed and substituted external effects, parked messages ([operating-mode](#operating-mode)) |
 
 ## Configuration {#configuration}
 
@@ -755,6 +756,27 @@ Passive counters for the periodic probes that make up a service's idle footprint
 | `whizbang.probes.ticks` | Counter\<long\> | Probe ticks by worker and outcome; tags `probe` (`durable-signal-tail`, `instance-lifecycle`, `backlog-age`) and `outcome` (`work`, `idle`). Both series of every known probe are touched at zero from construction |
 
 {verified: ProbeCadenceMetricsTests.KnownProbes_HaveBothOutcomeSeriesAtZeroFromConstructionAsync, ProbeCadenceMetricsTests.RecordTick_IncrementsTheSeriesForTheOutcomeAsync, ProbeCadenceMetricsTests.Meter_IsNamedForTheProbeDomainAsync}
+
+## Whizbang.OperatingMode {#operating-mode}
+
+Meter name: `Whizbang.OperatingMode` (`OperatingStateEngine.METER_NAME`)
+
+The application's operating state: which mode is in force, which capabilities it holds or denies, what the external-effect gate suppressed or substituted, and the messages parked while a capability holds. The engine's and the gate's instruments are created by every service that registers the operating state; the two `whizbang.locks` gauges are created with a Postgres driver, which keeps the lock tables. Design and operator guidance: [Operating mode observability](/v1.0.0/operations/operating-mode/observability#metrics).
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.operating_mode.transitions` | Counter\<long\> | Effective-mode transitions; tags `from`, `to` and `source` (`Configuration`, `Runtime`, `Fence`, `Fleet`) |
+| `whizbang.operating_mode.restricted` | ObservableGauge\<int\> | 1 while the effective mode is not `Normal`; tag `mode` |
+| `whizbang.operating_mode.held` | ObservableUpDownCounter\<int\> | 1 for each capability held right now, 0 for the others; tag `capability`. Whether a capability is held, not how many items wait |
+| `whizbang.operating_mode.denied` | Counter\<long\> | Effects refused with `CapabilityDeniedException` (new commands while `whizbang.commands.accept` is denied, and the external-effect gate under `Deny`); tag `capability` |
+| `whizbang.operating_mode.suppressed` | Counter\<long\> | External effects the operating state suppressed, an allowlist refusal included, through any [application hook](/v1.0.0/operations/operating-mode/app-hooks); each also writes a [dry-run ledger](/v1.0.0/operations/operating-mode/modes-and-capabilities#dry-run-ledger) entry; tag `capability` |
+| `whizbang.operating_mode.substituted` | Counter\<long\> | External effects a registered substitute ran in place of, every substitute counted: the gate's (and so the decorator's and the HTTP filter's) and a `[RequiresCapability]` receptor's; tag `capability` |
+| `whizbang.locks.waiters` | ObservableGauge\<long\> | Messages [parked](/v1.0.0/operations/operating-mode/app-hooks#parked-messages) on an operating-mode hold, waiting to return to the inbox |
+| `whizbang.locks.waiters.oldest_age` | ObservableGauge\<double\> (s) | Seconds the oldest parked message has waited; `0` when none is parked |
+
+{verified: OperatingModeObservabilityTests.HeldAndDenied_AreCountedPerCapabilityAsync, OperatingModeObservabilityTests.Transition_IncrementsTheTransitionsCounter_WithFromToAndSourceAsync, ExternalEffectGateTests.Gate_Suppress_ReturnsSuppressed_RecordsTheLedger_AndIncrementsTheCounterAsync, OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync}
+
+Alert on `restricted == 1` in production, and on a growing `whizbang.locks.waiters.oldest_age`: a hold that keeps messages waiting is by design, but it should end.
 
 ## Whizbang.DeadLetters {#dead-letters}
 

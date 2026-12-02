@@ -56,8 +56,8 @@ about. Every hook here reads the one state, so one setting seals the whole servi
 
 The filter, the attribute, the decorator and the gate all decide through the one external-effect gate, so an effect
 behaves the same whichever hook it goes through: a suppression writes a
-[dry-run ledger](modes-and-capabilities#dry-run-ledger) entry and counts on `whizbang.operating_mode.suppressed`, and a
-substitution through the gate counts on `whizbang.operating_mode.substituted` ([metrics](observability#metrics)).
+[dry-run ledger](modes-and-capabilities#dry-run-ledger) entry and counts on `whizbang.operating_mode.suppressed`, and
+every substitution counts on `whizbang.operating_mode.substituted` ([metrics](observability#metrics)).
 `AddWhizbangOperatingState` (which `AddWhizbang` and every transport registration call) registers the gate, the
 receptor check and the HTTP filter, so none of them depends on an application remembering it.
 
