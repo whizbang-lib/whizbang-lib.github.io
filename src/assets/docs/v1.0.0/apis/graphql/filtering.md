@@ -1,7 +1,7 @@
 ---
 title: GraphQL Filtering
 pageType: concept
-verifiedAgainstCommit: 9c8c7959f
+verifiedAgainstCommit: 78e39d1fa
 verifiedDate: 2026-12-01
 version: 1.0.0
 category: GraphQL
@@ -24,7 +24,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/GraphQLWhizbangIdFilterIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/GraphQLWhizbangIdFilterIndexTests.cs
   - tests/Whizbang.Transports.HotChocolate.Ids.Tests/Unit/WhizbangIdFilterHandlerTests.cs
-lastMaintainedCommit: '9c8c7959f'
+lastMaintainedCommit: '78e39d1fa'
 ---
 
 # GraphQL Filtering
