@@ -131,11 +131,11 @@ Service Bus consumer), as a [receptor interceptor](../../fundamentals/security/s
 | `Allow` | The receptor runs |
 | `Suppress` | The receptor does not run; the message completes with no retry, and a dry-run ledger entry names the receptor's type |
 | `Allowlist` | Treated as `Suppress`: an attribute has no target for the allowlist to judge, so it fails closed |
-| `Substitute` | The capability's registered [substitute](#substitutes) runs instead and the message completes; with none registered, `Suppress` |
+| `Substitute` | The capability's registered [substitute](#substitutes) runs instead, counted on `whizbang.operating_mode.substituted` as the gate counts it, and the message completes; with none registered, `Suppress` |
 | `Hold` | On inbox delivery the message is [parked](#parked-messages) until the capability returns. Where nothing can park (a local dispatch, or a host with no Postgres driver) the attempt fails with `ReceptorInvocationDeniedException` and the retry policy retries it |
 | `Deny` | The attempt fails with `ReceptorInvocationDeniedException` and follows the usual failure handling |
 
-{verified: RequiresCapabilityTests.RequiresCapability_Allow_RunsTheReceptor_AndAReceptorWithoutOneIsNotAskedAboutAsync, RequiresCapabilityTests.RequiresCapability_Allowlist_FailsClosed_SinceAnAttributeHasNoTargetAsync, RequiresCapabilityTests.RequiresCapability_Substitute_RunsTheSubstituteInstead_OrSuppressesWithoutOneAsync, InboxDispatchWorkerReceptorDenialTests.Dispatch_HeldCapability_ParksTheMessage_WithNoFailureCompletionOrDeadLetterAsync, InboxDispatchWorkerReceptorDenialTests.Dispatch_HeldCapability_ThatCannotPark_FailsTheAttemptAsBeforeAsync}
+{verified: RequiresCapabilityTests.RequiresCapability_Allow_RunsTheReceptor_AndAReceptorWithoutOneIsNotAskedAboutAsync, RequiresCapabilityTests.RequiresCapability_Allowlist_FailsClosed_SinceAnAttributeHasNoTargetAsync, RequiresCapabilityTests.RequiresCapability_Substitute_RunsTheSubstituteInstead_OrSuppressesWithoutOneAsync, RequiresCapabilityTests.RequiresCapability_Substitute_CountsTheSubstitution_AsTheGateDoesAsync, InboxDispatchWorkerReceptorDenialTests.Dispatch_HeldCapability_ParksTheMessage_WithNoFailureCompletionOrDeadLetterAsync, InboxDispatchWorkerReceptorDenialTests.Dispatch_HeldCapability_ThatCannotPark_FailsTheAttemptAsBeforeAsync}
 
 **Why an attribute.** For a receptor that exists to cause one external effect, the attribute is the least code that is
 also correct: the source generator records it at module load, so no reflection runs, and one interceptor applies it on
@@ -185,12 +185,33 @@ Parked messages are visible without asking:
   ([metrics](observability#metrics));
 - `ILockAdmin.ListHoldingsAsync(lockName, ct)` lists every holding with its waiter count and oldest waiter, and
   `ILockAdmin.ForceReleaseAsync(token, actor, reason, ct)` releases a holding and hands its key to the waiters,
-  recording who and why.
+  recording who and why (see [force-release](#force-release) for the operating mode's own holdings).
 
 {verified: OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync, LockSqlTests.Status_ListsEachHoldingWithItsWaiters_AndTheOldestAsync}
 
-The operating mode releases its own holdings on every transition and at start, so a force-release is for an operator
-who has to move a holding by hand; it is recorded in `wh_lock_history` with its actor and reason.
+#### Force-release and the operating mode's holdings {#force-release}
+
+The operating mode releases its own holdings on every transition and at start, reading them from the database each
+time, so they never need releasing by hand. With a Postgres driver, `ILockAdmin` is the operating mode's locks
+(`OperatingModeLocks`), and `ForceReleaseAsync` of the operating mode's own holding of a capability that still resolves
+to `Hold` (or that no code declares any longer) is refused: it throws `InvalidOperationException`, naming the
+capability and the mode, and telling the operator to change the operating mode instead. Any other holding, or a token
+that names no holding, is passed to the store and released as usual; a release is recorded in `wh_lock_history` with
+its actor and reason.
+{verified: OperatingModeLocksTests.ForceRelease_OfTheOperatingModesHolding_IsRefusedWhileItsCapabilityHolds_AndAnyOtherIsPassedOnAsync}
+
+If the holding is released some other way while the capability still holds (direct SQL, another tool), nothing
+bounces. The messages already parked return to the inbox at most once each; the next park on that key, made with the
+operating mode as its holder, holds the key again in the same statement (`wh_lock_park_inbox_message`), so the message
+waits as before. The next reconciliation also re-opens any holding a held capability has lost.
+{verified: LockSqlTests.AForcedReleaseWhileTheCapabilityHolds_ReturnsAMessageOnce_AndItsNextParkHoldsTheKeyAgainAsync, OperatingModeLocksTests.Reconcile_ReleasesWhatNoLongerHolds_KeepsWhatDoes_OpensWhatANewHoldNeeds_AndRedispatchesAsync}
+
+**Why refuse rather than release.** While the capability resolves to `Hold`, releasing its holding would return the
+parked messages only for each to be held and parked again: work for nothing, and an operator who believes the messages
+were let go. The mode is what decides the hold, so the mode is what has to change; the error says so.
+
+**Why the park re-holds the key itself.** A guard in one API cannot stop every way a row can be deleted. Making the park
+hold the key when nobody does closes the loop at the one place every held message passes, whatever released it.
 
 The tables (`wh_locks`, `wh_lock_holdings`, `wh_lock_waiters`, `wh_lock_history`) are created by migration 861 and
 registered by the Postgres drivers. The operating mode is their first user; the general named-locks feature will build

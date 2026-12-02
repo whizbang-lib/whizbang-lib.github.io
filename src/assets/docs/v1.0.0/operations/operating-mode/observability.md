@@ -63,7 +63,7 @@ The meter is `Whizbang.OperatingMode` (`OperatingStateEngine.METER_NAME`):
 | `whizbang.locks.waiters` | ObservableGauge | none | Messages [parked](app-hooks#parked-messages) on an operating-mode hold, waiting to return to the inbox |
 | `whizbang.locks.waiters.oldest_age` | ObservableGauge (`s`) | none | How long the oldest parked message has waited, in seconds; 0 when none is parked |
 
-{verified: OperatingModeObservabilityTests.HeldAndDenied_AreCountedPerCapabilityAsync, OperatingModeObservabilityTests.Transition_IncrementsTheTransitionsCounter_WithFromToAndSourceAsync, ExternalEffectGateTests.Gate_Suppress_ReturnsSuppressed_RecordsTheLedger_AndIncrementsTheCounterAsync, OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync}
+{verified: OperatingModeObservabilityTests.HeldAndDenied_AreCountedPerCapabilityAsync, OperatingModeObservabilityTests.Transition_IncrementsTheTransitionsCounter_WithFromToAndSourceAsync, ExternalEffectGateTests.Gate_Suppress_ReturnsSuppressed_RecordsTheLedger_AndIncrementsTheCounterAsync, OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync, RequiresCapabilityTests.RequiresCapability_Substitute_CountsTheSubstitution_AsTheGateDoesAsync}
 
 How much work a hold has kept is reported where the work is: the outbox's held backlog and its age appear under
 [backlog age](../../resilience/managed-resource-health#backlog-age), overdue schedules stay reported as overdue, and

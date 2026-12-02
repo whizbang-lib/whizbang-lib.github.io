@@ -774,7 +774,7 @@ The application's operating state: which mode is in force, which capabilities it
 | `whizbang.locks.waiters` | ObservableGauge\<long\> | Messages [parked](/v1.0.0/operations/operating-mode/app-hooks#parked-messages) on an operating-mode hold, waiting to return to the inbox |
 | `whizbang.locks.waiters.oldest_age` | ObservableGauge\<double\> (s) | Seconds the oldest parked message has waited; `0` when none is parked |
 
-{verified: OperatingModeObservabilityTests.HeldAndDenied_AreCountedPerCapabilityAsync, OperatingModeObservabilityTests.Transition_IncrementsTheTransitionsCounter_WithFromToAndSourceAsync, ExternalEffectGateTests.Gate_Suppress_ReturnsSuppressed_RecordsTheLedger_AndIncrementsTheCounterAsync, OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync}
+{verified: OperatingModeObservabilityTests.HeldAndDenied_AreCountedPerCapabilityAsync, OperatingModeObservabilityTests.Transition_IncrementsTheTransitionsCounter_WithFromToAndSourceAsync, ExternalEffectGateTests.Gate_Suppress_ReturnsSuppressed_RecordsTheLedger_AndIncrementsTheCounterAsync, OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync, RequiresCapabilityTests.RequiresCapability_Substitute_CountsTheSubstitution_AsTheGateDoesAsync}
 
 Alert on `restricted == 1` in production, and on a growing `whizbang.locks.waiters.oldest_age`: a hold that keeps messages waiting is by design, but it should end.
 
