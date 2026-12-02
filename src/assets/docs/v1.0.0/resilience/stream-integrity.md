@@ -1353,6 +1353,35 @@ which has no runner and no rows of its own. Adding a fan-out rebuilds nothing
 targeted perspective folds the earlier events.
 {verified: FanOutRoutingSqlTests.AddingAFanOut_ToADeployedService_ReportsNoCoverageGap_ForHistoryStoredBeforeItAsync}
 
+#### What the audit leaves out, and how it pages {#coverage-audit-exclusions-and-paging}
+
+{verified: StreamDigestTests.CoverageGaps_LeaveOutAStreamPurgedForThePerspective_ByItsOwnMarkerOrOneForEveryPerspectiveAsync, StreamDigestTests.CoverageGaps_ResumeAfterTheLastGapOfThePreviousPage_AndCoverEveryGapOnceAsync, IntegrityAuditWorkerGapEligibilityTests.TheGapQuery_ResumesAfterTheLastPage_AndStartsOverAtTheEndOfTheStoreAsync, WorkCoordinatorDefaultsTests.GetPerspectiveCoverageGapsAsync_ResumedWithoutProviderSupport_AsksFromTheStartAsync, EvictedRowCoverageSqlTests.ATtlEvictedRow_IsNoCoverageGap_UntilAnEventPastTheEvictionArrivesAsync, EvictedRowCoverageSqlTests.ARowEvictedAgain_IsCoveredThroughThePositionOfItsLatestEvictionAsync}
+
+- **A purged stream is not a gap** (#2726). A stream [purged for a perspective](../fundamentals/perspectives/perspectives-with-actions#purge-stays-purged)
+  has no row and no cursor on purpose: its purge marker says the missing row is correct.
+- **An evicted row is not a gap** (#2726). A stream whose row [retention evicted](../fundamentals/perspectives/row-retention#what-an-eviction-removes)
+  after it folded every event the perspective reads is covered through the position the eviction recorded; it becomes a
+  gap only when a later event is owed.
+- **Each audit resumes after the last gap it reported** (#2719). The gap query starts the next audit after the last gap
+  of the previous page, and starts over once it reaches the end of the store, so gaps beyond
+  `MaxCoverageGapReportsPerAudit` are reached on later audits instead of the same first page being reported every time.
+
+#### Auto-repair spends its budget on gaps a rebuild can fix {#coverage-gaps-needing-an-operator}
+
+{verified: IntegrityAuditWorkerGapEligibilityTests.AGapOnAStateBasedStream_IsReportedForAnOperator_AndTheBudgetGoesToTheNextGapAsync, IntegrityAuditWorkerGapEligibilityTests.MoreUnfixableGapsThanBudget_OtherGapsAreStillRepairedOverSuccessiveAuditsAsync, IntegrityAuditWorkerGapEligibilityTests.AnUnchangedGap_IsRetriedAfterItsBackOff_AndAChangedOneAtOnceAsync, IntegrityAuditWorkerGapEligibilityTests.ReportOnly_AsksNoRefusals_AndRebuildsNothingAsync, IntegrityAuditWorkerGapEligibilityTests.WithoutMetrics_AWithheldGapIsStillReportedAsync, PerspectiveGapRepairLedgerTests.AnUnchangedGap_IsSkippedOnTwiceAsManyAppearancesAfterEachRebuild_UpToTheCapAsync, PerspectiveGapRepairLedgerTests.ATriedGap_IsForgottenOnlyOnceAWholePassMissedItAsync, PerspectiveGapRepairLedgerTests.AStateBasedGap_IsNeverRebuilt_AndSpendsNoBudgetAsync}
+
+Auto-repair skips the gaps it cannot fix and spends the budget on the next gap (#2719, #2720):
+
+- **A gap on a state-based stream** (ephemeral or compacted), which a rebuild refuses, is never rebuilt and spends no
+  budget.
+- **A gap an earlier auto-rebuild left unchanged** is backed off: it is skipped on its next 1, 2, 4 ... appearances, up
+  to 32, before it is rebuilt again. A gap no rebuild has tried goes before one that was tried.
+
+Both kinds are still reported, logged once per perspective with their count and reason, and counted in
+`whizbang.stream_integrity.coverage_gaps_needing_operator` (`reason` = `state_based` | `unchanged_after_rebuild`). The
+back-off is held in memory, never stored: a restart or a move of the maintainer duty starts it over, at the cost of one
+more rebuild of each unfixable gap.
+
 ---
 
 ### History the stamper has not reached {#unstamped-history}
@@ -2174,6 +2203,29 @@ Integrity never reports as missing, or restores, history that was retired on pur
 | The receive boundary turns a retired type away, ahead of every registry. | Integrity compares only what the boundary keeps, and a redelivery bundle's children pass the same decision, so the type is never compared, asked for or stored again. | {verified: ReceiveConsumerGateTests.ARetiredType_IsUnconsumed_EvenWhenARegistryStillNamesAConsumerAsync, MessageDiscardPolicyTests.EvaluateReceive_ARetiredType_IsDiscardedAsRetired_EvenWhenConsumedOrAbsorbedAsync} |
 | Each side purges on its own timing. | A held stream waits on one side while the other has purged it; since neither compares the type, the difference is invisible, as the matrix's held row proves in both directions. | {verified: CleanupIntegrityMatrixTests.CleanupAndIntegrity_Converge_AndAGenuineLossBesideTheCleanupIsStillRepairedAsync} |
 
+### An archived stream is healed by its stored digest {#an-archived-stream-is-healed-by-its-stored-digest}
+
+{verified: ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderRefuse_IsSettledAsRefused_NotDeadLetteredAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderAutoRestore_StillQueuesTheRestoreAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfAStreamArchivedHere_IsNotDeadLettered_AndHealsTheWindowedRowWhoseStoredDigestMatchesAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfAStreamArchivedHere_WhoseStoredDigestDiffers_IsAnswered_NotHealedNorMarkedAsync, IntegrityArchivedStreamRepairSqlTests.StoredDigestsMatch_AnswersPerBucket_ByTheStoredWholeStreamDigestAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_HealsAWindowedRowWhoseStoredWholeStreamDigestEqualsTheOriginsAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_KeepsTheRow_WhenTheStoredWholeStreamDigestDiffersAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnAuditAnswer_DoesNotReadTheStoredWholeStreamDigestAsync}
+
+A receiver that [archived](../fundamentals/events/archive-store) a stream keeps the stream's digest but not its events.
+Before [#2722](https://github.com/whizbang-lib/whizbang/issues/2722), a repair of such a stream could never succeed: the
+origin answered, the archived stream refused every redelivered event, each was dead-lettered, and the repair record
+spent its attempts and ended exhausted, adding dead letters on every attempt.
+
+- **The redelivery is settled, not dead-lettered.** A redelivered event that repair asked for, on a stream archived
+  under a type whose [`AppendToArchived`](../fundamentals/events/archive-store#appending-to-an-archived-stream) policy
+  is `Refuse`, is settled on receipt with the reason `repair refused: stream archived` (migration 855), as a
+  [purged stream's](#cuts-carry-their-digest) is. Types under `AutoRestore` restore and append as before.
+- **The stored digest decides the heal.** The answer, and later the [idle re-check](#idle-ledger-recheck), remove the
+  stream's repair record when the stored digest of the whole stream equals the origin's digest of the record's window:
+  the receiver then holds exactly that window's events, so nothing in it is missing. A stored digest that differs leaves
+  the record in place.
+
+The receive path adds one primary-key probe of the stream's lifecycle row only for a repair child the store does not
+hold; ordinary traffic reads nothing new. Received events in an object-store archive written before
+[positions were kept](#events-archived-to-an-object-store-keep-their-position) are not yet placed into their windows;
+see [#2727](https://github.com/whizbang-lib/whizbang/issues/2727).
+
 ## Scheduling, startup, and the repair policy ladder
 
 ### How the phases unfold from a cold start
@@ -2660,7 +2712,7 @@ that no longer count on either side, and nothing a repair could ship would chang
 A bulk backfill or a checkpoint gap records its deficit for a whole (tenant, type) on the **type lane**: the ledger row
 whose stream id is the empty uuid. Before [#2207](https://github.com/whizbang-lib/whizbang/issues/2207) that row was
 deleted only by a later checkpoint window heal for the same type. The type-level comparison moved on after a match
-without touching it, and the [idle re-check](#idle-ledger-recheck) skips the type lane, so a type with no new traffic
+without touching it, and the [idle re-check](#idle-ledger-recheck) skipped the type lane, so a type with no new traffic
 kept its row, often written under an older compare rule, in `unhealed_buckets` for good.
 
 **What heals.** When the type-level comparison finds a (tenant, type) whose roll-up matches, it deletes that type's
@@ -2725,9 +2777,11 @@ reaches them a bounded batch at a time, while the drain keeps asking for those t
 
 [A matching type](#a-matching-type-heals-its-type-lane) heals only the types its answer names. A type whose whole
 history sits below the seal has nothing in the window above it, so it is in no windowed answer, and the
-[idle re-check](#idle-ledger-recheck) never claims a type lane: such a type's type-lane row had no heal path at all,
+[idle re-check](#idle-ledger-recheck) claimed no type lane before
+[#2723](https://github.com/whizbang-lib/whizbang/issues/2723): such a type's type-lane row had no heal path at all,
 whether open, [unhealable](#unhealable-buckets) or out of attempts
-([#2699](https://github.com/whizbang-lib/whizbang/issues/2699)).
+([#2699](https://github.com/whizbang-lib/whizbang/issues/2699)). The re-check now claims a type lane repair
+[gave up on](#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history); an open one still heals here.
 
 **What heals.** The type-level audit asks for the whole consumed surface. When its answer proves that surface through a
 watermark, every type-lane row of the origin whose window ends at or below the watermark, or that has no window, is
@@ -2748,7 +2802,39 @@ per-stream row is not touched here; those heal by their own comparison or re-che
 **Why this design.** The audit already makes the proof on its own schedule, so healing from it costs one statement per
 proving answer and asks the origin for nothing. The alternative, letting the idle re-check claim type lanes and ask each
 one's origin for a full-history type-level answer, would add a request kind, an answer path and a claim lane to reach
-the same conclusion the seal already holds.
+the same conclusion the seal already holds. The one exception is a type lane repair gave up on: it can pin the seal
+itself, so no proof from the seal ever reaches it, and the re-check asks for it
+([#2723](https://github.com/whizbang-lib/whizbang/issues/2723),
+[below](#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history)).
+
+### A type lane is asked for the window it is short in {#a-type-lane-is-asked-for-the-window-it-is-short-in}
+{verified: IntegrityManifestReceptorTests.TypeLevel_ABulkDeficit_ReArmsTheTypeLaneForTheWindowItIsShortIn_BeforeAskingAsync, IntegrityManifestReceptorTests.TypeLevel_ADeficitBelowTheBulkThreshold_ReArmsNothingAsync, IntegrityTypeLaneRearmSqlTests.Rearm_AnExhaustedTypeLaneShortInAnotherWindow_TakesThatWindow_AndIsGrantedAgainAsync, IntegrityTypeLaneRearmSqlTests.Rearm_AnUnhealableTypeLaneShortInAnotherWindow_IsReopenedAsync, IntegrityTypeLaneRearmSqlTests.Rearm_InTheWindowTheRowAlreadyHolds_LeavesItAsItIsAsync, IntegrityTypeLaneRearmSqlTests.Rearm_LeavesARowStillBeingRepaired_APerStreamRow_AndAnotherTypeAloneAsync, IntegrityTypeLaneRearmSqlTests.Rearm_WithNoKeys_ReArmsNothingAsync, EFCoreWorkCoordinatorIntegrityLedgerDegradationTests.IntegrityRearmTypeLanesForWindow_WithTheLedgerUnavailable_ReArmsNothingAsync, EFCoreWorkCoordinatorIntegrityLedgerDegradationTests.IntegrityRearmTypeLanesForWindow_WhenTheHostStops_PropagatesTheCancellationAsync}
+
+A type's repair record (its type-lane row) holds one window. Before
+[#2723](https://github.com/whizbang-lib/whizbang/issues/2723), a record repair had given up on for one window (marked
+unhealable, exhausted, or at its attempt budget) was never asked again when a later comparison found the type short in
+another window: only a grown deficit re-arms a row, and a smaller, real gap elsewhere in the type's history is not larger
+than the deficit the record holds.
+
+Now, when a comparison finds the type short by at least `BulkBackfillThresholdEvents` in a different window than the
+one a given-up record holds, the record takes that window and a fresh attempt budget before the repair is granted, so
+the grant that follows asks for it (`wh_integrity_rearm_type_lanes_for_window`, migration 856). A record already holding
+that window, a record still being repaired, and a per-stream row are left alone. The re-arm reads and writes only the
+type lanes a bulk-sized deficit names, by primary key.
+
+### A type lane repair gave up on is rechecked over the whole history {#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history}
+{verified: IntegrityTypeLaneRearmSqlTests.ClaimTypeLaneRecheck_ClaimsTheTypeLanesRepairGaveUpOn_OncePerIntervalAsync, LedgerRecheckWorkerTests.RecheckTick_TypeLanesRepairGaveUpOn_AreAskedForTheirTypesRollUpOverTheWholeHistoryAsync, LedgerRecheckWorkerTests.RecheckTick_StaleRowsAndTypeLanes_AreEachAskedForAsync, LedgerRecheckWorkerTests.RecheckTick_WithoutMetrics_StillAsksForTheTypeLanesAsync, IntegrityManifestReceptorTests.TypeLevel_ARecheckOverTheWholeHistory_HealsEachMatchingTypeLane_AndAsksForNothingAsync}
+
+A type lane repair gave up on also stayed unhealable or exhausted after its gap had closed: its heal needs a
+[type-level proof](#a-matching-type-heals-its-type-lane) from an uncapped window at or below the seal, and these same
+records hold the seal, so neither moved. The per-stream claim of the [idle re-check](#idle-ledger-recheck) never claims
+a type lane, and [a proven surface](#a-proven-surface-heals-every-type-lane) needs the seal to reach them.
+
+So once per `LedgerRecheckAfterMinutes` the idle re-check also claims the type records repair gave up on
+(`wh_integrity_claim_type_lane_recheck`, migration 856) and asks the origin for each type's roll-up over its whole
+history. A matching (tenant, type) heals its record by the existing whole-history heal, whatever the seal and the other
+types, so the seal can advance. The answer is a compare only: like every re-check answer, it never leads to a repair
+request. The claim reads the origin's type lanes once per re-check tick and writes only the rows it claims.
 
 ### Report-only is bilateral {#report-only-is-bilateral}
 
@@ -3500,7 +3586,7 @@ windowed neighbors.
 A whole-type ask (a bulk backfill of one tenant and type over a compared window, or a confirmed checkpoint gap) is
 recorded on the type lane: the ledger row with the empty stream id. Only the type-level comparison that found the
 deficit used to grant it: the paced drain left the type lane out, as the [idle re-check](#idle-ledger-recheck) still
-does. So an ask whose answer never came, or whose answer left the bucket short, was asked again only if a later
+does for an open type lane (it claims only one repair [gave up on](#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history)). So an ask whose answer never came, or whose answer left the bucket short, was asked again only if a later
 type-level comparison of the same window sighted the bucket again. Once that comparison stopped recurring (the window
 was sealed past, or fell out of the windows an audit asks for), nothing asked again and nothing marked the row
 exhausted or [unhealable](#unhealable-buckets). The row stayed open for good, and
@@ -5243,7 +5329,7 @@ SELECT origin_service_id, count(*) AS unknown_to_origin FROM wh_origin_position_
 
 ##### Events archived to an object store keep their position {#events-archived-to-an-object-store-keep-their-position}
 
-{verified: ArchivedEventPositionsTests.PositionsOf_AnEventArchivedThroughTheManifest_AnswersItsPositionAndBucketAsync, ArchivedEventPositionsTests.PositionsOf_APrefixArchivedThroughTheManifest_AnswersTheArchivedAndTheHotEventsAsync, ArchivedEventPositionsTests.Restore_AndDelete_ForgetTheArchivedPositions_WithTheirManifestRowsAsync, ArchivedEventPositionsTests.Index_ObjectsArchivedBeforeTheIndex_AreIndexedFromTheObjects_OnceAsync, ArchivedEventPositionsTests.Index_KeepsOnlyEventsWrittenHereWithAPosition_AndMarksTheObjectIndexedAnywayAsync, ArchivedEventPositionsTests.Index_AnObjectRemovedBeforeItIsRecorded_RecordsNothingAsync, ArchivedEventPositionsTests.Index_ReadsOnlyObjectsOfTheConfiguredLocation_AndNothingWhereThisDatabaseNeverWroteAsync, ArchivedEventPositionsTests.Step_IndexesThroughTheRegisteredCoordinator_AndDoesNothingWithTheTableStoreAsync}
+{verified: ArchivedEventPositionsTests.PositionsOf_AnEventArchivedThroughTheManifest_AnswersItsPositionAndBucketAsync, ArchivedEventPositionsTests.PositionsOf_APrefixArchivedThroughTheManifest_AnswersTheArchivedAndTheHotEventsAsync, ArchivedEventPositionsTests.Restore_AndDelete_ForgetTheArchivedPositions_WithTheirManifestRowsAsync, ArchivedEventPositionsTests.Index_ObjectsArchivedBeforeTheIndex_AreIndexedFromTheObjects_OnceAsync, ArchivedEventPositionsTests.Index_KeepsOnlyEventsWrittenHereWithAPosition_AndMarksTheObjectIndexedAnywayAsync, ArchivedEventPositionsTests.Index_AnObjectRemovedBeforeItIsRecorded_RecordsNothingAsync, ArchivedEventPositionsTests.Index_ReadsOnlyObjectsOfTheConfiguredLocation_AndNothingWhereThisDatabaseNeverWroteAsync, ArchivedEventPositionsTests.Step_IndexesThroughTheRegisteredCoordinator_AndDoesNothingWithTheTableStoreAsync, ArchivedEventPositionsTests.Step_OneCycle_ReadsBatchAfterBatchUntilCaughtUp_AndTheOriginPlacesEveryEventAsync, ArchivedEventPositionsTests.Step_ACycleThatSpentItsBudget_Stops_AndTheNextCycleContinuesFromTheCursorAsync, ArchivedEventPositionsTests.Step_AllUnreadable_EndsTheCycleAfterOnePass_CountingEachOnceAsync, ArchivedEventPositionsTests.Index_AnUnreadableObject_IsCounted_NotMarkedIndexed_DoesNotHoldBackTheRest_AndIsReadAgainNextLapAsync, ArchivedPositionIndexOptionsTests.ArchivedPositionIndex_SpendsAtMostTenSecondsPerCycle_ByDefaultAsync}
 
 An origin whose archive writes to an [object store](/v1.0.0/fundamentals/events/archive-store#object-stores-and-the-coordinator)
 moves archived events out of the database: the objects hold them, and the archive manifest lists the objects by stream
@@ -5260,16 +5346,21 @@ The archive now keeps each archived event's position (migration 800):
   cascading foreign key): a restored event is answered from the store again, and an event whose archive was deleted is
   unknown.
 - **Objects listed before.** An object an earlier release wrote, or one an instance of the previous release writes during
-  a rolling deploy, has no positions recorded. The `archived-position-index` maintenance step reads up to 20 such objects
-  per cycle through the configured object store, checks each like any read, records the positions of the events written
-  here, and marks the object indexed so it is read once. It reads only objects of the configured location, and does
-  nothing when the archive is the table store, which keeps its events in the database already.
+  a rolling deploy, has no positions recorded. The `archived-position-index` maintenance step reads such objects back
+  through the configured object store, `ArchivedPositionIndex:BatchSize` (20 by default) per read, and keeps reading
+  within a cycle until nothing is left, it has read every remaining object once, or
+  `ArchivedPositionIndex:MaxCycleDuration` (10 seconds by default) is spent; the next cycle continues where it stopped
+  (#2708). Each object is checked like any read: the positions of the events written here are recorded, and the object
+  is marked indexed so it is read once. An object it cannot read (storage lost or altered it) is logged, counted on
+  `whizbang.archive.position_index.unreadable` (meter `Whizbang.Archive.AzureBlob`), never marked indexed, and read
+  again on the next pass, so it never holds back the objects after it. The step reads only objects of the configured
+  location, and does nothing when the archive is the table store, which keeps its events in the database already.
 
 | Cost | |
 | --- | --- |
 | Per archived event | One narrow row (ids, position, tenant, type), a small fraction of the body the archive removed |
 | Per asked event | One primary-key probe more in the answer |
-| Backfill | Reads only objects not indexed yet, through a partial index that is empty once it caught up |
+| Backfill | Reads only objects not indexed yet, through a partial index that is empty once it caught up; bounded per cycle by `MaxCycleDuration` |
 
 ##### An unknown answer is asked again {#an-unknown-answer-is-asked-again}
 
@@ -6650,6 +6741,7 @@ silently unfireable.
 | `repairs_unhealable` | Buckets a redelivery could not change (every event already stored under its origin, or a child [refused as truncated](#remembered-but-missing)), counted once each. Repair stops asking for them; see [repair that cannot change a bucket](#unhealable-buckets). |
 | `manifests_requested`, `manifest_chunks_sent`, `drill_downs_requested`, `backfills_requested`, `redelivery_requests_received` | The exchange itself, hop by hop. |
 | `checkpoints_published` / `checkpoints_received`, `gaps_detected`, `coverage_gaps_detected`, `rebuilds_requested` | The continuity-checkpoint and coverage halves of the system. |
+| `coverage_gaps_needing_operator` (tags `perspective`, `reason`) | Local coverage gaps reported for an operator and not auto-rebuilt: `state_based` (a rebuild refuses the stream) or `unchanged_after_rebuild` (an earlier auto-rebuild left the gap unchanged and the audit is backing off). See [auto-repair spends its budget on gaps a rebuild can fix](#coverage-gaps-needing-an-operator). |
 | `digest_buckets_verified`, `digest_drift_healed` (tag `kind`) | The trust-but-verify sweep: buckets checked, and drift it healed (an unaccounted write path — investigate `kind`). |
 | `unplaced_buckets` (tag `origin`) | Windowed stream buckets a comparison left undecided because this service holds some of their events without the origin's commit sequence. None is recorded or repaired; the full-history comparison decides those streams. Falls to zero as redeliveries fill the sequences. See [events held without an origin sequence](#events-held-without-an-origin-sequence). |
 | `stream_digest_drift_corrected` (tag `kind`) | Stream digest buckets the [id-lane backfill](#id-lane-backfill) found disagreeing with their events and corrected (`drift_updated`, `drift_removed`, `drift_added`), each also a Warning with both values. Non-zero means a write path changed digests without [the shared fold](#one-digest-fold). |

@@ -1155,6 +1155,7 @@ Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 | `whizbang.stream_integrity.gaps_detected` | Counter\<long\> | Confirmed continuity gaps; tagged by `origin` + `event_type` |
 | `whizbang.stream_integrity.divergences_detected` | Counter\<long\> | Confirmed audit divergences; tagged by `origin` + `event_type` |
 | `whizbang.stream_integrity.coverage_gaps_detected` | Counter\<long\> | Local perspective coverage gaps; tagged by `perspective` |
+| `whizbang.stream_integrity.coverage_gaps_needing_operator` | Counter\<long\> | Local coverage gaps reported for an operator and not auto-rebuilt ([auto-repair spends its budget on gaps a rebuild can fix](../../resilience/stream-integrity#coverage-gaps-needing-an-operator)); tagged by `perspective` and `reason` (state_based \| unchanged_after_rebuild) |
 | `whizbang.stream_integrity.repairs_requested` | Counter\<long\> | Scoped re-delivery repair requests sent; tagged by `source` (checkpoint \| audit) + `origin` |
 | `whizbang.stream_integrity.rebuilds_requested` | Counter\<long\> | Local rebuilds dispatched for coverage gaps; tagged by `perspective` |
 | `whizbang.stream_integrity.manifests_requested` | Counter\<long\> | Manifest requests sent to origins; tagged by `origin` + `sweep` |
@@ -1290,6 +1291,7 @@ To find the code that mints non-v7 ids in an existing application, set `Whizbang
 |-------|-------------|------|-------------|
 | `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate (`inbox` \| `outbox`). The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.orphan_sweep.refused` | Counter\<long\> | Orphan sweeps that deleted nothing because the container could not be proven this database's; tagged by reason (foreign_marker/marker_unclaimable/unknown_location). See [one database per container](../deployment/restoring-an-environment-with-an-archive#one-database-per-container) |
+| `Whizbang.Archive.AzureBlob` | `whizbang.archive.position_index.unreadable` | Counter\<long\> | Archived objects the event-position read-back could not read or check, each logged, left unindexed and read again on a later pass; untagged. See [events archived to an object store keep their position](../../resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position) |
 | `Whizbang.Postgres.Notifications` | `whizbang.postgres.notifications.signals_received` | Counter\<long\> | NOTIFY signals delivered to subscribers; tagged by category (outbox/inbox/perspective/unknown) |
 | `Whizbang.Postgres.Notifications` | `whizbang.postgres.notifications.connection_state` | UpDownCounter\<int\> | +1 when LISTEN/NOTIFY is healthy, -1 on disconnect; sum = number of connected pods |
 | `Whizbang.Postgres.Notifications` | `whizbang.postgres.notifications.signaling_mode` | Counter\<long\> | Mode-decision events (startup + runtime transitions); tagged by mode and reason |

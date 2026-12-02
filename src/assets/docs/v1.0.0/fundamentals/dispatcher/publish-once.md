@@ -15,12 +15,15 @@ codeReferences:
   - src/Whizbang.Core/IDispatcher.cs
   - src/Whizbang.Core/Dispatch/IClaimedEmissionStore.cs
   - src/Whizbang.Data.EFCore.Postgres/Dispatch/EFCoreClaimedEmissionStore.cs
+  - src/Whizbang.Data.Dapper.Postgres/DapperClaimedEmissionStore.cs
+  - src/Whizbang.Data.Postgres/ClaimedEmissionSql.cs
   - src/Whizbang.Data.Postgres/Migrations/060_CreateUniqueEmissionClaims.sql
   - src/Whizbang.Core/Workers/ClaimedEmissionPruneStep.cs
   - src/Whizbang.Core/Dispatch/RetainedClaimKeyPrefix.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ClaimedEmissionPruneStepTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherPublishOnceTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimedEmissionStoreTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Dispatch/ClaimedEmissionStoreTests.cs
   - tests/Whizbang.Sagas.Tests/BaseSagaServiceTests.cs
   - tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs
@@ -145,6 +148,29 @@ All three have defaults, so a store written before them still compiles: `FindCla
 (cannot tell), `ReleaseAsync` returns `false` and `PruneAsync` returns 0. The Postgres store
 implements all three.
 
+### Claim holders {#claim-holders}
+
+{verified: ClaimedEmissionStoreTests.GetClaimedBy_ReturnsTheWinningEventIdAsync, DapperClaimedEmissionStoreTests.GetClaimedBy_ReturnsTheWinningEventIdAsync, DispatcherPublishOnceTests.PublishOnceAsync_WithAHolder_ClaimsUnderThatHolderAsync, ClaimedEmissionStoreDefaultsTests.GetClaimedBy_Default_CannotTellAsync}
+
+Every claim records its **holder**, the `claimed_by_event_id` the winning `TryClaimAsync` passed. A caller
+whose key several kinds of emission compete for names its kind by passing a holder of its own:
+
+```csharp{title="Claiming under a named holder" category="Dispatcher" unverified="call-shape snippet; the holder round trip is verified by DispatcherPublishOnceTests and both drivers' store tests"}
+var won = await dispatcher.PublishOnceAsync(claimKey, evt, claimedById: holderId, cancellationToken);
+var holder = await claimStore.GetClaimedByAsync(claimKey, cancellationToken);
+```
+
+`GetClaimedByAsync(key)` returns the winner's holder, or `null` when the key is not held or the store
+cannot say (the default, for a store written before holders could be read back). The overload without a
+holder claims under a fresh id. The saga framework names each ending of a run this way on the run's
+[finality claim](../sagas/closing-the-books#one-claim-decides-how-a-run-ends), so a caller that loses can
+tell a completion from another ending, and the watchdog finishes the follow-ups of a winner that died.
+
+Both Postgres drivers register a store: the EF Core driver over the consumer's `DbContext`, and the Dapper
+driver (`DapperClaimedEmissionStore`) over the connection string, in the schema its work coordinator
+writes to. Each runs the same statements against `wh_unique_emission_claims`, and each registers the
+general claim prune below.
+
 ### Claim expiry {#claim-expiry}
 
 {verified: ClaimedEmissionPruneStepTests.Run_PrunesClaimsADayPastTheirExpiry_InOneBoundedBatchAsync, ClaimedEmissionPruneStepTests.Run_KeepsEveryRegisteredPrefix_OnceEachAsync, ClaimedEmissionStoreTests.PruneExpired_RemovesExpiredClaims_AndKeepsRetainedPrefixesAndUnexpiredOnesAsync}
@@ -167,10 +193,11 @@ them out of the expiry prune by registering the prefix:
 services.AddRetainedClaimKeyPrefix("billing-period-close:");
 ```
 
-The saga framework registers all four of its prefixes. It prunes its spent sweep, completion and
+The saga framework registers all six of its prefixes. It prunes its spent sweep, completion, outcome and
 continuation claims after its own [claim retention](../sagas/completion-orchestration#claim-retention),
-and never prunes its abandonment claims (`saga-abandoned:{name}:{id}`): those are the record that stops
-the stranded-saga sweep re-arming an abandoned saga.
+and never prunes its abandonment claims (`saga-abandoned:{name}:{id}`), the record that stops the
+stranded-saga sweep re-arming an abandoned saga, or its closed claims (`saga-closed:{name}:{id}`), a run's
+[closed marker](../sagas/closing-the-books#the-closed-marker).
 
 ### Transaction semantics
 
