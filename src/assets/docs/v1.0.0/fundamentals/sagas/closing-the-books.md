@@ -38,7 +38,7 @@ testReferences:
   - tests/Whizbang.Sagas.Tests/SagaRefusalTests.cs
   - tests/Whizbang.Sagas.Tests/SagaStartOverTests.cs
   - tests/Whizbang.Sagas.Tests/SagaCancelTests.cs
-  - tests/Whizbang.Sagas.Tests/SagaFinalityTests.cs
+  - tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaStartOverGeneratorTests.cs
   - tests/Whizbang.Sagas.Component.Tests/SagaRefusalTests.cs
   - tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs
