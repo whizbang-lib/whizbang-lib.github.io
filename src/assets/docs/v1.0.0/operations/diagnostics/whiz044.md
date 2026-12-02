@@ -1,7 +1,7 @@
 ---
 title: 'WHIZ044: WhizbangId Versions Outside 1 To 8'
 pageType: troubleshooting
-verifiedAgainstCommit: '3c3ddb3d7'
+verifiedAgainstCommit: '9c8c7959f'
 verifiedDate: 2026-12-01
 description: >-
   Error when a [WhizbangId] Versions value has bits that name no UUID version, such as a cast like
@@ -21,7 +21,7 @@ codeReferences:
   - src/Whizbang.Core/UuidVersions.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs
-lastMaintainedCommit: '3c3ddb3d7'
+lastMaintainedCommit: '9c8c7959f'
 ---
 
 # WHIZ044: WhizbangId Versions Outside 1 To 8

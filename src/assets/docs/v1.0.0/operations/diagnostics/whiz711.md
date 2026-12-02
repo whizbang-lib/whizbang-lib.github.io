@@ -1,7 +1,7 @@
 ---
 title: 'WHIZ711: DbContext overrides OnConfiguring'
 pageType: troubleshooting
-verifiedAgainstCommit: '3c3ddb3d7'
+verifiedAgainstCommit: '9c8c7959f'
 verifiedDate: 2026-12-01
 description: >-
   Error when a [WhizbangDbContext] declares its own OnConfiguring override, which the generated partial class already
@@ -21,7 +21,7 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/WhizbangIdConvention.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs
-lastMaintainedCommit: '3c3ddb3d7'
+lastMaintainedCommit: '9c8c7959f'
 ---
 
 # WHIZ711: DbContext overrides OnConfiguring
