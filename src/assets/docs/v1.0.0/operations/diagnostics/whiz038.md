@@ -1,7 +1,7 @@
 ---
 title: 'WHIZ038: WhizbangId Versions Narrowed'
 pageType: troubleshooting
-verifiedAgainstCommit: '5e8f820cf'
+verifiedAgainstCommit: '3c3ddb3d7'
 verifiedDate: 2026-12-01
 description: >-
   Warning when the [WhizbangId] declarations for one strongly-typed id list different Versions. The id accepts the
@@ -22,7 +22,7 @@ codeReferences:
   - src/Whizbang.Core/UuidVersions.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs
-lastMaintainedCommit: '5e8f820cf'
+lastMaintainedCommit: '3c3ddb3d7'
 ---
 
 # WHIZ038: WhizbangId Versions Narrowed

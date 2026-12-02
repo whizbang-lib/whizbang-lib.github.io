@@ -1,7 +1,7 @@
 ---
-title: 'WHIZ704: DbContext overrides OnConfiguring'
+title: 'WHIZ711: DbContext overrides OnConfiguring'
 pageType: troubleshooting
-verifiedAgainstCommit: '5e8f820cf'
+verifiedAgainstCommit: '3c3ddb3d7'
 verifiedDate: 2026-12-01
 description: >-
   Error when a [WhizbangDbContext] declares its own OnConfiguring override, which the generated partial class already
@@ -21,10 +21,10 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/WhizbangIdConvention.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs
-lastMaintainedCommit: '5e8f820cf'
+lastMaintainedCommit: '3c3ddb3d7'
 ---
 
-# WHIZ704: DbContext overrides OnConfiguring
+# WHIZ711: DbContext overrides OnConfiguring
 
 **Severity**: Error
 **Category**: Source Generation / EF Core
@@ -37,7 +37,7 @@ carry the Whizbang options extension: the query postprocessor that sets an id in
 reads, the migrations model differ that moves an id's column by name, and the interceptor that learns the name the
 server gives the database ([Ids in a perspective document](../../fundamentals/identity/whizbang-ids#stored-form)).
 
-WHIZ704 is reported at an `OnConfiguring` override in your part of the class. A second override would not compile, so
+WHIZ711 is reported at an `OnConfiguring` override in your part of the class. A second override would not compile, so
 the generator leaves its own out and reports this instead.
 
 ## Diagnostic Message
@@ -51,12 +51,12 @@ the generator leaves its own out and reports this instead.
 Move the body of your override into `OnConfiguringExtended`. The generated `OnConfiguring` calls it before Whizbang's
 own configuration, so a provider you set there gets what strongly-typed ids need.
 
-### Before (causes WHIZ704)
+### Before (causes WHIZ711)
 
-```csharp{title="A context that overrides OnConfiguring" description="The override collides with the OnConfiguring the generated partial declares." framework="NET10" category="Diagnostics" difficulty="BEGINNER" tags=["diagnostics", "ef-core", "error"] testFile="EFCoreServiceRegistrationGeneratorTests.cs" testMethod="Generator_WithDbContextThatOverridesOnConfiguring_ReportsWhiz704Async" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs" tests=["EFCoreServiceRegistrationGeneratorTests.Generator_WithDbContextThatOverridesOnConfiguring_ReportsWhiz704Async"]}
+```csharp{title="A context that overrides OnConfiguring" description="The override collides with the OnConfiguring the generated partial declares." framework="NET10" category="Diagnostics" difficulty="BEGINNER" tags=["diagnostics", "ef-core", "error"] testFile="EFCoreServiceRegistrationGeneratorTests.cs" testMethod="Generator_WithDbContextThatOverridesOnConfiguring_ReportsWhiz711Async" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs" tests=["EFCoreServiceRegistrationGeneratorTests.Generator_WithDbContextThatOverridesOnConfiguring_ReportsWhiz711Async"]}
 [WhizbangDbContext]
 public partial class OrdersDbContext : DbContext {
-  protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>  // WHIZ704
+  protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>  // WHIZ711
     optionsBuilder.EnableSensitiveDataLogging();
 }
 ```

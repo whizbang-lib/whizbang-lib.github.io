@@ -1,7 +1,7 @@
 ---
 title: "WhizbangIds: Strongly-Typed Identity Values"
 pageType: concept
-verifiedAgainstCommit: '5e8f820cf'
+verifiedAgainstCommit: '3c3ddb3d7'
 verifiedDate: 2026-12-01
 version: 1.0.0
 category: "Core Concepts"
@@ -118,7 +118,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/ThirdPartyGuidInterceptionTests.cs
   - tests/Whizbang.Generators.Tests/GuidUsageAnalyzerTests.cs
   - tests/Whizbang.Migrate.Tests/Transformers/GuidToTrackedGuidTransformerTests.cs
-lastMaintainedCommit: '5e8f820cf'
+lastMaintainedCommit: '3c3ddb3d7'
 ---
 
 # WhizbangIds: Strongly-Typed Identity Values
@@ -1264,8 +1264,8 @@ the base context's, then `OnConfiguringExtended`, then gives the options the fra
 lack one, last, so it sees the provider wherever it was set
 {verified: WhizbangIdDocumentStorageTests.Convention_ExecuteUpdateWhileTheGateIsClosed_SetsAnIdInTheObjectFormAsync, WhizbangIdDocumentStorageTests.Convention_AProviderSetBeforeConfigureInOnConfiguring_GetsThePostprocessorAsync, WhizbangIdDocumentStorageTests.Configure_LeavesOptionsWithAPostprocessorOrFrozen_AsTheyAreAsync, EFCoreServiceRegistrationGeneratorTests.Generator_WithDiscoveredDbContext_GeneratesOnConfiguringThatConfiguresAfterTheBaseAndTheHookAsync}.
 A partial class of yours that overrode `OnConfiguring` moves its body to `OnConfiguringExtended`; an override of your
-own is [WHIZ704](../../operations/diagnostics/whiz704)
-{verified: EFCoreServiceRegistrationGeneratorTests.Generator_WithDbContextThatOverridesOnConfiguring_ReportsWhiz704Async}.
+own is [WHIZ711](../../operations/diagnostics/whiz711)
+{verified: EFCoreServiceRegistrationGeneratorTests.Generator_WithDbContextThatOverridesOnConfiguring_ReportsWhiz711Async}.
 A hand-written context calls `WhizbangIdConvention.Apply(modelBuilder, this)` in `OnModelCreating` and
 `WhizbangIdConvention.Configure(optionsBuilder)` at the end of `OnConfiguring`, unless its options call
 `UseWhizbangFunctions()`. A context the postprocessor cannot reach fails when its model is built, naming the fix,

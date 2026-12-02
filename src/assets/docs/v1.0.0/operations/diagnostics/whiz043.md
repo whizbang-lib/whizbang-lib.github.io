@@ -1,7 +1,7 @@
 ---
 title: 'WHIZ043: WhizbangId Accepts No Version'
 pageType: troubleshooting
-verifiedAgainstCommit: '5e8f820cf'
+verifiedAgainstCommit: '3c3ddb3d7'
 verifiedDate: 2026-12-01
 description: >-
   Error when a strongly-typed id accepts no UUID version: its Versions list is empty, or its [WhizbangId]
@@ -22,7 +22,7 @@ codeReferences:
   - src/Whizbang.Core/UuidVersions.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs
-lastMaintainedCommit: '5e8f820cf'
+lastMaintainedCommit: '3c3ddb3d7'
 ---
 
 # WHIZ043: WhizbangId Accepts No Version
