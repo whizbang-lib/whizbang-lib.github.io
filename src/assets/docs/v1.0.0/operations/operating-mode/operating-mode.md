@@ -59,7 +59,7 @@ appears (a dry run, a load test, restricted egress): every check has to be found
 | Production data loaded into a lower environment for debugging or testing | `Isolated` | Real data, no real email, no partner calls, no shared broker. See [Production data in a lower environment](runbooks/prod-data-in-lower-env) |
 | Real failover: the recovery region becomes production | `Isolated` until the old primary is fenced, then `Normal` and a one-time rebind. See [Failover and promotion](runbooks/failover-promotion) |
 | Planned maintenance | `ReadOnly` | Reads serve; no new commands are accepted |
-| Incident containment: a partner is misbehaving, or a bug is sending something it should not | a runtime request to `Isolated`, or one capability set to `Suppress` | Stops the effect at once, on every instance, without a deploy |
+| Incident containment: a partner is misbehaving, or a bug is sending something it should not | a runtime or [fleet](system-commands-and-events) request to `Isolated`, or one capability set to `Suppress` | Stops the effect at once, on every instance (or every service), without a deploy |
 
 ## Where the state comes from {#where-the-state-comes-from}
 
@@ -67,9 +67,10 @@ Three sources propose a mode. The **effective state is the most restrictive of t
 a restriction can lift it (see [Changing the mode](changing-the-mode)):
 
 - **Configuration**: `Whizbang:OperatingMode`, read at start and on reload. It is the floor for the environment.
-- **Runtime requests**: `IOperatingModeController`, which an application's own operator endpoint calls. A request
-  reaches every instance that shares the database; a fleet-wide request sent over the broker to every service is
-  planned. Requests can tighten below the floor and release their own tightening, never loosen past configuration.
+- **Runtime and fleet requests**: `IOperatingModeController`, which an application's own operator endpoint calls. A
+  runtime request reaches every instance that shares the database; a [fleet request](system-commands-and-events)
+  travels on Whizbang's own control topic to every service at once. Requests can tighten below the floor and release
+  what a request imposed, never loosen past configuration.
 - **The environment fence**: Whizbang records where its database and broker live. A database that wakes up somewhere
   else (a restore, a copy, a failover) or a broker that belongs to another environment forces at least `Isolated`. See
   [The environment fence](environment-fence).
@@ -93,8 +94,9 @@ graph LR
 
     subgraph Hooks["Application hooks"]
         State["IOperatingState"]
-        Participants["Participants"]
-        Endpoint["Operating-state endpoint"]
+        Gate["IExternalEffectGate"]
+        Attr["[RequiresCapability]"]
+        Http["HTTP egress filter"]
     end
 
     Config --> Effective
@@ -105,13 +107,14 @@ graph LR
     Effective --> Schedules
     Effective --> Dispatch
     Effective --> State
-    Effective --> Participants
-    Effective --> Endpoint
+    Effective --> Gate
+    Effective --> Attr
+    Effective --> Http
 
     class Config,Runtime,Fence layer-command
     class Effective layer-core
     class Transport,Outbox,Schedules,Dispatch layer-event
-    class State,Participants,Endpoint layer-read
+    class State,Gate,Attr,Http layer-read
 ```
 
 **Why "most restrictive wins".** A mistake in any one source (a stray API call, a reverted setting, a restored row that
@@ -155,8 +158,10 @@ nothing may leave), and every seam would have to consult both. With one state, e
 - [The environment fence](environment-fence): how a restored database and a foreign broker are detected
 - [Framework behavior](framework-behavior): exactly what Whizbang does in each mode
 - [Observability](observability): telemetry tags, counters, health, startup report lines, diagnostics
-- [Application hooks](app-hooks): declaring application capabilities, reading `IOperatingState`, participants, and
-  the operating-state endpoint
+- [System commands and events](system-commands-and-events): fleet-wide changes over the bus, the events every
+  service emits, and the fleet-state view
+- [Application hooks](app-hooks): participants, the external-effect gate, `[RequiresCapability]` and parked messages,
+  the `AddExternalEffect` decorator, the HTTP egress filter, and a guard test for new integrations
 - Runbooks: [DR drill](runbooks/dr-drill), [Production data in a lower environment](runbooks/prod-data-in-lower-env),
   [Failover and promotion](runbooks/failover-promotion)
 

@@ -36,8 +36,8 @@ it holds production data, treat it as a [drill](dr-drill): isolated, with every 
    them so the [fence](../environment-fence#decision-table) reads the restored binding.
 3. **Verify the seal**: the startup lines show `Operating state resolved: mode Isolated` and the fence's line
    `Operating mode from environment fence: Isolated (RestoredCopy)` ([startup lines](../observability#startup-report)).
-4. **Work.** External effects whose code checks the state ([application hooks](../app-hooks)) are skipped, and the
-   application's own records of those skips show what would have been sent.
+4. **Work.** External effects that go through the [application hooks](../app-hooks) are suppressed and counted by
+   capability; the [dry-run ledger](../modes-and-capabilities#dry-run-ledger) shows what would have been sent.
 5. **Leave, one of two ways:**
    - **Discard the copy** (the usual case): restore the environment's own data, then set the mode back to `Normal`.
      The environment's own database still carries its own binding, so the fence proposes nothing.

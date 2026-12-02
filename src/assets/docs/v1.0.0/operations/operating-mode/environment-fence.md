@@ -95,6 +95,12 @@ binding id, so the marker agrees with it. A matching marker proves only that thi
 copy was taken from*, which is exactly the broker the copy must not use. The place comparison decides first; the marker
 is read in its light.
 
+On a foreign broker the operating-mode [control topic](system-commands-and-events#control-topic-exemption) is closed
+too, although it stays open under an ordinary messaging `Hold`: a copy on another environment's broker must not take
+that environment's fleet requests, a release included. Its state comes only from its own configuration and a
+[rebind](changing-the-mode#rebind-environment).
+{verified: OperatingModeControlTopicTests.ControlTopic_IsConsumedWhileMessagingIsHeld_NotOnAForeignBrokerAsync, OperatingModeControlTopicTests.ControlTopic_OnARestoredCopy_IsClosedUnlessTheBrokerIsTheCopysOwnAsync}
+
 **Why a foreign broker holds instead of refusing to start.** The copy may still be worth running (reads, internal
 flows, a smoke test of the restore itself). Holding every publish and every subscribe makes it harmless without
 taking that away; the operator can still choose to refuse with `OnRestoreDetected`.
@@ -103,7 +109,7 @@ taking that away; the operator can still choose to refuse with `OnRestoreDetecte
 
 | Value | Behavior |
 |---|---|
-| `Isolate` (default) | Start in at least `Isolated`, log the restore diagnostic at Error, and record the isolation in the operating-state history |
+| `Isolate` (default) | Start in at least `Isolated`, log the restore diagnostic at Error, record the isolation in the operating-state history, and emit [`EnvironmentRestoreDetected`](system-commands-and-events#events) |
 | `RefuseStart` | Log the restore diagnostic at Critical and fail the start: the instance exits through its startup-failure path. Nothing is published, subscribed or provisioned; the fence has only read the broker's marker. It records no provisional binding and writes no marker, so a refused start leaves nothing behind {verified: EnvironmentFenceTests.Fence_OnRestoreDetected_RefuseStart_LeavesNoProvisionalBindingAndNoBrokerMarkerAsync} |
 
 ```json{title="Fence options" description="The environment id, what to do on a detected restore, and the owner of each protected broker namespace" category="Configuration" difficulty="INTERMEDIATE" tags=["OperatingMode","EnvironmentFence","Configuration"] tests=["EnvironmentFenceTests.Fence_OnRestoreDetected_RefuseStart_FailsResolution_AndKeepsMessagingHeldAsync","OperatingModeOptionsTests.ProtectedNamespace_OwnerConnectsInAnyMode_OtherEnvironmentsAndRestoredCopiesNeverConnectAsync"]}
@@ -155,7 +161,8 @@ the fence's verdict, which is why that case holds messaging instead.
 ## Leaving the fence {#leaving-the-fence}
 
 Only [`RebindEnvironment`](changing-the-mode#rebind-environment) loosens past the fence: one audited act that records
-the current place as the binding, rewrites the broker marker, and is logged and audited. Use it when the copy
+the current place as the binding, rewrites the broker marker, is logged and audited, and emits
+[`EnvironmentRebound`](system-commands-and-events#events). Use it when the copy
 really becomes the environment: a promoted failover, or a lower environment re-seeded from production that will own
 its data from now on.
 
@@ -172,8 +179,10 @@ the old one, so a rebind never carries over to a future copy.
   network from reaching production's broker at all.
 - **A copy whose place differs is always caught**, whatever its settings say, and a copy pointed at production's broker
   holds all messaging, because the marker there names the binding the copy was taken from.
-- **Effects outside Whizbang's seams are only as fenced as the application makes them.** The fence decides the mode;
-  an email client whose caller does not check the state through the [application hooks](app-hooks) sends regardless.
+- **Effects outside Whizbang's seams are only as fenced as the hooks make them.** The fence decides the mode; every
+  `IHttpClientFactory` client is gated by default, but an email client constructed outside the
+  [application hooks](app-hooks) (an `HttpClient` made with `new`, an SDK with its own connections) sends regardless.
+  A [guard test](app-hooks#guard-test) finds those.
 - **A deliberately falsified environment id defeats the comparison.** The fence protects against mistakes, not against
   an operator determined to bypass it.
 

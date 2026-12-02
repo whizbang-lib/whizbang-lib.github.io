@@ -58,12 +58,17 @@ and fence every edge, in more than one layer.
    - its Whizbang spans carry `whizbang.operating_mode` = `Isolated` (and so does its resource, when the host sets it
      from `OperatingModeTelemetry.ResourceAttributes`; see [the telemetry tag](../observability#telemetry-tag));
    - the application's banner, if it shows one from the [operating-state endpoint](../observability#endpoint), says
-     the environment is isolated.
+     the environment is isolated;
+   - if the application exposes the [fleet-state view](../system-commands-and-events#fleet-state), every instance of
+     every service reports `Isolated`.
 4. **Exercise the system.** Run the flows the drill is meant to prove. Internal flows complete; external effects
-   whose code checks the state ([application hooks](../app-hooks)) are skipped.
-5. **Collect the evidence that the edges held**: the operating-state endpoint and health show `Isolated` for the
-   whole drill, and the application's own records of skipped effects say what this copy would have sent. A ledger of
-   suppressed effects, counted by capability, is planned.
+   that go through the [application hooks](../app-hooks) (every `IHttpClientFactory` client among them) are
+   suppressed and counted, and a receptor marked `[RequiresCapability]` is skipped (or, for a capability the drill sets
+   to `Hold`, its message is [parked](../app-hooks#parked-messages) until the capability returns).
+5. **Read the dry-run ledger and the counters**: `wh_operating_dry_run_ledger` ([the dry-run
+   ledger](../modes-and-capabilities#dry-run-ledger)) and `whizbang.operating_mode.suppressed` by capability. They
+   answer "what would this copy have sent?" and are the drill's evidence that the edges held, beside the
+   operating-state endpoint and health showing `Isolated` for the whole drill.
 
 ## After the drill {#after}
 
@@ -71,7 +76,7 @@ and fence every edge, in more than one layer.
    production data.
 2. Rotate any secret that was present in the drill environment, if production secrets were used to start it
    (see the checklist below; the goal is that none were).
-3. Record the drill: time to restore, time to a working system, the skipped effects, anything that leaked or nearly
+3. Record the drill: time to restore, time to a working system, the ledger summary, anything that leaked or nearly
    did.
 
 ## Defense in depth {#defense-in-depth}
