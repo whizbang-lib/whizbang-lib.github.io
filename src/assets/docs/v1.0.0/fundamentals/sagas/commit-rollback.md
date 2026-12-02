@@ -83,17 +83,18 @@ saga that does not declare it completes exactly as before. It gets no extra even
 | `Completed` | Commit |
 | `CompletedWithFailures` | Rollback, unless the saga declares `OnCompletedWithFailures = SagaOutcome.Commit` |
 | `Failed` | Rollback |
-| `Abandoned` | Rollback |
+| `Abandoned` (its abandon timeframe elapsed with no outcome) | Rollback, for every saga |
 | `Canceled` (`CancelSagaAsync` was called) | Rollback |
 
-{verified: SagaOutcomeTests.EveryTerminalStatusHasAnOutcomeAsync, SagaOutcomeTests.CompletedWithFailuresRollsBackByDefaultAsync, SagaOutcomeTests.ASagaCanCommitAPartlyFailedRunAsync}
+{verified: SagaOutcomeTests.EveryTerminalStatusHasAnOutcomeAsync, SagaOutcomeTests.CompletedWithFailuresRollsBackByDefaultAsync, SagaOutcomeTests.ASagaCanCommitAPartlyFailedRunAsync, SagaOutcomeTests.OutcomeFor_CanceledAndAbandoned_AreRollbackAsync}
 
 A partly failed run rolls back by default. A saga that opted in is one whose steps must not outlive a
 failed run, so a partial failure counts as a failure. A saga that tolerates gaps says so with
 `OnCompletedWithFailures = SagaOutcome.Commit`. That policy covers only failed items. A run that
 stopped partway (`Failed`, `Abandoned`, `Canceled`) always rolls back, because nothing is left to finish it.
 
-A status that is not terminal (`Pending`, `Running`, `Reset`) has no outcome.
+A status that is not terminal (`Pending`, `Running`, `Reset`, `Stalled`) has no outcome. A canceled or abandoned run
+signals its rollback whether or not the saga declared `[SignalsOutcome]`: it was stopped from outside.
 
 ## Reacting to it
 
@@ -196,7 +197,7 @@ reaches terminal attempts the signal, including the ones that lost the completio
 collapses them to one emission. If only the completion winner signaled, a process that died between
 the two publishes would leave the run with no outcome, and its earlier steps would never be undone.
 
-{verified: SagaOutcomeTests.LosingTheCompletionClaimStillSignalsTheOutcomeAsync, SagaOutcomeTests.ARetriedAbandonmentStillRollsBackAsync}
+{verified: SagaOutcomeTests.LosingTheCompletionClaimStillSignalsTheOutcomeAsync}
 
 ### When the publish fails
 
@@ -205,10 +206,11 @@ the two publishes would leave the run with no outcome, and its earlier steps wou
   terminal path. Instead, the next watchdog tick finds the run complete and signals again, using the
   status the projection recorded. If the signal did land, the retry costs nothing, because the claim is
   already taken.
-- **At abandonment**, a failed signal propagates. The abandoning tick is the last in its chain, so no
-  later tick exists to retry the rollback. Failing the tick gets it redelivered.
+- **At a cancel or an abandonment**, a failed signal is logged and does not undo the decision. The run is final, and
+  the next watchdog tick, armed a quiet period ahead, signals it again before it closes the run. The watchdog's stall
+  limit signals nothing: a stalled run is not final ([stalled runs](./closing-the-books#stalled-runs)).
 
-{verified: SagaOutcomeTests.AFailedSignalDoesNotFailTheCompletionAsync, SagaOutcomeTests.AWatchdogTickOnACompletedRunRetriesTheSignalAsync, SagaOutcomeTests.AFailedRollbackAtAbandonmentPropagatesAsync}
+{verified: SagaOutcomeTests.AFailedSignalDoesNotFailTheCompletionAsync, SagaOutcomeTests.AWatchdogTickOnACompletedRunRetriesTheSignalAsync, SagaAbandonmentTests.Abandonment_SignalFails_IsLoggedAndTheAbandonmentStandsAsync, SagaOutcomeTests.AStalledRunIsNotRolledBackAsync}
 
 The retry depends on a watchdog tick reaching the completed run, and on the saga's service overriding
 `LoadProjectionAsync` so the tick can read the recorded status. That is the same wiring the
