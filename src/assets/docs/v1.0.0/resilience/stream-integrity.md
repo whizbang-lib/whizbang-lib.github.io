@@ -5109,7 +5109,7 @@ Existing false deficit rows clear on the next comparison of their bucket.
 
 #### The held fold is maintained as rows change {#the-held-fold-is-maintained-as-rows-change}
 
-{verified: UnsequencedHeldFoldCostSqlTests.ByType_ALargeHistory_CostsWhatASmallOneDoes_ForTheSameNewWorkAsync, UnsequencedHeldFoldCostSqlTests.ByType_UnderAGenericPlan_ReadsOnlyTheUnsettledRowsOfTheEventStore_NeverItsHistoryAsync, UnsequencedHeldFoldCostSqlTests.EveryKindOfChange_LeavesTheAnswerEqualToAFoldOfTheRowsAsync, UnsequencedHeldFoldCostSqlTests.ABacklogLargerThanOneFold_IsFoldedOverSeveralAnswers_AndEveryAnswerIsExactAsync, UnsequencedHeldFoldCostSqlTests.ARebuild_FoldsTheRowsTheTrackingNeverSaw_AndAnswersAsTheRowsDoAsync, UnsequencedHeldFoldCostSqlTests.ATruncatedEventStore_HoldsNothingWithoutASequenceAsync}
+{verified: TruncateTriggerSqlTests.OneTruncate_NamingTheEventStoreAndTheTablesItsTriggersClear_SucceedsAsync, TruncateTriggerSqlTests.OneTruncate_OfEveryTableInTheSchema_SucceedsAsync, TruncateTriggerSqlTests.ATruncateOfTheEventStoreAlone_StillEmptiesTheTablesItsTriggersClearAsync, TruncateTriggerSqlTests.NoTruncateTrigger_RunsAFunctionThatTruncatesAsync, UnsequencedHeldFoldCostSqlTests.ByType_ALargeHistory_CostsWhatASmallOneDoes_ForTheSameNewWorkAsync, UnsequencedHeldFoldCostSqlTests.ByType_UnderAGenericPlan_ReadsOnlyTheUnsettledRowsOfTheEventStore_NeverItsHistoryAsync, UnsequencedHeldFoldCostSqlTests.EveryKindOfChange_LeavesTheAnswerEqualToAFoldOfTheRowsAsync, UnsequencedHeldFoldCostSqlTests.ABacklogLargerThanOneFold_IsFoldedOverSeveralAnswers_AndEveryAnswerIsExactAsync, UnsequencedHeldFoldCostSqlTests.ARebuild_FoldsTheRowsTheTrackingNeverSaw_AndAnswersAsTheRowsDoAsync, UnsequencedHeldFoldCostSqlTests.ATruncatedEventStore_HoldsNothingWithoutASequenceAsync}
 
 The type-level answer above (one row per tenant and type of the events held from an origin without its sequence) used
 to fold the held rows on every call. A service can hold millions of them while it waits for redeliveries, so each call
@@ -5162,7 +5162,13 @@ Why each choice:
 - **The change log is vacuumed by row count.** Every change row is deleted by the fold that takes it in. Until vacuum
   reclaims them, the next fold walks those dead rows, so autovacuum runs on the log after 1,000 deleted rows instead of
   a fraction of the table.
-- **A TRUNCATE empties both tables,** so an emptied store holds nothing without a sequence.
+- **A TRUNCATE empties both tables,** so an emptied store holds nothing without a sequence. The statement trigger
+  empties them with `DELETE`, never a nested `TRUNCATE` (migration 880, #2606). A statement trigger fires while its
+  statement still holds every table it names open, so a nested `TRUNCATE` failed a reset that names these tables
+  together with the event store (`TRUNCATE wh_event_store, ..., wh_unsequenced_digest_totals, ... CASCADE`) with
+  55006. The same holds for `wh_origin_position_unknown` and the walk cursors, emptied by the event store's other
+  truncate trigger. A test fails the build when any truncate trigger function truncates, so a table emptied this way
+  later cannot break such a reset again, and a host or test harness can reset every framework table in one statement.
 
 The by-stream fold is unchanged: it is already bounded by the named streams.
 

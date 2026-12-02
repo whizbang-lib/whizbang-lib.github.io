@@ -2246,7 +2246,7 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 
 ### SagaOptions
 
-**Configure:** `AddWhizbangSagas(opts => …)`, then bound from `Whizbang:Sagas` over it. **Details:** no dedicated page yet.
+**Configure:** `AddWhizbangSagas(opts => …)`, then bound from `Whizbang:Sagas` over it. Every saga service the container builds, generated from `[Saga]` or written by hand and given these options, reads these values. **Details:** no dedicated page yet.
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|

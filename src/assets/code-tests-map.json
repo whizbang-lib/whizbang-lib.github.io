@@ -17288,7 +17288,7 @@
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaItemStreamIdDeriverTests.cs",
-        "testMethod": "For_OptionsNotRegisteredByAContainer_OrNone_UseTheProcessWideNamespaceAsync",
+        "testMethod": "For_OptionsNotRegisteredByAContainer_UseTheProcessWideNamespaceAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -17772,7 +17772,7 @@
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaItemStreamIdDeriverTests.cs",
-        "testMethod": "For_OptionsNotRegisteredByAContainer_OrNone_UseTheProcessWideNamespaceAsync",
+        "testMethod": "For_OptionsNotRegisteredByAContainer_UseTheProcessWideNamespaceAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -17816,7 +17816,7 @@
       },
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaItemStreamIdDeriverTests.cs",
-        "testMethod": "For_OptionsNotRegisteredByAContainer_OrNone_UseTheProcessWideNamespaceAsync",
+        "testMethod": "For_OptionsNotRegisteredByAContainer_UseTheProcessWideNamespaceAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -18316,6 +18316,16 @@
       {
         "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaItemStreamNamespacePerHostTests.cs",
         "testMethod": "TwoHostsWithDifferentNamespaces_EachHostsWatchdogReadsItsOwnItemsAsTerminalAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/BaseSagaServiceOptionsTests.cs",
+        "testMethod": "HandWrittenService_WithoutOptions_ThrowsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Tests/Generators/SagaGeneratedServiceOptionsTests.cs",
+        "testMethod": "GeneratedService_FromTheHost_SharesItsRunStateMemoryAndConfiguredTtlAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -282795,7 +282805,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 678,
+        "sourceLine": 673,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283076,7 +283086,7 @@
         "linkSource": "XmlTag"
       }
     ],
-    "SagaItemStreamIdDeriverTests.For_OptionsNotRegisteredByAContainer_OrNone_UseTheProcessWideNamespaceAsync": [
+    "SagaItemStreamIdDeriverTests.For_OptionsNotRegisteredByAContainer_UseTheProcessWideNamespaceAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/ISagaItemStreamIdDeriver.cs",
         "sourceLine": 23,
@@ -283215,7 +283225,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 141,
+        "sourceLine": 133,
         "sourceSymbol": "BaseSagaService",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283231,7 +283241,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1626,
+        "sourceLine": 1621,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283247,7 +283257,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1627,
+        "sourceLine": 1622,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283270,7 +283280,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1625,
+        "sourceLine": 1620,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283307,7 +283317,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1363,
+        "sourceLine": 1358,
         "sourceSymbol": "CompleteSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283355,7 +283365,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 675,
+        "sourceLine": 670,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283378,7 +283388,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 677,
+        "sourceLine": 672,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283521,7 +283531,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 682,
+        "sourceLine": 677,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283544,21 +283554,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 940,
+        "sourceLine": 935,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283594,14 +283604,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283712,7 +283722,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1320,
+        "sourceLine": 1315,
         "sourceSymbol": "GetRunStateAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283784,17 +283794,35 @@
         "linkSource": "XmlTag"
       }
     ],
+    "BaseSagaServiceOptionsTests.HandWrittenService_WithoutOptions_ThrowsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 134,
+        "sourceSymbol": "BaseSagaService",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SagaGeneratedServiceOptionsTests.GeneratedService_FromTheHost_SharesItsRunStateMemoryAndConfiguredTtlAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 135,
+        "sourceSymbol": "BaseSagaService",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "SagaStartOverTests.StartOver_ClosedRun_InitiatesANewRunLinkedToItAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 182,
+        "sourceLine": 177,
         "sourceSymbol": "BuildInitiatedEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 277,
+        "sourceLine": 272,
         "sourceSymbol": "StartOverAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283803,7 +283831,7 @@
     "SagaRefusalTests.Initiate_ExistingClosedId_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 210,
+        "sourceLine": 205,
         "sourceSymbol": "InitiateSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283812,7 +283840,7 @@
     "SagaStartOverTests.StartOver_OpenRun_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 278,
+        "sourceLine": 273,
         "sourceSymbol": "StartOverAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283821,7 +283849,7 @@
     "SagaStartOverTests.StartOver_NoItemsOrBlankReason_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 279,
+        "sourceLine": 274,
         "sourceSymbol": "StartOverAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283830,28 +283858,28 @@
     "SagaRefusalTests.Operation_FinalOrClosedRun_IsRefusedAndPublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 318,
+        "sourceLine": 313,
         "sourceSymbol": "ItemsDispatchedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 339,
+        "sourceLine": 334,
         "sourceSymbol": "UpdateItemAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 376,
+        "sourceLine": 371,
         "sourceSymbol": "FailItemAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 743,
+        "sourceLine": 738,
         "sourceSymbol": "ReDriveAbandonedSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283860,7 +283888,7 @@
     "SagaRefusalTests.ItemStart_AfterFinality_IsRefusedWithoutRetryOrDeadLetterAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 340,
+        "sourceLine": 335,
         "sourceSymbol": "UpdateItemAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283869,7 +283897,7 @@
     "SagaRefusalTests.ItemCompleted_AfterFinality_DropsTheItemsQueuedWorkAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 341,
+        "sourceLine": 336,
         "sourceSymbol": "UpdateItemAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283878,7 +283906,7 @@
     "TryRecoverViaWatchdogAsyncTests.SlowPath_WiredItemAggregate_BypassesStaleProjectionCountsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283887,7 +283915,7 @@
     "TryRecoverViaWatchdogAsyncTests.SlowPath_NoItemAggregateWired_FallsBackToLoadProjectionAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283896,7 +283924,7 @@
     "TryRecoverViaWatchdogAsyncTests.FastPath_AfterAFailedAutoCompleteEmit_RecoversFromTheInMemoryTrackerAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283905,7 +283933,7 @@
     "TryRecoverViaWatchdogAsyncTests.FastPath_RecoveringASagaWithAFailedItem_CompletesWithFailuresAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283914,7 +283942,7 @@
     "TryRecoverViaWatchdogAsyncTests.FastPath_SagaWithNoItems_IsNotTerminalInMemoryAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283923,7 +283951,7 @@
     "TryRecoverViaWatchdogAsyncTests.ItemTerminal_InASagaWithNoItems_DoesNotCompleteItAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283932,7 +283960,7 @@
     "TryRecoverViaWatchdogAsyncTests.FastPath_WhenItsOwnEmitFails_StaysRecoverableOnTheNextTickAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283941,7 +283969,7 @@
     "TryRecoverViaWatchdogAsyncTests.FastPath_AfterASuccessfulAutoComplete_DoesNotEmitAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 503,
+        "sourceLine": 498,
         "sourceSymbol": "TryRecoverViaWatchdogAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283950,7 +283978,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.ProgressBetweenTicks_NextDelayIsEtaBasedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 676,
+        "sourceLine": 671,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283966,7 +283994,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_AbandonsUnderTheSagasAbandonmentClaimAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 679,
+        "sourceLine": 674,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -283989,7 +284017,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_AbandonmentAlreadyClaimed_PublishesNoSecondAbandonEventAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 680,
+        "sourceLine": 675,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284005,7 +284033,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.ProgressAfterStalls_ResetsStallCounterAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 681,
+        "sourceLine": 676,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284021,7 +284049,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.CompletedSaga_TickWithProgress_EndsTheChainAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 683,
+        "sourceLine": 678,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284037,7 +284065,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.CompletedSaga_TickAtTheStallLimit_NeitherResolvesItemsNorAbandonsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 684,
+        "sourceLine": 679,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284053,7 +284081,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.MissingSaga_TickEndsTheChainAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 685,
+        "sourceLine": 680,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284069,7 +284097,7 @@
     "BaseSagaServiceCoverageTests.TryRecoverViaWatchdogTickAsync_WithNoProjectionLoaderWired_StillReArmsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 686,
+        "sourceLine": 681,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284078,14 +284106,14 @@
     "TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRow_AreFailedAndTheSagaCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 687,
+        "sourceLine": 682,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1163,
+        "sourceLine": 1158,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284101,7 +284129,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_NoItemRowAtAll_IsAbandonedUnlessTheExpectedItemsAreKnownAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 688,
+        "sourceLine": 683,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284117,7 +284145,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRowButNoKnownTotal_IsAbandonedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 689,
+        "sourceLine": 684,
         "sourceSymbol": "TryRecoverViaWatchdogTickAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284133,21 +284161,21 @@
     "StrandedSagaSweepTests.ReDrive_AbandonedSaga_ReleasesTheClaimAndArmsAFreshTickAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 741,
+        "sourceLine": 736,
         "sourceSymbol": "ReDriveAbandonedSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284176,21 +284204,21 @@
     "StrandedSagaSweepTests.ReDrive_SagaNotAbandoned_ArmsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 742,
+        "sourceLine": 737,
         "sourceSymbol": "ReDriveAbandonedSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284219,14 +284247,14 @@
     "StrandedSagaSweepTests.Sweep_NoTickComingAndIdle_ArmsOneTickAtTheStallLimitInTheSagasTenantAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284255,14 +284283,14 @@
     "StrandedSagaSweepTests.Sweep_TickStillComing_ArmsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284291,14 +284319,14 @@
     "StrandedSagaSweepTests.Sweep_WakeLookupCannotTell_ArmsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284327,14 +284355,14 @@
     "StrandedSagaSweepTests.Sweep_RecentItemActivity_ArmsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284363,14 +284391,14 @@
     "StrandedSagaSweepTests.Sweep_RecentSagaActivity_ArmsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284399,14 +284427,14 @@
     "StrandedSagaSweepTests.Sweep_SkipsCompletedAndEmptySagas_WithoutAskingAboutThemAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284435,14 +284463,14 @@
     "StrandedSagaSweepTests.Sweep_SkipsAnAbandonedSaga_WithoutAskingAboutItAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284471,14 +284499,14 @@
     "StrandedSagaSweepTests.Sweep_ArmsARunningSaga_BesideAnAbandonedOneAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284507,21 +284535,21 @@
     "StrandedSagaSweepTests.Sweep_AbandonedSaga_IsNotReArmedInLaterIntervalsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 943,
+        "sourceLine": 938,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284550,21 +284578,21 @@
     "StrandedSagaSweepTests.Sweep_ArmsARunningSaga_BesideOneHoldingItsAbandonmentClaimAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 944,
+        "sourceLine": 939,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284593,14 +284621,14 @@
     "StrandedSagaSweepTests.Sweep_ClosedRun_IsNotArmedAndIsReadInTheSameClaimCallAsTheStallClaimAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284629,14 +284657,14 @@
     "StrandedSagaSweepTests.Sweep_EmitterThatCannotReadClaims_ArmsAsBeforeAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284679,14 +284707,14 @@
     "StrandedSagaSweepTests.Sweep_AsksAboutEveryCandidateInOneLookupAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284715,14 +284743,14 @@
     "StrandedSagaSweepTests.Sweep_SameIdleState_ClaimsTheSameKey_NewActivityANewKeyAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284751,21 +284779,21 @@
     "StrandedSagaSweepTests.Sweep_SeveralInstancesInOneInterval_ArmOneTickAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 941,
+        "sourceLine": 936,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -284794,345 +284822,14 @@
     "StrandedSagaSweepTests.Sweep_TickStillComing_IsNotReArmedHoweverManyIntervalsHavePassedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 942,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.Sweep_LosingTheClaim_DoesNotCountAsArmedAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.Sweep_WithNoItemRepository_JudgesByTheSagaRowAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.Sweep_SagaWithNoEntity_ArmsWithAnEmptyEntityAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.ArmedTick_OnArrival_ResolvesTheStrandedItemAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.ServiceWithoutALoader_ArmsNothingAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.RepositoryDefault_LastActivityIsTheNewestItemChangeAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.RepositoryDefault_NoItems_HasNoLastActivityAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.EmitterDefault_InTenant_ClaimsLikePublishOnceAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
-        "sourceSymbol": "ArmStrandedSagasAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
-        "sourceLine": 43,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
-        "sourceLine": 19,
-        "sourceSymbol": "IncompleteSaga",
-        "sourceType": "Record",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
-        "sourceSymbol": "StrandedSagaSweep",
-        "sourceType": "Class",
-        "linkSource": "Convention"
-      }
-    ],
-    "StrandedSagaSweepTests.Sweep_ItemRepositoryRequiresTenantScope_ReadsInTheSagasTenantAndArmsTheTickAsync": [
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
-        "sourceSymbol": "Task",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285165,24 +284862,355 @@
         "linkSource": "Convention"
       }
     ],
-    "StrandedSagaSweepTests.Sweep_SagasInDifferentTenants_EachIsReadAndArmedInItsOwnTenantAsync": [
+    "StrandedSagaSweepTests.Sweep_LosingTheClaim_DoesNotCountAsArmedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.Sweep_WithNoItemRepository_JudgesByTheSagaRowAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.Sweep_SagaWithNoEntity_ArmsWithAnEmptyEntityAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.ArmedTick_OnArrival_ResolvesTheStrandedItemAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.ServiceWithoutALoader_ArmsNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.RepositoryDefault_LastActivityIsTheNewestItemChangeAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.RepositoryDefault_NoItems_HasNoLastActivityAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.EmitterDefault_InTenant_ClaimsLikePublishOnceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.Sweep_ItemRepositoryRequiresTenantScope_ReadsInTheSagasTenantAndArmsTheTickAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 938,
+        "sourceLine": 932,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs",
+        "sourceLine": 43,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Models/IncompleteSaga.cs",
+        "sourceLine": 19,
+        "sourceSymbol": "IncompleteSaga",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs",
+        "sourceSymbol": "StrandedSagaSweep",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "StrandedSagaSweepTests.Sweep_SagasInDifferentTenants_EachIsReadAndArmedInItsOwnTenantAsync": [
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 908,
+        "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 928,
+        "sourceSymbol": "ArmStrandedSagasAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
+        "sourceLine": 933,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285211,21 +285239,21 @@
     "StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 939,
+        "sourceLine": 934,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285254,14 +285282,14 @@
     "StrandedSagaSweepTests.EmitterDefault_RunInTenant_RunsTheWorkAsIsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285297,14 +285325,14 @@
     "StrandedSagaSweepTests.EmitterDefault_RunInTenant_NullWork_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285340,21 +285368,21 @@
     "StrandedSagaSweepTests.Sweep_OneSagasReadThrows_TheOthersAreStillArmedAndTheFailureIsLoggedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 934,
+        "sourceLine": 929,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285383,21 +285411,21 @@
     "StrandedSagaSweepTests.Sweep_CanceledMidSweep_StopsTheSweepAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 935,
+        "sourceLine": 930,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285426,21 +285454,21 @@
     "StrandedSagaSweepTests.Sweep_OperationCanceledWithoutTheSweepBeingCanceled_IsTreatedAsThatSagasFailureAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 936,
+        "sourceLine": 931,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285469,14 +285497,14 @@
     "StrandedSagaSweepTests.ParticipantDefault_ArmsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 913,
+        "sourceLine": 908,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 933,
+        "sourceLine": 928,
         "sourceSymbol": "ArmStrandedSagasAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285505,7 +285533,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ExpectedItemsKnown_FailsEachItemThatNeverGotARowAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1162,
+        "sourceLine": 1157,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285521,7 +285549,7 @@
     "TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ConsumerRedrivesTheItem_ItIsNotFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1182,
+        "sourceLine": 1177,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285537,7 +285565,7 @@
     "SagaClosingTests.ClosedOnThisInstance_RunStateAndRecoveryReadNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1321,
+        "sourceLine": 1316,
         "sourceSymbol": "GetRunStateAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285546,7 +285574,7 @@
     "SagaClosingTests.CompletionLoser_HolderIsACompletion_FinishesTheFollowUpsAndClosesAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1364,
+        "sourceLine": 1359,
         "sourceSymbol": "CompleteSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285562,7 +285590,7 @@
     "SagaClosingTests.CompletionLoser_HolderUnknown_PublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1365,
+        "sourceLine": 1360,
         "sourceSymbol": "CompleteSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285578,7 +285606,7 @@
     "SagaClosingTests.Completion_ClosedRun_PublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1366,
+        "sourceLine": 1361,
         "sourceSymbol": "CompleteSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285587,7 +285615,7 @@
     "SagaClosingTests.CompletedRun_FollowUpFailed_IsFinalButNotClosedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1367,
+        "sourceLine": 1362,
         "sourceSymbol": "CompleteSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285596,7 +285624,7 @@
     "SagaCancelTests.Cancel_FinalOrClosedRun_ReportsHowItStandsAndPublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1628,
+        "sourceLine": 1623,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285611,7 +285639,7 @@
     "SagaCancelTests.Cancel_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1629,
+        "sourceLine": 1624,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285626,7 +285654,7 @@
     "SagaCancelTests.Cancel_SignalFails_IsLoggedAndTheCancelStandsAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1630,
+        "sourceLine": 1625,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285641,7 +285669,7 @@
     "SagaFinalityTests.CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1631,
+        "sourceLine": 1626,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285656,7 +285684,7 @@
     "SagaFinalityTests.OlderReleaseCompleter_LosesToACancelOnTheSameKeyAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1632,
+        "sourceLine": 1627,
         "sourceSymbol": "CancelSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285671,7 +285699,7 @@
     "SagaCancelTests.RollbackSagaAsync_IsObsoleteAsAnErrorAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1697,
+        "sourceLine": 1692,
         "sourceSymbol": "RollbackSagaAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -285686,7 +285714,7 @@
     "SagaRefusalTests.ResetItem_ClosedRun_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Sagas/Services/BaseSagaService.cs",
-        "sourceLine": 1861,
+        "sourceLine": 1856,
         "sourceSymbol": "ResetItemAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -638450,12 +638478,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-02T04:53:29.508Z",
+    "generated": "2026-12-02T05:22:47.989Z",
     "sourceFiles": 2669,
-    "testFiles": 4826,
-    "totalLinks": 29701,
+    "testFiles": 4829,
+    "totalLinks": 29703,
     "codeSymbols": 4274,
-    "testMethods": 25427,
+    "testMethods": 25429,
     "linkHealthFindings": 131
   }
 }
