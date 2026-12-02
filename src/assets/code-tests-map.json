@@ -18907,12 +18907,12 @@
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Sagas.Tests/SagaFinalityTests.cs",
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs",
         "testMethod": "CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Sagas.Tests/SagaFinalityTests.cs",
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs",
         "testMethod": "OlderReleaseCompleter_LosesToACancelOnTheSameKeyAsync",
         "linkSource": "XmlTag"
       }
@@ -232285,22 +232285,6 @@
         "linkSource": "Convention"
       }
     ],
-    "SagaFinality": [
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/SagaFinalityTests.cs",
-        "testMethod": "CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync",
-        "testLine": 31,
-        "testClass": "SagaFinalityTests",
-        "linkSource": "Convention"
-      },
-      {
-        "testFile": "tests/Whizbang.Sagas.Tests/SagaFinalityTests.cs",
-        "testMethod": "OlderReleaseCompleter_LosesToACancelOnTheSameKeyAsync",
-        "testLine": 81,
-        "testClass": "SagaFinalityTests",
-        "linkSource": "Convention"
-      }
-    ],
     "SagaFrameworkEventStream": [
       {
         "testFile": "tests/Whizbang.Sagas.Tests/SagaFrameworkEventStreamTests.cs",
@@ -233106,6 +233090,22 @@
         "testMethod": "OutcomeSignal_StatusSurvivesTheRoundTripAsync",
         "testLine": 256,
         "testClass": "SagasJsonContextTests",
+        "linkSource": "Convention"
+      }
+    ],
+    "SagaFinality": [
+      {
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs",
+        "testMethod": "CancelAndCompletionRace_ExactlyOneWins_AndALoserPublishesNothingAsync",
+        "testLine": 31,
+        "testClass": "SagaFinalityTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Sagas.Component.Tests/SagaFinalityTests.cs",
+        "testMethod": "OlderReleaseCompleter_LosesToACancelOnTheSameKeyAsync",
+        "testLine": 81,
+        "testClass": "SagaFinalityTests",
         "linkSource": "Convention"
       }
     ],
@@ -638450,9 +638450,9 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-02T01:54:02.940Z",
+    "generated": "2026-12-02T04:53:29.508Z",
     "sourceFiles": 2669,
-    "testFiles": 4825,
+    "testFiles": 4826,
     "totalLinks": 29701,
     "codeSymbols": 4274,
     "testMethods": 25427,
