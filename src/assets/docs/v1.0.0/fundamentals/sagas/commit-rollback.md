@@ -6,9 +6,9 @@ category: Application Blocks
 order: 4
 description: >-
   A saga that opts in is committed or rolled back exactly once, whichever way it
-  ends: completion, failure, abandonment or an explicit cancel. The framework
-  signals the outcome; consumers stage their effects, apply them on commit and
-  discard or compensate on rollback.
+  ends: completion, failure, abandonment or a cancel. The framework signals the
+  outcome; consumers stage their effects, apply them on commit and discard or
+  compensate on rollback.
 tags: 'sagas, commit, rollback, compensation, transactional, staging, cancel'
 codeReferences:
   - src/Whizbang.Sagas.Contracts/SignalsOutcomeAttribute.cs
@@ -19,11 +19,13 @@ codeReferences:
   - src/Whizbang.Sagas.Contracts/Events/ISagaRolledBackEvent.cs
   - src/Whizbang.Sagas/SagaCommittedEvent.cs
   - src/Whizbang.Sagas/SagaRolledBackEvent.cs
+  - src/Whizbang.Sagas/SagaCanceledEvent.cs
   - src/Whizbang.Sagas/SagaOutcomeRegistry.cs
   - src/Whizbang.Sagas/Helpers/SagaOutcomeGuard.cs
   - src/Whizbang.Sagas/Services/BaseSagaService.cs
 testReferences:
   - tests/Whizbang.Sagas.Tests/SagaOutcomeTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaCancelTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaOutcomeGeneratorTests.cs
 ---
 
@@ -47,7 +49,7 @@ rollback. The framework publishes it once, whichever way the run ends:
 - through the watchdog's recovery path;
 - through an explicit `CompleteSagaAsync(..., SagaStatus.Failed, ...)` (fail-fast);
 - through the watchdog's abandonment;
-- through an explicit `RollbackSagaAsync`, which is what a cancel calls.
+- through `CancelSagaAsync`, which rolls the run back for every saga, opted in or not.
 
 The framework **signals**; it does not compensate. Compensation order is domain-specific. Refunding a
 payment comes before un-archiving an order in one workflow and after it in another. So what a commit
@@ -81,17 +83,18 @@ saga that does not declare it completes exactly as before. It gets no extra even
 | `Completed` | Commit |
 | `CompletedWithFailures` | Rollback, unless the saga declares `OnCompletedWithFailures = SagaOutcome.Commit` |
 | `Failed` | Rollback |
-| `Abandoned` | Rollback |
-| `RollbackSagaAsync` was called | Rollback |
+| `Abandoned` (its abandon timeframe elapsed with no outcome) | Rollback, for every saga |
+| `Canceled` (`CancelSagaAsync` was called) | Rollback |
 
-{verified: SagaOutcomeTests.EveryTerminalStatusHasAnOutcomeAsync, SagaOutcomeTests.CompletedWithFailuresRollsBackByDefaultAsync, SagaOutcomeTests.ASagaCanCommitAPartlyFailedRunAsync}
+{verified: SagaOutcomeTests.EveryTerminalStatusHasAnOutcomeAsync, SagaOutcomeTests.CompletedWithFailuresRollsBackByDefaultAsync, SagaOutcomeTests.ASagaCanCommitAPartlyFailedRunAsync, SagaOutcomeTests.OutcomeFor_CanceledAndAbandoned_AreRollbackAsync}
 
 A partly failed run rolls back by default. A saga that opted in is one whose steps must not outlive a
 failed run, so a partial failure counts as a failure. A saga that tolerates gaps says so with
 `OnCompletedWithFailures = SagaOutcome.Commit`. That policy covers only failed items. A run that
-stopped partway (`Failed`, `Abandoned`) always rolls back, because nothing is left to finish it.
+stopped partway (`Failed`, `Abandoned`, `Canceled`) always rolls back, because nothing is left to finish it.
 
-A status that is not terminal (`Pending`, `Running`, `Reset`) has no outcome.
+A status that is not terminal (`Pending`, `Running`, `Reset`, `Stalled`) has no outcome. A canceled or abandoned run
+signals its rollback whether or not the saga declared `[SignalsOutcome]`: it was stopped from outside.
 
 ## Reacting to it
 
@@ -154,23 +157,31 @@ visualization tooling groups them apart from forward-path work.
 Until the commit arrives, a read that must not see staged work filters it out, by the staging flag or
 by the run's recorded [outcome](#recording-it-on-the-projection).
 
-## Rolling back explicitly
+## Canceling a run {#canceling-a-run}
 
-A cancel calls `RollbackSagaAsync` with a reason:
+Cancel the run with a reason:
 
-```csharp{title="Cancelling a run" description="Signals rollback now, under the run's one outcome claim." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "rollback", "cancel"]}
-var rolledBack = await saga.RollbackSagaAsync(ctx, "canceled by an operator", ct);
-// false: the run already had an outcome, committed or rolled back.
+```csharp{title="Canceling a run" description="Decides the run's ending, signals rollback now, and refuses the run's new work." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "rollback", "cancel"]}
+var result = await saga.CancelSagaAsync(ctx, "canceled by an operator", ct);
+// result.Status: Canceled, AlreadyCanceled, or AlreadyFinal (another ending won first).
 ```
 
-{verified: SagaOutcomeTests.AnExplicitRollbackSignalsRollbackWithTheReasonAsync, SagaOutcomeTests.ASecondRollbackIsNotSignaledAgainAsync}
+{verified: SagaOutcomeTests.ACancelSignalsRollbackWithTheReasonAsync, SagaOutcomeTests.ASecondCancelIsNotSignaledAgainAsync, SagaCancelTests.Cancel_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync}
 
-It is honored for a saga that did not declare `[SignalsOutcome]`. The declaration decides whether
-completion signals on its own, and a caller that asks for a rollback by name has already decided. A
-blank reason is refused, because a rollback nobody can explain is one nobody can audit.
+`CancelSagaAsync` decides the run's ending under its one finality claim, so a completion already in flight
+publishes neither its completion event nor a commit. It then signals `SagaRolledBackEvent` with
+`FinalStatus = Canceled` and the caller's reason. The signal goes out for a saga that did not declare
+`[SignalsOutcome]` too: the declaration decides whether completion signals on its own, and a caller that cancels
+has already decided. A blank reason is refused, because a rollback nobody can explain is one nobody can audit.
 
-It signals; it does not stop the run. Stopping new items from dispatching is still the caller's job.
-Once the rollback is signaled, though, nothing that happens later can commit the run.
+Unlike the explicit rollback it replaces, a cancel stops the run: from the moment it is decided, the run
+[refuses new work](./closing-the-books.md#refusing-new-work), and it closes once its in-flight items are quiet.
+See [canceling a run](./closing-the-books.md#canceling-a-run) for the whole operation.
+
+**`RollbackSagaAsync` is obsolete as an error** and is removed in a later release. It signaled a rollback but left
+the run running: items kept starting after the compensators ran, and a completion in flight still published its
+completion event. Replace each call with `CancelSagaAsync`; code that stopped its own dispatch loop on cancel can
+drop that, because item starts are refused.
 
 ## Exactly one outcome
 
@@ -186,7 +197,7 @@ reaches terminal attempts the signal, including the ones that lost the completio
 collapses them to one emission. If only the completion winner signaled, a process that died between
 the two publishes would leave the run with no outcome, and its earlier steps would never be undone.
 
-{verified: SagaOutcomeTests.LosingTheCompletionClaimStillSignalsTheOutcomeAsync, SagaOutcomeTests.ARetriedAbandonmentStillRollsBackAsync}
+{verified: SagaOutcomeTests.LosingTheCompletionClaimStillSignalsTheOutcomeAsync}
 
 ### When the publish fails
 
@@ -195,10 +206,11 @@ the two publishes would leave the run with no outcome, and its earlier steps wou
   terminal path. Instead, the next watchdog tick finds the run complete and signals again, using the
   status the projection recorded. If the signal did land, the retry costs nothing, because the claim is
   already taken.
-- **At abandonment**, a failed signal propagates. The abandoning tick is the last in its chain, so no
-  later tick exists to retry the rollback. Failing the tick gets it redelivered.
+- **At a cancel or an abandonment**, a failed signal is logged and does not undo the decision. The run is final, and
+  the next watchdog tick, armed a quiet period ahead, signals it again before it closes the run. The watchdog's stall
+  limit signals nothing: a stalled run is not final ([stalled runs](./closing-the-books#stalled-runs)).
 
-{verified: SagaOutcomeTests.AFailedSignalDoesNotFailTheCompletionAsync, SagaOutcomeTests.AWatchdogTickOnACompletedRunRetriesTheSignalAsync, SagaOutcomeTests.AFailedRollbackAtAbandonmentPropagatesAsync}
+{verified: SagaOutcomeTests.AFailedSignalDoesNotFailTheCompletionAsync, SagaOutcomeTests.AWatchdogTickOnACompletedRunRetriesTheSignalAsync, SagaAbandonmentTests.Abandonment_SignalFails_IsLoggedAndTheAbandonmentStandsAsync, SagaOutcomeTests.AStalledRunIsNotRolledBackAsync}
 
 The retry depends on a watchdog tick reaching the completed run, and on the saga's service overriding
 `LoadProjectionAsync` so the tick can read the recorded status. That is the same wiring the
@@ -226,7 +238,8 @@ whether the run that staged something was committed.
 - **Run compensation for you.** It is the reason `ISagaCompensatingEvent` gave for not shipping an
   engine, and it still holds.
 - **Opt every saga in.** An extra event and claim per run would cost every saga that never asked.
-- **Stop a canceled run.** `RollbackSagaAsync` signals; dispatch is still the caller's.
+- **Undo what an item did outside its transaction.** A cancel refuses a late item's terminal update and drops the
+  item's queued work, but a call an item handler already made to an external system is yours to compensate.
 
 ## Related
 

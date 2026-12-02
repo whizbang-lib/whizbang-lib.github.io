@@ -2205,7 +2205,7 @@ Integrity never reports as missing, or restores, history that was retired on pur
 
 ### An archived stream is healed by its stored digest {#an-archived-stream-is-healed-by-its-stored-digest}
 
-{verified: ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderRefuse_IsSettledAsRefused_NotDeadLetteredAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderAutoRestore_StillQueuesTheRestoreAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfAStreamArchivedHere_IsNotDeadLettered_AndHealsTheWindowedRowWhoseStoredDigestMatchesAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfAStreamArchivedHere_WhoseStoredDigestDiffers_IsAnswered_NotHealedNorMarkedAsync, IntegrityArchivedStreamRepairSqlTests.StoredDigestsMatch_AnswersPerBucket_ByTheStoredWholeStreamDigestAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_HealsAWindowedRowWhoseStoredWholeStreamDigestEqualsTheOriginsAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_KeepsTheRow_WhenTheStoredWholeStreamDigestDiffersAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnAuditAnswer_DoesNotReadTheStoredWholeStreamDigestAsync}
+{verified: ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderRefuse_IsSettledAsRefused_NotDeadLetteredAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderAutoRestore_StillQueuesTheRestoreAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfAStreamArchivedHere_IsNotDeadLettered_AndHealsTheWindowedRowWhoseStoredDigestMatchesAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfAStreamArchivedHere_WhoseStoredDigestDiffers_IsAnswered_NotHealedNorMarkedAsync, IntegrityArchivedStreamRepairSqlTests.StoredDigestsMatch_AnswersPerBucket_ByTheStoredWholeStreamDigestAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_HealsAWindowedRowWhoseStoredWholeStreamDigestEqualsTheOriginsAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARecheckAnswer_KeepsTheRow_WhenTheStoredWholeStreamDigestDiffersAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnAuditAnswer_DoesNotReadTheStoredWholeStreamDigestAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AGivenUpRowOnAStreamArchivedHere_WhoseStoredDigestMatches_IsHealed_WindowOrNotAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_OnlyAGivenUpRowOnAnArchivedStreamWithAnEqualStoredDigest_IsHealedAsync}
 
 A receiver that [archived](../fundamentals/events/archive-store) a stream keeps the stream's digest but not its events.
 Before [#2722](https://github.com/whizbang-lib/whizbang/issues/2722), a repair of such a stream could never succeed: the
@@ -2219,7 +2219,10 @@ spent its attempts and ended exhausted, adding dead letters on every attempt.
 - **The stored digest decides the heal.** The answer, and later the [idle re-check](#idle-ledger-recheck), remove the
   stream's repair record when the stored digest of the whole stream equals the origin's digest of the record's window:
   the receiver then holds exactly that window's events, so nothing in it is missing. A stored digest that differs leaves
-  the record in place.
+  the record in place. A record repair already gave up on, which is never asked again and so never answered, is healed
+  by the same rule when the re-check claims it, against the origin digest the record recorded
+  ([#2742](https://github.com/whizbang-lib/whizbang/issues/2742),
+  [a repair given up on is asked again](#a-repair-given-up-on-is-asked-again-on-a-back-off)).
 
 The receive path adds one primary-key probe of the stream's lifecycle row only for a repair child the store does not
 hold; ordinary traffic reads nothing new. Received events in an object-store archive written before
@@ -2533,7 +2536,7 @@ with many of them could fill the backlog and defer real deficits.
 :::
 
 ### Idle ledger re-check {#idle-ledger-recheck}
-{verified: LedgerRecheckWorkerTests.RecheckTick_AStaleRow_IsAskedForAgainAsAStreamLevelRecheck_NeverARepairAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsTheStalestRows_BoundedPerTick_OlderThanTheThresholdAsync, LedgerRecheckWorkerTests.RecheckTick_RowsThatShareAWindow_AreAskedInOneRequest_OthersInTheirOwnAsync, LedgerRecheckWorkerTests.RecheckTick_WhileTheServiceIsBusy_ClaimsAndSendsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_ARowWithNoWindow_IsAskedForAWholeHistoryRecomputeAsync, LedgerRecheckWorkerTests.RecheckTick_DisabledOrAuditOff_DoesNothingAsync, LedgerRecheckWorkerTests.RecheckTick_WithNoOriginWhoseAddressIsKnown_ClaimsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_NothingStale_SendsNothingAsync, LedgerRecheckWorkerTests.ExecuteAsync_ATickThatFails_IsLogged_AndTheNextTickRunsAsync, LedgerRecheckWorkerTests.TheWorker_IsRegisteredWithTheIntegrityWorkersAsync, StreamIntegrityOptionsValidatorTests.LedgerRecheck_DefaultsAreOn_EveryMinute_FiveHundredRows_TwoHoursAsync, StreamIntegrityOptionsValidatorTests.Validate_ALedgerRecheckBoundBelowOne_FailsNamingTheKeyAsync}
+{verified: LedgerRecheckWorkerTests.RecheckTick_AStaleRow_IsAskedForAgainAsAStreamLevelRecheck_NeverARepairAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsTheStalestRows_BoundedPerTick_OlderThanTheThresholdAsync, LedgerRecheckWorkerTests.RecheckTick_RowsThatShareAWindow_AreAskedInOneRequest_OthersInTheirOwnAsync, LedgerRecheckWorkerTests.RecheckTick_WhileTheServiceIsBusy_ClaimsAndSendsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_ARowWithNoWindow_IsAskedForAWholeHistoryRecomputeAsync, LedgerRecheckWorkerTests.RecheckTick_DisabledOrAuditOff_DoesNothingAsync, LedgerRecheckWorkerTests.RecheckTick_WithNoOriginWhoseAddressIsKnown_ClaimsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_NothingStale_SendsNothingAsync, LedgerRecheckWorkerTests.ExecuteAsync_ATickThatFails_IsLogged_AndTheNextTickRunsAsync, LedgerRecheckWorkerTests.TheWorker_IsRegisteredWithTheIntegrityWorkersAsync, StreamIntegrityOptionsValidatorTests.LedgerRecheck_DefaultsAreOn_EveryMinute_FiveHundredRows_TwoHoursAsync, StreamIntegrityOptionsValidatorTests.Validate_ALedgerRecheckBoundBelowOne_FailsNamingTheKeyAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsReArmRowsRepairGaveUpOn_OnTheConfiguredBackOffAsync}
 
 A ledger row clears only when a comparison sees its bucket again, and the routine audit compares a bucket at most once
 a day. After an upgrade that changes the compare rule, rows written under the old rule otherwise wait for that daily
@@ -2549,11 +2552,14 @@ address: like every integrity request, a re-check is directed or not sent.
 
 **What one tick does.**
 
-1. It claims up to `LedgerRecheckRowsPerTick` rows (default 500) (`wh_integrity_claim_ledger_recheck`, migration 348,
-   re-created by migration 375 to claim [rows with no window](#recheck-rows-with-no-window) too, and by migration 404).
+1. It claims up to `LedgerRecheckRowsPerTick` rows (default 500) (`wh_integrity_claim_ledger_recheck_rearming`,
+   migration 881; before it `wh_integrity_claim_ledger_recheck`, migration 348, re-created by migration 375 to claim
+   [rows with no window](#recheck-rows-with-no-window) too, and by migration 404).
    [Answered rows come first](#answered-rows-are-rechecked-first): a row whose repair was answered and that has not
    been re-checked since, whatever its report's age, oldest answer first. The rest of the bound is filled with rows
-   whose last report is older than `LedgerRecheckAfterMinutes` (default 120), oldest report first.
+   whose last report is older than `LedgerRecheckAfterMinutes` (default 120), oldest report first. A claimed row that
+   repair gave up on is healed by its stored digest or re-armed on a back-off by the claim itself:
+   see [a repair given up on is asked again on a back-off](#a-repair-given-up-on-is-asked-again-on-a-back-off).
 2. Rows of one origin, type and window are asked in one request, because one stream-level answer covers every tenant
    and stream of a type over a window: a directed, windowed, stream-level `RequestIntegrityManifest` over the row's
    window, marked `Recheck`, at background priority. A row with no window is asked over the whole history instead:
@@ -2831,10 +2837,64 @@ records hold the seal, so neither moved. The per-stream claim of the [idle re-ch
 a type lane, and [a proven surface](#a-proven-surface-heals-every-type-lane) needs the seal to reach them.
 
 So once per `LedgerRecheckAfterMinutes` the idle re-check also claims the type records repair gave up on
-(`wh_integrity_claim_type_lane_recheck`, migration 856) and asks the origin for each type's roll-up over its whole
-history. A matching (tenant, type) heals its record by the existing whole-history heal, whatever the seal and the other
-types, so the seal can advance. The answer is a compare only: like every re-check answer, it never leads to a repair
-request. The claim reads the origin's type lanes once per re-check tick and writes only the rows it claims.
+(`wh_integrity_claim_type_lane_recheck_rearming`, migration 881; before it `wh_integrity_claim_type_lane_recheck`,
+migration 856) and asks the origin for each type's roll-up over its whole history. A matching (tenant, type) heals its
+record by the existing whole-history heal, whatever the seal and the other types, so the seal can advance. The answer is
+a compare only: like every re-check answer, it never leads to a repair request. The claim reads the origin's type lanes
+once per re-check tick and writes only the rows it claims. A record whose roll-up still differs is not left given up:
+the claim re-arms it on a back-off, in the window it holds
+([#2742](https://github.com/whizbang-lib/whizbang/issues/2742),
+[below](#a-repair-given-up-on-is-asked-again-on-a-back-off)).
+
+### A repair given up on is asked again on a back-off {#a-repair-given-up-on-is-asked-again-on-a-back-off}
+{verified: IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnExhaustedRowPastItsBackOff_IsReArmed_AndRepairAsksAgainAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnUnhealableRowPastItsBackOff_IsReArmed_AndCountedReopenedAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_ARowAtTheBudgetWithNoMark_IsReArmedAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_ARowReArmedBefore_WaitsTwiceAsLongPerReArm_UpToTheCapAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_LeavesARowStillBeingRepaired_ARowAwaitingItsAnswer_AndOneInItsBackOffAloneAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnAnsweredRowRepairGaveUpOn_IsReArmedFromTheAnsweredLaneAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AGivenUpRowOnAStreamArchivedHere_WhoseStoredDigestMatches_IsHealed_WindowOrNotAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnUnhealableRowOnAStreamArchivedHere_IsHealed_WithoutClosingItAgainAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_OnlyAGivenUpRowOnAnArchivedStreamWithAnEqualStoredDigest_IsHealedAsync, IntegrityGivenUpRearmSqlTests.ClaimTypeLaneRecheck_AGivenUpTypeLanePastItsBackOff_IsReArmed_InTheWindowItHolds_AndGrantedAgainAsync, IntegrityGivenUpRearmSqlTests.ClaimTypeLaneRecheck_AGivenUpTypeLaneInItsBackOff_IsReCheckedButNotReArmedAsync, IntegrityGivenUpRearmSqlTests.Migration881_GivesEveryRowGivenUpBeforeTheFixOneFreshAttempt_OnceAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsReArmRowsRepairGaveUpOn_OnTheConfiguredBackOffAsync, StreamIntegrityOptionsValidatorTests.GivenUpRearm_DefaultsToAnHourDoublingToADayAsync, StreamIntegrityOptionsValidatorTests.Validate_AGivenUpRearmWaitBelowOneMinute_FailsNamingTheKeyAsync, StreamIntegrityOptionsValidatorTests.Validate_AGivenUpRearmCapBelowTheFirstWait_FailsNamingTheKeyAsync}
+
+A repair record that repair gave up on (marked unhealable or exhausted, or at `MaxRepairAttemptsPerBucket`) used to
+stay given up for good. The [idle re-check](#idle-ledger-recheck) reached it, but when the record was still short it
+left it as it was: nothing asked the origin again, even after a release fixed the reason repair gave up. A type record
+whose whole-history roll-up still differed kept its marks, and a per-stream record that exhausted on a stream
+[archived here](#an-archived-stream-is-healed-by-its-stored-digest) before that heal shipped was never asked again, so
+it never reached the heal. A record that holds the seal kept archiving blocked
+([#2742](https://github.com/whizbang-lib/whizbang/issues/2742)).
+
+Now the re-check's own claim decides, for each record it claims that repair gave up on (migration 881):
+
+1. **Healed by its stored digest.** A per-stream record on a stream archived here whose stored digest of the whole
+   stream equals the origin digest it recorded is removed as healed, window or not, by the same rule the
+   [answer heal](#an-archived-stream-is-healed-by-its-stored-digest) applies. It needs no answer and no re-arm.
+2. **Re-armed on a back-off.** Otherwise, once its back-off has passed, the record takes a fresh repair ladder: no
+   attempts, neither mark, no pending or recorded answer, no history walk. It keeps its window and the event it is
+   missing, so the paced drain asks the origin for the same gap again. A type record is still asked for its
+   whole-history roll-up, which heals it if the gap has closed.
+3. **Left alone.** A record still being repaired (under its budget, or with an answer still awaited) and a record
+   still in its back-off are only stamped as re-checked.
+
+**The back-off.** A record gave up at the latest of its exhausted mark, its unhealable mark and its last repair. It is
+re-armed once `GivenUpRearmAfterMinutes` (default 60) has passed since then. Each re-arm it has had before doubles that
+wait, up to `GivenUpRearmMaxMinutes` (default 1440, one day): 1 hour, 2, 4, 8, 16, then a day. The count lives on the
+record (`wh_integrity_ledger.given_up_rearms`) and is never reset while the record exists, so a gap that stays
+unrepairable is asked for at most once a day, and one that becomes repairable is asked for within a day.
+
+**Upgrading.** Migration 881 gives every record marked unhealable or exhausted, and not awaiting an answer, one fresh
+attempt, once per database: a `wh_settings` marker (`integrity_given_up_rows_rearmed`) keeps a re-run of the
+migration from re-arming them again. A record at its budget with no mark (it predates the exhausted mark) is not known
+to the migration, because the budget is an option; the re-check re-arms it once its back-off passes.
+
+**Accounting.** Lifting an unhealable mark counts a reopened bucket, and a heal of a record that was still open counts a
+healed close, on `whizbang.stream_integrity.ledger_buckets_opened` and `ledger_buckets_closed`, so opened and closed
+stay exact. The upgrade's one-time re-arm runs in the migration and is not counted on those counters.
+
+**Cost.** Nothing per claimed record. The per-stream claim reads its two lanes' keys as before and writes them in one
+statement (a delete of the healed records and an update of the rest, by primary key); the judgment adds, only for a
+claimed record that gave up, one primary-key probe of the stream's lifecycle row and, for an archived stream, one
+primary-key read of its stored digest. The type-record claim folds the re-arm into the update it already made.
+
+| Choice | Why |
+| --- | --- |
+| The claim re-arms, not the answer | The claim already locks and writes the record, so the re-arm is part of a write that happens anyway; an answer that then finds the gap closed removes the record as before |
+| A doubling back-off with a cap | A gap that cannot be repaired is not asked for on every re-check, and a record does not bounce between asking and giving up; the cap bounds how long a repairable gap waits |
+| The heal needs a stream archived here | A stream this service still holds is proven by its comparison's fold; the stored digest is the only evidence an archived stream has left |
+| A record still being repaired is never re-armed or healed by the claim | Its ladder is its own; the answer it is waiting for applies the same heal |
 
 ### Report-only is bilateral {#report-only-is-bilateral}
 
@@ -3824,13 +3884,18 @@ doorbell ring runs only after a write that queued a doorbell, and checks the que
 {verified: IntegrityRepairAnswerSqlTests.Report_TheLocalDigestMoved_ResetsTheLadder_AndLiftsTheMarkAsync, IntegrityRepairAnswerSqlTests.Report_TheDeficitGrew_ResetsTheLadder_AndLiftsTheMarkAsync, IntegrityRepairAnswerSqlTests.Report_OnlyTheOriginsDigestMoved_KeepsTheAttempts_AndTheMarkAsync, IntegrityManifestReceptorTests.ManifestReceptor_StreamLevelReport_CarriesEachDeficitsSize_SoTheLedgerCanTellAGrowingDeficitAsync}
 
 A bucket's ladder is its attempt count, its last attempt, its exhausted and unhealable marks and any
-pending answer. Exactly two things reset all of them:
+pending answer. Three things reset all of them:
 
 1. **This store's digest of the bucket moved.** Events arrived here, or were lost here, so what a
    redelivery can do here has changed.
 2. **The deficit grew.** Each comparison records how many events the origin holds that this store does
    not (`wh_integrity_ledger.deficit_events`); a later comparison that reports a larger deficit is a new
    incident. An unknown size keeps the size already recorded.
+3. **Its back-off passed after repair gave up on it.** The [idle re-check](#idle-ledger-recheck) re-arms a bucket that
+   is exhausted, unhealable or at its budget once `GivenUpRearmAfterMinutes` (doubling per earlier re-arm, up to
+   `GivenUpRearmMaxMinutes`) has passed since it gave up
+   ([a repair given up on is asked again](#a-repair-given-up-on-is-asked-again-on-a-back-off)). The in-memory ledger
+   has no re-check and keeps the first two only.
 
 **New events at the origin alone do not reset it.** An active origin's digest moves with every event it
 appends, and that says nothing about whether a redelivery can repair this store. Before, a change on
@@ -3862,12 +3927,12 @@ sighting by a comparison, changed or not, clears the answered state: the compari
 answer.
 
 :::updated
-**Behavior change.** An exhausted bucket is re-armed by its next local change or by a grown deficit,
-never by time. A bucket whose budget burned against an origin that was unreachable stays exhausted
-after the origin comes back, until one of those resets happens or an operator repairs it (for example
-with an [operator redelivery](#operator-redelivery)). Raising `MaxRepairAttemptsPerBucket` does not
-revive buckets that are already exhausted, because the mark, not the count, keeps them out: they stay
-in `repair_exhausted_buckets` until a reset.
+**Behavior change ([#2742](https://github.com/whizbang-lib/whizbang/issues/2742)).** An exhausted or unhealable bucket
+is re-armed by its next local change, by a grown deficit, or by time: the idle re-check gives it a fresh ladder once its
+back-off passes (an hour, doubling per re-arm up to a day by default). A bucket whose budget burned against an origin
+that was unreachable is asked again after the origin comes back, without an operator. Raising
+`MaxRepairAttemptsPerBucket` still does not revive an exhausted bucket by itself, because the mark keeps it out; the
+back-off does.
 :::
 
 #### Unhealable is recorded at commit {#unhealable-recorded-at-commit}
@@ -5109,7 +5174,7 @@ Existing false deficit rows clear on the next comparison of their bucket.
 
 #### The held fold is maintained as rows change {#the-held-fold-is-maintained-as-rows-change}
 
-{verified: UnsequencedHeldFoldCostSqlTests.ByType_ALargeHistory_CostsWhatASmallOneDoes_ForTheSameNewWorkAsync, UnsequencedHeldFoldCostSqlTests.ByType_UnderAGenericPlan_ReadsOnlyTheUnsettledRowsOfTheEventStore_NeverItsHistoryAsync, UnsequencedHeldFoldCostSqlTests.EveryKindOfChange_LeavesTheAnswerEqualToAFoldOfTheRowsAsync, UnsequencedHeldFoldCostSqlTests.ABacklogLargerThanOneFold_IsFoldedOverSeveralAnswers_AndEveryAnswerIsExactAsync, UnsequencedHeldFoldCostSqlTests.ARebuild_FoldsTheRowsTheTrackingNeverSaw_AndAnswersAsTheRowsDoAsync, UnsequencedHeldFoldCostSqlTests.ATruncatedEventStore_HoldsNothingWithoutASequenceAsync}
+{verified: TruncateTriggerSqlTests.OneTruncate_NamingTheEventStoreAndTheTablesItsTriggersClear_SucceedsAsync, TruncateTriggerSqlTests.OneTruncate_OfEveryTableInTheSchema_SucceedsAsync, TruncateTriggerSqlTests.ATruncateOfTheEventStoreAlone_StillEmptiesTheTablesItsTriggersClearAsync, TruncateTriggerSqlTests.NoTruncateTrigger_RunsAFunctionThatTruncatesAsync, UnsequencedHeldFoldCostSqlTests.ByType_ALargeHistory_CostsWhatASmallOneDoes_ForTheSameNewWorkAsync, UnsequencedHeldFoldCostSqlTests.ByType_UnderAGenericPlan_ReadsOnlyTheUnsettledRowsOfTheEventStore_NeverItsHistoryAsync, UnsequencedHeldFoldCostSqlTests.EveryKindOfChange_LeavesTheAnswerEqualToAFoldOfTheRowsAsync, UnsequencedHeldFoldCostSqlTests.ABacklogLargerThanOneFold_IsFoldedOverSeveralAnswers_AndEveryAnswerIsExactAsync, UnsequencedHeldFoldCostSqlTests.ARebuild_FoldsTheRowsTheTrackingNeverSaw_AndAnswersAsTheRowsDoAsync, UnsequencedHeldFoldCostSqlTests.ATruncatedEventStore_HoldsNothingWithoutASequenceAsync}
 
 The type-level answer above (one row per tenant and type of the events held from an origin without its sequence) used
 to fold the held rows on every call. A service can hold millions of them while it waits for redeliveries, so each call
@@ -5162,7 +5227,13 @@ Why each choice:
 - **The change log is vacuumed by row count.** Every change row is deleted by the fold that takes it in. Until vacuum
   reclaims them, the next fold walks those dead rows, so autovacuum runs on the log after 1,000 deleted rows instead of
   a fraction of the table.
-- **A TRUNCATE empties both tables,** so an emptied store holds nothing without a sequence.
+- **A TRUNCATE empties both tables,** so an emptied store holds nothing without a sequence. The statement trigger
+  empties them with `DELETE`, never a nested `TRUNCATE` (migration 880, #2606). A statement trigger fires while its
+  statement still holds every table it names open, so a nested `TRUNCATE` failed a reset that names these tables
+  together with the event store (`TRUNCATE wh_event_store, ..., wh_unsequenced_digest_totals, ... CASCADE`) with
+  55006. The same holds for `wh_origin_position_unknown` and the walk cursors, emptied by the event store's other
+  truncate trigger. A test fails the build when any truncate trigger function truncates, so a table emptied this way
+  later cannot break such a reset again, and a host or test harness can reset every framework table in one statement.
 
 The by-stream fold is unchanged: it is already bounded by the named streams.
 

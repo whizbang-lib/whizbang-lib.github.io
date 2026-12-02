@@ -14,6 +14,7 @@ import { MessageService } from 'primeng/api';
 import { ThemeService } from './app/services/theme.service';
 import { ThemeConfigService } from './app/services/theme-config.service';
 import { ScrollManagementService } from './app/services/scroll-management.service';
+import { WebMcpService } from './app/webmcp/webmcp.service';
 
 // Import highlight.js for syntax highlighting
 import hljs from 'highlight.js/lib/core';
@@ -89,6 +90,14 @@ bootstrapApplication(AppComponent, {
       provide: APP_INITIALIZER,
       useFactory: initializeScrollManagement,
       deps: [ScrollManagementService],
+      multi: true
+    },
+    // Expose the docs to in-browser agents (WebMCP); a no-op where unsupported.
+    // Not awaited: registration must never delay or fail app startup.
+    {
+      provide: APP_INITIALIZER,
+      useFactory: (webMcp: WebMcpService) => () => { void webMcp.register(); },
+      deps: [WebMcpService],
       multi: true
     }
   ]

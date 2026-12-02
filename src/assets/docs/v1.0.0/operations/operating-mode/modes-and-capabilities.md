@@ -53,7 +53,7 @@ a guarantee that is not there.
 | `whizbang.provisioning.recreate` | `PROVISIONING_RECREATE` | Deleting and recreating a broker entity whose settings no longer match: an Azure Service Bus subscription, a RabbitMQ queue |
 | `whizbang.schedules` | `SCHEDULES` | Firing temporal schedules |
 | `whizbang.commands.accept` | `COMMANDS_ACCEPT` | Accepting new commands at the dispatcher |
-| `whizbang.external` | `EXTERNAL` | The umbrella for anything leaving the system that has no capability of its own; a declared capability takes its outcome in every mode its declaration leaves out |
+| `whizbang.external` | `EXTERNAL` | The umbrella for anything leaving the system that has no capability of its own, including every `IHttpClientFactory` client not mapped to one ([application hooks](app-hooks#http-egress-filter)); a declared capability takes its outcome in every mode its declaration leaves out |
 
 Capability names compare without regard to case. They are written lowercase, dot-separated, and the `whizbang.` prefix is reserved for the framework. Application
 capabilities use their own prefix (`billing.email`, `identity.provisioning`, `partners.payroll`).
@@ -63,33 +63,44 @@ capabilities use their own prefix (`billing.email`, `identity.provisioning`, `pa
 | Outcome | What happens | Typical use |
 |---|---|---|
 | `Allow` | The effect runs | `Normal` |
-| `Suppress` | The effect is skipped, and the caller carries on as if it had been told "skipped", not given an exception | Email, partner calls, identity provisioning in a drill |
-| `Hold` | The effect is deferred, kept, and runs when the capability returns | Outbox relay, schedules |
+| `Suppress` | The effect is skipped and recorded in the [dry-run ledger](#dry-run-ledger); the caller gets a typed `Suppressed` result, not an exception | Email, partner calls, identity provisioning in a drill |
+| `Hold` | The effect is deferred, kept, and runs when the capability returns | Outbox relay, schedules, [`[RequiresCapability]` messages](app-hooks#parked-messages) |
 | `Deny` | The effect throws `CapabilityDeniedException` | Anything whose caller must not believe it happened and has no suppressed path |
-| `Substitute` | A stand-in runs in place of the real effect | Load testing with realistic latency and no real partner |
-| `Allowlist` | The effect runs only for targets the mode's configured allowlist accepts; others are skipped | Restricted egress: email only to the organization's own domains |
+| `Substitute` | The substitute the application registers runs in place of the real effect | Load testing with realistic latency and no real partner |
+| `Allowlist` | The effect runs only for targets the mode's configured allowlist accepts; others are suppressed | Restricted egress: email only to the organization's own domains |
 
 Whizbang applies `Allow`, `Hold` and `Deny` on its own seams ([framework behavior](framework-behavior)). For an
-application's own effects, every outcome is defined and readable today: code checks `IOperatingState.Outcome`, `Can`
-or `Allows` and acts on the answer ([application hooks](app-hooks)). A gate that applies the outcome for the
-application (running, skipping or substituting the effect and returning a typed result) is planned.
-{verified: OperatingModeMatrixTests.Outcomes_AreOrderedLeastRestrictiveFirstAsync, OperatingModeMatrixTests.Allowlist_AcceptsListedTargetsAndDomains_InheritsFromTheBaseModeAsync}
+application's own effects, the [application hooks](app-hooks) apply every outcome: the external-effect gate, the
+`[RequiresCapability]` attribute on a receptor, the `AddExternalEffect` decorator and the HTTP egress filter all decide
+through the same gate, so an effect behaves the same whichever hook it goes through.
+{verified: OperatingModeMatrixTests.Outcomes_AreOrderedLeastRestrictiveFirstAsync, OperatingModeMatrixTests.Allowlist_AcceptsListedTargetsAndDomains_InheritsFromTheBaseModeAsync, ExternalEffectGateTests.Gate_Allowlist_RunsForAcceptedTargets_SuppressesTheRestAsync}
 
-**Why `Suppress` means "skip and carry on", not "fail".** Code that sends an email inside a business flow must keep
-going in a drill, or the drill exercises nothing past the first email. A skip the caller records ("skipped because of
-the operating mode") fits its own model, the way it already records any other skip.
+**Why `Suppress` returns a result instead of throwing.** Code that sends an email inside a business flow must keep
+going in a drill, or the drill exercises nothing past the first email. A typed result lets the caller record "skipped
+because of the operating mode" in its own model, the way it already records any other skip.
+{verified: ExternalEffectGateTests.Gate_Suppress_ReturnsSuppressed_RecordsTheLedger_AndIncrementsTheCounterAsync}
 
 **Why `Hold` exists beside `Suppress`.** A suppressed email is gone, which is right for a drill. A suppressed outbox row
 would be lost data the moment the copy is promoted. Messaging and schedules default to `Hold`, so promotion releases
 exactly what was waiting, once.
 {verified: TransportPublishStrategyTests.OutboxRelay_Held_LeavesRowsPending_AndReleasesThemOnceOnLooseningAsync}
 
-### What a suppressed effect leaves behind {#dry-run-ledger}
+### The dry-run ledger {#dry-run-ledger}
 
-Today a suppressed effect leaves what the application's own code records when it skips it. A dry-run ledger, written by
-the planned gate with one row per suppressed effect (the capability, a short target description, the tenant and the
-time, never the payload), is planned. It is to answer "what would this copy have sent?" by count and kind without
-copying production data anywhere new.
+Every effect the [external-effect gate](app-hooks#external-effect-gate) suppresses (and every target an allowlist
+refuses) writes one entry: the capability, a target description the caller gives (`"smtp"`, `"payroll-api /employees"`;
+the host for an HTTP client, the receptor's type for `[RequiresCapability]`, the member for a decorated interface), the
+outcome, the tenant id when there is one, the service, the instance, the effective mode and the time. It never holds
+the payload, an address or any other personal data. Each entry also counts once on
+`whizbang.operating_mode.suppressed` ([metrics](observability#metrics)).
+
+With a Postgres driver the entries go to `wh_operating_dry_run_ledger` in the service's database (migration 871); the
+table grows only while a mode suppresses and is kept as the drill's record until an operator removes it. Without a
+database each entry is logged at Information. Recording never blocks the caller.
+
+**Why no payload.** The ledger exists to answer "what would this copy have sent?" by count and kind. A copy of
+production data is still production data; writing message bodies into a new table would spread it further.
+{verified: ExternalEffectGateTests.DryRunLedger_RecordsCapabilityTargetTenantAndTime_AndNoPayloadAsync, OperatingFleetSqlTests.DryRunLedger_AppendsEachEntry_WithNoPayloadAsync}
 
 ## The default matrix {#default-matrix}
 
@@ -208,9 +219,10 @@ when it names none), then overrides cells:
 ```
 
 - **Dry run**: everything internal runs, and every external effect is suppressed.
-- **Load test**: external effects are marked `Substitute`, so code that checks the state runs a stand-in with realistic
-  latency instead of reaching a partner. Registering substitutes with Whizbang is planned with the external-effect
-  gate.
+- **Load test**: external effects are replaced by substitutes the application registers
+  (`services.AddExternalEffectSubstitute("partners.payroll", (target, ct) => ...)`;
+  see [the external-effect gate](app-hooks#substitutes)), so the system sees realistic latency without reaching a
+  partner. A capability on `Substitute` with no substitute registered is suppressed.
 - **Restricted egress**: production-like, but email only reaches allowlisted domains.
 
 When sources disagree, "most restrictive wins" is decided per capability, not from the mode names: each capability
@@ -227,4 +239,4 @@ every capability added later. A mode written out in full would silently allow a 
 
 - [Changing the mode](changing-the-mode)
 - [Framework behavior](framework-behavior): what each built-in capability's outcome does at Whizbang's seams
-- [Application hooks](app-hooks): checking an application capability from code
+- [Application hooks](app-hooks): applying an application capability's outcome from code

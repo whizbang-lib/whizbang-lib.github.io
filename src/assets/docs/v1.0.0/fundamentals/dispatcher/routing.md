@@ -346,6 +346,28 @@ subscribed exactly as it would be for a generated receptor: once per topic, howe
 either kind consume it. The declaration is idempotent and independent of where `WithRouting` is
 called.
 
+### Runtime Command Subscriptions {#runtime-command-subscriptions}
+
+{verified: RuntimeCommandSubscriptionTests.WithRuntimeCommands_AddsEachDeclaredCommandAsAHandledCommand_OnceAsync, RuntimeCommandSubscriptionTests.AddRuntimeCommandSubscription_CalledTwiceForOneCommand_RegistersItOnceAsync, RuntimeCommandSubscriptionTests.BuildInboxDestinations_RuntimeCommand_IsInTheHandledMessagesTheStrategyReadsAsync}
+
+The command-twin of a runtime event subscription. A host's inbox subscriptions are derived from the commands its
+generated receptors handle. A command handled only by a receptor registered at startup, such as the saga framework's
+[cancel router](../sagas/closing-the-books#canceling-from-another-service), is invisible to that enumeration: the
+command is routed to its namespace's inbox and nothing on the handling host receives it. Declare it:
+
+```csharp{title="Declaring a command handled by a startup-registered receptor" description="Subscribes the host's inbox to a command when the only receptor for it is registered at startup" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Dispatcher", "Subscriptions", "Command"] tests=["RuntimeCommandSubscriptionTests.AddRuntimeCommandSubscription_CalledTwiceForOneCommand_RegistersItOnceAsync", "RuntimeCommandSubscriptionTests.BuildInboxDestinations_RuntimeCommand_IsInTheHandledMessagesTheStrategyReadsAsync"]}
+services.AddRuntimeCommandSubscription<CancelReminder>();
+```
+
+Each declared command joins the handled-message enumeration the inbox strategy and the topology manifest read, as a
+command a generated receptor handles would, so it is subscribed exactly as that command is; one a generated receptor
+already handles is not added twice. The declaration is idempotent.
+
+A command's destination is derived from its type, so one command type declared by several hosts reaches every one of
+them: a handler that serves only some instances (the saga cancel router serves only the sagas its host owns) must drop
+the rest without refusing them. Routing a command to one owner by a value it carries is tracked as
+[#2740](https://github.com/whizbang-lib/whizbang/issues/2740).
+
 ### Manual Event Subscriptions {#subscribe-to-namespace-of}
 
 Override or supplement auto-discovery with manual subscriptions:

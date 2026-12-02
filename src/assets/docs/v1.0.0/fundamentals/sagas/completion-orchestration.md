@@ -15,7 +15,7 @@ codeReferences:
   - src/Whizbang.Sagas/Services/BaseSagaService.cs
   - src/Whizbang.Sagas/SagaOptions.cs
   - src/Whizbang.Sagas/SagaCompletionWatchdogTickEvent.cs
-  - src/Whizbang.Sagas/SagaCompletionAbandonedEvent.cs
+  - src/Whizbang.Sagas/SagaCompletionStalledEvent.cs
   - src/Whizbang.Sagas/SagaFrameworkEventStreamIds.cs
   - src/Whizbang.Sagas/Helpers/SagaAbandonGuard.cs
   - src/Whizbang.Sagas/Services/SagaClaimPruneStep.cs
@@ -61,7 +61,7 @@ You have a saga that fans out N items to per-item handlers. When the saga is hea
 
 But that path can drop. A per-item terminal event can get lost in transport. A pod can die mid-receptor between writing the terminal event and updating the per-item projection row. The framework reconciler can be needed for a cross-pod-stranded row but the watchdog has to fire to trigger it.
 
-The **completion watchdog** is the safety net. It fires on a budgeted schedule, calls `TryRecoverViaWatchdogAsync`, and either drives `SagaCompletedEvent` from event-store truth or re-arms with an adaptive next-tick interval. After enough consecutive ticks observe no progress, it emits `SagaCompletionAbandonedEvent` for operator triage instead of re-arming forever.
+The **completion watchdog** is the safety net. It fires on a budgeted schedule, calls `TryRecoverViaWatchdogAsync`, and either drives `SagaCompletedEvent` from event-store truth or re-arms with an adaptive next-tick interval. After enough consecutive ticks observe no progress, it emits `SagaCompletionStalledEvent` for operator triage instead of re-arming forever.
 
 ## The two completion paths
 
@@ -80,7 +80,7 @@ flowchart TD
         S2 -->|"already complete or saga not found"| S7["exit (chain ends)"]
         S2 -->|"progress observed"| S4["next tick at ETA + safety"]
         S2 -->|"no progress"| S5["stall counter increments"]
-        S2 -->|"max stalls reached"| S6["SagaCompletionAbandonedEvent"]
+        S2 -->|"max stalls reached"| S6["SagaCompletionStalledEvent (stalled, not final)"]
     end
 
     Primary -->|"if dropped"| Safety
@@ -140,8 +140,8 @@ on tick:
     # No progress between ticks — stall
     next_stall = tick.ConsecutiveStallCount + 1
     if next_stall >= MaxConsecutiveStalls:
-      emit SagaCompletionAbandonedEvent
-      return Abandoned
+      emit SagaCompletionStalledEvent
+      return Stalled
     next_delay = MinWatchdogDelay * StallBackoffMultiplier^next_stall
 
   next_delay = clamp(next_delay, MinWatchdogDelay, MaxWatchdogDelay)
@@ -168,14 +168,14 @@ The snapshot lives on the tick event itself — no new table, no per-pod in-memo
 | `SagaNotFound` | The projection loader returned no saga (deleted, or never known) | Chain ends |
 | `AwaitingOperator` | The run's ending was decided but not finished, and the claim store cannot say which ending won | Warning logged; chain ends |
 | `ReArmed` | Saga still in progress | Next tick scheduled at the adaptive delay |
-| `Abandoned` | No progress across `MaxConsecutiveStalls` ticks | `SagaCompletionAbandonedEvent` published |
+| `Stalled` | No progress across `MaxConsecutiveStalls` ticks | `SagaCompletionStalledEvent` published; the run is stalled, not final |
 
 Closure is read before progress: a tick reads the projection's `ClosedAt`, then the run's closed and
 finality claims in one read, before it reads any count, item row or item stream, so a closed run whose
 progress was reclaimed ends the chain at once. See
 [recovery reads closure first](./closing-the-books#recovery-reads-closure-first).
 
-`AlreadyComplete` is the most common outcome of all: the per-item path usually completes a saga before its watchdog tick fires, and that tick then has nothing to do. It schedules no next tick, counts no stall, resolves no stranded item and never abandons. A late tick cannot fail the items a fail-fast saga left non-terminal when it completed as Failed, and cannot publish an abandon event for a saga that finished normally.
+`AlreadyComplete` is the most common outcome of all: the per-item path usually completes a saga before its watchdog tick fires, and that tick then has nothing to do. It schedules no next tick, counts no stall, resolves no stranded item and never abandons. A late tick cannot fail the items a fail-fast saga left non-terminal when it completed as Failed, and cannot publish a stall event for a saga that finished normally.
 
 `SagaNotFound` is reported only when the service wires a projection loader (overrides `LoadProjectionAsync`). A service without one cannot see the projection at all, so a missing projection says nothing about the saga, and its ticks keep re-arming as before.
 
@@ -236,10 +236,10 @@ it with `AddSagaService`:
 
 ```csharp{title="Registering a hand-written saga service" description="Exposes a BaseSagaService subclass to the framework's watchdog router and subscribes the host to the tick's topic, so its ticks are received" category="Configuration" difficulty="BEGINNER" tags=["Sagas", "Watchdog", "Configuration"] tests=["SagaWatchdogTickRoutingTests.AddSagaService_RegistersTheServiceAndItsWatchdogParticipationAsOneInstanceAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_RegistersTheRouterRegistrarAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_DeclaresTheTickAsConsumed_OnceHoweverOftenItIsCalledAsync", "SagaWatchdogTickSubscriptionIntegrationTests.AddSagaServiceOnly_SubscribesToTheTicksTopic_AndAPublishedTickReachesTheSagaAsync"]}
 services.AddWhizbangSagas();
-services.AddSagaService<ImportSagaService>();   // instead of services.AddScoped<ImportSagaService>()
+services.AddSagaService<ImportSagaService>("Import", TimeSpan.FromDays(1));   // instead of services.AddScoped<ImportSagaService>()
 ```
 
-`AddSagaService<T>()` registers the service scoped and exposes the same instance as an
+`AddSagaService<T>(sagaName, abandonAfter)` registers the service scoped, records the saga's [abandon timeframe](./closing-the-books#abandon-timeframe), and exposes the same instance as an
 `ISagaWatchdogParticipant`, which `BaseSagaService` implements. `AddWhizbangSagas()` registers the
 framework's `SagaWatchdogTickRouter` at startup, and the router hands each delivered tick to the
 participant whose saga name it carries.
@@ -290,10 +290,10 @@ You only need the watchdog when the event-driven path didn't close — a per-ite
 
 Progress between ticks resets `ConsecutiveStallCount` to zero. A genuinely slow saga (one item taking minutes, others trickling in) keeps the counter at zero indefinitely — the watchdog will keep re-arming at clamped intervals until everything completes.
 
-A stuck saga (transport-lost terminal event, projection-store wedged, an item caught in an infinite retry loop without emitting terminal) increments the counter on every tick that observes zero progress. After `MaxConsecutiveStalls`:
+A stuck saga (transport-lost terminal event, projection-store wedged, an item caught in an infinite retry loop without emitting terminal) increments the counter on every tick that observes zero progress. After `MaxConsecutiveStalls` the run is **stalled**, not abandoned:
 
-```csharp{title="SagaCompletionAbandonedEvent" tests=["TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_AbandonsAsync"]}
-public class SagaCompletionAbandonedEvent : SagaEventBase, ISagaCompletionAbandonedEvent {
+```csharp{title="SagaCompletionStalledEvent" tests=["TryRecoverViaWatchdogTickAsyncTests.StallLimit_RunIsStalledNotFinalAsync"]}
+public class SagaCompletionStalledEvent : SagaEventBase, ISagaCompletionStalledEvent {
   public string SagaName { get; set; }
   public Guid EntityId { get; set; }
   public Guid StreamId { get; set; }        // the saga's stream
@@ -301,16 +301,16 @@ public class SagaCompletionAbandonedEvent : SagaEventBase, ISagaCompletionAbando
 }
 ```
 
-This is the operator-triage signal. Subscribe a consumer-side receptor to it for alerting / paging. The framework does NOT automatically retry or re-initiate the saga — the assumption is that anything reaching abandon needs human inspection.
+This is the operator-triage signal. Subscribe a consumer-side receptor to it for alerting / paging. A stalled run is not final: nothing is rolled back, and an operator may re-drive it until its declared abandon timeframe ends it ([stalled runs](./closing-the-books#stalled-runs), [abandon timeframe](./closing-the-books#abandon-timeframe)).
 
 The event is stored on the saga's own stream, so a saga perspective can apply it to the saga's row
-(`SagaApplyHelper.TrackAbandoned` records `SagaStatus.Abandoned`). It is published once per saga,
-under the saga's abandonment claim; see [Abandoned sagas](#abandoned-sagas).
+(`SagaApplyHelper.TrackStalled` records `SagaStatus.Stalled`). It is published once per run,
+under the run's stall claim; see [Stalled sagas](#abandoned-sagas).
 
-At the stall limit the watchdog abandons only as a last resort, in this order: it
+At the stall limit the watchdog stalls a run only as a last resort, in this order: it
 [resolves stranded items](#stranded-items), and if there were none it
-[completes a saga whose remaining items never started](#items-that-never-started); only a saga where
-neither applies is abandoned.
+[completes a saga whose remaining items never started](#items-that-never-started); only a run where
+neither applies is stalled.
 
 ## Stranded items {#stranded-items}
 
@@ -348,7 +348,7 @@ Only re-dispatch when the handler tolerates running twice: the lost worker may h
 
 ## Items that never started {#items-that-never-started}
 
-{verified: TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRow_AreFailedAndTheSagaCompletesAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ExpectedItemsKnown_FailsEachItemThatNeverGotARowAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRowAndARowBehindTheStore_CountsWhatTheStoreRecordsAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_NoItemRowAtAll_IsAbandonedUnlessTheExpectedItemsAreKnownAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRowButNoKnownTotal_IsAbandonedAsync}
+{verified: TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRow_AreFailedAndTheSagaCompletesAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ExpectedItemsKnown_FailsEachItemThatNeverGotARowAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRowAndARowBehindTheStore_CountsWhatTheStoreRecordsAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_NoItemRowAtAll_IsStalledUnlessTheExpectedItemsAreKnownAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_ItemsWithNoRowButNoKnownTotal_IsStalledAsync}
 
 A fan-out can stop partway: the worker dispatching a saga's items dies after starting 337 of 350.
 The 13 items it never reached have no item row at all. The reconciler counts terminal rows against the
@@ -459,41 +459,44 @@ warning naming the saga, its id and its tenant, and moves on to the next. Only t
 cancellation stops it. Before this, a single saga whose reads failed ended the whole sweep for its saga
 service, every cycle, so every other stranded saga of that service stayed stranded behind it.
 
-## Abandoned sagas {#abandoned-sagas}
+## Stalled sagas {#abandoned-sagas}
 
-{verified: StrandedSagaSweepTests.Sweep_AbandonedSaga_IsNotReArmedInLaterIntervalsAsync, StrandedSagaSweepTests.Sweep_ArmsARunningSaga_BesideOneHoldingItsAbandonmentClaimAsync, StrandedSagaSweepTests.Sweep_EmitterThatCannotReadClaims_ArmsAsBeforeAsync, StrandedSagaSweepTests.ReDrive_AbandonedSaga_ReleasesTheClaimAndArmsAFreshTickAsync, StrandedSagaSweepTests.ReDrive_SagaNotAbandoned_ArmsNothingAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_AbandonsUnderTheSagasAbandonmentClaimAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_AbandonmentAlreadyClaimed_PublishesNoSecondAbandonEventAsync}
+{verified: StrandedSagaSweepTests.Sweep_AbandonedSaga_IsNotReArmedInLaterIntervalsAsync, StrandedSagaSweepTests.Sweep_ArmsARunningSaga_BesideOneHoldingItsAbandonmentClaimAsync, StrandedSagaSweepTests.Sweep_EmitterThatCannotReadClaims_ArmsAsBeforeAsync, StrandedSagaSweepTests.ReDrive_StalledRunBeforeItsDeadline_IsAllowedAsync, StrandedSagaSweepTests.ReDrive_SagaNotStalled_ArmsNothingAsync, StrandedSagaSweepTests.Sweep_StalledRunWithoutADeadline_IsGivenOneOnceAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_StallsUnderTheRunsStallClaimAsync, TryRecoverViaWatchdogTickAsyncTests.MaxConsecutiveStalls_StallAlreadyClaimed_PublishesNoSecondStallEventAsync}
 
-Abandoning a saga decides that it is not coming back on its own. The watchdog records that decision
-as a claim, `saga-abandoned:{sagaName}:{sagaId}`, taken through
-[`PublishOnceAsync`](../dispatcher/publish-once) when it publishes `SagaCompletionAbandonedEvent`.
+Stalling a run decides that it is not coming back on its own, for now. The watchdog records that decision
+as a claim, `saga-abandoned:{sagaName}:{sagaId}` (the key keeps the prefix from when the stall was called
+abandonment, so older instances read it), taken through [`PublishOnceAsync`](../dispatcher/publish-once) when it
+publishes `SagaCompletionStalledEvent`.
 
-- **The stranded-saga sweep leaves a saga holding the claim alone**, however many intervals pass. It
-  reads the claims of its candidates in one query, before it asks about pending ticks.
-- **A second abandonment publishes nothing.** A tick from an older chain can still reach the stall
+- **The stranded-saga sweep leaves a run holding the claim alone**, however many intervals pass. It
+  reads the claims of its candidates in one query, before it asks about pending ticks. A stalled run that
+  has no abandon deadline yet (one parked before deadlines existed) is given one by the sweep, once.
+- **A second stall publishes nothing.** A tick from an older chain can still reach the stall
   limit; the claim is already held, so no second event is published.
 
-The claim works for every consumer. A saga perspective that applies the abandon event also records
-`SagaStatus.Abandoned`, which the sweep honors too, but a consumer whose perspective does not apply it
-is covered by the claim alone. A claim store or emitter that cannot read claims back leaves the sweep
-arming as it did before the claim existed.
+The claim works for every consumer. A saga perspective that applies the stall event also records
+`SagaStatus.Stalled`, which the sweep honors too (and `Abandoned`, as an earlier release recorded a stall), but a
+consumer whose perspective does not apply it is covered by the claim alone. A claim store or emitter that cannot read
+claims back leaves the sweep arming as it did before the claim existed.
 
-### Re-driving an abandoned saga
+### Re-driving a stalled saga
 
-Once the cause is dealt with (a worker restored, an item re-dispatched), an operator puts the saga
-back under the watchdog:
+Once the cause is dealt with (a worker restored, an item re-dispatched), an operator puts the run
+back under the watchdog, any number of times before its deadline:
 
-```csharp{title="Re-driving an abandoned saga" description="Releases the abandonment claim and arms a fresh watchdog chain with its whole stall budget" category="Sagas" difficulty="INTERMEDIATE" tags=["Sagas", "Watchdog", "Operations"] tests=["StrandedSagaSweepTests.ReDrive_AbandonedSaga_ReleasesTheClaimAndArmsAFreshTickAsync"]}
-var redriven = await importSaga.ReDriveAbandonedSagaAsync(
+```csharp{title="Re-driving a stalled run" description="Releases the stall claim and arms a fresh watchdog chain with its whole stall budget" category="Sagas" difficulty="INTERMEDIATE" tags=["Sagas", "Watchdog", "Operations"] tests=["StrandedSagaSweepTests.ReDrive_StalledRunBeforeItsDeadline_IsAllowedAsync"]}
+var redriven = await importSaga.ReDriveStalledSagaAsync(
     new SagaContext(sagaId, entityId), cancellationToken);
-// false: the saga held no abandonment claim, and nothing was armed
+// false: the run held no stall claim, and nothing was armed
 ```
 
-`ReDriveAbandonedSagaAsync` releases the claim and arms a fresh tick at once. The tick checks
-completion straight away, and a saga still not moving is abandoned again only after
-`MaxConsecutiveStalls` more stalls. For a saga holding no claim it does nothing, so it cannot start a
-second chain beside a live one.
+`ReDriveStalledSagaAsync` releases the claim and arms a fresh tick at once. The tick checks
+completion straight away, and a run still not moving stalls again only after
+`MaxConsecutiveStalls` more stalls. For a run holding no claim it does nothing, so it cannot start a
+second chain beside a live one. It does not move the run's deadline, and a run whose ending is decided (abandoned at
+its deadline, canceled, completed or failed) refuses it with `saga-run-closed`.
 
-If the saga's perspective recorded `SagaStatus.Abandoned`, also move the saga back to running through
+If the run's perspective recorded `SagaStatus.Stalled`, also move it back to running through
 the reset path: the sweep skips it on that status, and `TryComplete` records a completion only from
 running.
 

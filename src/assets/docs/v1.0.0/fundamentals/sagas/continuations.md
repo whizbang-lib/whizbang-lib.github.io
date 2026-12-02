@@ -78,13 +78,32 @@ Repeatable: a saga can be followed by several, each with its own trigger.
 |---|---|---|
 | `Completed` | Every item succeeded | The follow-on assumes a complete set |
 | `CompletedWithFailures` | Ran to the end, some items failed | Rarely alone; usually part of `RanToTheEnd` |
-| `Failed` | Abandoned before all items finished | Compensating or cleanup work |
+| `Failed` | Failed fast before all items finished | Compensating or cleanup work |
+| `Canceled` | Canceled (`CancelSagaAsync` or `CancelSagaCommand`) | Compensating work after a stopped run |
+| `Abandoned` | Abandoned at its declared timeframe ([abandon timeframe](./closing-the-books#abandon-timeframe)) | Compensating work after a run that never ended |
 | `RanToTheEnd` | **Default.** `Completed` or `CompletedWithFailures` | Follow-on work over whatever the run produced |
 
 {verified: SagaContinuationTests.TheDefaultTriggerIsRanToTheEndAsync, SagaContinuationTests.AFailureTriggerStartsOnAbortAsync}
 
 The default is "ran to the end" rather than "succeeded outright" because a partially failed import
 still produced rows worth enriching, while an abandoned one did not.
+
+A canceled run starts no continuation unless its trigger names `Canceled`: it was stopped partway and left a
+half-written set, which is what the default avoids for `Failed` too. A saga that wants compensating follow-on work
+after a cancel names it:
+
+```csharp{title="Cleanup after a canceled run" description="A continuation that starts only when the parent run was canceled." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "continuations", "cancel"] tests=["SagaContinuationTests.Continuation_CanceledParent_StartsOnlyWhenTheTriggerNamesCanceledAsync"]}
+[Saga("BulkImport")]
+[ContinuesWith("ImportCleanup", SagaContinuationTriggers.Failed | SagaContinuationTriggers.Canceled)]
+public partial class BulkImportSaga;
+```
+
+{verified: SagaContinuationTests.Continuation_CanceledParent_StartsOnlyWhenTheTriggerNamesCanceledAsync, SagaContinuationGeneratorTests.ACanceledTriggerSurvivesGenerationAsync}
+
+An abandoned run is the same: it starts no continuation unless its trigger names `Abandoned`
+(`SagaContinuationTriggers.Abandoned`, outside the default and outside `Failed` and `Canceled`).
+
+{verified: SagaContinuationTests.Continuation_AbandonedParent_StartsOnlyWhenTheTriggerNamesAbandonedAsync, SagaGeneratorTests.Generator_Continuations_RegisterEveryTriggerByNameAsync}
 
 A non-terminal status never starts a continuation, whatever the trigger says. `Running` means the
 saga is still writing and `Reset` is a transition marker rather than a resting state, so a follow-on

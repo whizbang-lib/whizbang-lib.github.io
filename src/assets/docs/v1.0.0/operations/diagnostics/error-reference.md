@@ -14,6 +14,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/StartupVerdictBinding.cs
   - src/Whizbang.Core/ReceptorNotFoundException.cs
   - src/Whizbang.Core/CommandRefusedException.cs
+  - src/Whizbang.Sagas/SagaRunClosedException.cs
+  - src/Whizbang.Sagas/SagaRunOpenException.cs
   - src/Whizbang.Core/Messaging/StreamSealedException.cs
   - src/Whizbang.Core/Archival/StreamArchivedException.cs
   - src/Whizbang.Core/Archival/ArchiveLocationMismatchException.cs
@@ -35,6 +37,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LifecycleStageFailureIsolationTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/DispatcherTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CommandRefusalTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaRefusalTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaStartOverTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamSealingSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveLocationMismatchExceptionTests.cs
   - tests/Whizbang.Archive.AzureBlob.Integration.Tests/AzureBlobArchiveStoreTests.cs
@@ -222,6 +226,48 @@ receives the exception. See [Command refusal](../../fundamentals/receptors/comma
 
 **Fix**: Nothing to fix in the framework. If the command should have succeeded, the code and reason say which rule
 refused it.
+
+### Saga run closed {#saga-run-closed}
+
+```text
+Command refused (saga-run-closed): Saga '{SagaName}' run {SagaId} is closed and accepts no new work; start a new run instead.
+Command refused (saga-run-closed): Saga '{SagaName}' run {SagaId} has decided how it ends and accepts no new work.
+```
+
+**Source**: `SagaRunClosedException`, a `CommandRefusedException` with code `saga-run-closed`, thrown by the saga
+service's `InitiateSagaAsync` (for a run id already final or closed), `UpdateItemAsync`, `FailItemAsync`,
+`ResetItemAsync`, `ItemsDispatchedAsync` and `ReDriveStalledSagaAsync`, and by a `CancelSagaCommand` for a run another
+ending won first. It carries `SagaName`, `SagaId` and
+`IsClosed` (`false` while the run is final but its books are not yet closed). An item that reports after its run is
+final is also logged at `Warning` and counted on `whizbang.sagas.items_after_final`.
+
+**Trigger**: Work arrived for a run whose ending is already decided: an item started or finished after the run was
+canceled, abandoned or completed, an operator reset an item of a finished run, or a re-drive was asked for a final run.
+
+**What happens next**: A refusal, not a failure. Inside a receptor the command completes with no retry and no dead
+letter, what the receptor queued before it is dropped, and the sender receives `CommandRefused` with code
+`saga-run-closed`. A local caller gets the exception. See
+[Closing the books: refusing new work](../../fundamentals/sagas/closing-the-books.md#refusing-new-work).
+
+**Fix**: Nothing to fix when the run was canceled or finished on purpose. To try the work again, start a new run with
+`StartOverAsync` once the run is closed ([starting over](../../fundamentals/sagas/closing-the-books.md#starting-over)).
+
+### Saga run not closed {#saga-run-open}
+
+```text
+Command refused (saga-run-open): Saga '{SagaName}' run {SagaId} is {State}, not closed; it can be started over only once its books are closed.
+```
+
+**Source**: `SagaRunOpenException`, a `CommandRefusedException` with code `saga-run-open`, thrown by
+`StartOverAsync`. It carries `SagaName`, `SagaId` and the run's `State` (`Open`, `Stalled` or `Final`).
+
+**Trigger**: A start-over was asked for a run that is still open, stalled, or final with its books still to close.
+
+**What happens next**: A refusal: nothing is started, so two runs of the same work never overlap. A local caller gets
+the exception; a command receives `CommandRefused` with code `saga-run-open`.
+
+**Fix**: Wait for the run's books to close (`SagaClosedEvent`), or cancel it first with `CancelSagaAsync`; then start
+it over.
 
 ### No IWorkCoordinatorStrategy registered
 
@@ -647,6 +693,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ035 | Warning | [IHasStreamId Is Written Instead Of A Strong-ID Stream ID](whiz035.md) |
 | WHIZ036 | Error | [Stream ID Is Ambiguous](whiz036.md) |
 | WHIZ037 | Warning | [A Constructed Or Parsed Guid Flows Into An Id](whiz037.md) |
+| WHIZ038 | Error | [Saga Declares No Abandon Timeframe](whiz038.md) |
 | WHIZ039 | Error | [WhizbangId AcceptAnyVersion With Versions](whiz039.md) |
 | WHIZ040 | Info | [User Service Discovered](whiz040.md) |
 | WHIZ041 | Info | [Abstract Class Skipped](whiz041.md) |
@@ -729,6 +776,9 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ163 | Warning | [Type-Name Key Assigned From A Hand-Built String](whiz163.md) |
 | WHIZ170 | Warning | [[InheritScope] on a Perspective Class Has No Effect](whiz170.md) |
 | WHIZ171 | Info | [[InheritScope] With All-None Flags Gives Rows No Scope](whiz171.md) |
+| WHIZ180 | Warning | [Audit Settings Not Registered](whiz180.md) |
+| WHIZ181 | Error | [A [RequiresCapability] Receptor Cannot Be Registered](whiz181.md) |
+| WHIZ182 | Error | [An External-Effect Decorator Cannot Be Generated](whiz182.md) |
 | WHIZ200 | Warning | [An array of records stores the perspective model as one opaque document](whiz200.md) |
 | WHIZ201 | Error | [A perspective model holds a circular reference and cannot be saved](whiz201.md) |
 | WHIZ202 | Info | [A recursive type stores the perspective model as one opaque document](whiz202.md) |
