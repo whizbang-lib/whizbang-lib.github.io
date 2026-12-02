@@ -7,9 +7,15 @@ order: 11
 description: >-
   How a package adds work to the periodic maintenance cycle, and why work that
   reads or repairs stored state belongs there rather than on a timer of its own.
-tags: 'workers, maintenance, housekeeping, settledness, extension, reindex'
+tags: 'workers, maintenance, housekeeping, settledness, extension, reindex, run context, triggers'
 codeReferences:
   - src/Whizbang.Core/Workers/IMaintenanceStep.cs
+  - src/Whizbang.Core/Workers/MaintenanceRunContext.cs
+  - src/Whizbang.Core/Workers/MaintenanceRunTrigger.cs
+  - src/Whizbang.Core/Workers/MaintenanceRunAdmission.cs
+  - src/Whizbang.Core/Workers/MaintenanceRunRole.cs
+  - src/Whizbang.Core/Workers/MaintenanceStepServiceCollectionExtensions.cs
+  - src/Whizbang.Core/Workers/MaintenanceStepExtensions.cs
   - src/Whizbang.Core/Workers/MaintenanceWorker.cs
   - src/Whizbang.Data.Postgres/Migrations/221_LedgerRetention.sql
   - src/Whizbang.Data.Postgres/Migrations/238_LogSweepClearsTheDefaultPartition.sql
@@ -28,6 +34,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/602_ARewindStartsOnlyFromAnEventThePerspectiveReads.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceRunContextTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceStepRegistrationTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerRetentionSyncTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LedgerRetentionSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Partitioning/LogPartitionConversionTests.cs
@@ -59,23 +67,27 @@ load. So such work is written as a step, and the cycle runs it.
 
 ```csharp{
 title: "A maintenance step"
-description: "Registers periodic work that runs inside the maintenance cycle, after the schema is ready and the service has settled."
+description: "Periodic work that runs inside the maintenance cycle, after the schema is ready and the service has settled, and leaves its heavy work for a settled pass."
 framework: "NET10"
 category: "Workers"
 difficulty: "INTERMEDIATE"
-tags: ["maintenance", "workers", "housekeeping", "extension"]
-tests: ["MaintenanceWorkerStepTests.Cycle_RunsEveryRegisteredStep_InRegistrationOrderAsync"]
+tags: ["maintenance", "workers", "housekeeping", "extension", "run context"]
+tests: ["MaintenanceStepRegistrationTests.AfterAddWhizbang_AnAddedStep_IsRunByTheRegisteredCycle_WithNoOtherWiringAsync", "MaintenanceRunContextTests.AServiceThatNeverSettles_ForcesThePassThrough_AndTheDeferredTickIsNotAPassAsync"]
 }
-public sealed class PruneExpiredDraftsStep : IMaintenanceStep {
-  public string Name => "prune-expired-drafts";
+public sealed class NightlyReportStep : IMaintenanceStep {
+  public string Name => "nightly-report";
 
-  public async Task RunAsync(IServiceProvider services, CancellationToken cancellationToken) {
-    var drafts = services.GetRequiredService<IDraftStore>();
-    await drafts.PruneExpiredAsync(cancellationToken);
+  public async Task RunAsync(MaintenanceRunContext context) {
+    if (context.Admission == MaintenanceRunAdmission.ForcedAfterDeferrals) {
+      return;   // the service is busy: leave the heavy work for a settled pass
+    }
+    var reports = context.Services.GetRequiredService<IReportStore>();
+    await reports.BuildAsync(context.StartedAt, context.CancellationToken);
   }
 }
 
-services.TryAddEnumerable(ServiceDescriptor.Scoped<IMaintenanceStep, PruneExpiredDraftsStep>());
+services.AddWhizbang();
+services.AddMaintenanceStep<NightlyReportStep>();
 ```
 
 How steps run:
@@ -83,11 +95,132 @@ How steps run:
 - **Last in the cycle, in registration order,** after the built-in housekeeping, so what a step reads
   has been through this cycle's own cleanup first.
 - **In the cycle's service scope.** A step resolves scoped services, the work coordinator among them,
-  from the provider it is given.
+  from `context.Services`, and a step registered with `AddMaintenanceStep` may take them in its constructor.
+- **With the context of the pass** ([below](#the-run-context)), so a step can branch on why it is running.
 - **Best-effort per step.** A step that throws is logged by name and the next one runs; one broken step
   never switches the others off. It runs again next cycle.
 - **Cancellation is shutdown** and propagates; it is never logged as a step failure.
-- **Register with `TryAddEnumerable`** so a registration method called twice does not run the step twice.
+
+## Registering a step {#registering-a-step}
+
+{verified: MaintenanceStepRegistrationTests.AddMaintenanceStep_RegistersTheStepScoped_AndOnceHoweverOftenItIsCalledAsync, MaintenanceStepRegistrationTests.AfterAddWhizbang_AnAddedStep_IsRunByTheRegisteredCycle_WithNoOtherWiringAsync, MaintenanceStepRegistrationTests.AddMaintenanceStep_ReturnsTheCollection_ForChainingAsync}
+
+`services.AddMaintenanceStep<TStep>()` adds a step. It is the whole registration: `AddWhizbang()` already registers
+the cycle that runs every step, so nothing else is wired.
+
+- **Once, however often it is called.** A library and the application may both add the same step; it runs once per
+  pass.
+- **Scoped.** The step is resolved from the cycle's scope on each pass, so it may take scoped services, a database
+  context among them, in its constructor.
+- **Returns the collection,** for chaining.
+
+The framework's own steps are registered by the packages that own them; an application adds its own with this call
+rather than registering `IMaintenanceStep` by hand.
+
+## The run context {#the-run-context}
+
+{verified: MaintenanceRunContextTests.TheContext_CarriesTheCyclesFacts_ScopeClockTokenIntervalAndStepCountAsync, MaintenanceRunContextTests.OnTheMaintainerDutysHolder_TheRoleIsTheHolderAsync, MaintenanceRunContextTests.AThrowingStep_DoesNotStopTheStepsAfterItAsync}
+
+Every step of a pass is given one `MaintenanceRunContext`. It carries what the cycle already decided, so a step does
+not rebuild it:
+
+| Property | What it says |
+|---|---|
+| `Trigger` | What started the pass ([triggers](#triggers)) |
+| `Admission` | How the idle gate let it through ([admissions](#admissions)) |
+| `StartedAt` | When the pass started, on the host's `TimeProvider` |
+| `Pass` | The pass's number in this process, from 1; 0 for a direct run. Starts over on a restart |
+| `Role` | `MaintainerDutyHolder` when role assignment manages the [maintainer duty](../../operations/startup/capabilities-and-duties) and this instance holds it, so this pass is the fleet's only one; `EveryInstance` otherwise, when every instance runs the cycle |
+| `StepCount` | How many steps run in this pass, this one included |
+| `Interval` | The configured wait between passes (`Whizbang:Workers:Maintenance:IntervalMinutes`); zero for a direct run |
+| `Services` | The cycle's scoped service provider |
+| `CancellationToken` | Set at shutdown |
+
+The context is a record with init-only properties, so a test builds one with an object initializer.
+
+### Triggers {#triggers}
+
+{verified: MaintenanceRunContextTests.TheFirstPass_IsFirstAfterStart_AndEveryLaterPassIsOnTheIntervalAsync, MaintenanceRunContextTests.AServiceThatNeverSettles_ForcesThePassThrough_AndTheDeferredTickIsNotAPassAsync, MaintenanceStepRegistrationTests.ADirectRun_GetsADirectUngatedContext_OnTheHostsClockAsync}
+
+| `Trigger` | When |
+|---|---|
+| `FirstAfterStart` | The first pass this process ran since the host started |
+| `Interval` | Every later pass, on the configured interval |
+| `Direct` | A step run directly, outside the cycle ([running a step directly](#running-a-step-directly)) |
+
+A tick is a pass only when it runs the steps. A tick the idle gate deferred, or one that was another instance's turn
+under the maintainer duty, runs nothing and is not counted, so `FirstAfterStart` is the first pass that ran its steps,
+however many ticks the gate held back first. Work owed once per deploy runs there.
+
+### Admissions {#admissions}
+
+{verified: MaintenanceRunContextTests.ASettledService_AdmitsThePassAsSettledAsync, MaintenanceRunContextTests.AnUnmeasuredService_AdmitsThePassAsUnmeasuredAsync, MaintenanceRunContextTests.AServiceThatNeverSettles_ForcesThePassThrough_AndTheDeferredTickIsNotAPassAsync, MaintenanceRunContextTests.WithoutAHousekeepingCoordinator_ThePassIsUngatedAsync}
+
+| `Admission` | When |
+|---|---|
+| `Settled` | The service was settled: no work queued, no peer holding leases, and quiet for the cooldown |
+| `Unmeasured` | Settledness could not be measured (the backend does not report it, or the reading failed), so the pass ran as it would without the gate |
+| `ForcedAfterDeferrals` | The service did not settle once across the deferral window (`Whizbang:Housekeeping:MaxDeferral`), so the pass was [forced through](../../operations/workers/housekeeping-arbitration) |
+| `Ungated` | No gate was asked: the host registers no housekeeping coordinator, or the step was run directly |
+
+A forced pass runs while the service is busy. A step whose work is heavy and can wait returns early on
+`ForcedAfterDeferrals` and does it on a settled pass; work that must not wait forever (space that has to be reclaimed)
+runs on every pass, which is why a forced pass exists.
+
+## Running a step directly {#running-a-step-directly}
+
+{verified: MaintenanceStepRegistrationTests.ADirectRun_GetsADirectUngatedContext_OnTheHostsClockAsync, MaintenanceStepRegistrationTests.ADirectRun_ReportsTheMaintainerDutyAsHeldOnlyWhenItIsAsync, MaintenanceStepRegistrationTests.ADirectRun_RefusesNullsAsync}
+
+`step.RunAsync(services, cancellationToken)` runs a step once, outside the cycle: from a test, a tool or an operator's
+command. Its context is `Direct` and `Ungated`, `Pass` 0, `StepCount` 1, `StartedAt` read from the `TimeProvider`
+registered in `services` (or the system clock), and `Role` read from the duty loop. Nothing the cycle decides is decided
+here: the idle gate is not asked and the maintainer duty is not checked.
+
+```csharp{
+title: "Running a step directly in a test"
+description: "Runs a step outside the cycle on a fake clock and reads the context it was given."
+framework: "NET10"
+category: "Testing"
+difficulty: "BEGINNER"
+tags: ["maintenance", "testing", "run context"]
+tests: ["MaintenanceStepRegistrationTests.ADirectRun_GetsADirectUngatedContext_OnTheHostsClockAsync"]
+testFile: "tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceStepRegistrationTests.cs"
+testMethod: "ADirectRun_GetsADirectUngatedContext_OnTheHostsClockAsync"
+}
+var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 2, 3, 0, 0, TimeSpan.Zero));
+await using var sp = new ServiceCollection().AddSingleton<TimeProvider>(clock).BuildServiceProvider();
+var step = new NightlyReportStep();
+using var cts = new CancellationTokenSource();
+
+await step.RunAsync(sp, cts.Token);
+
+var run = step.Runs.Single();
+// run.Trigger is Direct, run.Admission is Ungated, run.Pass is 0, run.StartedAt is clock.GetUtcNow()
+```
+
+## Observing a pass {#observing-a-pass}
+
+{verified: MaintenanceRunContextTests.EachPass_LogsItsTriggerAndAdmissionAsync, MaintenanceRunContextTests.EachPass_IsCounted_TaggedByTriggerAndAdmissionAsync, MaintenanceRunContextTests.AnInstanceWithoutTheTurn_RunsNoPass_AndCountsNoneAsync}
+
+Each pass says why it runs, before its first task:
+
+- **A log line** at Information (event id 82): `Maintenance pass {Pass} running: trigger={Trigger},
+  admission={Admission}, role={Role}`.
+- **A count** on [`whizbang.maintenance.passes`](../../operations/observability/metrics#maintenance), tagged `trigger`
+  and `admission`. Every series exists at zero, so a forced pass shows as a rise from zero. A rising
+  `ForcedAfterDeferrals` series means the service does not settle between passes.
+
+A deferred tick, or one that was another instance's turn, logs no pass and counts none; the deferral has its own log
+line ([housekeeping arbitration](../../operations/workers/housekeeping-arbitration)).
+
+## Upgrading a step written before the context {#upgrading}
+
+Before the context existed, a step implemented `RunAsync(IServiceProvider services, CancellationToken
+cancellationToken)`. Change it to `RunAsync(MaintenanceRunContext context)` and read `context.Services` and
+`context.CancellationToken`; replace a hand-written `services.AddScoped<IMaintenanceStep, TStep>()` or
+`TryAddEnumerable(...)` with `services.AddMaintenanceStep<TStep>()`. A test that called `step.RunAsync(services,
+token)` keeps compiling: that is now the [direct run](#running-a-step-directly). Nothing is stored or sent between
+instances, so a rolling deploy mixes versions safely.
 
 The saga package's [stranded-saga sweep](../sagas/completion-orchestration#stranded-sagas) is a step.
 
