@@ -1132,7 +1132,7 @@ meaningless, so `GetTimestamp()` would lie and ordering would be random. An hone
 The declarations of one id must agree:
 
 - When they list different versions, the id accepts the versions they have in common, whatever order the attributes
-  are found in, and [WHIZ038](../../operations/diagnostics/whiz038) is reported at each list that was narrowed. An
+  are found in, and [WHIZ047](../../operations/diagnostics/whiz047) is reported at each list that was narrowed. An
   omitted `Versions` counts as `V7`.
 - Writing `Versions` together with `AcceptAnyVersion = true` is the error
   [WHIZ039](../../operations/diagnostics/whiz039).

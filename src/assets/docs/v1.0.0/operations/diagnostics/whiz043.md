@@ -81,6 +81,6 @@ public class CreateProduct {
 ## Related
 
 - [WhizbangIds: A list of accepted versions](../../fundamentals/identity/whizbang-ids#accepted-versions)
-- [WHIZ038: WhizbangId Versions Narrowed](whiz038)
+- [WHIZ047: WhizbangId Versions Narrowed](whiz047)
 - [WHIZ039: WhizbangId AcceptAnyVersion With Versions](whiz039)
 - [WHIZ044: WhizbangId Versions Outside 1 To 8](whiz044)

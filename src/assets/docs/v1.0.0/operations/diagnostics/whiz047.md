@@ -1,5 +1,5 @@
 ---
-title: 'WHIZ038: WhizbangId Versions Narrowed'
+title: 'WHIZ047: WhizbangId Versions Narrowed'
 pageType: troubleshooting
 verifiedAgainstCommit: '3c3ddb3d7'
 verifiedDate: 2026-12-01
@@ -25,7 +25,7 @@ testReferences:
 lastMaintainedCommit: '3c3ddb3d7'
 ---
 
-# WHIZ038: WhizbangId Versions Narrowed
+# WHIZ047: WhizbangId Versions Narrowed
 
 **Severity**: Warning
 **Category**: Source Generation / Identity
@@ -36,7 +36,7 @@ The `WhizbangIdGenerator` collects every `[WhizbangId]` in the project, whether 
 constructor parameter, and generates each id once. When the attributes for one id list different
 [`Versions`](../../fundamentals/identity/whizbang-ids#accepted-versions) (an attribute that does not write `Versions`
 lists `UuidVersions.V7`), the id accepts only the versions every one of them lists: the strictest common set, whatever
-order the attributes are found in. WHIZ038 is reported at each attribute whose list was narrowed, naming the versions
+order the attributes are found in. WHIZ047 is reported at each attribute whose list was narrowed, naming the versions
 the id accepts.
 
 ## Diagnostic Message
@@ -50,14 +50,14 @@ The Versions on this [WhizbangId] are narrowed: the [WhizbangId] declarations fo
 List the same `Versions` on every `[WhizbangId]` for the id. Usually the id should be declared once, on the struct,
 and the property and parameter attributes are not needed.
 
-### Before (causes WHIZ038)
+### Before (causes WHIZ047)
 
-```csharp{title="Two declarations that list different versions" description="The struct lists v7 and v5 and a property's attribute keeps the default, so the id accepts v7 only and WHIZ038 points at the narrowed list." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["diagnostics", "whizbang-id", "versions", "warning"] testFile="WhizbangIdVersionsTests.cs" testMethod="RoutesThatDisagree_TakeTheCommonVersionsAndReportWhiz038AtTheNarrowedListAsync" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs" tests=["WhizbangIdVersionsTests.RoutesThatDisagree_TakeTheCommonVersionsAndReportWhiz038AtTheNarrowedListAsync"]}
+```csharp{title="Two declarations that list different versions" description="The struct lists v7 and v5 and a property's attribute keeps the default, so the id accepts v7 only and WHIZ047 points at the narrowed list." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["diagnostics", "whizbang-id", "versions", "warning"] testFile="WhizbangIdVersionsTests.cs" testMethod="RoutesThatDisagree_TakeTheCommonVersionsAndReportWhiz047AtTheNarrowedListAsync" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/WhizbangIdVersionsTests.cs" tests=["WhizbangIdVersionsTests.RoutesThatDisagree_TakeTheCommonVersionsAndReportWhiz047AtTheNarrowedListAsync"]}
 using Whizbang.Core;
 
 namespace MyApp.Domain;
 
-[WhizbangId(Versions = UuidVersions.V7 | UuidVersions.V5)]  // WHIZ038: narrowed to UUIDv7
+[WhizbangId(Versions = UuidVersions.V7 | UuidVersions.V5)]  // WHIZ047: narrowed to UUIDv7
 public readonly partial struct ProductId;
 
 public class CreateProduct {
@@ -84,7 +84,7 @@ public class CreateProduct {
 
 ## Suppressing
 
-Do not suppress WHIZ038: it means a listed version is refused at runtime. Make the declarations agree instead.
+Do not suppress WHIZ047: it means a listed version is refused at runtime. Make the declarations agree instead.
 
 ## Related
 
