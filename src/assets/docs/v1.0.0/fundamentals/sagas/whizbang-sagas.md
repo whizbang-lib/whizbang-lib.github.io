@@ -126,7 +126,7 @@ services.AddBulkOrderImportSaga();
 
 ### Registering a saga {#registering-a-saga}
 
-{verified: SagaRegistrationDefaultsTests.AddSagaServiceOnly_ResolvesTheServiceOnConfiguredValuesAsync, SagaRegistrationDefaultsTests.GeneratedSagaRegistrationOnly_ResolvesTheServiceOnConfiguredValuesAsync, SagaRegistrationDefaultsTests.AddWhizbangSagas_BeforeAndAfterTheSagaRegistration_OneOptionsInstanceWithEveryCustomizationAsync, SagaRegistrationDefaultsTests.AddSagaServiceOnly_AfterAnotherNamespaceWasSet_KeepsTheFirstAndWarnsAsync}
+{verified: SagaRegistrationDefaultsTests.AddSagaServiceOnly_ResolvesTheServiceOnConfiguredValuesAsync, SagaRegistrationDefaultsTests.GeneratedSagaRegistrationOnly_ResolvesTheServiceOnConfiguredValuesAsync, SagaRegistrationDefaultsTests.AddWhizbangSagas_BeforeAndAfterTheSagaRegistration_OneOptionsInstanceWithEveryCustomizationAsync, SagaRegistrationDefaultsTests.AddSagaServiceOnly_AfterAnotherNamespaceWasSet_KeepsTheFirstAndWarnsAsync, HandWrittenSagaRunStreamTests.AddSagaService_RegistersTheRunStreamOfTheServicesInitiatedEvent_WithTheSagasClosedClaimAsync, HandWrittenSagaRunStreamTests.AServiceThatReimplementsTheRunStreamOwner_RegistersTheTypeItNamesAsync}
 
 Registering a saga brings its defaults. `AddSagaService<TService>(...)` and a `[Saga]`'s generated `Add{Saga}()` both
 call `TryAddWhizbangSagas()`, which registers the saga infrastructure when the container does not have it: the host's
@@ -140,12 +140,29 @@ namespace keeps its rules: a customization applies it process-wide when it is ma
 process is kept ([first registration wins](#process-wide-namespace-first-registration-wins)), and a host that never
 customizes applies its namespace when its options first resolve.
 
-A saga service written by hand — a `BaseSagaService` subclass without `[Saga]` — is registered with
-`services.AddSagaService<TService>(sagaName, abandonAfter)` rather than `AddScoped`, so its completion watchdog ticks have a
-receiver. See [Hand-written sagas](./completion-orchestration#hand-written-sagas). Its constructor takes the host's
+A saga service written by hand (a `BaseSagaService` subclass without `[Saga]`) is registered with
+`services.AddSagaService<TService>(sagaName, abandonAfter)` rather than `AddScoped`, so its completion watchdog ticks
+have a receiver (see [Hand-written sagas](./completion-orchestration#hand-written-sagas)) and the stream its runs open is
+a [run stream](./closing-the-books#archived-runs), as a `[Saga]`'s is. The run stream comes from the service's own
+type: `BaseSagaService` implements `ISagaRunStreamOwner`, whose static `RegisterRunStream` registers its `TInit`, so
+the registration needs no argument for it and cannot name another saga's event. Its constructor takes the host's
 `SagaOptions` and passes them to `BaseSagaService`, whose only constructor requires them (a null throws), so a
 hand-written service reads the same `Whizbang:Sagas` settings, metrics and run-state memory as a generated one; see
 [Customization](#customization).
+
+A service whose `BuildInitiatedEvent` returns a type derived from its `TInit` opens its runs with that derived type,
+which is the stream type the ledger records. It names the type by re-implementing the interface:
+
+```csharp{title="A hand-written saga that opens its runs with a derived initiated event" category="Sagas" tests=["HandWrittenSagaRunStreamTests.AServiceThatReimplementsTheRunStreamOwner_RegistersTheTypeItNamesAsync"]}
+public sealed class ImportSagaService(ISagaEventEmitter emitter, SagaOptions options, ILogger<ImportSagaService> logger)
+  : BaseSagaService<SagaInitiatedEvent, /* ... */>("Import", emitter, null, null, options, logger), ISagaRunStreamOwner {
+  static void ISagaRunStreamOwner.RegisterRunStream(string sagaName) =>
+    SagaRunStreams.Register<ImportInitiatedEvent>(sagaName);
+
+  protected override SagaInitiatedEvent BuildInitiatedEvent(/* ... */) => new ImportInitiatedEvent { /* ... */ };
+  // ...
+}
+```
 
 ## What you get under the covers
 
