@@ -90,9 +90,10 @@ deployment meets them:
 | `Converted` | Every row converted to the layout the model's attributes select. |
 | `ConvertedBack` | The option turned off again, and every row converted back. |
 
-The layouts are reached through the framework's own conversion functions. The matrix creates the schema, turns every
-storage option off so the seed is written as an earlier build writes it, seeds, applies the schema again (which turns
-each option on over the seeded rows), and walks the conversions a batch at a time.
+The layouts are reached through the framework's own conversion functions. The matrix creates the schema and seeds it,
+turns every storage option off and converts its rows back (so they hold their values as a build without the option
+writes them), applies the schema again (which turns each option on over those rows), and walks the conversions a batch
+at a time.
 
 ```csharp{title="One test body under every storage layout" description="A raw query must read the same rows in every layout" framework="NET10" category="Testing" difficulty="ADVANCED" tags=["testing", "read-models", "raw-sql", "storage-layout"] tests=["StorageLayoutMatrixTests.Matrix_RunsTheBodyUnderEveryLayout_InOrder_EachTheLayoutItNamesAsync", "StorageLayoutMatrixTests.Matrix_ARawQueryOfTheBaseColumn_ReadsNothingOnceRowsConvert_Reproducing2773Async"]}
 await StorageLayoutMatrix.RunAsync(
@@ -112,8 +113,8 @@ Every layout runs. A body that fails in any of them fails the matrix with a `Sto
 - **A mid-conversion layout needs two rows with a value to convert**, so that half of them can be; with fewer the
   matrix refuses rather than call one layout by another's name.
 - **A model with no storage option** has one layout, and the body runs against it under every name.
-- **No service may be running against the database.** Turning an option off drops its objects only once every live
-  instance has read that it settled; the matrix refuses a database where an instance has not.
+- **Run it on a database of its own.** It turns storage options off and on, which a service running against the same
+  database would see.
 
 ## Where the helpers live
 
