@@ -45,6 +45,8 @@ codeReferences:
   - src/Whizbang.Core/Archival/StreamLifecycleAction.cs
   - src/Whizbang.Core/Attributes/StreamEndOfLifeAttribute.cs
   - src/Whizbang.Core/Archival/StreamEndOfLifeDeclarations.cs
+  - src/Whizbang.Core/Archival/RunStreamDeclarations.cs
+  - src/Whizbang.Data.Postgres/Migrations/895_AnOpenRunIsNotEndedAndItsRefusedWritesRestore.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/ArchivedCollectiveStreamsQueryPlanTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamLifecycleLedgerSqlTests.cs
@@ -75,6 +77,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamEndOfLifePolicySqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/StreamEndOfLifeDeclarationsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HeldStreamBackoffSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedRunStreamSqlTests.cs
 ---
 
 # Stream End of Life
@@ -605,6 +608,11 @@ A policy is configuration under `Whizbang:StreamLifecycle:Types:<StreamType>` (o
 `Compact` runs the registered `ICompactionHandler` and then discards it, `Purge` purges the whole stream (or discards the
 prefix, for the version cap), and `CloseBooks` [closes the stream's books](closing-the-books.md#by-policy) onto a successor. The PreDestruction hook sees the action as the declared disposition and can return
 another, as for [every destruction](#dispositions).
+
+A [run stream](archive-store#run-streams) (a saga run's stream) is the one exception: an open run is never picked by
+`IdleTtl`, `MaxAge` or `TenantByteCap`, which end the whole stream, until its closed claim exists. A quiet open run is a
+stall its watchdog and abandon deadline resolve. `KeepTailVersions` still applies, because a prefix cut leaves the stream
+appendable.
 
 ```csharp{title="Archive idle orders, keep a ledger's tail" description="appsettings: order streams idle for ninety days are archived whole; ledger streams keep their newest thousand versions hot and archive the rest." category="Configuration" difficulty="INTERMEDIATE" tags=["stream-lifecycle", "end-of-life", "policies", "configuration"] unverified="configuration shape; the binding is verified in StreamLifecycleOptionsBinderTests"}
 // appsettings.json

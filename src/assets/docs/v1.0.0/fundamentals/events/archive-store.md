@@ -9,7 +9,7 @@ description: >-
   transaction, a byte-identical read in version order, a tombstone that refuses version reuse, and an exact restore.
   The Postgres-table store is built in; in production the driver's archive coordinator writes objects to Azure Blob
   Storage through an IArchiveObjectStore, so the storage provider never touches the database.
-tags: 'archive, archive-store, stream-end-of-life, tombstone, origin-generation, wh_event_archive, azure-blob, brotli, wh_archive_manifest, read-through, restore-request, append-to-archived, perspective-rows, wh_event_archive_rows, archive-locations, wh_archive_locations, repoint, disaster-recovery, location-mismatch, normalized-location'
+tags: 'archive, run-stream, archive-store, stream-end-of-life, tombstone, origin-generation, wh_event_archive, azure-blob, brotli, wh_archive_manifest, read-through, restore-request, append-to-archived, perspective-rows, wh_event_archive_rows, archive-locations, wh_archive_locations, repoint, disaster-recovery, location-mismatch, normalized-location'
 codeReferences:
   - src/Whizbang.Core/Archival/IArchiveStore.cs
   - src/Whizbang.Core/Archival/ArchiveBatch.cs
@@ -79,6 +79,8 @@ codeReferences:
   - src/Whizbang.Core/Attributes/ArchivedStreamRowsAttribute.cs
   - src/Whizbang.Generators/PerspectiveRunnerGenerator.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
+  - src/Whizbang.Core/Archival/RunStreamDeclarations.cs
+  - src/Whizbang.Data.Postgres/Migrations/895_AnOpenRunIsNotEndedAndItsRefusedWritesRestore.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamSealingSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveBatchTests.cs
@@ -134,6 +136,10 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerArchivedStreamRowsSyncTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/EvictedRowRebuildTests.cs
   - tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorArchivedStreamRowsTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/RunStreamDeclarationsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedRunStreamSqlTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperArchivedRunStreamTests.cs
+  - tests/Whizbang.Sagas.Tests/Generators/SagaRunStreamGeneratorTests.cs
 ---
 
 # Archive Store
@@ -564,7 +570,7 @@ try {
 | Choice | Reason | Verified |
 |---|---|---|
 | The refusal is per event, never per batch. | A batch carries many streams; one archived stream must not stall the others. | {verified: ArchiveAppendPolicySqlTests.OutboxAppend_Refuse_DeadLettersThatEvent_AndTheRestOfTheBatchCommitsAsync, ArchiveAppendPolicySqlTests.InboxAppend_Refuse_DeadLettersTheRow_AndStoresTheRestAsync} |
-| The default is `Refuse`. | Restoring a whole stream is real work; a host opts a type into it knowingly. | {verified: ArchiveAppendPolicySqlTests.DirectAppend_Refuse_ThrowsStreamArchivedException_AndStoresNothingAsync, StreamLifecycleOptionsBinderTests.AppendToArchived_IsReadPerStreamType_IgnoringCase_AndAnUnlistedTypeRefusesAsync} |
+| The default is `Refuse`, except for a [run stream](#run-streams), whose default is `AutoRestore`. | Restoring a whole stream is real work; a host opts a type into it knowingly. A run's own events (its completion, its closing) must land whenever they come, so the framework that owns the run opts its type in. | {verified: ArchiveAppendPolicySqlTests.DirectAppend_Refuse_ThrowsStreamArchivedException_AndStoresNothingAsync, StreamLifecycleOptionsBinderTests.AppendToArchived_IsReadPerStreamType_IgnoringCase_AndAnUnlistedTypeRefusesAsync, RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync} |
 | The stream type is the ledger's `stream_type`: the type name of the stream's first event, without its assembly. | It is what every write path already reads under the stream lock, so no lookup is added. | {verified: ArchiveAppendPolicySqlTests.OutboxAppend_AutoRestore_DeadLettersAwaitingRestore_AndQueuesOneRequestPerStreamAsync} |
 | The policy is read from the SQLSTATE (`WHA01` Refuse, `WHA02` AutoRestore), never from the message text. | A rewording of the message can never flip what the caller does. | {verified: StreamArchivedRefusalTests.ToException_ThePolicyComesFromTheSqlState_NeverFromTheWordingAsync} |
 | An inline AutoRestore is retried once; a second refusal reaches the caller. | A restore that could not put the stream back (the archive was deleted, a version conflict) would refuse again; retrying in a loop would hide it. | {verified: ArchiveAwareEventStoreDecoratorTests.AnAppend_AutoRestore_WhoseRestoreDoesNotHelp_RaisesTheSecondRefusal_AfterOneRetryAsync} |
@@ -646,11 +652,33 @@ stateDiagram-v2
 | One request per stream (`wh_archive_restore_requests`, keyed by stream), queued in the transaction that dead-lettered the event. | A burst of writes to one archived stream restores it once; the request and the dead letter commit or roll back together. | {verified: ArchiveAppendPolicySqlTests.OutboxAppend_AutoRestore_DeadLettersAwaitingRestore_AndQueuesOneRequestPerStreamAsync} |
 | A Restored request starts over as Pending; a Pending or Restoring one keeps its place; a Failed one stays Failed until a restore of the stream succeeds. | The stream was archived again since its last restore; an open request is already queued; a failed restore waits for a person rather than being retried blind on every write. | {verified: ArchiveRestoreRequestSqlTests.Queue_ARestoredRequestStartsOver_AFailedOneStaysFailedAsync} |
 | A maintenance step (`ArchiveRestoreRequestStep`, registered by both drivers, maintainer duty) claims up to 20 open requests per cycle, oldest first, and restores each through `IArchiveStore`. | A table archive and a blob archive restore the same way; a restore copies a whole stream back, so a burst drains over a few cycles. | {verified: ArchiveRestoreRequestSqlTests.Step_RestoresEachQueuedStream_AndItsDeadLettersBecomeDueAsync, DapperArchiveAppendPolicyTests.AddWhizbangPostgres_RegistersTheRestoreRequestStep_AsAMaintenanceStepAsync} |
+| Before it claims, the step moves up to 100 held `StreamArchived` dead letters whose stream's type now restores onto the restore path (`wh_requeue_archived_dead_letters`, #2765). | A type that starts restoring (a [run stream](#run-streams) after an upgrade, or a policy changed in configuration) takes its earlier refusals with it, with no operator step. | {verified: ArchivedRunStreamSqlTests.Step_MovesTheHeldWrite_RestoresItsStream_AndTheRecoveryServiceRedrivesItIntoTheStreamAsync} |
 | A Restoring request is claimed again by the next pass. | The step runs one pass at a time under the maintainer duty, so a Restoring request a pass finds was left by one that stopped, and a restore is idempotent. | {verified: ArchiveRestoreRequestSqlTests.Claim_TakesTheOldestOpenRequests_AndALeftoverRestoringOneAsync} |
 | Any restore of the stream completes its request (the step's, an inline one, an operator's): Restored, its AwaitingRestore dead letters due now for the recovery worker, its snapshots' marks cleared. A second restore of a stream already back completes it the same way. | The outcome is decided by the stream's state, whoever restored it. | {verified: ArchiveRestoreRequestSqlTests.Restore_MarksTheRequestRestored_AndMakesItsDeadLettersDueAsync, ArchiveRestoreRequestSqlTests.Restore_ASecondRestoreOfAStreamAlreadyBack_CompletesItsRequestAsync} |
 | The dead letters are redriven by the existing recovery worker (policy `AfterRestore`: 3 attempts, 1 minute apart, then held for review), on both drivers. | Recovery re-enters each message through its own store, so the event takes the next version of the restored stream. Both drivers register the [recovery service](../../operations/dead-letter-queue/recovery#recovery-drivers); before, the Dapper driver registered none, and its dead letters became due and stayed put. | {verified: ArchiveRestoreRequestSqlTests.AwaitingRestore_AfterTheRestore_TheRecoveryServiceRedrivesTheEventIntoTheStreamAsync, DapperArchiveRestoreRedriveTests.AddWhizbangPostgres_AnAwaitingRestoreDeadLetter_IsRedrivenThroughTheOutbox_OnceItsRestoreCompletesAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync} |
 | A restore that does not put the stream back marks the request Failed with the store's status (`nothing_archived`, `version_conflict`) or the exception's type and message, and its dead letters become ordinary held-for-review dead letters. | A person decides; the request records why. One stream's failure never holds back another's restore. | {verified: ArchiveRestoreRequestSqlTests.Fail_MarksTheRequestFailed_AndLeavesItsDeadLettersHeldForReviewAsync, ArchiveRestoreRequestSqlTests.Step_AnArchiveThatIsGone_FailsTheRequest_WithTheStoresStatusAsync, ArchiveRestoreRequestSqlTests.Step_ARestoreThatThrows_FailsThatRequest_AndStillRestoresTheNextAsync} |
 | A purge removes the stream's request with its lifecycle row (`ON DELETE CASCADE`). | A purged stream is never restored. | {verified: ArchiveRestoreRequestSqlTests.Purge_RemovesTheStreamsRestoreRequest_WithItsLifecycleRowAsync} |
+
+### Run streams {#run-streams}
+
+{verified: RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync, ArchivedRunStreamSqlTests.AWholeStreamTrigger_LeavesAnOpenRun_AndPicksItOnceItsClosedClaimExistsAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync}
+
+A **run stream** is a stream that stays open until the framework that owns it takes a retained closed claim: a
+[saga run's stream](../sagas/closing-the-books#archived-runs) is one, closed once `saga-closed:{sagaName}:{sagaId}`
+exists. The owner registers the stream type (`RunStreamDeclarations`) when its assembly loads; the saga generator emits
+the registration for every `[Saga]`, so no host configures it (#2765).
+
+| Choice | Reason | Verified |
+|---|---|---|
+| A run stream type appends to an archived stream with `AutoRestore` unless `Whizbang:StreamLifecycle:Types:<StreamType>:AppendToArchived` names another policy. | A run's own lifecycle events are published once, under a once-only claim. Refused under `Refuse`, the event was held for review while its claim stayed taken, so every later attempt lost the claim and the run could never complete. Restored, the event lands after the restore. | {verified: RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync, SagaRunStreamGeneratorTests.AHostThatConfiguresNothing_RestoresAnArchivedRunStream_AndConfigurationStillWinsAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync} |
+| The default is applied after the `[StreamEndOfLife]` declarations and before configuration, and adds to the type's settings rather than replacing them. | A trigger declared on the type still applies; only configuration is above the run's default. | {verified: RunStreamDeclarationsTests.ApplyRuns_KeepsTheTriggersTheTypeDeclares_AndItsPolicyCarriesTheClosedClaimPrefixAsync, RunStreamDeclarationsTests.Registration_StartsFromTheRegisteredRuns_EvenWithNoConfigurationAsync} |
+| An open run (no closed claim) is never picked by `IdleTtl`, `MaxAge` or `TenantByteCap`; `KeepTailVersions` still cuts its prefix. | Those three end the whole stream, and a quiet open run is a stall its watchdog and abandon deadline resolve, not the end of its life. A prefix cut leaves the stream active and appendable. A closed run is ended like any other stream. | {verified: ArchivedRunStreamSqlTests.AWholeStreamTrigger_LeavesAnOpenRun_AndPicksItOnceItsClosedClaimExistsAsync, ArchivedRunStreamSqlTests.TheVersionCap_StillCutsAnOpenRunsPrefix_WhichLeavesItAppendableAsync} |
+| The closed check is a primary-key probe of `wh_unique_emission_claims`, made only for a stream of a run type that a whole-stream trigger would otherwise pick. With no run type the candidates read the lifecycle ledger alone. | The candidate query is a maintenance path that must not cost a read of the event store. | {verified: ArchivedRunStreamSqlTests.WithNoRunType_TheCandidatesReadOnlyTheLifecycleLedger_AndARunTypeAddsOnlyTheClaimsAsync} |
+| A write an archived stream refused under `Refuse`, still pending or held for review with no operator disposition, is moved onto the restore path once its stream's type restores: `AwaitingRestore`, its restore queued, held by the request; due at once when the stream is already back. The [restore step](#restore-requests) does it each cycle, up to 100, before it claims requests. | Runs an earlier version left stuck recover after the upgrade in every environment with no operator step. Bounded, so a large backlog drains over a few cycles; idempotent, because a moved dead letter is no longer `StreamArchived`. | {verified: ArchivedRunStreamSqlTests.Requeue_AHeldStreamArchivedDeadLetter_WhoseTypeNowRestores_AwaitsItsQueuedRestoreAsync, ArchivedRunStreamSqlTests.Requeue_IsBoundedPerCall_AndIdempotentAsync, ArchivedRunStreamSqlTests.Requeue_AStreamAlreadyBack_MakesTheDeadLetterDueAtOnceAsync, ArchivedRunStreamSqlTests.Step_MovesTheHeldWrite_RestoresItsStream_AndTheRecoveryServiceRedrivesItIntoTheStreamAsync, DapperArchivedRunStreamTests.AWriteRefusedBeforeTheTypeWasARunStream_RecoversAfterTheUpgrade_ThroughTheRestoreStepAsync} |
+| An operator's hold, a sealed stream and a type that still refuses are left alone. | An operator who held a dead letter decides when it moves; a sealed stream refuses whatever its type's policy; a type that refuses has nothing to restore for. | {verified: ArchivedRunStreamSqlTests.Requeue_LeavesATypeThatStillRefuses_AnOperatorsHold_AndASealedStreamAloneAsync} |
+
+Migration 895 adds the run-aware candidate query (a new overload of `wh_stream_policy_candidates`; the 7-argument
+function stays for an instance not yet upgraded) and `wh_requeue_archived_dead_letters`.
 
 ### What the append policy costs {#what-the-append-policy-costs}
 
