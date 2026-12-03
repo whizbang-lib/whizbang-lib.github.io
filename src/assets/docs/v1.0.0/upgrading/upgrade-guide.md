@@ -751,6 +751,23 @@ These matter to services that run [stream integrity](../resilience/stream-integr
 
 ## Unreleased
 
+### A hand-written saga service names its run stream {#saga-run-stream-owner}
+
+*[#2772](https://github.com/whizbang-lib/whizbang/issues/2772)*
+
+- **What changed:** `AddSagaService<TService>(sagaName, abandonAfter)` registers the stream each run opens as a
+  [run stream](../fundamentals/sagas/closing-the-books.md#archived-runs), so `TService` must now implement
+  `ISagaRunStreamOwner` as well as `ISagaWatchdogParticipant`. A run stream type shared by several sagas keeps each
+  saga's closed claim, so `StreamTypeLifecycleOptions.ClosedClaimKeyPrefix` and
+  `StreamEndOfLifePolicy.ClosedClaimKeyPrefix` became `ClosedClaimKeyPrefixes`.
+- **Who is affected:** hand-written saga services whose `BuildInitiatedEvent` returns a type derived from their `TInit`;
+  participants that implement `ISagaWatchdogParticipant` directly; code that read `ClosedClaimKeyPrefix`.
+- **What to do:** a `BaseSagaService` subclass that opens runs with its own `TInit` needs no change. A service that opens
+  them with a derived type re-implements `ISagaRunStreamOwner` naming that type
+  (`static void ISagaRunStreamOwner.RegisterRunStream(string sagaName) => SagaRunStreams.Register<TDerived>(sagaName);`);
+  a direct participant implements it the same way, or with an empty body when it opens no runs. Read
+  `ClosedClaimKeyPrefixes` where you read `ClosedClaimKeyPrefix`.
+
 ### One Azure Blob package; the driver owns the archive transaction {#storage-azure-blob}
 
 *[#2502](https://github.com/whizbang-lib/whizbang/issues/2502), [#2503](https://github.com/whizbang-lib/whizbang/issues/2503)*
