@@ -20,8 +20,3 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
-Whizbang:Locks                     # temporary: read by whizbang-lib/whizbang#2758 (#1390); drop this line once it merges
-Whizbang:Locks:DefaultContention   # temporary: read by whizbang-lib/whizbang#2758 (#1390); drop this line once it merges
-Whizbang:Locks:MaxWait             # temporary: read by whizbang-lib/whizbang#2758 (#1390); drop this line once it merges
-Whizbang:Locks:PickupWindow        # temporary: read by whizbang-lib/whizbang#2758 (#1390); drop this line once it merges
-Whizbang:Locks:WaitPollInterval    # temporary: read by whizbang-lib/whizbang#2758 (#1390); drop this line once it merges
