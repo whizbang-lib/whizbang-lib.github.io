@@ -1,5 +1,5 @@
 ---
-title: 'WHIZ192: A Saga's Lock Is Invalid'
+title: "WHIZ192: A Saga's Lock Is Invalid"
 pageType: troubleshooting
 verifiedAgainstCommit: 2f71b68a
 verifiedDate: 2026-12-02
