@@ -48,6 +48,9 @@ one table whichever driver builds it, and every perspective of that model shares
 with `[PerspectiveTable]`. A name that cannot be used as written is a build error, and a table whose name changes is
 renamed in place at the next start, keeping its rows.
 
+The name this rule gives is the read model's [read contract](read-contract.md): a view over the table that holds the
+rows, `<name>__store`. Every index and constraint is named after the read model's name, as before.
+
 :::breaking
 **Upgrading a Dapper service.** Earlier releases of the Dapper driver named a perspective's table from the
 **perspective class** (`OrderSummaryPerspective` became `wh_per_order_summary_perspective`). It now uses the model,

@@ -95,7 +95,7 @@ turns every storage option off and converts its rows back (so they hold their va
 writes them), applies the schema again (which turns each option on over those rows), and walks the conversions a batch
 at a time.
 
-```csharp{title="One test body under every storage layout" description="A raw query must read the same rows in every layout" framework="NET10" category="Testing" difficulty="ADVANCED" tags=["testing", "read-models", "raw-sql", "storage-layout"] tests=["StorageLayoutMatrixTests.Matrix_RunsTheBodyUnderEveryLayout_InOrder_EachTheLayoutItNamesAsync", "StorageLayoutMatrixTests.Matrix_ARawQueryOfTheBaseColumn_ReadsNothingOnceRowsConvert_Reproducing2773Async"]}
+```csharp{title="One test body under every storage layout" description="A raw query must read the same rows in every layout" framework="NET10" category="Testing" difficulty="ADVANCED" tags=["testing", "read-models", "raw-sql", "storage-layout"] tests=["StorageLayoutMatrixTests.Matrix_RunsTheBodyUnderEveryLayout_InOrder_EachTheLayoutItNamesAsync", "StorageLayoutMatrixTests.Matrix_ARawQueryOfTheReadModel_ReadsEveryRowAndItsExactVector_UnderEveryLayout_Fixing2773Async"]}
 await StorageLayoutMatrix.RunAsync(
   dataSource,
   ct => context.CreateWhizbangReadModelSchemaAsync([typeof(Article)], cancellationToken: ct),
@@ -113,6 +113,9 @@ Every layout runs. A body that fails in any of them fails the matrix with a `Sto
 - **A mid-conversion layout needs two rows with a value to convert**, so that half of them can be; with fewer the
   matrix refuses rather than call one layout by another's name.
 - **A model with no storage option** has one layout, and the body runs against it under every name.
+- **Query the read model's name.** `wh_per_<model>` is the [read contract](../../fundamentals/perspectives/read-contract.md):
+  it reads every row and value the same way in every layout, which is what the matrix proves. The store behind it
+  (`wh_per_<model>__store`) is internal, and its columns change from layout to layout.
 - **Run it on a database of its own.** It turns storage options off and on, which a service running against the same
   database would see.
 
