@@ -661,28 +661,38 @@ stateDiagram-v2
 
 ### Run streams {#run-streams}
 
-{verified: RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync, ArchivedRunStreamSqlTests.AWholeStreamTrigger_LeavesAnOpenRun_AndPicksItOnceItsClosedClaimExistsAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync}
+{verified: RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync, ArchivedRunStreamSqlTests.AWholeStreamTrigger_LeavesAnOpenRun_AndPicksItOnceItsClosedClaimExistsAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync, RunStreamDeclarationsTests.Register_KeepsEveryDistinctPrefixOfAStreamType_OrderedByTypeThenPrefix_AndRefusesNullOrBlankAsync}
 
 A **run stream** is a stream that stays open until the framework that owns it takes a retained closed claim: a
 [saga run's stream](../sagas/closing-the-books#archived-runs) is one, closed once `saga-closed:{sagaName}:{sagaId}`
-exists. The owner registers the stream type (`RunStreamDeclarations`) when its assembly loads; the saga generator emits
-the registration for every `[Saga]`, so no host configures it (#2765).
+exists. The owner registers the stream type with one run's closed claim prefix (`RunStreamDeclarations`): the saga
+generator emits the registration for every `[Saga]` (#2765), and `AddSagaService` makes it for a hand-written saga
+(#2772), so no host configures it.
+
+Several runs can share one stream type: sagas that share an initiated event open streams of the same type, each saga
+with its own closed claim. The type keeps every registered prefix, deduplicated and ordered, and a run of it is closed
+once **any** of them followed by its stream id exists.
 
 | Choice | Reason | Verified |
 |---|---|---|
 | A run stream type appends to an archived stream with `AutoRestore` unless `Whizbang:StreamLifecycle:Types:<StreamType>:AppendToArchived` names another policy. | A run's own lifecycle events are published once, under a once-only claim. Refused under `Refuse`, the event was held for review while its claim stayed taken, so every later attempt lost the claim and the run could never complete. Restored, the event lands after the restore. | {verified: RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync, SagaRunStreamGeneratorTests.AHostThatConfiguresNothing_RestoresAnArchivedRunStream_AndConfigurationStillWinsAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync} |
 | The default is applied after the `[StreamEndOfLife]` declarations and before configuration, and adds to the type's settings rather than replacing them. | A trigger declared on the type still applies; only configuration is above the run's default. | {verified: RunStreamDeclarationsTests.ApplyRuns_KeepsTheTriggersTheTypeDeclares_AndItsPolicyCarriesTheClosedClaimPrefixAsync, RunStreamDeclarationsTests.Registration_StartsFromTheRegisteredRuns_EvenWithNoConfigurationAsync} |
 | An open run (no closed claim) is never picked by `IdleTtl`, `MaxAge` or `TenantByteCap`; `KeepTailVersions` still cuts its prefix. | Those three end the whole stream, and a quiet open run is a stall its watchdog and abandon deadline resolve, not the end of its life. A prefix cut leaves the stream active and appendable. A closed run is ended like any other stream. | {verified: ArchivedRunStreamSqlTests.AWholeStreamTrigger_LeavesAnOpenRun_AndPicksItOnceItsClosedClaimExistsAsync, ArchivedRunStreamSqlTests.TheVersionCap_StillCutsAnOpenRunsPrefix_WhichLeavesItAppendableAsync} |
-| The closed check is a primary-key probe of `wh_unique_emission_claims`, made only for a stream of a run type that a whole-stream trigger would otherwise pick. With no run type the candidates read the lifecycle ledger alone. | The candidate query is a maintenance path that must not cost a read of the event store. | {verified: ArchivedRunStreamSqlTests.WithNoRunType_TheCandidatesReadOnlyTheLifecycleLedger_AndARunTypeAddsOnlyTheClaimsAsync} |
+| A stream type registered by several runs keeps the closed claim prefix of each (`StreamTypeLifecycleOptions.ClosedClaimKeyPrefixes`, `StreamEndOfLifePolicy.ClosedClaimKeyPrefixes`), deduplicated and ordered by ordinal comparison; a run is closed once any of them exists for it. | Sagas sharing one initiated event share its stream type while each takes its own closed claim. Keeping only the first registration left every other saga's closed runs looking open forever, so a whole-stream trigger never picked them. The order is fixed so the policy, and what it passes to the database, does not depend on assembly load order. | {verified: RunStreamDeclarationsTests.Register_KeepsEveryDistinctPrefixOfAStreamType_OrderedByTypeThenPrefix_AndRefusesNullOrBlankAsync, RunStreamDeclarationsTests.ApplyRuns_ARunTypeSharedBySeveralRuns_CarriesEachPrefixOnce_OrderedByPrefixAsync, ArchivedRunStreamSqlTests.ARunTypeSharedBySeveralRuns_PicksEachRunOnlyOnceOneOfTheirClosedClaimsExistsAsync} |
+| `StreamEndOfLifePolicy` compares its prefixes by value. | A record holding a list compares the list by reference by default, so two identical policies would read as different. | {verified: RunStreamDeclarationsTests.EndOfLifePolicies_AreEqualByValue_IncludingTheirClosedClaimPrefixesAsync} |
+| The closed check is one primary-key probe of `wh_unique_emission_claims` for all of a stream's keys (`claim_key = ANY` of its type's prefixes followed by the stream id), made only for a stream of a run type that a whole-stream trigger would otherwise pick. With no run type the candidates read the lifecycle ledger alone. | The candidate query is a maintenance path that must not cost a read of the event store. | {verified: ArchivedRunStreamSqlTests.WithNoRunType_TheCandidatesReadOnlyTheLifecycleLedger_AndARunTypeAddsOnlyTheClaimsAsync} |
 | A write an archived stream refused under `Refuse`, still pending or held for review with no operator disposition, is moved onto the restore path once its stream's type restores: `AwaitingRestore`, its restore queued, held by the request; due at once when the stream is already back. The [restore step](#restore-requests) does it each cycle, up to 100, before it claims requests. | Runs an earlier version left stuck recover after the upgrade in every environment with no operator step. Bounded, so a large backlog drains over a few cycles; idempotent, because a moved dead letter is no longer `StreamArchived`. | {verified: ArchivedRunStreamSqlTests.Requeue_AHeldStreamArchivedDeadLetter_WhoseTypeNowRestores_AwaitsItsQueuedRestoreAsync, ArchivedRunStreamSqlTests.Requeue_IsBoundedPerCall_AndIdempotentAsync, ArchivedRunStreamSqlTests.Requeue_AStreamAlreadyBack_MakesTheDeadLetterDueAtOnceAsync, ArchivedRunStreamSqlTests.Step_MovesTheHeldWrite_RestoresItsStream_AndTheRecoveryServiceRedrivesItIntoTheStreamAsync, DapperArchivedRunStreamTests.AWriteRefusedBeforeTheTypeWasARunStream_RecoversAfterTheUpgrade_ThroughTheRestoreStepAsync} |
 | An operator's hold, a sealed stream and a type that still refuses are left alone. | An operator who held a dead letter decides when it moves; a sealed stream refuses whatever its type's policy; a type that refuses has nothing to restore for. | {verified: ArchivedRunStreamSqlTests.Requeue_LeavesATypeThatStillRefuses_AnOperatorsHold_AndASealedStreamAloneAsync} |
 
-Migration 895 redefines `wh_stream_policy_candidates` with a last argument, the closed claim prefix per policy, that
-defaults to NULL, and adds `wh_requeue_archived_dead_letters`. The function keeps a single overload, as every framework
-function does: an instance not yet upgraded calls it with 7 arguments and gets the candidates it always got, and no
-startup finds a duplicate overload to sweep.
+Migration 895 redefines `wh_stream_policy_candidates` with an 8th argument, `p_closed_claim_prefixes`, that defaults to
+NULL, and adds `wh_requeue_archived_dead_letters`. Migration 896 (#2772) adds a 9th, `p_closed_claim_types`, also
+NULL by default, naming the stream type of each prefix, so the prefixes arrive as (type, prefix) pairs and one type can
+carry several. With `p_closed_claim_types` NULL the prefixes pair with the policies by position, exactly as 895 read
+them. The function keeps a single overload, as every framework function does: an instance of 895 calls it with 8
+arguments and one before that with 7, and each gets the candidates it always got; no startup finds a duplicate
+overload to sweep.
 
-{verified: ArchivedRunStreamSqlTests.TheCandidateFunction_HasOneOverload_AndAnInstanceBeforeThisVersion_StillCallsItWithSevenArgumentsAsync}
+{verified: ArchivedRunStreamSqlTests.TheCandidateFunction_HasOneOverload_AndAnInstanceBeforeThisVersion_StillCallsItWithSevenArgumentsAsync, ArchivedRunStreamSqlTests.AnInstanceOfTheVersionBefore_StillCallsTheCandidatesWithOnePrefixPerPolicy_AndGetsWhatItAlwaysGotAsync}
 
 ### What the append policy costs {#what-the-append-policy-costs}
 
