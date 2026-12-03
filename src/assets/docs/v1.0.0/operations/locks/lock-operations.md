@@ -19,6 +19,7 @@ codeReferences:
   - src/Whizbang.Core/Locks/Locks.cs
   - src/Whizbang.Core/Locks/NamedLocks.cs
   - src/Whizbang.Core/OperatingMode/OperatingModeLocks.cs
+  - src/Whizbang.Hosting.AspNet/LockEndpoints.cs
   - src/Whizbang.Data.Postgres/OperatingMode/PgOperatingStateStore.NamedLocks.cs
   - src/Whizbang.Data.Postgres/Migrations/882_NamedLocksAreAcquiredWaitedForAndReaped.sql
 testReferences:
@@ -26,6 +27,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/Locks/NamedLocksTests.cs
   - src/Whizbang.Testing/Contracts/LockStoreContractTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockSqlTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/LockEndpointsTests.cs
 ---
 
 # Lock Operations
@@ -106,8 +108,26 @@ The reaper never waits on a key another transaction holds: it skips it for the n
 
 ## Operator API {#operator-api}
 
-`ILockAdmin` is the operator's surface. It is surfaced read-only on the diagnostics endpoint; it mutates only through
-the API, and every mutation records who and why in `wh_lock_history`.
+`ILockAdmin` is the operator's surface: an injectable service, over the `wh_lock_*` SQL functions on Postgres. Every
+mutation records who and why in `wh_lock_history`. For a read-only HTTP view, an ASP.NET Core host maps
+`MapWhizbangLocks()` (from `Whizbang.Hosting.AspNet`): `GET /whizbang/locks` answers every holding (with its key's waiter
+count and oldest waiter) and every waiter, and `?lock=<name>` narrows both to one lock. It is opt-in, exempt from the
+availability gate like the other status endpoints, and names operations, instances and keys, so map it behind the
+authorization your application chooses. Releasing and canceling are not on HTTP; they stay on `ILockAdmin`.
+
+{verified: LockEndpointsTests.LocksEndpoint_ReturnsHoldingsAndWaiters_AndNarrowsToOneLockAsync}
+
+```csharp{
+title: "Mapping the read-only lock view"
+description: "GET /whizbang/locks behind the application's own authorization policy."
+framework: "NET10"
+category: "Operations"
+difficulty: "BEGINNER"
+tags: ["locks", "operations", "endpoint"]
+tests: ["LockEndpointsTests.LocksEndpoint_ReturnsHoldingsAndWaiters_AndNarrowsToOneLockAsync"]
+}
+app.MapWhizbangLocks().RequireAuthorization("operators");
+```
 
 | Member | Does |
 |---|---|

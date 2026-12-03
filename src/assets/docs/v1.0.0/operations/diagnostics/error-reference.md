@@ -789,6 +789,8 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ189 | Warning | [A Command's Locks Disagree About Contention](whiz189.md) |
 | WHIZ190 | Error | [A Command Takes One Read-Write Lock Both Shared and Exclusive](whiz190.md) |
 | WHIZ191 | Error | [A Fenced Step Takes a Lock Out of Order](whiz191.md) |
+| WHIZ192 | Error | [A Saga's Lock Is Invalid](whiz192.md) |
+| WHIZ193 | Error | [A Saga Takes a Step-Range Lock Out of Order](whiz193.md) |
 | WHIZ200 | Warning | [An array of records stores the perspective model as one opaque document](whiz200.md) |
 | WHIZ201 | Error | [A perspective model holds a circular reference and cannot be saved](whiz201.md) |
 | WHIZ202 | Info | [A recursive type stores the perspective model as one opaque document](whiz202.md) |
