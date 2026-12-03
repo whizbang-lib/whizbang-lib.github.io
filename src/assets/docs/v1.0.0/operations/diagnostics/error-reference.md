@@ -694,10 +694,16 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ036 | Error | [Stream ID Is Ambiguous](whiz036.md) |
 | WHIZ037 | Warning | [A Constructed Or Parsed Guid Flows Into An Id](whiz037.md) |
 | WHIZ038 | Error | [Saga Declares No Abandon Timeframe](whiz038.md) |
-| WHIZ047 | Warning | [Saga Projection Does Not Apply How A Run Ends](whiz047.md) |
+| WHIZ039 | Error | [WhizbangId AcceptAnyVersion With Versions](whiz039.md) |
 | WHIZ040 | Info | [User Service Discovered](whiz040.md) |
 | WHIZ041 | Info | [Abstract Class Skipped](whiz041.md) |
 | WHIZ042 | Retired | [No User Services Found](whiz042.md) (retired: never reported, ID never reused) |
+| WHIZ043 | Error | [WhizbangId Accepts No Version](whiz043.md) |
+| WHIZ044 | Error | [WhizbangId Versions Outside 1 To 8](whiz044.md) |
+| WHIZ045 | Error | [WhizbangId Declares IsAccepted](whiz045.md) |
+| WHIZ046 | Error | [DeriveFrom On A WhizbangId That Refuses UUIDv7](whiz046.md) |
+| WHIZ047 | Warning | [Saga Projection Does Not Apply How A Run Ends](whiz047.md) |
+| WHIZ048 | Warning | [WhizbangId Versions Narrowed](whiz048.md) |
 | WHIZ050 | Retired | [Public API Missing Tests](whiz050.md) (retired: never reported, ID never reused) |
 | WHIZ051 | Retired | [Invalid Test Reference](whiz051.md) (retired: never reported, ID never reused) |
 | WHIZ052 | Retired | [Test Link Discovered](whiz052.md) (retired: never reported, ID never reused) |
@@ -807,6 +813,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ701 | Info | [EF Core Perspective Discovery](whiz701.md) |
 | WHIZ702 | Info | [EF Core Migration Files Discovery](whiz702.md) |
 | WHIZ703 | Info | [No DbContext Found](whiz703.md) |
+| WHIZ711 | Error | [DbContext overrides OnConfiguring](whiz711.md) |
 | WHIZ801 | Error | [VectorField Invalid Type](whiz801.md) |
 | WHIZ802 | Error | [VectorField Invalid Dimensions](whiz802.md) |
 | WHIZ803 | Retired | [PhysicalField Complex Type](whiz803.md) (retired: never reported, ID never reused) |

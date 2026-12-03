@@ -1,4 +1,4 @@
-import { Component, inject, signal, OnInit, computed, OnDestroy, effect } from '@angular/core';
+import { Component, inject, signal, OnInit, computed, OnDestroy, effect, ElementRef, Injector, afterNextRender } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router, NavigationEnd } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
@@ -15,6 +15,7 @@ import { VersionService } from '../services/version.service';
 import { MenuItem as PrimeMenuItem } from 'primeng/api';
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
+import { routePath, isActiveDocsPage, revealInScroller } from '../shared/nav-active';
 
 interface NavTreeNode {
   name: string;
@@ -975,6 +976,7 @@ export class HamburgerMenuComponent implements OnInit, OnDestroy {
   docsMenuItems = signal<MenuItem[]>([]);
   versionAwareMenuItems = signal<VersionAwareMenuItem[]>([]);
   navTree = signal<Record<string, NavTreeNode[]>>({});
+  /** The current route's path only (no #anchor or ?query), so deep links still match their menu page. */
   currentUrl = signal<string>('');
 
   constructor() {
@@ -984,7 +986,30 @@ export class HamburgerMenuComponent implements OnInit, OnDestroy {
       // Reload navigation menu items when version changes
       this.loadNavigationMenuItems();
     });
+
+    // Bring the open page into view in the sidebar when the page changes or the sidebar opens. Once per change, so
+    // rebuilding the menu (theme switch, nav tree arriving) never yanks a sidebar the reader has scrolled.
+    effect(() => {
+      const key = `${this.currentUrl()}|${this.menuVisible()}`;
+      this.customMenuItems();
+      if (!this.menuVisible() || key === this.revealedFor) {
+        return;
+      }
+      afterNextRender(() => {
+        const scroller = this.host.nativeElement.querySelector<HTMLElement>('.sidebar-content');
+        const open = [...this.host.nativeElement.querySelectorAll<HTMLElement>('.sidebar-content .nav-item-content.active')].pop();
+        if (scroller && open && !open.classList.contains('top-level')) {
+          revealInScroller(scroller, open);
+          this.revealedFor = key;
+        }
+      }, { injector: this.injector });
+    });
   }
+
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private injector = inject(Injector);
+  /** The page|sidebar-open state the sidebar was last scrolled for. */
+  private revealedFor = '';
 
   // Convert to PrimeNG MenuItem structure - the standard way
   menuItems = computed(() => {
@@ -1267,13 +1292,13 @@ export class HamburgerMenuComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     // Initialize current URL
-    this.currentUrl.set(this.router.url);
+    this.currentUrl.set(routePath(this.router.url));
     
     // Subscribe to router events to track current URL
     this.routerSubscription = this.router.events.pipe(
       filter(event => event instanceof NavigationEnd)
     ).subscribe((event: NavigationEnd) => {
-      this.currentUrl.set(event.url);
+      this.currentUrl.set(routePath(event.urlAfterRedirects));
     });
 
     // Load navigation menu items initially
@@ -1449,9 +1474,7 @@ export class HamburgerMenuComponent implements OnInit, OnDestroy {
   }
 
   private isActiveDocsRoute(slug: string): boolean {
-    const currentUrl = this.currentUrl();
-    const expectedPath = `/docs/${slug}`;
-    return currentUrl === expectedPath || currentUrl.startsWith(expectedPath + '/');
+    return isActiveDocsPage(this.currentUrl(), slug);
   }
 
   shouldExpandDocs(currentUrl: string): boolean {
