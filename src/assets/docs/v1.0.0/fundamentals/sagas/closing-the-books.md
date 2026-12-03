@@ -66,6 +66,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs
   - src/Whizbang.Data.Postgres/Migrations/890_AClosedSagaRunIsReclaimedOnlyWhenItsBooksSaySo.sql
   - src/Whizbang.Sagas/SagaRunStreams.cs
+  - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorItemEventsTests.cs
@@ -94,6 +95,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaRunStreamGeneratorTests.cs
+  - tests/Whizbang.Sagas.Tests/Generated/SagasMessageTypeCatalogTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperArchivedRunStreamTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/RunStreamDeclarationsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedRunStreamSqlTests.cs
@@ -220,6 +222,10 @@ failures.
 **Why it carries everything of record.** A run's progress can later be reclaimed, truncating its stream
 up to the closing event. A rebuild of the run's projection then sees only this event, so `TrackClosed`
 reconstructs the closed row from it alone: the same status, counts, outcome and times the live row had.
+
+`SagaClosedEvent`, like every message the saga framework publishes, is in the message-type catalog of any service that
+runs sagas (#2766), so the receive path derives its flags and the audit resolves its type;
+`SagasMessageTypeCatalogTests` fails when a framework message type is missing from it.
 
 ## Recovery reads closure first {#recovery-reads-closure-first}
 
