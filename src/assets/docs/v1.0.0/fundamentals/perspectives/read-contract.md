@@ -113,6 +113,13 @@ change happens in two steps so that none of its writes is lost while both releas
 While the window is open, a shared vector model's contract still shows the store as it is, as before this release; the
 fix for raw reads of a shared field lands when the window closes.
 
+**A rebuild the earlier release is running.** {verified: ReadContractSqlTests.Open_WaitsForAnEarlierReleasesRebuildInFlight_AndALaterStartCompletesItAsync, ReadContractSqlTests.Open_AShadowNoLiveEarlierReleaseCanSwap_DoesNotHoldItBackAsync}
+A blue-green rebuild an instance of the earlier release has in flight would, at its swap, rename the read model's name
+away and put its rebuilt table there. So while that table's shadow (`<table>_bg`) exists and an instance of the earlier
+release is live, the opening does nothing: the start stops before anything is renamed or created, naming the shadow, and
+a later start opens the contract once the rebuild has swapped (or the earlier release is gone). A shadow left behind by a
+crash, with no earlier release live, holds nothing back.
+
 An instance of the earlier release that restarts stands down at Assess, because the migration ledger records a newer
 release ([the rollback gate](../../operations/startup/rolling-upgrades.md#the-rollback-gate)), so it runs no schema pass.
 
