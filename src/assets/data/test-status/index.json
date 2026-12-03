@@ -1,64 +1,24 @@
 {
   "run": {
-    "runId": "47082184419",
-    "sha": "97c9cfd0dc16e81d2aa2880a9acfc26a67177869",
+    "runId": "47129074355",
+    "sha": "e7d1c1fb9bce301f75e571586786a657c5d476a3",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1254",
-    "completedAt": "2026-12-03T10:17:23.255Z"
+    "libraryVersion": "0.4522.0-alpha.1321",
+    "completedAt": "2026-12-03T14:53:57.684Z"
   },
   "total": {
-    "passed": 48253,
+    "passed": 32926,
     "failed": 0,
-    "skipped": 12
+    "skipped": 8
   },
   "suites": {
-    "azureblob": {
-      "passed": 99,
-      "failed": 0,
-      "skipped": 0
-    },
     "component": {
       "passed": 6633,
       "failed": 0,
       "skipped": 0
     },
-    "inmemory": {
-      "passed": 3,
-      "failed": 0,
-      "skipped": 0
-    },
-    "integration": {
-      "passed": 651,
-      "failed": 0,
-      "skipped": 3
-    },
-    "postgres-dapper": {
-      "passed": 1862,
-      "failed": 0,
-      "skipped": 0
-    },
-    "postgres-efcore-": {
-      "passed": 12468,
-      "failed": 0,
-      "skipped": 0
-    },
-    "rabbitmq": {
-      "passed": 151,
-      "failed": 0,
-      "skipped": 0
-    },
-    "servicebus-ecommerce": {
-      "passed": 93,
-      "failed": 0,
-      "skipped": 0
-    },
-    "servicebus-whizbang": {
-      "passed": 110,
-      "failed": 0,
-      "skipped": 1
-    },
     "unit": {
-      "passed": 26189,
+      "passed": 26297,
       "failed": 0,
       "skipped": 8
     }
@@ -67,12 +27,6 @@
     "CustomerFanOut.Sample.Tests": {
       "file": "CustomerFanOut.Sample.Tests.json",
       "passed": 4,
-      "failed": 0,
-      "skipped": 0
-    },
-    "ECommerce.AzureServiceBus.Integration.Tests": {
-      "file": "ECommerce.AzureServiceBus.Integration.Tests.json",
-      "passed": 93,
       "failed": 0,
       "skipped": 0
     },
@@ -85,12 +39,6 @@
     "ECommerce.Contracts.Tests": {
       "file": "ECommerce.Contracts.Tests.json",
       "passed": 48,
-      "failed": 0,
-      "skipped": 0
-    },
-    "ECommerce.InMemory.Integration.Tests": {
-      "file": "ECommerce.InMemory.Integration.Tests.json",
-      "passed": 3,
       "failed": 0,
       "skipped": 0
     },
@@ -112,12 +60,6 @@
       "failed": 0,
       "skipped": 0
     },
-    "ECommerce.Lifecycle.Integration.Tests": {
-      "file": "ECommerce.Lifecycle.Integration.Tests.json",
-      "passed": 1,
-      "failed": 0,
-      "skipped": 0
-    },
     "ECommerce.NotificationWorker.Tests": {
       "file": "ECommerce.NotificationWorker.Tests.json",
       "passed": 2,
@@ -136,21 +78,9 @@
       "failed": 0,
       "skipped": 0
     },
-    "ECommerce.RabbitMQ.Integration.Tests": {
-      "file": "ECommerce.RabbitMQ.Integration.Tests.json",
-      "passed": 62,
-      "failed": 0,
-      "skipped": 0
-    },
     "ECommerce.ShippingWorker.Tests": {
       "file": "ECommerce.ShippingWorker.Tests.json",
       "passed": 2,
-      "failed": 0,
-      "skipped": 0
-    },
-    "Whizbang.Archive.AzureBlob.Integration.Tests": {
-      "file": "Whizbang.Archive.AzureBlob.Integration.Tests.json",
-      "passed": 78,
       "failed": 0,
       "skipped": 0
     },
@@ -172,15 +102,9 @@
       "failed": 0,
       "skipped": 0
     },
-    "Whizbang.Core.Integration.Tests": {
-      "file": "Whizbang.Core.Integration.Tests.json",
-      "passed": 219,
-      "failed": 0,
-      "skipped": 3
-    },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4022,
+      "passed": 4063,
       "failed": 0,
       "skipped": 0
     },
@@ -192,31 +116,19 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 3882,
+      "passed": 3884,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2337,
+      "passed": 2350,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
       "passed": 3656,
-      "failed": 0,
-      "skipped": 0
-    },
-    "Whizbang.Data.Dapper.Postgres.Tests": {
-      "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1862,
-      "failed": 0,
-      "skipped": 0
-    },
-    "Whizbang.Data.EFCore.Postgres.Tests": {
-      "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 12466,
       "failed": 0,
       "skipped": 0
     },
@@ -264,7 +176,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4643,
+      "passed": 4692,
       "failed": 0,
       "skipped": 0
     },
@@ -307,12 +219,6 @@
     "Whizbang.Migrate.Component.Tests": {
       "file": "Whizbang.Migrate.Component.Tests.json",
       "passed": 236,
-      "failed": 0,
-      "skipped": 0
-    },
-    "Whizbang.Migrate.Integration.Tests": {
-      "file": "Whizbang.Migrate.Integration.Tests.json",
-      "passed": 54,
       "failed": 0,
       "skipped": 0
     },
@@ -388,12 +294,6 @@
       "failed": 0,
       "skipped": 0
     },
-    "Whizbang.Storage.AzureBlob.Integration.Tests": {
-      "file": "Whizbang.Storage.AzureBlob.Integration.Tests.json",
-      "passed": 21,
-      "failed": 0,
-      "skipped": 0
-    },
     "Whizbang.Storage.AzureBlob.Tests": {
       "file": "Whizbang.Storage.AzureBlob.Tests.json",
       "passed": 117,
@@ -412,12 +312,6 @@
       "failed": 0,
       "skipped": 0
     },
-    "Whizbang.Testing.Integration.Tests": {
-      "file": "Whizbang.Testing.Integration.Tests.json",
-      "passed": 7,
-      "failed": 0,
-      "skipped": 0
-    },
     "Whizbang.Testing.Tests": {
       "file": "Whizbang.Testing.Tests.json",
       "passed": 261,
@@ -430,12 +324,6 @@
       "failed": 0,
       "skipped": 0
     },
-    "Whizbang.Transports.AzureServiceBus.Integration.Tests": {
-      "file": "Whizbang.Transports.AzureServiceBus.Integration.Tests.json",
-      "passed": 110,
-      "failed": 0,
-      "skipped": 1
-    },
     "Whizbang.Transports.AzureServiceBus.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Tests.json",
       "passed": 691,
@@ -445,12 +333,6 @@
     "Whizbang.Transports.Component.Tests": {
       "file": "Whizbang.Transports.Component.Tests.json",
       "passed": 82,
-      "failed": 0,
-      "skipped": 0
-    },
-    "Whizbang.Transports.FastEndpoints.Integration.Tests": {
-      "file": "Whizbang.Transports.FastEndpoints.Integration.Tests.json",
-      "passed": 35,
       "failed": 0,
       "skipped": 0
     },
@@ -468,13 +350,7 @@
     },
     "Whizbang.Transports.HotChocolate.Ids.Tests": {
       "file": "Whizbang.Transports.HotChocolate.Ids.Tests.json",
-      "passed": 69,
-      "failed": 0,
-      "skipped": 0
-    },
-    "Whizbang.Transports.HotChocolate.Integration.Tests": {
-      "file": "Whizbang.Transports.HotChocolate.Integration.Tests.json",
-      "passed": 336,
+      "passed": 72,
       "failed": 0,
       "skipped": 0
     },
@@ -493,12 +369,6 @@
     "Whizbang.Transports.RabbitMQ.Component.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Component.Tests.json",
       "passed": 247,
-      "failed": 0,
-      "skipped": 0
-    },
-    "Whizbang.Transports.RabbitMQ.Integration.Tests": {
-      "file": "Whizbang.Transports.RabbitMQ.Integration.Tests.json",
-      "passed": 88,
       "failed": 0,
       "skipped": 0
     },
