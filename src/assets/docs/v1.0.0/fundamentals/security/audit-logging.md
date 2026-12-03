@@ -33,6 +33,7 @@ codeReferences:
   - src/Whizbang.Core/Commands/System/RequestAuditRebuildCommand.cs
   - src/Whizbang.Data.EFCore.Postgres/AuditRebuildRequestReceptor.cs
   - src/Whizbang.Data.EFCore.Postgres/RedeliveryRequestReceptorRegistrar.cs
+  - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/SystemEvents/CommandAuditListLengthsTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/SystemEvents/EventAuditedTests.cs
@@ -58,6 +59,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RedeliveryRequestReceptorTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ControlPlaneTypeRegistryTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Tags/SystemControlTagTests.cs
+  - tests/Whizbang.Sagas.Tests/Generated/SagasMessageTypeCatalogTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -398,6 +400,15 @@ live path and the rebuild stop agreeing.
 If you see the skip warning, the type name stored on the message is not in the message-type catalog of the service
 writing the audit record. Restore the type so its events can be judged, or switch to `OptOut` if events of
 types missing from the catalog must still be audited.
+
+Framework packages compiled without the message generators register their own catalog from their module initializer,
+as a generated assembly does: `Whizbang.Sagas` contributes every message it publishes (`SagaClosedEvent`, the watchdog
+tick, stall, continuation, commit, rollback, cancel, abandonment, deadline and reclaim events, `CancelSagaCommand` and
+`SagaCancelAccepted`), so a service that runs sagas finds them in its catalog with no application step and the audit
+mode decides them like any other event (#2766). Before, they were not in the catalog: the skip warning named them and,
+under `OptIn`, they went unaudited.
+
+{verified: SagasMessageTypeCatalogTests.EveryMessageTypeTheSagaFrameworkDeclares_IsInTheHostsCatalog_AsItIsDeclaredAsync, SagasMessageTypeCatalogTests.TheReceivePathAndTheAudit_ResolveTheClosingEventByName_AndTheStallEventByItsFormerNameAsync}
 
 #### One type resolution for both paths {#one-type-resolution}
 
