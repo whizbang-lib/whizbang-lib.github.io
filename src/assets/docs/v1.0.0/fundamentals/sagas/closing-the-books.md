@@ -54,6 +54,9 @@ codeReferences:
   - src/Whizbang.Core/Dispatch/IClaimedEmissionStore.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperClaimedEmissionStore.cs
   - src/Whizbang.Sagas/SagaReclaimDueEvent.cs
+  - src/Whizbang.Sagas/Helpers/SagaReclaimGuard.cs
+  - src/Whizbang.Sagas/Services/ISagaWakeLookup.cs
+  - src/Whizbang.Sagas/Services/StrandedSagaSweepStep.cs
   - src/Whizbang.Sagas/SagaReclaimOutcome.cs
   - src/Whizbang.Sagas/SagaProgressRegistry.cs
   - src/Whizbang.Sagas.Contracts/SagaProgressDisposition.cs
@@ -80,6 +83,7 @@ testReferences:
   - tests/Whizbang.Sagas.Tests/SagaApplyHelperTests.cs
   - tests/Whizbang.Sagas.Tests/Services/TryRecoverViaWatchdogTickAsyncTests.cs
   - tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs
+  - tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepStepTests.cs
   - tests/Whizbang.Sagas.Tests/Services/SagaClaimPruneStepTests.cs
   - tests/Whizbang.Sagas.Component.Tests/Services/SagaClosedRunLateTickTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Dispatch/ClaimedEmissionStoreTests.cs
@@ -538,6 +542,34 @@ When the books close, the same flush publishes a `SagaReclaimDueEvent` scheduled
 `scheduled_for` is the timer; nothing scans. A generated receptor delivers it to a `[Saga]`'s service and the framework's
 router to a saga service written by hand, as for the [abandon deadline](#abandon-timeframe).
 
+### A run whose trigger was never armed {#reclaim-trigger-armed-once}
+
+{verified: SagaReclaimTests.Close_ArmsTheReclaimUnderTheRunsReclaimClaimAsync, StrandedSagaSweepTests.Sweep_ClosedRunWithNoReclaimTrigger_IsGivenExactlyOneAsync, StrandedSagaSweepTests.Sweep_ClosedRunThatAlreadyHasItsTrigger_IsUntouchedAsync, StrandedSagaSweepTests.Sweep_AnotherInstanceArmsTheReclaimFirst_ThisOnePublishesNoneAsync, StrandedSagaSweepTests.Sweep_ClosedRunOfASagaThatKeepsItsProgress_IsGivenNoneAsync, StrandedSagaSweepTests.Sweep_ReclaimLookupCannotTell_ArmsNoReclaimAsync, StrandedSagaSweepTests.Sweep_ArmingAClosedRunsReclaimFails_IsLoggedAndTheOthersAreSweptAsync, StrandedSagaSweepStepTests.Step_AsksTheCoordinatorForPendingReclaimTriggersAsync, SagaClaimPruneStepTests.ReclaimClaims_AreNeverPrunedAsync}
+
+The trigger is armed once per run, under the run's reclaim claim, `saga-reclaim:{sagaName}:{sagaId}`
+(`SagaReclaimGuard.ClaimKey`), the same arm-once claim the [abandon deadline](#abandon-timeframe) uses. The instance that
+closes the books takes it. Two kinds of closed run have no trigger, and would otherwise never be reclaimed: one closed
+before reclaiming existed, and one whose trigger failed to publish outside a transactional flush (the failed publish
+gives the claim back).
+
+The [stranded-saga sweep](./completion-orchestration#stranded-sagas) gives each of them one. For every closed run a
+saga service's sweep is given (its projection records the closure, or its closed claim is held), it reads the run's
+reclaim claim in the claim call it already makes, and for a run holding none asks the work coordinator, in one lookup,
+whether a `SagaReclaimDueEvent` is still waiting in the outbox or an inbox. A run with neither is given its trigger, in
+its tenant, scheduled for the close the projection records plus the grace, or for the grace from now when only the
+claim shows the run closed (the reclaim measures the grace from the closed claim either way). The claim keeps a second
+sweep, or another instance, from arming another. A run that already has its trigger is left alone, a saga whose
+disposition is `Keep` is given none and reads no reclaim claim, and a lookup that cannot tell (no work coordinator, or an
+`ISagaWakeLookup` that does not answer `WithPendingReclaimAsync`) arms none, the side on which nothing is armed twice.
+
+The reclaim claim is kept for good, like the closed marker
+([why](#design-reclaim-claim-kept-for-good)).
+
+The sweep reaches only the runs a saga service's `LoadIncompleteSagasAsync` returns. A hand-written service whose
+override returns its closed runs needs nothing more. For one that returns only open runs, and for a `[Saga]`-declared
+saga, which the sweep does not enumerate, runs closed before reclaiming existed are reclaimed with an end-of-life policy,
+as [below](#choosing-a-disposition).
+
 The trigger says when to try, never whether. One that arrives early (the host's clock ran ahead of the database's), twice,
 or for a run that is not closed removes nothing. An early one is published again for the moment the database says the
 grace ends; one a guard deferred, after the maintenance worker's `DestructionRetryBackoffSeconds`. A run with no closed
@@ -598,8 +630,9 @@ saga is switched to `Keep` reclaims nothing when it arrives.
 Reclaim needs a Postgres driver: both register the closed-run reclaimer (`IClosedRunReclaimer`). A host without one
 logs that a run is due and reclaims nothing.
 
-**Runs closed before this release** scheduled no trigger, and **runs that finished before closing existed** have no
-closed marker, so neither is reclaimed by this. Reclaim that history with an
+**Runs closed before reclaiming existed** scheduled no trigger; the sweep gives one to each such run it is given
+([above](#reclaim-trigger-armed-once)). **Runs that finished before closing existed** have no closed marker, so they are
+never reclaimed by this. Reclaim that history, and closed runs the sweep is not given, with an
 [end-of-life policy](../events/stream-end-of-life.md#policies) (`IdleTtl` with `Action` `Archive` or `Purge`) on the item
 streams' type, with an idle threshold longer than the longest declared `AbandonAfter`, so it cannot catch a run that may
 still finish.
@@ -813,6 +846,12 @@ Locked by `ClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAnd
 Like the abandon deadline, it is scheduled and received by the run's own service, on the route the watchdog tick proves. It is stored after the closing event, which the truncate keeps.
 
 Locked by `SagaReclaimTests.Close_SchedulesTheReclaimForTheEndOfTheGraceAsync` and `SagaWatchdogTickRoutingTests.ReclaimRouter_DeliversATriggerToTheSagaThatScheduledItAsync`.
+
+### A missing reclaim trigger is armed by the sweep under a claim kept for good {#design-reclaim-claim-kept-for-good}
+
+The trigger is armed under the same kind of arm-once claim as the abandon deadline, so the instance that closes the books and the stranded-saga sweep, which already visits the service's runs and reads their claims in one call, cannot both arm it. Unlike the deadline claim, which is pruned with the saga's other spent claims, the reclaim claim is never pruned: a closed run the sweep keeps seeing would otherwise be given its trigger again every time the claim aged out, a reclaim call per run per retention period for good. It is one small row per run beside the closed marker. A run whose trigger is still waiting from before the claim existed is found through the work coordinator, the way the sweep finds a waiting watchdog tick.
+
+Locked by `SagaClaimPruneStepTests.ReclaimClaims_AreNeverPrunedAsync`, `StrandedSagaSweepTests.Sweep_ClosedRunWithNoReclaimTrigger_IsGivenExactlyOneAsync` and `StrandedSagaSweepTests.Sweep_ClosedRunThatAlreadyHasItsTrigger_IsUntouchedAsync`.
 
 ## Related
 
