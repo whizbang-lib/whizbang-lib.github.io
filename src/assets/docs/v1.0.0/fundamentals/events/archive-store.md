@@ -677,8 +677,12 @@ the registration for every `[Saga]`, so no host configures it (#2765).
 | A write an archived stream refused under `Refuse`, still pending or held for review with no operator disposition, is moved onto the restore path once its stream's type restores: `AwaitingRestore`, its restore queued, held by the request; due at once when the stream is already back. The [restore step](#restore-requests) does it each cycle, up to 100, before it claims requests. | Runs an earlier version left stuck recover after the upgrade in every environment with no operator step. Bounded, so a large backlog drains over a few cycles; idempotent, because a moved dead letter is no longer `StreamArchived`. | {verified: ArchivedRunStreamSqlTests.Requeue_AHeldStreamArchivedDeadLetter_WhoseTypeNowRestores_AwaitsItsQueuedRestoreAsync, ArchivedRunStreamSqlTests.Requeue_IsBoundedPerCall_AndIdempotentAsync, ArchivedRunStreamSqlTests.Requeue_AStreamAlreadyBack_MakesTheDeadLetterDueAtOnceAsync, ArchivedRunStreamSqlTests.Step_MovesTheHeldWrite_RestoresItsStream_AndTheRecoveryServiceRedrivesItIntoTheStreamAsync, DapperArchivedRunStreamTests.AWriteRefusedBeforeTheTypeWasARunStream_RecoversAfterTheUpgrade_ThroughTheRestoreStepAsync} |
 | An operator's hold, a sealed stream and a type that still refuses are left alone. | An operator who held a dead letter decides when it moves; a sealed stream refuses whatever its type's policy; a type that refuses has nothing to restore for. | {verified: ArchivedRunStreamSqlTests.Requeue_LeavesATypeThatStillRefuses_AnOperatorsHold_AndASealedStreamAloneAsync} |
 
-Migration 895 adds the run-aware candidate query (a new overload of `wh_stream_policy_candidates`; the 7-argument
-function stays for an instance not yet upgraded) and `wh_requeue_archived_dead_letters`.
+Migration 895 redefines `wh_stream_policy_candidates` with a last argument, the closed claim prefix per policy, that
+defaults to NULL, and adds `wh_requeue_archived_dead_letters`. The function keeps a single overload, as every framework
+function does: an instance not yet upgraded calls it with 7 arguments and gets the candidates it always got, and no
+startup finds a duplicate overload to sweep.
+
+{verified: ArchivedRunStreamSqlTests.TheCandidateFunction_HasOneOverload_AndAnInstanceBeforeThisVersion_StillCallsItWithSevenArgumentsAsync}
 
 ### What the append policy costs {#what-the-append-policy-costs}
 
