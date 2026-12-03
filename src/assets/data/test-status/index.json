@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "47004994601",
-    "sha": "bbae437bafcfcc9dd63260a29a9a3cd7a237227c",
+    "runId": "47010013707",
+    "sha": "8313292528b70a3353ae69b66731ba989b6b996c",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1202",
-    "completedAt": "2026-12-03T00:53:32.551Z"
+    "libraryVersion": "0.4522.0-alpha.1219",
+    "completedAt": "2026-12-03T01:28:58.138Z"
   },
   "total": {
-    "passed": 48097,
+    "passed": 48187,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6631,
+      "passed": 6633,
       "failed": 0,
       "skipped": 0
     },
@@ -33,12 +33,12 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1843,
+      "passed": 1860,
       "failed": 0,
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 12426,
+      "passed": 12457,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 26097,
+      "passed": 26137,
       "failed": 0,
       "skipped": 8
     }
@@ -210,13 +210,13 @@
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1843,
+      "passed": 1860,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 12424,
+      "passed": 12455,
       "failed": 0,
       "skipped": 0
     },
@@ -264,7 +264,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4622,
+      "passed": 4637,
       "failed": 0,
       "skipped": 0
     },
@@ -366,13 +366,13 @@
     },
     "Whizbang.Sagas.Component.Tests": {
       "file": "Whizbang.Sagas.Component.Tests.json",
-      "passed": 41,
+      "passed": 43,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Sagas.Tests": {
       "file": "Whizbang.Sagas.Tests.json",
-      "passed": 560,
+      "passed": 585,
       "failed": 0,
       "skipped": 0
     },
