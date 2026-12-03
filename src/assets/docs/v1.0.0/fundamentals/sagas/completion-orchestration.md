@@ -396,7 +396,8 @@ So the maintenance cycle runs a **stranded-saga sweep** as one of its
 settled, on the maintenance interval. For each saga service it arms **one** tick for every incomplete
 saga whose chain has ended, already at the stall limit, so the tick resolves
 [stranded items](#stranded-items) the moment it arrives instead of serving a stall count the saga has
-already served.
+already served. A closed run the sweep is given that has no reclaim trigger, and none waiting, is given one
+([a run whose trigger was never armed](./closing-the-books#reclaim-trigger-armed-once)).
 
 A chain has ended when both of these hold:
 
@@ -502,7 +503,7 @@ running.
 
 ## Claim retention {#claim-retention}
 
-{verified: SagaClaimPruneStepTests.Run_PrunesSweepCompletionAndContinuationClaimsPastTheRetention_AndKeepsAbandonmentsAsync, SagaClaimPruneStepTests.Run_WithTheMaintainerDutyAssigned_PrunesOnlyOnItsHolderAsync, SagaClaimPruneStepTests.Run_UsesTheConfiguredRetentionAsync, SagaClaimPruneStepTests.AddWhizbangSagas_RetainsEverySagaPrefixFromTheGeneralPrune_OnceEachAsync, SagaClaimPruneStepTests.OwnedClaimPrefixes_IncludeTheOutcomePrefixAsync, SagaClaimPruneStepTests.OutcomeClaims_AreRetainedPastTheGeneralPrune_AndPrunedAfterClaimRetentionAsync, SagaClaimPruneStepTests.ClosedClaims_AreNeverPrunedAsync}
+{verified: SagaClaimPruneStepTests.Run_PrunesSweepCompletionAndContinuationClaimsPastTheRetention_AndKeepsAbandonmentsAsync, SagaClaimPruneStepTests.Run_WithTheMaintainerDutyAssigned_PrunesOnlyOnItsHolderAsync, SagaClaimPruneStepTests.Run_UsesTheConfiguredRetentionAsync, SagaClaimPruneStepTests.AddWhizbangSagas_RetainsEverySagaPrefixFromTheGeneralPrune_OnceEachAsync, SagaClaimPruneStepTests.OwnedClaimPrefixes_IncludeTheOutcomePrefixAsync, SagaClaimPruneStepTests.OutcomeClaims_AreRetainedPastTheGeneralPrune_AndPrunedAfterClaimRetentionAsync, SagaClaimPruneStepTests.ClosedClaims_AreNeverPrunedAsync, SagaClaimPruneStepTests.ReclaimClaims_AreNeverPrunedAsync}
 
 A saga takes claims as it runs: one per stranded-saga sweep tick, one for its completion (the run's
 [finality claim](./closing-the-books#one-claim-decides-how-a-run-ends)), one for its
@@ -518,16 +519,17 @@ books close. A maintenance step, `saga-claim-prune`, deletes the spent ones once
 | `saga-continuation:` | One continuation request | After the retention |
 | `saga-abandoned:` | The watchdog's abandonment (stall) record | Never; released by a [re-drive](#abandoned-sagas) |
 | `saga-closed:` | The run's [closed marker](./closing-the-books#the-closed-marker) | Never |
+| `saga-reclaim:` | The closed run's [reclaim trigger was armed](./closing-the-books#reclaim-trigger-armed-once) | Never |
 
 A sweep claim is dead once its interval has passed, and a completion, outcome or continuation claim exists
 only after the run has ended. The **abandonment claim is kept**: it is the record that stops the sweep
 re-arming an abandoned saga, and it goes only when an operator re-drives the saga. The **closed claim is
 kept for good**: recovery reads it before it would read a run's progress, and it is one small row per run.
 
-`AddWhizbangSagas` registers all six saga key prefixes as
+`AddWhizbangSagas` registers every saga key prefix as
 [retained](../dispatcher/publish-once#claim-expiry), so the framework's general expiry prune, which deletes
 other claims a day after they expire, leaves saga claims to this step: a completion or outcome claim lives
-out its retention, and an abandonment or closed claim is never pruned. Before this, the outcome prefix was
+out its retention, and an abandonment, closed or reclaim claim is never pruned. Before this, the outcome prefix was
 not retained, so the general prune deleted an outcome claim about a day after it was taken, and re-driving
 a rolled-back run could then publish a commit (#2688).
 
