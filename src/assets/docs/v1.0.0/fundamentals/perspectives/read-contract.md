@@ -101,8 +101,8 @@ change happens in two steps so that none of its writes is lost while both releas
 
 1. **Opening.** The first instance of this release renames each read model's table to its store, in its schema pass and
    before any table is created, and puts a plain view at the read model's name in the same statement. The view has one
-   source and no trigger, so PostgreSQL turns an earlier release's `INSERT` (with `ON CONFLICT`), `UPDATE`, `DELETE` and
-   `COPY` through it into the same statement on the store, where they meet this release's writes on the primary key. An
+   source and no trigger, so PostgreSQL turns an earlier release's `INSERT` (with `ON CONFLICT`), `UPDATE` and
+   `DELETE` through it into the same statement on the store, where they meet this release's writes on the primary key. An
    earlier release's statement that was waiting on the table during the rename continues against the view.
 2. **Closing.** Each heartbeat of this release says it reads read contracts (`read_contract_level` 1). Once every live
    instance says so, the window closes: each shared vector model's contract joins its vector table, the deprecated alias
