@@ -15,7 +15,7 @@ description: >-
   from another service. A closed run's progress is reclaimed only once its
   bookkeeping proves it closed for the grace, checked in the statement that
   deletes.
-tags: 'sagas, finality, closing, closed marker, cancel, refusal, start over, recovery, rolling deploy, abandon, deadline, stall, reclaim, grace, progress disposition, backfill, design choices'
+tags: 'sagas, archived run, run stream, finality, closing, closed marker, cancel, refusal, start over, recovery, rolling deploy, abandon, deadline, stall, reclaim, grace, progress disposition, backfill, design choices'
 codeReferences:
   - src/Whizbang.Sagas/SagaClosedEvent.cs
   - src/Whizbang.Sagas/SagaCanceledEvent.cs
@@ -65,6 +65,7 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs
   - src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs
   - src/Whizbang.Data.Postgres/Migrations/890_AClosedSagaRunIsReclaimedOnlyWhenItsBooksSaySo.sql
+  - src/Whizbang.Sagas/SagaRunStreams.cs
 testReferences:
   - tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorItemEventsTests.cs
@@ -92,6 +93,10 @@ testReferences:
   - tests/Whizbang.Sagas.Tests/Generators/SagaReclaimGeneratorTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs
+  - tests/Whizbang.Sagas.Tests/Generators/SagaRunStreamGeneratorTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperArchivedRunStreamTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/RunStreamDeclarationsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedRunStreamSqlTests.cs
 ---
 
 # Closing the Books
@@ -511,6 +516,31 @@ messages under the former name still load), `ReDriveAbandonedSagaAsync` is `ReDr
 The stall claim keeps its key, `saga-abandoned:{sagaName}:{sagaId}`, so an older instance reads it. A run an earlier
 release parked as `Abandoned` is treated as stalled until its deadline.
 
+## Archived runs {#archived-runs}
+
+{verified: SagaRunStreamGeneratorTests.GeneratedSagas_AreRegisteredAsRunStreams_KeyedAsTheLedgerRecordsTheirStreamTypeAsync, SagaRunStreamGeneratorTests.TheRegisteredPrefix_FollowedByTheRunsStreamId_IsTheRunsClosedClaimAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync}
+
+Every `[Saga]` registers its run stream (the stream its initiated event opens) as a
+[run stream](../events/archive-store#run-streams), from a module initializer the saga generator emits. Nothing is
+configured.
+
+- **A run's own events always land.** If a run stream was archived (by an end-of-life policy on the initiated event's
+  type, an operator, or a closed run's progress disposition), the completion, closing or abandonment published to it
+  waits for the stream's restore (`AppendToArchived` `AutoRestore`) and is redriven into it by the dead-letter recovery
+  worker. Before, it was dead-lettered with `StreamArchived` and held for review while its once-only claim stayed taken,
+  so the run could never complete. An explicit `Whizbang:StreamLifecycle:Types:<InitiatedEventType>:AppendToArchived`
+  still wins.
+- **An open run is not archived for being quiet.** An end-of-life policy on the run stream type (configured, or a
+  `[StreamEndOfLife]` the initiated event inherits from the saga's event base) picks a run for `IdleTtl`, `MaxAge` or
+  `TenantByteCap` only once its [closed marker](#the-closed-marker) exists. A quiet open run is resolved by the
+  [watchdog](#stalled-runs) and the [abandon deadline](#abandon-timeframe).
+- **Runs stuck before the upgrade recover on their own.** Their held `StreamArchived` dead letters are moved onto the
+  restore path by the archive restore step, the stream is restored, and the dead letters are redriven, in every
+  environment, with no operator step.
+
+The run stream type is the initiated event's CLR name without its assembly, for example
+`MyApp.Orders.CheckoutSaga+InitiatedEvent`.
+
 ## Reclaiming progress {#reclaiming-progress}
 
 {verified: ClosedRunReclaimTests.Reclaim_RunNotFinalized_IsNeverCleanedAsync, ClosedRunReclaimTests.Reclaim_FinalButNotClosed_IsNeverCleanedAsync, ClosedRunReclaimTests.Reclaim_ClosedInsideTheGrace_IsNeverCleanedAsync, ClosedRunReclaimTests.Reclaim_GraceMeasuredOnTheDatabaseClock_NotTheHostsAsync, ClosedRunReclaimTests.Reclaim_ClaimRowLockedByTheCheck_CannotBeRemovedBeforeTheDeleteCommitsAsync, ClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync, ClosedRunReclaimTests.Reclaim_GeneratedSaga_TruncatesTheSagaStreamToTheClosingEventAsync, SagaReclaimTests.Close_SchedulesTheReclaimForTheEndOfTheGraceAsync, SagaReclaimTests.Reclaim_EarlyCommand_IsNotEligibleAndRescheduledAsync}
@@ -852,6 +882,12 @@ Locked by `SagaReclaimTests.Close_SchedulesTheReclaimForTheEndOfTheGraceAsync` a
 The trigger is armed under the same kind of arm-once claim as the abandon deadline, so the instance that closes the books and the stranded-saga sweep, which already visits the service's runs and reads their claims in one call, cannot both arm it. Unlike the deadline claim, which is pruned with the saga's other spent claims, the reclaim claim is never pruned: a closed run the sweep keeps seeing would otherwise be given its trigger again every time the claim aged out, a reclaim call per run per retention period for good. It is one small row per run beside the closed marker. A run whose trigger is still waiting from before the claim existed is found through the work coordinator, the way the sweep finds a waiting watchdog tick.
 
 Locked by `SagaClaimPruneStepTests.ReclaimClaims_AreNeverPrunedAsync`, `StrandedSagaSweepTests.Sweep_ClosedRunWithNoReclaimTrigger_IsGivenExactlyOneAsync` and `StrandedSagaSweepTests.Sweep_ClosedRunThatAlreadyHasItsTrigger_IsUntouchedAsync`.
+
+### A run stream restores for its own events, and an open run is never ended by a policy {#design-run-streams}
+
+A run's lifecycle events are published once, under a claim; one refused by an archived stream left the claim taken and the run unable to complete. The saga's run stream is therefore registered as a [run stream](#archived-runs): it restores itself for an append (`AutoRestore`, unless configured otherwise), and the end-of-life policy waits for the run's closed claim before it ends the whole stream.
+
+Locked by `RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync`, `SagaRunStreamGeneratorTests.AHostThatConfiguresNothing_RestoresAnArchivedRunStream_AndConfigurationStillWinsAsync` and `ArchivedRunStreamSqlTests.AWholeStreamTrigger_LeavesAnOpenRun_AndPicksItOnceItsClosedClaimExistsAsync`.
 
 ## Related
 

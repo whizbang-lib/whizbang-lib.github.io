@@ -27,6 +27,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/PostgresDeadLetterRecoveryService.cs
   - src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs
   - src/Whizbang.Data.Postgres/Migrations/279_CollectiveApplyProgress.sql
+  - src/Whizbang.Data.Postgres/ArchiveRestoreRequestStep.cs
+  - src/Whizbang.Data.Postgres/Migrations/895_AnOpenRunIsNotEndedAndItsRefusedWritesRestore.sql
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/DeadLetterRecoveryWorkerTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
@@ -41,6 +43,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressEFCoreTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveApplyProgressTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedRunStreamSqlTests.cs
 ---
 
 # Recovery Worker & Policy Matrix
@@ -184,6 +187,14 @@ were stored as background work on partition 0.
 | `AwaitingRestore` (27, [an archived stream under AutoRestore](../../fundamentals/events/archive-store.md#restore-requests); held by its restore request until the restore makes it due) | AfterRestore | 3 | 1 min | HoldForReview |
 
 {verified: DefaultDeadLetterRecoveryPolicyTests.GetPolicy_OutboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_InboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamSealed_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamArchived_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync}
+
+A `StreamArchived` dead letter is not held for good when its stream's type starts restoring: the archive restore step
+moves it to `AwaitingRestore` (its stream's restore queued, the dead letter held by the request), and it is redriven
+after the restore under the `AfterRestore` policy. This is how saga runs refused before their run stream type restored
+recover after an upgrade (see [run streams](../../fundamentals/events/archive-store#run-streams)). An operator's hold
+(`HoldIndefinitely`), a sealed stream and a type that still refuses are left alone.
+
+{verified: ArchivedRunStreamSqlTests.Requeue_AHeldStreamArchivedDeadLetter_WhoseTypeNowRestores_AwaitsItsQueuedRestoreAsync, ArchivedRunStreamSqlTests.Requeue_LeavesATypeThatStillRefuses_AnOperatorsHold_AndASealedStreamAloneAsync}
 
 "After exhaustion" is driven by `RecoveryPolicy.HoldForReviewAfterExhaustion`:
 once `recovery_attempts` reaches the policy's `MaxRecoveryAttempts`, the
