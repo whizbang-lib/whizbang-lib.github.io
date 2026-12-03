@@ -234,13 +234,18 @@ with `[Saga]` gets a generated receiver for its ticks. A saga service written by
 subclasses `BaseSagaService` directly and is registered with the container — does not, so register
 it with `AddSagaService`:
 
-```csharp{title="Registering a hand-written saga service" description="Exposes a BaseSagaService subclass to the framework's watchdog router and subscribes the host to the tick's topic, so its ticks are received" category="Configuration" difficulty="BEGINNER" tags=["Sagas", "Watchdog", "Configuration"] tests=["SagaWatchdogTickRoutingTests.AddSagaService_RegistersTheServiceAndItsWatchdogParticipationAsOneInstanceAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_RegistersTheRouterRegistrarAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_DeclaresTheTickAsConsumed_OnceHoweverOftenItIsCalledAsync", "SagaWatchdogTickSubscriptionIntegrationTests.AddSagaServiceOnly_SubscribesToTheTicksTopic_AndAPublishedTickReachesTheSagaAsync"]}
+```csharp{title="Registering a hand-written saga service" description="Exposes a BaseSagaService subclass to the framework's watchdog router and subscribes the host to the tick's topic, so its ticks are received" category="Configuration" difficulty="BEGINNER" tags=["Sagas", "Watchdog", "Configuration"] tests=["SagaWatchdogTickRoutingTests.AddSagaService_RegistersTheServiceAndItsWatchdogParticipationAsOneInstanceAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_RegistersTheRouterRegistrarAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_DeclaresTheTickAsConsumed_OnceHoweverOftenItIsCalledAsync", "SagaWatchdogTickSubscriptionIntegrationTests.AddSagaServiceOnly_SubscribesToTheTicksTopic_AndAPublishedTickReachesTheSagaAsync", "HandWrittenSagaRunStreamTests.AddSagaService_RegistersTheRunStreamOfTheServicesInitiatedEvent_WithTheSagasClosedClaimAsync"]}
 services.AddWhizbangSagas();
 services.AddSagaService<ImportSagaService>("Import", TimeSpan.FromDays(1));   // instead of services.AddScoped<ImportSagaService>()
 ```
 
-`AddSagaService<T>(sagaName, abandonAfter)` registers the service scoped, records the saga's [abandon timeframe](./closing-the-books#abandon-timeframe), and exposes the same instance as an
-`ISagaWatchdogParticipant`, which `BaseSagaService` implements. `AddWhizbangSagas()` registers the
+`AddSagaService<T>(sagaName, abandonAfter)` registers the service scoped, records the saga's
+[abandon timeframe](./closing-the-books#abandon-timeframe), registers the stream its runs open as a
+[run stream](./closing-the-books#archived-runs), and exposes the same instance as an `ISagaWatchdogParticipant`.
+`T` must implement both `ISagaWatchdogParticipant` and `ISagaRunStreamOwner`; `BaseSagaService` implements both. A
+participant written directly against `ISagaWatchdogParticipant` implements `ISagaRunStreamOwner` too, naming its
+initiated event with `SagaRunStreams.Register<TInitiated>(sagaName)`, or with an empty body when it opens no runs:
+the constraint makes the choice explicit, so a registration never silently does less. `AddWhizbangSagas()` registers the
 framework's `SagaWatchdogTickRouter` at startup, and the router hands each delivered tick to the
 participant whose saga name it carries.
 
