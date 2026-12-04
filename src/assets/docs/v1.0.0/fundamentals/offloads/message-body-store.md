@@ -164,9 +164,10 @@ Sealing is opt-in. Without a `CipherName`, bodies are stored as they were serial
 - Every body gets a fresh 32-byte data key and a fresh 12-byte nonce.
 - The data key is wrapped by an `IMessageBodyKeyWrapper` holding a key encryption key the store never holds, and it travels on the claim only in wrapped form.
 - The stored bytes are the ciphertext followed by the 16-byte authentication tag. The per-body size overhead is that tag.
-- The cipher name and the key identifier are bound into the tag as associated data, so a sealed body cannot be replayed under a different cipher registration or key label.
+- The cipher name and the key identifier are bound into the tag as associated data, so a sealed body cannot be replayed under a different cipher registration or key label. From descriptor format 2 on, the body algorithm and the key-wrap algorithm are bound into both the tag and the wrapped key as well (see [The descriptor format](../security/cryptography#descriptor-format)).
+- Opening refuses a data key that is not 32 bytes, whatever the key wrapper returned, and zeroes the buffer the wrapper handed back. {verified: AesGcmEnvelopeCipherTests.Open_WhenTheWrapperReturnsA16ByteKey_RefusesToOpenUnderAes128_NamingTheKeyAsync, AesGcmEnvelopeCipherTests.Open_ZeroesTheBufferTheWrapperReturnedAsync}
 
-What travels on the claim is a `MessageBodyCipherDescriptor` in `MessageBodyClaim.Cipher`: the cipher name, the algorithm (`AES-256-GCM`), the key id (a vault key URI or a rotation label), the nonce, and the wrapped data key. Never a key. An operator with read access to the container, a snapshot, or the account key sees ciphertext and a wrapped key they cannot unwrap. Destroying or rotating the key encryption key makes every body sealed under it unreadable, whether or not the blob was ever deleted. A claim without a descriptor downloads exactly as before, so existing bodies and stores are unaffected. {verified: AesGcmEnvelopeCipherTests.Descriptor_NamesTheCipherAlgorithmAndKey_AndNeverHoldsTheKeyAsync, BodyOffloadCipherTests.Claim_WithoutADescriptor_DeserializesFromTheOldShapeAsync}
+What travels on the claim is a `MessageBodyCipherDescriptor` in `MessageBodyClaim.Cipher`: the cipher name, the algorithm (`AES-256-GCM`), the key id (a vault key URI or a rotation label), the nonce, the wrapped data key, the descriptor's format version and the key-wrap algorithm. Never a key. An operator with read access to the container, a snapshot, or the account key sees ciphertext and a wrapped key they cannot unwrap. Destroying or rotating the key encryption key makes every body sealed under it unreadable, whether or not the blob was ever deleted. A claim without a descriptor downloads exactly as before, so existing bodies and stores are unaffected. {verified: AesGcmEnvelopeCipherTests.Descriptor_NamesTheCipherAlgorithmAndKey_AndNeverHoldsTheKeyAsync, BodyOffloadCipherTests.Claim_WithoutADescriptor_DeserializesFromTheOldShapeAsync}
 
 ### Registering the cipher on both sides
 
@@ -228,12 +229,19 @@ public sealed class VaultKeyWrapper : IMessageBodyKeyWrapper {
 
   public string KeyId { get; }
 
+  // Names the wrap scheme on every descriptor, so a cipher holding several wrappers opens
+  // each body with the one that wrapped it.
+  public string WrapAlgorithm => "VAULT-RSA-OAEP-256";
+
+  // associatedData is what the cipher binds beside the key id (its name and algorithms, from
+  // descriptor format 2 on). Pass it to the vault when its wrap supports associated data.
   public async ValueTask<ReadOnlyMemory<byte>> WrapAsync(
-      ReadOnlyMemory<byte> dataKey, CancellationToken cancellationToken = default) =>
+      ReadOnlyMemory<byte> dataKey, ReadOnlyMemory<byte> associatedData, CancellationToken cancellationToken = default) =>
     await _vault.WrapKeyAsync(KeyId, dataKey, cancellationToken);
 
   public async ValueTask<ReadOnlyMemory<byte>> UnwrapAsync(
-      ReadOnlyMemory<byte> wrappedDataKey, string keyId, CancellationToken cancellationToken = default) {
+      ReadOnlyMemory<byte> wrappedDataKey, string keyId, ReadOnlyMemory<byte> associatedData,
+      CancellationToken cancellationToken = default) {
     // Unwrap under the key the CLAIM names, so a body sealed before a rotation still opens
     // while the old key exists, and fails as CryptographicException once it is destroyed.
     try {
@@ -260,21 +268,27 @@ Hosts that offload from configuration (with `Whizbang.Storage.AzureBlob` referen
 | `Whizbang:BodyOffload:Cipher:KeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__KeyEncryptionKey` | The current key encryption key: 32 bytes, base64 (44 characters). A secret. |
 | `Whizbang:BodyOffload:Cipher:PreviousKeyId` | `Whizbang__BodyOffload__Cipher__PreviousKeyId` | During a rotation window, the label of the key being retired. Not a secret. |
 | `Whizbang:BodyOffload:Cipher:PreviousKeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__PreviousKeyEncryptionKey` | During a rotation window, the key being retired, same form as the current one. A secret. |
+| `Whizbang:BodyOffload:Cipher:RetiredKeys:N:KeyId` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyId` | Any number of further retired labels, `N` counting from 0. Not a secret. |
+| `Whizbang:BodyOffload:Cipher:RetiredKeys:N:KeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyEncryptionKey` | The retired key for the same `N`. A secret. |
+| `Whizbang:BodyOffload:Cipher:SealFormatVersion` | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | The descriptor format new seals use: `1` (the default) or `2`. See [The descriptor format](../security/cryptography#descriptor-format). |
 
 Misconfiguration fails at startup and names the setting, because a cipher that silently did not engage would store plaintext under a sealed label:
 
 - A cipher name without a key, or without a key id, throws. {verified: BodyCipherFromConfigurationTests.WithANameButNoKey_ThrowsAtStartup_NamingTheSettingAsync, BodyCipherFromConfigurationTests.WithANameAndAKeyButNoKeyId_ThrowsAtStartup_NamingTheSettingAsync}
 - A key that is not base64, or not 32 bytes once decoded, throws. {verified: BodyCipherFromConfigurationTests.WithAKeyThatIsNotBase64OrNot32Bytes_ThrowsAtStartup_NamingTheSettingAsync}
 - A previous key id without the previous key, or the reverse, throws. {verified: BodyCipherFromConfigurationTests.WithAPreviousKeyId_ButNoPreviousKey_ThrowsAtStartupAsync, RotatingAesKeyWrapperTests.Constructor_RejectsHalfAWindow_AndTheSameIdForBothKeysAsync}
+- A retired key with only one of its two settings, two keys under one label, or a seal format other than 1 or 2 throws. {verified: MessageBodyKeyringTests.Settings_ARetiredKeyIdThePreviousKeyAlreadyUses_FailsAtStartupAsync}
 
 #### Rotating the key
 {verified: BodyCipherFromConfigurationTests.WithAPreviousKey_OpensABodySealedUnderThePreviousKeyId_AndSealsUnderTheCurrentAsync, BodyCipherFromConfigurationTests.AfterTheWindow_ABodySealedUnderTheRetiredKey_FailsToOpenAsync, RotatingAesKeyWrapperTests.KeyId_IsTheCurrentKeyId_AndWrap_UsesTheCurrentKeyAsync, RotatingAesKeyWrapperTests.Unwrap_UnderThePreviousKeyId_UsesThePreviousKeyAsync, RotatingAesKeyWrapperTests.Unwrap_UnderAnUnknownKeyId_ThrowsCryptographicAsync}
 
-The key id is bound into every sealed body, so a body sealed under one label opens only under that label. `RotatingAesKeyWrapper` seals under the current key and opens under either the current or the previous key, chosen by the key id the claim names. A rotation is three settings changes, in this order:
+A body opens only under the key its claim names. `RotatingAesKeyWrapper` is a keyring: it seals under the current key and opens under the current key or any retired one (`PreviousKeyId` and every `RetiredKeys:N` entry), chosen by the key id the claim names. A rotation is three settings changes, in this order:
 
-1. Move the current key and its label to `PreviousKeyId` and `PreviousKeyEncryptionKey`, and put the new key and its new label in `KeyId` and `KeyEncryptionKey`. Roll every sending and receiving service. New bodies seal under the new label; bodies already sealed still open.
+1. Move the current key and its label to a retired entry (`PreviousKeyId` and `PreviousKeyEncryptionKey`, or the next `RetiredKeys:N`), and put the new key and its new label in `KeyId` and `KeyEncryptionKey`. Roll every sending and receiving service. New bodies seal under the new label; bodies already sealed still open, however many rotations ago.
 2. Wait until no body sealed under the old label remains: the passive expiry (`PassiveExpiry`, 30 days by default) is the upper bound, and active cleanup shortens it.
-3. Remove the two previous-key settings and roll again. A body sealed under the retired label now fails to open and dead-letters as an integrity failure, which is the intended outcome for anything that outlived the window.
+3. Remove the retired key's two settings and roll again. A body sealed under the retired label now fails to open and dead-letters as an integrity failure naming the key id, which is the intended outcome for anything that outlived the window.
+
+How often to rotate, re-wrapping format 2 bodies so a retired key can go sooner, and the health warning that says a key is due are on [Cryptography and post-quantum readiness](../security/cryptography#keyring).
 
 #### Requiring sealed bodies {#require-sealed}
 {verified: BodyOffloadCipherTests.Rehydrate_UnsealedClaim_WhenTheReceiverRequiresSealing_DeadLettersWithoutDownloadingAsync, BodyOffloadCipherTests.Rehydrate_SealedClaim_WhenTheReceiverRequiresSealing_OpensAsync, BodyOffloadCipherTests.Rehydrate_UnsealedClaim_ByDefault_StillRehydratesAsync}
@@ -322,7 +336,7 @@ tags: ["body-offload", "encryption", "configuration", "key-rotation", "operation
 }
 ```
 
-What is tested and working: the built-in AES-256-GCM cipher (seal, open, tamper detection, wrong key, wrong key id, wrong cipher name, wrong algorithm), the local key wrapper, the rotating key wrapper, registration by name from code and from settings, every startup validation above, and the end-to-end path through the offload hook and the rehydrator. What is not in the library: a vault-backed key wrapper; the example above is illustrative, and a host that needs the key encryption key to stay in a vault writes that wrapper against `IMessageBodyKeyWrapper`.
+What is tested and working: the built-in AES-256-GCM cipher (seal, open, tamper detection, wrong key, wrong key id, wrong cipher name, wrong algorithm, a data key of the wrong length), both descriptor formats in a mixed fleet, the local key wrapper, the keyring with any number of retired keys, re-wrap, the wrap budget, registration by name from code and from settings, every startup validation above, and the end-to-end path through the offload hook and the rehydrator. What is not in the library: a vault-backed key wrapper; the example above is illustrative, and a host that needs the key encryption key to stay in a vault writes that wrapper against `IMessageBodyKeyWrapper`.
 
 ## Active cleanup
 
