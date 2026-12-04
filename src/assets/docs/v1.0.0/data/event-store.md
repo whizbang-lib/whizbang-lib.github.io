@@ -1260,7 +1260,7 @@ Measured on 200 events of 3,072 floats each, per event, after the body column's 
 
 | Vectors | JSON numbers, stored | Packed, stored | Change if packed | What the history pass does |
 |---|---|---|---|---|
-| Full precision (each value's shortest round-trip text, as a model writes it) | 26,613 B | 16,476 B | 38.1% smaller (table 35.4% smaller after a rewrite) | packs every body |
+| Full precision (each value's shortest round-trip text, as a model writes it) | 26,613 B | 16,476 B | 38.1% smaller (the rows written also store smaller in total) | packs every body |
 | Rounded to 4 decimals | 11,351 B | 12,960 B | 14.2% larger | keeps every body as numbers |
 
 The saving depends on the vectors' digits, not on their dimension. jsonb holds each number as a `numeric`, which lz4

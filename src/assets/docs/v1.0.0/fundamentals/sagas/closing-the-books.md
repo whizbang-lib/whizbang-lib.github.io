@@ -65,6 +65,8 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IClosedRunReclaimer.cs
   - src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs
   - src/Whizbang.Data.Postgres/Migrations/890_AClosedSagaRunIsReclaimedOnlyWhenItsBooksSaySo.sql
+  - src/Whizbang.Data.Postgres/Migrations/904_EveryClosedSagaRunIsFoundFromItsClosedClaim.sql
+  - src/Whizbang.Sagas/Services/ClosedRunScanCursor.cs
   - src/Whizbang.Sagas/SagaRunStreams.cs
   - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
 testReferences:
@@ -87,6 +89,7 @@ testReferences:
   - tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs
   - tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepStepTests.cs
   - tests/Whizbang.Sagas.Tests/Services/SagaClaimPruneStepTests.cs
+  - tests/Whizbang.Sagas.Tests/Services/ClosedRunReclaimSweepTests.cs
   - tests/Whizbang.Sagas.Component.Tests/Services/SagaClosedRunLateTickTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Dispatch/ClaimedEmissionStoreTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimedEmissionStoreTests.cs
@@ -593,7 +596,7 @@ router to a saga service written by hand, as for the [abandon deadline](#abandon
 
 ### A run whose trigger was never armed {#reclaim-trigger-armed-once}
 
-{verified: SagaReclaimTests.Close_ArmsTheReclaimUnderTheRunsReclaimClaimAsync, StrandedSagaSweepTests.Sweep_ClosedRunWithNoReclaimTrigger_IsGivenExactlyOneAsync, StrandedSagaSweepTests.Sweep_ClosedRunThatAlreadyHasItsTrigger_IsUntouchedAsync, StrandedSagaSweepTests.Sweep_AnotherInstanceArmsTheReclaimFirst_ThisOnePublishesNoneAsync, StrandedSagaSweepTests.Sweep_ClosedRunOfASagaThatKeepsItsProgress_IsGivenNoneAsync, StrandedSagaSweepTests.Sweep_ReclaimLookupCannotTell_ArmsNoReclaimAsync, StrandedSagaSweepTests.Sweep_ArmingAClosedRunsReclaimFails_IsLoggedAndTheOthersAreSweptAsync, StrandedSagaSweepStepTests.Step_AsksTheCoordinatorForPendingReclaimTriggersAsync, SagaClaimPruneStepTests.ReclaimClaims_AreNeverPrunedAsync}
+{verified: SagaReclaimTests.Close_ArmsTheReclaimUnderTheRunsReclaimClaimAsync, StrandedSagaSweepTests.Sweep_ClosedRunWithNoReclaimTrigger_IsGivenExactlyOneAsync, StrandedSagaSweepTests.Sweep_ClosedRunThatAlreadyHasItsTrigger_IsUntouchedAsync, StrandedSagaSweepTests.Sweep_AnotherInstanceArmsTheReclaimFirst_ThisOnePublishesNoneAsync, StrandedSagaSweepTests.Sweep_ClosedRunOfASagaThatKeepsItsProgress_IsGivenNoneAsync, StrandedSagaSweepTests.Sweep_ReclaimLookupCannotTell_ArmsNoReclaimAsync, StrandedSagaSweepTests.Sweep_ArmingAClosedRunsReclaimFails_IsLoggedAndTheOthersAreSweptAsync, StrandedSagaSweepStepTests.Step_AsksTheCoordinatorForPendingReclaimTriggersAsync, SagaClaimPruneStepTests.ReclaimClaims_AreNeverPrunedAsync, ClosedRunReclaimSweepTests.Sweep_DeclaredSagaRunClosedWithNoTrigger_IsGivenExactlyOneAsync, ClosedRunReclaimSweepTests.Sweep_HandWrittenServiceListingOnlyOpenRuns_ItsClosedRunIsStillGivenItsTriggerAsync, ClosedRunReclaimSweepTests.Sweep_ReadsOneWindowPerPass_AndResumesWhereTheLastEndedAsync, ClosedRunReclaimSweepTests.Sweep_ScanCannotTell_OrNoSagaOptions_ArmsNoneAsync}
 
 The trigger is armed once per run, under the run's reclaim claim, `saga-reclaim:{sagaName}:{sagaId}`
 (`SagaReclaimGuard.ClaimKey`), the same arm-once claim the [abandon deadline](#abandon-timeframe) uses. The instance that
@@ -614,10 +617,14 @@ disposition is `Keep` is given none and reads no reclaim claim, and a lookup tha
 The reclaim claim is kept for good, like the closed marker
 ([why](#design-reclaim-claim-kept-for-good)).
 
-The sweep reaches only the runs a saga service's `LoadIncompleteSagasAsync` returns. A hand-written service whose
-override returns its closed runs needs nothing more. For one that returns only open runs, and for a `[Saga]`-declared
-saga, which the sweep does not enumerate, runs closed before reclaiming existed are reclaimed with an end-of-life policy,
-as [below](#choosing-a-disposition).
+The sweep also reads the claim table directly, one window of 500 retained `saga-closed:` claims per maintenance pass,
+resuming where the last pass ended, so every saga is reached: a `[Saga]`-declared one, and a hand-written service whose
+listing returns only open runs. Each run with no `saga-reclaim:` claim and no trigger still waiting is given its trigger
+once, in its closing event's tenant, for the close plus the saga's grace. A saga this host does not declare is left for a
+host that does. The scan is the read-only `wh_scan_closed_saga_runs`, over an index holding only closed claims.
+A custom `IClosedRunReclaimer` or `ISagaEventEmitter` takes part through `ScanClosedRunsAsync`, which returns a
+`ClosedRunScan` of `UnarmedClosedRun`s and where the next window starts; its default cannot tell and returns `null`, and
+the sweep then arms nothing from the claims.
 
 The trigger says when to try, never whether. One that arrives early (the host's clock ran ahead of the database's), twice,
 or for a run that is not closed removes nothing. An early one is published again for the moment the database says the
@@ -679,9 +686,9 @@ saga is switched to `Keep` reclaims nothing when it arrives.
 Reclaim needs a Postgres driver: both register the closed-run reclaimer (`IClosedRunReclaimer`). A host without one
 logs that a run is due and reclaims nothing.
 
-**Runs closed before reclaiming existed** scheduled no trigger; the sweep gives one to each such run it is given
-([above](#reclaim-trigger-armed-once)). **Runs that finished before closing existed** have no closed marker, so they are
-never reclaimed by this. Reclaim that history, and closed runs the sweep is not given, with an
+**Runs closed before reclaiming existed** scheduled no trigger; the sweep finds each of them from its closed claim and
+gives it one, whatever saga it belongs to ([above](#reclaim-trigger-armed-once)). **Runs that finished before closing
+existed** have no closed marker, so they are never reclaimed by this. Reclaim that history with an
 [end-of-life policy](../events/stream-end-of-life.md#policies) (`IdleTtl` with `Action` `Archive` or `Purge`) on the item
 streams' type, with an idle threshold longer than the longest declared `AbandonAfter`, so it cannot catch a run that may
 still finish.
