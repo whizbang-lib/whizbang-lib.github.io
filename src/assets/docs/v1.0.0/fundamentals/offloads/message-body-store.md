@@ -268,8 +268,8 @@ Hosts that offload from configuration (with `Whizbang.Storage.AzureBlob` referen
 | `Whizbang:BodyOffload:Cipher:KeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__KeyEncryptionKey` | The current key encryption key: 32 bytes, base64 (44 characters). A secret. |
 | `Whizbang:BodyOffload:Cipher:PreviousKeyId` | `Whizbang__BodyOffload__Cipher__PreviousKeyId` | During a rotation window, the label of the key being retired. Not a secret. |
 | `Whizbang:BodyOffload:Cipher:PreviousKeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__PreviousKeyEncryptionKey` | During a rotation window, the key being retired, same form as the current one. A secret. |
-| `Whizbang:BodyOffload:Cipher:RetiredKeys:N:KeyId` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyId` | Any number of further retired labels, `N` counting from 0. Not a secret. |
-| `Whizbang:BodyOffload:Cipher:RetiredKeys:N:KeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyEncryptionKey` | The retired key for the same `N`. A secret. |
+| `Whizbang:BodyOffload:Cipher:RetiredKeys:<n>:KeyId` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyId` | Any number of further retired labels, `N` counting from 0. Not a secret. |
+| `Whizbang:BodyOffload:Cipher:RetiredKeys:<n>:KeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyEncryptionKey` | The retired key for the same `N`. A secret. |
 | `Whizbang:BodyOffload:Cipher:SealFormatVersion` | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | The descriptor format new seals use: `1` or `2`. Unset means the declared default, 2, which this release still seals as format 1. See [The descriptor format](../security/cryptography#descriptor-format). |
 
 Misconfiguration fails at startup and names the setting, because a cipher that silently did not engage would store plaintext under a sealed label:
