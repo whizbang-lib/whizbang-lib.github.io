@@ -2014,7 +2014,7 @@ Service Bus auto-discovery and provisioning. **Configure:** `services.Configure<
 
 ### SubscriptionResilienceOptions
 
-**Configure:** the `AddTransportConsumer(config => config.ResilienceOptions…)` callback, then bound from `Whizbang:Transports:<transport>:SubscriptionResilience` when that transport is registered (`Whizbang:Transports:AzureServiceBus:SubscriptionResilience` for Service Bus); configuration overrides the callback ([Transport Sections](#transport-sections)). **Details:** no dedicated page yet.
+**Configure:** the `AddTransportConsumer(config => config.ResilienceOptions…)` callback, then bound from `Whizbang:Transports:<transport>:SubscriptionResilience` when that transport is registered (`Whizbang:Transports:AzureServiceBus:SubscriptionResilience` for Service Bus); configuration overrides the callback ([Transport Sections](#transport-sections)). **Details:** [Subscription Resilience](../../messaging/transports/transport-consumer#subscription-resilience).
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
@@ -2025,6 +2025,8 @@ Service Bus auto-discovery and provisioning. **Configure:** `services.Configure<
 | `RetryIndefinitely` | `bool` | `true` | `Whizbang__Transports__<transport>__SubscriptionResilience__RetryIndefinitely` | Retry until success or cancellation |
 | `HealthCheckInterval` | `TimeSpan` | `00:01:00` | `Whizbang__Transports__<transport>__SubscriptionResilience__HealthCheckInterval` | Sweep interval recovering failed subscriptions |
 | `AllowPartialSubscriptions` | `bool` | `true` | `Whizbang__Transports__<transport>__SubscriptionResilience__AllowPartialSubscriptions` | Start the worker even if some subscriptions fail |
+| `ReconnectBackoffResetAfter` | `TimeSpan` | `00:00:30` | `Whizbang__Transports__<transport>__SubscriptionResilience__ReconnectBackoffResetAfter` | How long a subscription must stay healthy before its next disconnect reconnects after `InitialRetryDelay` again |
+| `ConnectionRecoveryCooldown` | `TimeSpan` | `00:00:30` | `Whizbang__Transports__<transport>__SubscriptionResilience__ConnectionRecoveryCooldown` | Skip further connection recoveries for this long after one finishes ([Connection Recovery](../../messaging/transports/transport-consumer#connection-recovery)) |
 
 ## Pinned Connection Pool
 
