@@ -861,7 +861,11 @@ naming it: rebuild the perspective to fill it. Every later start finds a `jsonb`
 nothing. Once you are satisfied, drop the legacy column yourself:
 
 ```sql{title="Dropping the retired text column" description="The schema pass never drops data; this is the operator's step once the jsonb column is filled." category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "physical-fields", "jsonb", "migrations"]}
-ALTER TABLE wh_per_order_grid DROP COLUMN grid_filter_text_legacy;
+-- The rows are in the read model's store (see the read contract), and its view reads the column: the view goes
+-- while the column is dropped, and is defined again at once.
+SELECT wh_drop_read_contract('wh_per_order_grid__store');
+ALTER TABLE wh_per_order_grid__store DROP COLUMN grid_filter_text_legacy;
+SELECT wh_define_read_contract('wh_per_order_grid__store');
 ```
 
 {verified: JsonbColumnStorageIntegrationTests.AnEarlierTextColumn_IsKeptAsLegacy_AndTheJsonbColumnFilledFromTheDocumentAsync, JsonbColumnStorageIntegrationTests.AnEarlierTextColumnOnASplitModel_IsKeptAsLegacy_AndLeftForARebuildAsync, PhysicalColumnSqlTests.ATextColumnForAJsonbField_IsRetiredBeforeTheColumnIsArmedAndAddedAsync}
@@ -1184,7 +1188,8 @@ SET setting_value = concat_ws(',', NULLIF(setting_value, ''), 'wh_per_order'),
 WHERE setting_key = 'perspective_storage_manual_tables';
 
 -- Then tune it by hand:
-ALTER TABLE "my_service".wh_per_order SET (autovacuum_vacuum_scale_factor = 0.01);
+-- Storage settings are the store's: the read model's name is a view over it (see the read contract).
+ALTER TABLE "my_service".wh_per_order__store SET (autovacuum_vacuum_scale_factor = 0.01);
 ```
 
 List the table first and tune it after: a start that runs between the two would otherwise reset the
@@ -1484,8 +1489,11 @@ SELECT table_name, column_name, settled_at
 FROM wh_physical_column_fills
 WHERE direction = 'to_document';
 
--- Then drop the column.
-ALTER TABLE wh_per_ticket DROP COLUMN score;
+-- Then drop the column from the store: the read model's name is a view over it, which goes while the column is
+-- dropped and is defined again at once.
+SELECT wh_drop_read_contract('wh_per_ticket__store');
+ALTER TABLE wh_per_ticket__store DROP COLUMN score;
+SELECT wh_define_read_contract('wh_per_ticket__store');
 ```
 
 Promoting the field again later refreshes the column from the document for every row before arming it,
