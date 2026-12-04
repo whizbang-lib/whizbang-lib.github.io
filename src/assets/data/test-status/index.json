@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "47369391422",
-    "sha": "28195d27c516b9ff0069ff50da87d04316488600",
+    "runId": "47381173810",
+    "sha": "47f56b54ed92387509dfeac1e1f13e882aa1c342",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1496",
-    "completedAt": "2026-12-04T16:01:59.638Z"
+    "libraryVersion": "0.4522.0-alpha.1509",
+    "completedAt": "2026-12-04T17:05:43.192Z"
   },
   "total": {
-    "passed": 49010,
+    "passed": 49044,
     "failed": 0,
     "skipped": 12
   },
@@ -33,12 +33,12 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1882,
+      "passed": 1885,
       "failed": 0,
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 12748,
+      "passed": 12757,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 26612,
+      "passed": 26634,
       "failed": 0,
       "skipped": 8
     }
@@ -198,25 +198,25 @@
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2365,
+      "passed": 2368,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 3660,
+      "passed": 3661,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1882,
+      "passed": 1885,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 12746,
+      "passed": 12755,
       "failed": 0,
       "skipped": 0
     },
@@ -264,7 +264,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4734,
+      "passed": 4739,
       "failed": 0,
       "skipped": 0
     },
@@ -372,7 +372,7 @@
     },
     "Whizbang.Sagas.Tests": {
       "file": "Whizbang.Sagas.Tests.json",
-      "passed": 627,
+      "passed": 640,
       "failed": 0,
       "skipped": 0
     },

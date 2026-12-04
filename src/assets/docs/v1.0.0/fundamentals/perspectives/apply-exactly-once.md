@@ -26,6 +26,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ProcessedEventCacheTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDedupTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDrainModeTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseFailedWriteTests.cs
 ---
 
 # Apply Exactly-Once Contract
@@ -129,6 +130,47 @@ ever arrive. Those rows record no position this filter can read, which is why th
 The filter also defers when the stored id does not parse, and when the incoming id is `Guid.Empty` or
 otherwise not time-ordered. Both sort below a UUIDv7, so a text comparison would quietly report
 already-applied.
+
+### A failed write is never checkpointed {#a-failed-write-is-never-checkpointed}
+
+The filter trusts the row's stamp, so the stamp may only ever name an event whose row was written. A batch can fail in
+two places, and the runner treats them differently:
+
+| Where the batch failed | What is saved | What the next run does |
+|---|---|---|
+| In the fold, before the row write began (an `Apply` threw, the run was cancelled between events, a fan-out read failed) | the row folded up to the last event that applied, stamped at that event (the partial-progress save) | the filter skips the events that were written and applies the rest |
+| In the row write, or after it began (a rejected row, a fence lock refused for any reason such as a read-only transaction, a failed flush, a lost partition) | nothing: the row keeps the stamp of the last event that was written | applies every event of the batch again |
+
+A failed write applies nothing in its batch, so no second write is made to save "progress" over it. That second write
+would stamp the row at an event whose write had just failed, possibly from a model the failed write had already
+stripped of its promoted fields, and the filter would then drop the event as already applied on every later run, with
+nothing pending to repair the row (#2805). If the partial-progress save itself fails, its failure is rethrown in place
+of the original one and the batch is retried with nothing marked applied. A fold that fails on its first event has
+nothing to save either.
+
+```mermaid{caption="Where a batch fails decides what is saved. A fold that stops part-way saves the row at the last event it folded; once the row write has begun, a failure saves nothing and the row keeps the stamp of the last event that was written." tests=["RunnerBaseFailedWriteTests.AFoldThatStopsPartWay_SavesTheRowAtTheLastFoldedEvent_AndTheNextRunAppliesTheRestAsync", "RunnerBaseFailedWriteTests.APerPairWriteThatFails_IsNotCheckpointed_AndTheNextRunAppliesTheEventAsync", "RunnerBaseFailedWriteTests.ASetBasedWriteRejected_ThenAPerPairWriteThatFails_IsNotCheckpointed_AndTheNextRunAppliesTheEventAsync"]}
+flowchart TD
+    Fold["Fold the batch's events"] --> FoldFails{"Fold stopped<br/>part-way?"}
+    FoldFails -->|Yes| Partial["Save the row at the last<br/>folded event"]
+    Partial --> NextPartial["Next run: filter skips the written<br/>events, applies the rest"]
+    FoldFails -->|No| Begin["Row write begins"]
+    Begin --> WriteFails{"Write failed?"}
+    WriteFails -->|No| Written["Row stamped at the batch's last event"]
+    WriteFails -->|Yes| Nothing["Save nothing: the row keeps<br/>its earlier stamp"]
+    Nothing --> NextAll["Next run: applies every<br/>event of the batch again"]
+```
+
+Each outcome logs one line at Warning with the exception, and the perspective worker retries the batch:
+
+- `Error processing events for <perspective> stream <id> after <n> events. Saving partial progress to checkpoint <event>`:
+  a fold stopped part-way and its progress was saved.
+- `[diag.write.failed] <perspective> stream <id>: the row write of <n> events failed; nothing is checkpointed and the
+  batch is retried from <cursor>`: the write failed and nothing was saved.
+
+{verified: RunnerBaseFailedWriteTests.APreparedWriteThatFailsToPrepare_SavesNoPartialProgress_AndRethrowsAsync, RunnerBaseFailedWriteTests.ACompletionWhoseFinishFails_AfterTheWrite_WritesNothingMoreAsync, RunnerBaseFailedWriteTests.AWriteFencedByAnOwnershipChange_IsNotWrittenAgainByThePartialSaveAsync, RunnerBaseFailedWriteTests.AFoldThatStopsPartWay_WhosePartialSaveFails_ThrowsTheSaveFailure_AndWritesNothingAsync}
+
+Rows written by a version before this rule can carry a stamp at an event whose values are missing, with nothing
+pending on the stream. A [rewind](rewind) or [rebuild](rebuild) of the affected streams repairs them.
 
 ### Re-delivery guard: ProcessedEventCache
 
