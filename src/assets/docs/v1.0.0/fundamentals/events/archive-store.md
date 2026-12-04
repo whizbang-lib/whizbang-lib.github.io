@@ -81,6 +81,7 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
   - src/Whizbang.Core/Archival/RunStreamDeclarations.cs
   - src/Whizbang.Data.Postgres/Migrations/895_AnOpenRunIsNotEndedAndItsRefusedWritesRestore.sql
+  - src/Whizbang.Data.Postgres/Migrations/900_ARestoredStreamWaitsForItsReplay.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamSealingSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveBatchTests.cs
@@ -140,6 +141,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedRunStreamSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperArchivedRunStreamTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaRunStreamGeneratorTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/RestoredStreamAwaitingReplaySqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/RestoreWaitGuardTests.cs
 ---
 
 # Archive Store
@@ -301,6 +304,7 @@ the archive.
 | `not_past_first_version` | A prefix through a version below 1; nothing moved ([the archive rules](#the-archive-rules)). |
 | `snapshot_in_range` | A prefix that reaches the newest snapshot a perspective holds for the stream; nothing moved ([the archive rules](#the-archive-rules)). |
 | `awaiting_seal` | The batch reaches history this service has not sealed yet, or a received event whose origin position this service is still waiting for; nothing moved, and the caller asks again once the epochs close or the position arrives ([a cut waits for the seal](../../resilience/stream-integrity#a-cut-waits-for-the-seal), [a cut waits for a received event's position](../../resilience/stream-integrity#a-cut-waits-for-a-received-events-position)). |
+| `awaiting_replay` | The stream waits for the replay of appends it was restored for: its restore request is open, or an append it refused while archived is due or being replayed. Nothing moved; the stream stays hot until those appends land, then its policy applies again ([a restored stream waits for its replay](#a-restored-stream-waits-for-its-replay)). A whole-stream batch returns it, and a prefix batch returns it through the prefix truncate. |
 | `restored`, `nothing_archived`, `version_conflict` | A restore's outcomes (below). |
 
 ## Tombstones
@@ -650,13 +654,14 @@ are stored in `wh_stream_type_policies` (`wh_sync_stream_type_policies`), as ret
 A background write under `AutoRestore` has no caller to wait for a restore, so it goes through the dead-letter queue
 with deterministic state, never text matching:
 
-```mermaid{caption="A restore request moves Pending, Restoring, then Restored or Failed; Restored makes its dead letters due." tests=["ArchiveRestoreRequestSqlTests.Claim_TakesTheOldestOpenRequests_AndALeftoverRestoringOneAsync","ArchiveRestoreRequestSqlTests.Restore_MarksTheRequestRestored_AndMakesItsDeadLettersDueAsync","ArchiveRestoreRequestSqlTests.Fail_MarksTheRequestFailed_AndLeavesItsDeadLettersHeldForReviewAsync"]}
+```mermaid{caption="A restore request moves Pending, Restoring, then Restored or Failed; Restored makes its dead letters due, and a request restored its limit of times for the same waiting appends fails." tests=["ArchiveRestoreRequestSqlTests.Claim_TakesTheOldestOpenRequests_AndALeftoverRestoringOneAsync","ArchiveRestoreRequestSqlTests.Restore_MarksTheRequestRestored_AndMakesItsDeadLettersDueAsync","ArchiveRestoreRequestSqlTests.Fail_MarksTheRequestFailed_AndLeavesItsDeadLettersHeldForReviewAsync","RestoredStreamAwaitingReplaySqlTests.AStreamRestoredItsLimitOfTimesForTheSameWaitingAppend_IsHeldForReview_NotRestoredAgainAsync"]}
 stateDiagram-v2
   [*] --> Pending: background append refused (same transaction)
   Pending --> Restoring: maintenance step claims it
   Restoring --> Restored: any restore of the stream
   Restoring --> Failed: restore did not put the stream back
   Restored --> Pending: the stream is archived and refused again
+  Pending --> Failed: restored its limit of times for the same waiting appends
   Failed --> Restored: a later restore of the stream
 ```
 
@@ -672,6 +677,84 @@ stateDiagram-v2
 | The dead letters are redriven by the existing recovery worker (policy `AfterRestore`: 3 attempts, 1 minute apart, then held for review), on both drivers. | Recovery re-enters each message through its own store, so the event takes the next version of the restored stream. Both drivers register the [recovery service](../../operations/dead-letter-queue/recovery#recovery-drivers); before, the Dapper driver registered none, and its dead letters became due and stayed put. | {verified: ArchiveRestoreRequestSqlTests.AwaitingRestore_AfterTheRestore_TheRecoveryServiceRedrivesTheEventIntoTheStreamAsync, DapperArchiveRestoreRedriveTests.AddWhizbangPostgres_AnAwaitingRestoreDeadLetter_IsRedrivenThroughTheOutbox_OnceItsRestoreCompletesAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync} |
 | A restore that does not put the stream back marks the request Failed with the store's status (`nothing_archived`, `version_conflict`) or the exception's type and message, and its dead letters become ordinary held-for-review dead letters. | A person decides; the request records why. One stream's failure never holds back another's restore. | {verified: ArchiveRestoreRequestSqlTests.Fail_MarksTheRequestFailed_AndLeavesItsDeadLettersHeldForReviewAsync, ArchiveRestoreRequestSqlTests.Step_AnArchiveThatIsGone_FailsTheRequest_WithTheStoresStatusAsync, ArchiveRestoreRequestSqlTests.Step_ARestoreThatThrows_FailsThatRequest_AndStillRestoresTheNextAsync} |
 | A purge removes the stream's request with its lifecycle row (`ON DELETE CASCADE`). | A purged stream is never restored. | {verified: ArchiveRestoreRequestSqlTests.Purge_RemovesTheStreamsRestoreRequest_WithItsLifecycleRowAsync} |
+
+#### A restored stream waits for its replay {#a-restored-stream-waits-for-its-replay}
+
+{verified: RestoredStreamAwaitingReplaySqlTests.ARestoredStream_IsNotArchivedAgainInTheSamePass_AndItsWaitingAppendLandsOnTheNextRecoveryAsync, RestoredStreamAwaitingReplaySqlTests.ARestoredStream_StaysWhileItsReplayIsInFlight_AndIsArchivedAgainUnderItsPolicyOnceNothingWaitsAsync, RestoreWaitGuardTests.EveryPathThatArchivesCutsOrEndsAStream_ReadsTheRestoreWaitRuleAsync}
+
+A restore brings a stream back so the appends waiting on it can land, and the dead-letter recovery replays them on its
+own schedule. Until migration 900 (#2802) nothing kept the stream hot in between: the end-of-life step of the same
+maintenance pass could find it idle and old again and archive it before the replay, the replay was refused, a new
+restore was queued, and the loop never closed. Each turn also added a dead letter for the same append.
+
+One rule now decides it (`_wh_stream_awaits_replay`). A stream may not be archived, cut or ended while:
+
+- its restore request is open (`Pending` or `Restoring`), or
+- an `AwaitingRestore` (27) dead letter of it is due or being replayed (`recovery_status` Pending or Recovering, not
+  recovered).
+
+The second half is the hand-off. A restore marks the request `Restored` and makes its waiting dead letters due in the
+same transaction, so there is no new request state and no completion path gains a write: the dead letters themselves
+keep the stream hot until each has landed (Recovered) or failed for another reason (settled for review). Then the
+stream's policy applies again.
+
+```mermaid{caption="From the refused append to its replay, the stream stays hot: the open request covers it until the restore, and the waiting dead letters cover it from the restore until they land." tests=["RestoredStreamAwaitingReplaySqlTests.ARestoredStream_IsNotArchivedAgainInTheSamePass_AndItsWaitingAppendLandsOnTheNextRecoveryAsync", "RestoredStreamAwaitingReplaySqlTests.ARestoredStream_StaysWhileItsReplayIsInFlight_AndIsArchivedAgainUnderItsPolicyOnceNothingWaitsAsync"]}
+sequenceDiagram
+  participant W as Background write
+  participant R as Restore step
+  participant E as End-of-life step
+  participant D as Dead-letter recovery
+  W->>W: append refused, dead letter AwaitingRestore (27), request Pending
+  R->>R: restore: request Restored, dead letter due
+  E->>E: stream idle and old, but awaits its replay: awaiting_replay / AwaitingReplay, nothing moved
+  D->>D: replay lands in the restored stream (Recovered)
+  E->>E: nothing waits: the stream's policy applies again
+```
+
+Every path that removes a stream's events reads the rule:
+
+| Path | What it answers while the stream waits |
+|---|---|
+| Whole-stream archive (`wh_archive_stream`) | `awaiting_replay` ([statuses](#statuses)) |
+| Prefix truncate (`wh_truncate_stream_prefix`), and so every prefix archive and version-cap cut | `awaiting_replay` |
+| Readiness of a due or policy-picked stream (`wh_stream_disposition_readiness`, `wh_due_stream_dispositions`) | `StreamDispositionReadiness.AwaitingReplay` ([scheduled disposition](stream-end-of-life#scheduled-disposition)) |
+| Reclaim of a closed saga run's item streams (`wh_reclaim_closed_saga_run`) | `ClosedRunReclaimStatus.AwaitingReplay`, a deferral ([reclaiming progress](../sagas/closing-the-books#reclaiming-progress)) |
+
+| Choice | Reason | Verified |
+|---|---|---|
+| One rule, read by every path that archives, cuts or ends a stream; a test derives those paths from the migrations themselves (every function that deletes from the event store or applies the destruction gates) and fails when one skips the rule or an exemption goes stale. | A path added later that forgets the rule would reopen the loop; finding the paths by machine means nobody has to remember the list. | {verified: RestoreWaitGuardTests.EveryPathThatArchivesCutsOrEndsAStream_ReadsTheRestoreWaitRuleAsync, RestoreWaitGuardTests.TheGuard_FlagsAPathThatSkipsTheRule_AndAStaleExemption_AndPassesOneThatReadsItAsync} |
+| An archive or a cut of a stream whose restore request is open is refused with `awaiting_replay`, and nothing moves. | The restore is about to bring the stream back for appends that are waiting; archiving it first is the loop. | {verified: RestoredStreamAwaitingReplaySqlTests.AnArchiveOrACut_OfAStreamWhoseRestoreRequestIsOpen_IsRefusedAwaitingReplayAsync} |
+| The hand-off is carried by the waiting dead letters, not a new request state. | A restore already makes them due in its own transaction; reading them adds no write to any completion path, and the stream is released exactly when the last of them lands or settles. | {verified: RestoredStreamAwaitingReplaySqlTests.ARestoredStream_StaysWhileItsReplayIsInFlight_AndIsArchivedAgainUnderItsPolicyOnceNothingWaitsAsync} |
+| The readiness of a stream waiting for its replay is `AwaitingReplay` (4); it is disposed of on a later cycle once nothing waits. | The scheduled disposition and the policy triggers defer it as they defer a blocked stream. | {verified: RestoredStreamAwaitingReplaySqlTests.Readiness_OfAStreamWithAReplayDue_IsAwaitingReplay_AndOfAStreamWithNoneIsReadyAsync} |
+| An append refused again for its restore while it was being replayed from an `AwaitingRestore` dead letter updates that dead letter (`failure_count` + 1, `last_failed_at`, the new error, held again) instead of adding a row. Only reason 27 folds. | A loop no longer grows the dead-letter table. Other reasons keep a row per refusal, because canary campaigns and trickle waves read a new row as "the release came back". | {verified: RestoredStreamAwaitingReplaySqlTests.ARecoveryRefusedAgainForItsRestore_UpdatesItsDeadLetter_AndAddsNoRowAsync} |
+| A restore makes due only the newest dead letter of each waiting append; older copies stay held. | An earlier version added a dead letter each time the append was refused again; replaying every copy would store the append twice. | {verified: RestoredStreamAwaitingReplaySqlTests.ARestore_MakesDueOnlyTheNewestDeadLetterOfEachWaitingAppendAsync} |
+| Before it claims, the restore step fails each `Pending` request whose stream was restored `Whizbang:StreamLifecycle:MaxRestoresForWaitingAppends` times (default 3) for the same waiting appends, refused again each time, and holds those dead letters for review with the reason in their operator notes ([the loop guard](#the-restore-loop-guard)). | If something else still archives the stream before its appends land, restoring it again forever would hide that; a person finds the cause. | {verified: RestoredStreamAwaitingReplaySqlTests.AStreamRestoredItsLimitOfTimesForTheSameWaitingAppend_IsHeldForReview_NotRestoredAgainAsync, RestoredStreamAwaitingReplaySqlTests.WithNoLifecycleOptionsRegistered_TheLimitIsThreeRestoresAsync} |
+| The rule costs one primary-key probe of the restore requests and one index probe of the dead letters per stream, on maintenance and reclaim paths only. | Claim, inbox and outbox paths gain no statement; only a refused waiting append pays one extra index probe, and when it folds that probe replaces the insert. | {verified: RestoredStreamAwaitingReplaySqlTests.ARestoredStream_IsNotArchivedAgainInTheSamePass_AndItsWaitingAppendLandsOnTheNextRecoveryAsync} |
+
+During a rolling deploy an instance before migration 900 reads readiness 4 as not Ready and `awaiting_replay` as a
+refused archive or cut, and defers either way; the two new dead-letter columns have defaults, so its inserts are
+unchanged. Rolling the migration back is lossy: its down script drops `failure_count` and `last_failed_at`.
+
+#### The restore loop guard {#the-restore-loop-guard}
+
+{verified: RestoredStreamAwaitingReplaySqlTests.AStreamRestoredItsLimitOfTimesForTheSameWaitingAppend_IsHeldForReview_NotRestoredAgainAsync}
+
+The rule closes the loop the end-of-life step caused; the guard is the backstop for any cause the rule does not
+cover. Should the stream still be archived again before its waiting appends land, each refusal adds one to the dead
+letter's `failure_count`. When a `Pending` request's held dead letters show the stream was restored
+`MaxRestoresForWaitingAppends` times (`failure_count` - 1, since each refusal after the first followed a restore), the
+restore step (`wh_hold_looping_restore_requests`) fails the request instead of restoring again. The request's `error`,
+each held dead letter's operator notes and a warning log all carry the same message:
+
+```text
+Held for review: the stream was restored 3 times for the same waiting appends, and each time they were refused again
+before they landed (AppendToArchived AutoRestore). Find why the stream is archived again before its waiting appends
+replay, then restore it and retry them.
+```
+
+To recover, find what archives the stream before its replay and stop it, restore the stream (any restore completes the
+request), then retry the held dead letters ([recovery](../../operations/dead-letter-queue/recovery)). See the
+[error reference](../../operations/diagnostics/error-reference#restore-loop-held-for-review).
 
 ### Run streams {#run-streams}
 
@@ -800,17 +883,19 @@ parked cursors do; only the events move to objects.
 
 ## Configuration {#configuration}
 
-{verified: StreamLifecycleOptionsBinderTests.ReadThrough_DefaultsToTrue_AndBindsFalseAsync, StreamLifecycleOptionsBinderTests.AppendToArchived_IsReadPerStreamType_IgnoringCase_AndAnUnlistedTypeRefusesAsync}
+{verified: StreamLifecycleOptionsBinderTests.ReadThrough_DefaultsToTrue_AndBindsFalseAsync, StreamLifecycleOptionsBinderTests.AppendToArchived_IsReadPerStreamType_IgnoringCase_AndAnUnlistedTypeRefusesAsync, StreamLifecycleOptionsBinderTests.MaxRestoresForWaitingAppends_DefaultsToThree_AndBindsAWholeNumberOfOneOrMoreAsync}
 
 | Key | Default | Environment variable | Purpose |
 |---|---|---|---|
 | `Whizbang:Archive:ReadThrough` | `true` | `Whizbang__Archive__ReadThrough` | A read from the start of a stream reads archived events back through its gap. |
 | `Whizbang:StreamLifecycle:Types:<StreamType>:AppendToArchived` | `Refuse` | `Whizbang__StreamLifecycle__Types__<StreamType>__AppendToArchived` | `Refuse`, `AutoRestore` or `NewGeneration`. |
+| `Whizbang:StreamLifecycle:MaxRestoresForWaitingAppends` | `3` | `Whizbang__StreamLifecycle__MaxRestoresForWaitingAppends` | The most times a stream is restored for the same waiting appends, refused again each time, before its restore request fails and the appends are held for review ([the loop guard](#the-restore-loop-guard)); a whole number of 1 or more. |
 | `Whizbang:Perspectives:ArchivedStreamRows:<Perspective>` | the perspective's `[ArchivedStreamRows]`, else `Keep` | `Whizbang__Perspectives__ArchivedStreamRows__<Perspective>` | `Keep`, `Drop` or `Archive`: what a whole-stream archive does to the perspective's rows ([perspective rows](#perspective-rows)). |
 
 | Choice | Reason | Verified |
 |---|---|---|
-| Both are bound by hand and validated when the host starts; a value that is not a boolean, or not a policy name, fails the start naming the key. | A misread setting must fail where it is configured, not at the first archived write. | {verified: StreamLifecycleOptionsBinderTests.ReadThrough_AValueThatIsNotABoolean_IsRefusedNamingTheKeyAsync, StreamLifecycleOptionsBinderTests.Registration_APolicyThatCannotBeRead_FailsTheHostsStartupValidationAsync} |
+| They are bound by hand and validated when the host starts; a value that is not a boolean, or not a policy name, fails the start naming the key. | A misread setting must fail where it is configured, not at the first archived write. | {verified: StreamLifecycleOptionsBinderTests.ReadThrough_AValueThatIsNotABoolean_IsRefusedNamingTheKeyAsync, StreamLifecycleOptionsBinderTests.Registration_APolicyThatCannotBeRead_FailsTheHostsStartupValidationAsync} |
+| `MaxRestoresForWaitingAppends` is a whole number of 1 or more; zero, a negative number or anything else fails the start naming the key. With no lifecycle options registered the restore step uses 3. | A limit of zero would fail every request before its first restore. The step must guard the loop on a host that configures nothing. | {verified: StreamLifecycleOptionsBinderTests.MaxRestoresForWaitingAppends_DefaultsToThree_AndBindsAWholeNumberOfOneOrMoreAsync, StreamLifecycleOptionsBinderTests.MaxRestoresForWaitingAppends_ThatCannotBeUsed_IsRefusedNamingTheKeyAsync, RestoredStreamAwaitingReplaySqlTests.WithNoLifecycleOptionsRegistered_TheLimitIsThreeRestoresAsync} |
 | Policy names are matched ignoring case; a number is refused. | A number would bind a policy by its position, which nobody reading the configuration can check. | {verified: StreamLifecycleOptionsBinderTests.AppendToArchived_AnUnknownValueOrANumber_IsRefusedNamingTheKeyAndTheValuesAsync} |
 
 ## The Postgres-table store

@@ -577,6 +577,13 @@ of the [stream purge](../../operations/infrastructure/purging-streams.md) and th
 (`blocked`), an active destruction hold (`held`), a cursor that still owes the boundary event (`cursor_behind`), the
 integrity seal (`awaiting_seal`), and `debug_mode`, which keeps everything (`debug_skipped`). A refusal changes nothing.
 
+An item stream restored for appends waiting on it is not purged before they replay: while its restore request is open,
+or one of those appends is due or being replayed, the reclaim returns `awaiting_replay`
+(`ClosedRunReclaimStatus.AwaitingReplay`, a deferral, so `IsDeferred` is true) with nothing removed, and the run
+stream's prefix waits the same way inside the truncate. Once the appends have landed, the next attempt reclaims the run
+as any other (#2802, [a restored stream waits for its replay](../events/archive-store.md#a-restored-stream-waits-for-its-replay)).
+{verified: ClosedRunReclaimTests.Reclaim_AnItemStreamWaitingForItsReplay_DefersAsync, ClosedRunReclaimTests.Result_OnlyTheGuardsOfTheRemovalAndAnUnknownStatusAreDeferralsAsync}
+
 ### When it is attempted {#when-reclaim-is-attempted}
 
 When the books close, the same flush publishes a `SagaReclaimDueEvent` scheduled for the close plus the grace
