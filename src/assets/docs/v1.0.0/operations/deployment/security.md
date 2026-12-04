@@ -233,7 +233,7 @@ HTTP-level authorization covers your endpoints; **message-level security** cover
 builder.Services.AddWhizbangMessageSecurity(options => {
   options.AllowAnonymous = false;               // default: reject messages without a security context
   options.EnableAuditLogging = true;            // default: true
-  options.ValidateCredentials = true;           // default: true
+  options.ValidateCredentials = true;           // default: true - reserved for signed scope, no effect today
   options.PropagateToOutgoingMessages = true;   // default: true - context flows to cascaded/outgoing messages
   options.ExemptMessageTypes.Add(typeof(HealthPingCommand));  // opt specific messages out
 });
@@ -273,6 +273,10 @@ The security context captured at the edge (e.g., from the JWT) travels **with th
   }
 }
 ```
+
+Kestrel is your application's TLS endpoint. For the connections Whizbang makes (the database and the broker), what
+Whizbang inherits from the host's runtime, and what to configure for post-quantum key exchange, see
+[Cryptography and post-quantum readiness](../../fundamentals/security/cryptography#what-to-configure).
 
 ### AES-256 Encryption (At Rest)
 
@@ -632,7 +636,7 @@ options.TokenValidationParameters = new TokenValidationParameters {
 Every Whizbang message travels in a `MessageEnvelope` with a unique `MessageId` and a per-service hop chain (`CorrelationId` / `CausationId`), and the inbox **deduplicates** on message identity - a replayed or duplicated message is rejected before your receptors run (`whizbang.dispatcher.duplicates_detected` counts these). Combine that with:
 
 - **Authenticated transports** - Azure Service Bus (AAD / SAS) and RabbitMQ credentials authenticate every publish and consume; TLS protects the payload in transit.
-- **Credential validation on messages** - `MessageSecurityOptions.ValidateCredentials = true` (default) rejects messages whose security context fails validation.
+- **Restricted write access** - the security context on a message is not signed and is applied as written, so only your services should be able to send to the broker or write to the Whizbang tables. `MessageSecurityOptions.ValidateCredentials` is reserved for signed scope and has no effect today. See [Trust boundary](../../fundamentals/security/message-security#trust-boundary).
 - **Supply-chain integrity** - lock files + signed packages for the software half of this OWASP category. Packages are also [reproducible](https://github.com/whizbang-lib/whizbang/blob/develop/docs/RELEASING.md#reproducible-builds): rebuilding a release's commit yields byte-identical packages, so anyone can check that a published package came from its source.
 
 ### 9. Security Logging and Monitoring Failures
