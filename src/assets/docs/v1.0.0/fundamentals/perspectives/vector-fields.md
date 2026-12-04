@@ -261,9 +261,13 @@ Nothing changes in how the model is written or read. The schema does the rest, t
 | `<table>__<column>_vectors` | The vector table: `vector_hash bytea PRIMARY KEY`, `vector vector(N) NOT NULL`. The key is the SHA-256 of the vector's binary32 bits (big-endian, in order), so two rows share a vector only when their bits are equal: `-0` and `0` are different vectors, and two vectors computed from the same text are kept apart when they differ in any bit. |
 | `<column>_hash` | The row's reference, a foreign key to the vector table (`ON DELETE RESTRICT`), indexed. The row's own `<column>` stays and is empty once written. |
 | a trigger on the table | Moves every vector a write puts in `<column>` into the vector table, under a key-share lock, and writes the reference. Every writer reaches it: the per-stream and set-based writes, the change tracker, collective setters, `COPY` into a rebuild's shadow table. |
-| `<table>__read` | The read view: every column of the table, with `<column>` read as the row's own value or, when it holds none, the vector its reference names. The EF Core model maps the row to this view (with the table recorded for the framework's own SQL), so a lens query, the Split hydrators and the vector search extensions read the vector unchanged. A delete through the view reaches the table directly; an insert or update is forwarded to it by an `INSTEAD OF` trigger. The Dapper store reads the vector the same way. |
+| `<table>__rw` | The write view: every column of the store, with `<column>` read as the row's own value or, when it holds none, the vector its reference names. The EF Core model maps the row to this view (with the store recorded for the framework's own SQL), so a lens query, the Split hydrators and the vector search extensions read the vector unchanged; only the framework writes it. The Dapper store reads the vector the same way. |
+| `<table>` | The [read contract](read-contract.md): a raw query of the read model's name reads every vector from the vector table, by a `LEFT JOIN` on the reference. |
+| `<table>__read` | **Deprecated** ([#2773](read-contract.md#storage-is-internal)): an alias of the read contract, kept for one release. Move raw SQL to `<table>`. |
 
-All of it is created by `wh_share_vector_field`, which the generated schema calls once per shared field. A field without
+The rows themselves are in the read model's store, `<table>__store` ([the read contract](read-contract.md)); the table,
+trigger and reference above are on the store. All of it is created by `wh_share_vector_field`, which the generated schema
+calls once per shared field. A field without
 `Shared` generates exactly the schema it did before the option existed.
 
 ### When to choose it
