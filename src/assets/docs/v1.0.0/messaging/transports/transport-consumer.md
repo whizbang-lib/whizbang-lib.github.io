@@ -19,6 +19,7 @@ codeReferences:
   - src/Whizbang.Core/Resilience/SubscriptionState.cs
   - src/Whizbang.Core/Resilience/SubscriptionStatusChangedEventArgs.cs
   - src/Whizbang.Core/Resilience/SubscriptionRetryHelper.cs
+  - src/Whizbang.Core/Observability/TransportMetrics.cs
   - src/Whizbang.Core/Transports/ITransportWithRecovery.cs
   - src/Whizbang.Core/Messaging/InboxReceiveDiscard.cs
   - src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs
@@ -36,6 +37,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerResilienceTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerSubscriptionStatusChangedTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerConnectionRecoveryTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerRecoveryStormTests.cs
+  - tests/Whizbang.Core.Tests/Resilience/SubscriptionResilienceOptionsTests.cs
   - tests/Whizbang.Core.Component.Tests/Resilience/SubscriptionRetryHelperTests.cs
   - tests/Whizbang.Core.Component.Tests/Resilience/SubscriptionRetryHelperDisconnectWindowTests.cs
   - tests/Whizbang.Core.Component.Tests/Resilience/SubscriptionRetryHelperReconnectBackoffTests.cs
@@ -534,6 +537,7 @@ The retry system uses **exponential backoff**:
 | `HealthCheckInterval` | 1 minute | Interval for health check sweeps |
 | `ReconnectBackoffResetAfter` | 30 seconds | How long a subscription must stay healthy before its next disconnect reconnects after `InitialRetryDelay` again; `TimeSpan.Zero` treats every disconnect as the first |
 | `AllowPartialSubscriptions` | true | Start with partial subscriptions |
+| `ConnectionRecoveryCooldown` | 30 seconds | After a connection recovery, further recovery requests are skipped for this long (one recovery runs at a time) |
 
 **How Exponential Backoff Works**:
 
@@ -612,16 +616,39 @@ The health check includes diagnostic data:
 - `failed_destinations`: List of failed subscription addresses
 - `recovering_destinations`: List of subscriptions currently retrying
 
-### Connection Recovery
+### Connection Recovery {#connection-recovery}
 
-For transports that support connection recovery (RabbitMQ, Azure Service Bus), subscriptions are automatically re-established after connection loss:
+For transports that support connection recovery (RabbitMQ, Azure Service Bus), the transport asks the consumer to
+recover through `ITransportWithRecovery` when it loses its connection, and the consumer re-establishes its
+subscriptions:
 
-1. Transport detects connection recovery
-2. Worker receives recovery notification via `ITransportWithRecovery`
-3. All subscriptions are reset to pending
-4. Retry loop re-establishes each subscription
+1. Every destination that holds a live subscription has it released and disposed, and goes back to `Pending`.
+2. A destination whose subscribe failed for good (`Failed`) is tried again.
+3. A destination that has no subscription and has not failed is already being subscribed by its own retry, so
+   recovery leaves it alone and it keeps its own backoff.
+4. The retry loop re-subscribes the destinations from steps 1 and 2. Recovery keeps each subscription's retry
+   attempts; it does not reset them.
 
-This ensures subscriptions survive both initial failures and runtime connection issues.
+{verified: TransportConsumerWorkerRecoveryStormTests.ManySimultaneousConnectionErrors_RunExactlyOneRecovery_AndKeepEachSubscriptionsRetryAttemptsAsync, TransportConsumerWorkerRecoveryStormTests.RecoveryWhoseResubscribeFails_ReleasesTheSingleFlightAsync, TransportConsumerWorkerSubscriptionStatusChangedTests.SubscriptionStatusChanged_ConnectionRecovered_RaisedPendingWithTheAttemptsKeptThenHealthyAsync}
+
+A transport reports a connection error from every processor that hits it, so a broker in trouble can ask for many
+recoveries at once. Recovery runs one at a time: a request that arrives while one is running, or within
+`ConnectionRecoveryCooldown` (default 30 seconds) after the last one finished, is skipped, logged at Information level
+and counted, because the recovery already re-established every subscription and another would only add load to the
+broker. A connection that is still lost keeps reporting errors, so the first request after the cooldown runs a
+recovery. `TimeSpan.Zero` keeps recovery single-flight but skips nothing after one finishes. A recovery that throws
+still ends, so the next request is not blocked.
+{verified: TransportConsumerWorkerRecoveryStormTests.ConnectionErrorWithinTheCooldown_IsSuppressed_AndOneAfterTheCooldownRunsAsync, TransportConsumerWorkerRecoveryStormTests.ZeroCooldown_BackToBackRecoveries_BothRunAsync, TransportConsumerWorkerRecoveryStormTests.WorkerWithoutMetrics_RecoveryInsideTheCooldown_IsStillSkippedAsync, SubscriptionResilienceOptionsTests.ConnectionRecoveryCooldown_Default_IsThirtySecondsAsync}
+
+Two counters on the transport metrics show it working:
+
+| Instrument | Tags | Meaning |
+|---|---|---|
+| `whizbang.transport.connection_recoveries` | none | Connection recoveries run, each replacing every live subscription. |
+| `whizbang.transport.connection_recoveries_suppressed` | `reason`: `in_flight` or `cooldown` | Recovery requests skipped because one was running (`in_flight`) or had finished within the cooldown (`cooldown`). A steady rate means the transport keeps reporting connection errors. |
+
+Azure Service Bus namespace throttling (`ServiceBusy`) is not a connection error and never asks for a recovery; the
+transport answers it with its [throttle pause](azure-service-bus.md#namespace-throttling).
 
 ### Subscription status changes {#subscription-status-changes}
 

@@ -79,6 +79,8 @@ testReferences:
   - tests/Whizbang.Core.Tests/Observability/LifecycleMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/LifecycleCoordinatorMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/TransportMetricsTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerRecoveryStormTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusThrottleRecoveryTests.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveRewindMetricsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PendingEventsStatisticsRefreshTests.cs
@@ -460,6 +462,15 @@ so `messages_deduplicated` counts duplicates only. A dashboard or alert that rea
 | Metric Name | Type | Description |
 |-------------|------|-------------|
 | `whizbang.transport.active_subscriptions` | UpDownCounter\<int\> | Currently active transport subscriptions |
+
+### Connection Recovery {#transport-connection-recovery}
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.transport.connection_recoveries` | Counter\<long\> | Connection recoveries run, each replacing every live subscription of the consumer ([connection recovery](../../messaging/transports/transport-consumer#connection-recovery)) |
+| `whizbang.transport.connection_recoveries_suppressed` | Counter\<long\> | Connection recoveries asked for and skipped, tagged `reason`: `in_flight` while another recovery runs, `cooldown` within `ConnectionRecoveryCooldown` of the last one. A steady rate means the transport keeps reporting connection errors |
+
+{verified: TransportConsumerWorkerRecoveryStormTests.ManySimultaneousConnectionErrors_RunExactlyOneRecovery_AndKeepEachSubscriptionsRetryAttemptsAsync, TransportConsumerWorkerRecoveryStormTests.ConnectionErrorWithinTheCooldown_IsSuppressed_AndOneAfterTheCooldownRunsAsync}
 
 ### Event Store
 
@@ -847,8 +858,9 @@ Meter name: `Whizbang.Transports.AzureServiceBus` (created by `AsbAcceptorMetric
 |-------------|------|-------------|
 | `whizbang.transport.asb.orphaned_receivers` | ObservableGauge\<int\> | Receivers the live session processor has orphaned through concurrency decreases, tagged `topic` and `subscription`. The Service Bus SDK frees them only when the processor closes; the transport recycles a processor past `AcceptorOrphanBudget` ([orphaned receivers](../../messaging/transports/azure-service-bus#orphaned-receivers)) |
 | `whizbang.transport.asb.processor_recycles` | Counter\<long\> | Session processors recycled to release their orphaned receivers, tagged `topic` and `subscription`. A fast rate means the pool is oscillating; a longer `AcceptorShrinkHoldTime` cuts it |
+| `whizbang.transport.asb.receive_throttled` | Counter\<long\> | Receives and session accepts the namespace refused as throttled (`ServiceBusy`, 50009), tagged `topic` and `subscription`. Each is answered by the [throttle pause](../../messaging/transports/azure-service-bus#namespace-throttling), never by a connection recovery; a steady rate means the namespace is over its throughput |
 
-{verified: AsbAcceptorOrphanedReceiverTests.OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync, AsbAcceptorMetricsTests.TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync}
+{verified: AsbAcceptorOrphanedReceiverTests.OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync, AsbAcceptorMetricsTests.TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync, AzureServiceBusThrottleRecoveryTests.ServiceBusy_IsCountedPerTopicAndSubscriptionAsync}
 
 ## Whizbang.Maintenance {#maintenance}
 
