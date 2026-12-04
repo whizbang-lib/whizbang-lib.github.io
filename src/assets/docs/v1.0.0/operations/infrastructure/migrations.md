@@ -315,7 +315,7 @@ on its own connection, committing before the next begins. A rewrite that has suc
 a later failure in the same pass, which is what lets a retry get further than the attempt before it.
 
 ```sql{title="A perspective whose date is indexed" description="The marker is an ordinary comment, so the script stays valid SQL for a client that does not know about it." tests=["SchemaCommandBoundaryTests.ApplyingAcrossTheBoundaryRewritesAndThenIndexesAsync"]}
-UPDATE "public".wh_per_report
+UPDATE "public".wh_per_report__store
 SET data = data || jsonb_build_object('OccurredAt', /* conversion */ 0)
 WHERE jsonb_typeof(data -> 'OccurredAt') = 'string';
 
@@ -1735,7 +1735,7 @@ form. The stability contract is the `wh_settings` row `clr_type_name_format_vers
 form ever changes, that number changes with it, so a migration of yours can guard on it the way `063` does.
 
 ```sql{title="Normalizing a type name your own documents store" description="A consumer migration rewrites a field holding a type name to the canonical form" category="Configuration" difficulty="INTERMEDIATE" tags=["Operations", "Data-Migration", "Type-Names"] tests=["ClrTypeNameNormalizerParityTests.SqlNormalizer_AgreesWithTheCSharpHelperAsync", "ClrTypeNameNormalizerParityTests.SqlNormalizer_OfAVersionedName_IsTheFormattedKeyAsync"]}
-UPDATE my_schema.wh_per_order_workflow
+UPDATE my_schema.wh_per_order_workflow__store
 SET data = jsonb_set(data, '{HandlerType}',
                      to_jsonb(my_schema.wh_normalize_clr_type_name(data ->> 'HandlerType')))
 WHERE data ->> 'HandlerType' LIKE '%Version=%';

@@ -99,12 +99,14 @@ If the change only affects data inside the JSONB `data` column (adding or removi
 For changes that affect physical columns or need backfill, create a migration:
 
 ```sql{title="Option 3: Manual Migration" description="For breaking changes, create a migration:" category="Implementation" difficulty="BEGINNER" tags=["Data", "Sql", "Option", "Manual", "Migration"]}
+-- The rows are in the read model's store; wh_per_customer is a view over it (the read contract),
+-- which the next start redefines with the new column.
 -- Add new column
-ALTER TABLE wh_per_customer
+ALTER TABLE wh_per_customer__store
 ADD COLUMN email VARCHAR(255);
 
 -- Update existing rows if needed
-UPDATE wh_per_customer
+UPDATE wh_per_customer__store
 SET data = jsonb_set(data, '{email}', '"unknown@example.com"')
 WHERE data->>'email' IS NULL;
 ```
@@ -135,8 +137,8 @@ public class CustomerDto : IPerspectiveFor<CustomerData, CustomerEvent> { }
 
 On deployment:
 ```sql{title="Example (2)" description="On deployment:" category="Implementation" difficulty="BEGINNER" tags=["Data", "Example"]}
--- Executed automatically
-ALTER TABLE wh_per_customer_dto RENAME TO wh_per_customer;
+-- Executed automatically: the store moves, and the read model's view follows its new name
+ALTER TABLE wh_per_customer_dto__store RENAME TO wh_per_customer__store;
 ```
 
 ### Rename Safety
@@ -252,8 +254,8 @@ Vector columns additionally carry `"isVector": true` and `"vectorDimensions": n`
 Before making breaking changes, rename the old table:
 
 ```sql{title="Preserve Old Table" description="Before making breaking changes, rename the old table:" category="Implementation" difficulty="BEGINNER" tags=["Data", "Sql", "Preserve", "Old", "Table"]}
--- Before deployment
-ALTER TABLE wh_per_customer RENAME TO wh_per_customer_backup;
+-- Before deployment: copy the read model's rows (its store), leaving the read model in place
+CREATE TABLE wh_per_customer_backup AS TABLE wh_per_customer__store;
 
 -- After verifying new version works
 DROP TABLE wh_per_customer_backup;
