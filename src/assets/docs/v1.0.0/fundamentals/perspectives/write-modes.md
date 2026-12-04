@@ -202,7 +202,7 @@ write, and one finish after the write. Only the write between them differs, so t
 | `Written` | finishes the pair: snapshot, detached stage, completion |
 | `Refused` | the ordering guard turned the write away: rewinds the stream, as a refused per-stream write does ([#1608](https://github.com/whizbang-lib/whizbang/issues/1608)) |
 | `Conflict` | the row moved after it was read: reruns the pair through the per-stream path, with its retries |
-| `Failed` | the database rejected the row: reruns the pair through the per-stream path, where it fails exactly as it would have, or is written by the store's fallback |
+| `Failed` | the database rejected the row: reruns the pair through the per-stream path, where it fails exactly as it would have, or is written by the store's fallback. If that per-pair write fails too, nothing in the batch is checkpointed and the batch is retried ([a failed write is never checkpointed](apply-exactly-once#a-failed-write-is-never-checkpointed)) |
 
 **Why this over a group-commit sink.** The alternative kept the runners unchanged and had the store collect saves
 from the parallel runners behind a counting barrier, then write them together. That only batches the writes, it needs
