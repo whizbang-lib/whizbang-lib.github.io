@@ -362,8 +362,14 @@ first held row in that order is the oldest one.
 
 - **It does not position events published without a stamp.** An event set to `None`, a `Bounded`
   hold that ran out, and history published before sequence integrity existed still arrive without an
-  origin position. Filling those in afterwards, through the integrity engine's request and answer
-  exchange, is separate work.
+  origin position. The receiver places such an event among its origin's events by its id, which is only
+  an estimate (events of one millisecond carry ids in no particular order), and a perspective that applied
+  later events of the origin first is rewound whenever the replay places the late event before them
+  ([detection](../perspectives/rewind#detection)). The true position is filled in afterwards through the
+  integrity engine's request and answer exchange, and a perspective whose replay order that changes is
+  rewound again ([filling missing origin positions](../../resilience/stream-integrity#filling-missing-origin-positions)).
+  Until then a perspective can hold a fold in the estimated order: an event whose order matters to a read
+  model (a stream's creating event, say) is better published with `Bounded` or `UntilStamped`.
 - **It is not decided at the receiver.** A receiver cannot ask an origin to wait; the origin knows
   what its events need. The receiver decides only whether to wait for a predecessor it consumes, and for how long.
 - **It does not wait for an unpositioned predecessor.** A predecessor is matched by its origin position, so an event
