@@ -27,6 +27,7 @@ codeReferences:
   - src/Whizbang.Sagas.Generators/SagaGenerator.cs
   - src/Whizbang.Sagas.Contracts/SignalsOutcomeAttribute.cs
 testReferences:
+  - tests/Whizbang.Generators.Tests/Sagas/SagaEventStreamIdLayoutTests.cs
   - tests/Whizbang.Sagas.Tests/BaseSagaServiceTests.cs
   - tests/Whizbang.Sagas.Tests/SagaCompletionGuardTests.cs
   - tests/Whizbang.Sagas.Tests/SagaItemCompletionReconcilerTests.cs
@@ -79,7 +80,7 @@ That's it. The `[Saga<T>("Name")]` source generator emits, into a sibling `.g.cs
 
 ### One stream per saga: the saga id {#stream-key}
 
-{verified: SagaStreamKeyTests.EveryEventAGeneratedSagaEmits_IsStoredOnTheSagasStream_WhenTheEntityIdDiffersAsync, SagaStreamKeyTests.CustomBaseSagaEvent_IsStoredOnTheSagasStream_NotTheBasesAsync, SagaStreamKeyTests.GeneratedSagaEvents_CarryBothIdsAsync}
+{verified: SagaStreamKeyTests.EveryEventAGeneratedSagaEmits_IsStoredOnTheSagasStream_WhenTheEntityIdDiffersAsync, SagaStreamKeyTests.CustomBaseSagaEvent_IsStoredOnTheSagasStream_NotTheBasesAsync, SagaStreamKeyTests.GeneratedSagaEvents_CarryBothIdsAsync, SagaEventStreamIdLayoutTests.SagaWithAnEventBaseStreamId_IsStoredOnSagaId_InBothLayoutsAsync}
 
 `SagaContext` carries two ids. **`SagaId` is the saga's stream**: every event the saga emits is stored
 on it, the generated lifecycle, item and hook events as well as the watchdog tick, the abandonment and
@@ -88,7 +89,8 @@ and routing; it never decides a stream. The two are often the same value, but ne
 
 Each generated event carries `SagaId` and implements `ISagaStreamEvent`, through which the framework
 resolves its stream. That holds even with a `[Saga<TBase>]` whose base marks a `[StreamId]` of its own:
-a saga event belongs to its saga. A hand-written saga event can implement `ISagaStreamEvent` to be
+a saga event belongs to its saga. The generated `SagaId` is declared `[StreamId(Override = true)]` in that case,
+so a perspective over these events builds whether it shares the saga's project or not. A hand-written saga event can implement `ISagaStreamEvent` to be
 stored the same way.
 
 A `SagaId` must not be empty: a saga event with an empty stream id is rejected when it is published,
