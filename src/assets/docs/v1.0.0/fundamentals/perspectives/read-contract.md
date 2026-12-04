@@ -145,6 +145,36 @@ The framework creates and changes every store and contract itself. Each read mod
 `dotnet ef migrations add` over a context that holds read models scaffolds no operation for any of them, including from a
 snapshot an earlier release scaffolded with the read model's table in it.
 
+## Tests that clear read models {#tests-that-clear-read-models}
+
+{verified: ReadContractSqlTests.ClearReadModels_EmptiesEachStore_NamedByItsReadModel_AndTheContractStillRefusesWritesAsync, ReadContractSqlTests.ClearReadModels_WithNoNames_EmptiesEveryReadModelOfTheSchemaAsync, ReadContractSqlTests.ClearReadModels_RefusesANameThatIsNoReadModel_NamingItAsync}
+
+A test fixture that resets its database between tests by truncating or deleting from `wh_per_<model>` now meets the
+view: `TRUNCATE` fails with `"wh_per_<model>" is not a table`, and `DELETE` is refused as a write to a read-only read
+contract. Clear read models with `wh_clear_read_models`, which every schema carries:
+
+```sql{title="Clearing read models in a test fixture" description="Resolves each read model to its store and truncates it; refuses any other name." category="Testing" difficulty="BEGINNER" tags=["Testing", "Perspectives", "Raw SQL"] tests=["ReadContractSqlTests.ClearReadModels_WithNoNames_EmptiesEveryReadModelOfTheSchemaAsync", "ReadContractSqlTests.ClearReadModels_EmptiesEachStore_NamedByItsReadModel_AndTheContractStillRefusesWritesAsync"]}
+-- Before: TRUNCATE TABLE inventory.wh_per_inventory_level, inventory.wh_per_product CASCADE;
+
+-- Every read model of the schema:
+SELECT inventory.wh_clear_read_models();
+
+-- Or the ones named, by the read model's name (or its store's):
+SELECT inventory.wh_clear_read_models(ARRAY['wh_per_inventory_level', 'wh_per_product']);
+```
+
+It returns how many read models it cleared, and refuses, naming it, any name that is not a read model, so a reset
+cannot reach a framework table. Inside a `DO` block, call it with `PERFORM`.
+
+A script of your own that changes a store's columns (an operator's `DROP COLUMN`, for example) drops the view first
+and defines it again after, because the view reads the columns:
+
+```sql{title="Changing a store's columns by hand" description="The read model's view depends on the store's columns." category="Operations" difficulty="INTERMEDIATE" tags=["Operations", "Perspectives", "Raw SQL"]}
+SELECT wh_drop_read_contract('wh_per_ticket__store');
+ALTER TABLE wh_per_ticket__store DROP COLUMN score;
+SELECT wh_define_read_contract('wh_per_ticket__store');
+```
+
 ## Testing raw SQL {#testing-raw-sql}
 
 Test SQL that reads read models against the real schema and under every storage layout with the

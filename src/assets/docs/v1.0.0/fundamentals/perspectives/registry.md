@@ -140,9 +140,9 @@ public class CustomerPerspective : IPerspectiveFor<CustomerData, CustomerCreated
 {verified: DapperPerspectiveTableRenameTests.Initializer_WhenTheModelsTableNameChanges_RenamesTheExistingTableInPlaceAndKeepsItsRowsAsync, PerspectiveTableRenameTests.Initialize_WhenTheModelsTableNameChanged_RenamesTheTableInPlaceAndKeepsItsRowsAsync, DapperPerspectiveTableRenameTests.Initializer_WhenBothTablesExist_LeavesBothAndWarnsAsync}
 
 1. Before the perspective tables are created, the driver calls `wh_follow_perspective_table_renames()` (migration 243) with the registry payload
-2. It finds the registry row for the model type `MyApp.Contracts.CustomerData`, naming `wh_per_customer_data`
-3. `wh_per_customer` does not exist yet, so it renames the table, and the indexes named after it: `ALTER TABLE wh_per_customer_data RENAME TO wh_per_customer`
-4. The perspective pass finds `wh_per_customer` already there, with its rows
+2. It finds the registry row for the model type `MyApp.Contracts.CustomerData`, naming its store `wh_per_customer_data__store`
+3. `wh_per_customer__store` does not exist yet, so it renames the store, and the indexes named after it: `ALTER TABLE wh_per_customer_data__store RENAME TO wh_per_customer__store`; the [read contract](read-contract.md) `wh_per_customer` is defined over it after the pass
+4. The perspective pass finds `wh_per_customer__store` already there, with its rows
 5. After the pass, `reconcile_perspective_registry()` records the new table name
 
 This happens automatically - no manual migration required. If both tables already exist, nothing is dropped or merged: both are left in place and a warning names the model and the two tables. See [Renaming perspectives](table-naming.md#renaming-perspectives) for the full rules, including how a Dapper service upgrading from the perspective-class names is followed without a registry row.
