@@ -10,7 +10,7 @@ description: >-
 order: 13
 tags: >-
   perspectives, rewind, late-arriving-events, out-of-order, replay, snapshots,
-  startup-scan, observability, operational
+  startup-scan, observability, operational, cursor-generation, origin-marks
 codeReferences:
   - src/Whizbang.Core/Perspectives/ReplayEventOrder.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRewindOptions.cs
@@ -37,6 +37,10 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/ReplayFloor.cs
   - src/Whizbang.Core/Perspectives/FoldedVersionPrefix.cs
   - src/Whizbang.Data.Postgres/Migrations/466_FlaggedCursorsBelowTheirStreamAreQueued.sql
+  - src/Whizbang.Data.Postgres/Migrations/901_ALateEventWithoutAPositionIsComparedWithEveryAppliedEventOfItsOrigin.sql
+  - src/Whizbang.Data.Postgres/Migrations/902_ARewindAskedForWhileAWorkerAppliesTheStreamIsNotClearedByIt.sql
+  - src/Whizbang.Data.Postgres/Migrations/903_AStragglerIsJudgedFromTheCursorsOriginMarks.sql
+  - src/Whizbang.Core/Workers/PerspectiveWorker.DrainGroups.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRewindOptionsTests.cs
@@ -70,6 +74,12 @@ testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/StreamReadAnchorTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayFloorTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/FoldedVersionPrefixTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/UnpositionedStragglerDeclarationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorGenerationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.CursorGeneration.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PerspectiveCursorCacheGenerationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRewindLoopTests.UnpositionedLateEvent.cs
 ---
 
 # Perspective Rewind
@@ -117,8 +127,84 @@ There is a second, belt-and-suspenders detection path in `complete_perspective_c
 
 The **inbox emit chain** (`_emit_event_store_chain_for_inbox`, migration 100) declares the rewind for *received* events, the path every cross-service delivery and every stream-integrity backfill takes. This matters most for **reconciliation**: a backfilled event keeps its origin position, so the moment its work item is created the system already knows it slots below the cursor, while its freshly stamped local `commit_sequence` sits *above* the cursor, which makes the straggler invisible to any later runtime inversion comparison. Reconcile therefore **self-declares** the rewind at work-item creation; no heuristic detection is possible or needed.
 
-**The straggler is found by origin order** ([#2551](https://github.com/whizbang-lib/whizbang/issues/2551), migration 574). A replay moves a received event only within its own origin's slots, so a stored event is a straggler exactly when it comes before its origin's latest event at or below the cursor's version, by origin position. An id decides nothing: an event whose id sorts above the cursor's but whose origin position is below it is a straggler, and an event of another origin with a lower id is not. The earliest straggler, and the earlier of it and an existing trigger, are chosen by stream version. See [receive order](../event-store/version-ordering#receive-order).
+**The straggler is found by the replay's order** ([#2551](https://github.com/whizbang-lib/whizbang/issues/2551), migration 574; [#2788](https://github.com/whizbang-lib/whizbang/issues/2788), migrations 901 and 903). A replay moves a received event only within its own origin's places, so a stored event is a straggler exactly when the replay folds it before an event of its origin that the cursor already applied (one at or below the cursor's version). Between two events that both carry an origin position, the positions decide: an event whose id sorts above the cursor's but whose position is below it is a straggler, and an event of another origin with a lower id is not. When either event has no origin position, the comparison is the replay's own rule over every applied event of the origin, read from the cursor's [origin marks](#origin-marks). The earliest straggler, and the earlier of it and an existing trigger, are chosen by stream version. See [receive order](../event-store/version-ordering#receive-order).
 {verified: ReconcileRewindDeclarationSqlTests.InboxEmitChain_LateEventBelowCursor_DeclaresRewindOnTheCursorAsync, ReconcileRewindDeclarationSqlTests.InboxEmitChain_EventAboveCursor_DoesNotDeclareRewindAsync, ReconcileRewindDeclarationSqlTests.InboxEmitChain_AnotherOriginsEvent_WithALowerId_DoesNotDeclareRewindAsync}
+
+**Why every applied event, and not only the cursor's last** (#2788). The replay merges an event without an origin position among all of its origin's events by id ([replay ordering](#replay-ordering)). Before migration 901 the receive chain compared such an event with the cursor's last applied event of its origin alone. An origin stores the events of one millisecond with ids in no order relative to their positions, so a late creating event could sort above the cursor's last update and below an earlier one: the replay folded it first, the chain declared nothing, and the row kept its arrival-order fold. For a perspective that keeps no row for a stream it has not seen created, every update before the creating event was lost. Keeping the cursor's fold equal to the replay's order is also what lets the later [position fill](../../resilience/stream-integrity#filling-missing-origin-positions) repair the row: the fill rewinds when the replay order before the fill differs from the order after it, which is the right test only while the cursor folded the "before" order. An unpositioned event whose id sorts above every applied event of its origin is folded last by the replay, as it arrived, so it declares nothing and costs no rewind.
+{verified: UnpositionedStragglerDeclarationSqlTests.UnpositionedLateEvent_WhoseIdSortsBetweenTheAppliedEvents_DeclaresTheRewindAsync, UnpositionedStragglerDeclarationSqlTests.PositionedLateEvent_BeforeAnAppliedPosition_WhileTheCursorsLastEventHasNone_DeclaresTheRewindAsync, UnpositionedStragglerDeclarationSqlTests.UnpositionedLateEvent_WhoseIdSortsAboveEveryAppliedEvent_DoesNotDeclareAsync, UnpositionedStragglerDeclarationSqlTests.UnpositionedLateEvent_AnotherOriginsAppliedEventWithAHigherId_DoesNotDeclareAsync, UnpositionedStragglerDeclarationSqlTests.PositionedLateEvent_AfterTheAppliedPositions_DoesNotDeclare_WhateverTheIdsAsync, PerspectiveRewindLoopTests.AnUnpositionedCreatingEvent_WhoseIdSortsBetweenTheAppliedUpdates_IsFoldedFirstByTheRewindItDeclaresAsync}
+
+### The cursor generation {#cursor-generation}
+
+A perspective worker keeps a stream's cursor in memory once it has read it, for as long as the stream stays busy (`PerspectiveStreamAffinityOptions.IdleEvictionWindow`, 15 minutes by default). A rewind that another writer asks for afterwards (the receive chain's [straggler declaration](#detection), the [position fill](../../resilience/stream-integrity#filling-missing-origin-positions), a repair) is written to the cursor row, which that worker would not read again: it applied the stream live, and its completion settled the flag. The rewind was lost (#2788).
+
+Each cursor row carries a **generation** (migration 902). A trigger raises it whenever a writer asks for a rewind: the flag is set, a trigger event is named, a flag time is stamped, or the replay frontier is cleared. A cursor inserted already flagged starts at generation 1. Settling a rewind, or advancing a position, never raises it, so an ordinary completion never invokes the trigger.
+
+- **The worker sees it on every row it fetches.** The drain fetch returns each row's cursor generation, read once per stream and perspective inside the fetch's own statement. When it differs from the one the worker read, the worker drops its cached cursor and reads it again, once for the stream and perspective in that batch, and a flag the cursor now carries is rewound before anything is applied. Each such re-read is counted on `whizbang.perspective.cursor_generation_mismatches` ([metrics](#metrics)).
+- **A completion names the generation its run read.** When the stored generation has moved on, a writer asked for a rewind while the run applied the stream: the completion leaves the cursor as it is, its flag, trigger and position included, and only retires the run's events (the rewind replays them from the store). The stream is worked again through the rewind. Both completion paths, the immediate one and the batched one, apply this fence.
+- **Rolling deploys are safe.** A completion that names no generation, as from an instance that predates the column, is written as before. A cursor restored from an archive's parked record names no generation either; a missing generation reads as 0.
+
+```mermaid{caption="A rewind asked for after the worker cached the cursor raises the generation. The worker sees the newer generation on the fetched row, reads the cursor again and rewinds; a completion that names the older generation would leave the cursor as it is." tests=["PerspectiveWorkerDeepPathDrainTests.DrainMode_ARewindAskedForAfterTheCursorWasCached_IsSeenOnTheFetchedRow_AndRewoundAsync", "CursorGenerationSqlTests.ABatchedCompletion_WithAStaleGeneration_LeavesTheNewerRewindAndThePosition_ACurrentOneIsWrittenAsync"]}
+sequenceDiagram
+    participant Chain as Receive chain
+    participant Cursor as Cursor row
+    participant Worker as Perspective worker
+    Worker->>Cursor: read cursor (generation 4)
+    Note over Worker: cursor cached
+    Chain->>Cursor: flag a rewind for a late event
+    Note over Cursor: trigger raises generation to 5
+    Worker->>Cursor: drain fetch (each row carries generation 5)
+    Note over Worker: 5 differs from cached 4:<br/>count a mismatch, drop the cache
+    Worker->>Cursor: read cursor again (flagged, generation 5)
+    Worker->>Worker: rewind, then apply
+    Worker->>Cursor: completion naming generation 5 is written
+    Note over Cursor: a completion naming 4 would<br/>leave flag, trigger and position
+```
+
+A rewind asked for between a worker's fetch and its write can still show the row folded in arrival order until the rewind runs, as any [declared rewind](#detection) does.
+
+| Writer | Raises the generation |
+|---|---|
+| Receive chain declares a straggler | Yes |
+| Position fill reorders a perspective's events | Yes |
+| A repair or an operator flags a cursor | Yes |
+| Worker completion (live or rewind) | No |
+
+{verified: CursorGenerationSqlTests, PerspectiveWorkerDeepPathDrainTests.DrainMode_ARewindAskedForAfterTheCursorWasCached_IsSeenOnTheFetchedRow_AndRewoundAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AFetchedGenerationEqualToTheCachedOne_ReadsNoCursorAgainAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AGenerationTheReReadDoesNotReach_IsReadOnceForThePair_AndTheDrainCompletesAsync, PerspectiveCursorCacheGenerationTests}
+
+### Origin marks {#origin-marks}
+
+The receive chain decides whether a late event is a straggler from the cursor row it already reads (migration 903). For each origin whose events the perspective applied, the cursor keeps four high-water marks:
+
+| Mark | What it holds |
+|---|---|
+| Position | The highest origin position applied |
+| Id | The highest id applied |
+| Unpositioned id | The highest id among applied events that came without a position |
+| Positioned id | The highest id among applied events that came with one |
+
+The stream's first origin is kept in columns; any other origin is kept in a small map on the same row. With the four marks the test is the replay's own rule ([replay ordering](#replay-ordering)), exactly:
+
+- **A late event with a position** is a straggler when an applied position comes after its own, or when an applied event without a position has an id above both its own and every applied positioned id (the replay then places that event after the late one).
+- **A late event without a position** is a straggler when any applied event of its origin has a higher id.
+- **Another origin's marks** never decide: the replay keeps the arrival order between origins.
+
+```mermaid{caption="How the receive chain judges a late event of an origin: from the cursor's marks when they are complete, otherwise by walking the applied events of the origin." tests=["CursorOriginMarksSqlTests.WithCompleteMarks_AnUnpositionedNewcomerBelowTheHighestAppliedId_DeclaresAsync", "CursorOriginMarksSqlTests.WithCompleteMarks_APositionedNewcomer_BeforeAnUnpositionedEventTheReplayPlacesLater_DeclaresAsync", "CursorOriginMarksSqlTests.ACursorFromAnotherWriter_StaysIncomplete_UntilARewindRecomputesItFromThePerspectivesEventsAsync"]}
+flowchart TD
+    Late["Late event of origin O stored"] --> Complete{"Cursor's marks<br/>complete?"}
+    Complete -->|No| Walk["901's check: walk the applied<br/>events of O at or below the cursor"]
+    Complete -->|Yes| Positioned{"Late event has<br/>a position?"}
+    Positioned -->|Yes| P["Straggler when O's position mark is after it,<br/>or O's unpositioned-id mark is above<br/>its id and O's positioned-id mark"]
+    Positioned -->|No| U["Straggler when O's id mark<br/>is above its id"]
+    P --> Flag["Flag the rewind"]
+    U --> Flag
+    Walk --> Flag
+```
+
+The completion writes the marks in the statement that already writes the cursor: a live run's merged in, a rewind's recomputed from the events it replayed. A cursor made by the perspective's first run has complete marks. One made by another writer, or one that existed before the marks did, has none yet: for it the chain still walks the stream's applied events of the origin, as migration 901 does, until its next rewind recomputes them. Wherever the cursor's fold is the replay's order, the marks and the walk decide alike.
+
+Reading the marks costs the same at any stream length: measured at 100 to 100,000 applied events, 8 shared buffers for the whole check (the cursor row included), against 12 for the earlier one-event probe and up to 4,744 for the walk.
+
+{verified: CursorOriginMarksSqlTests, CursorOriginMarksSqlTests.TheMarks_DeclareExactlyWhenTheReplayNeedsIt_AndAs898sWalkDoesAsync, PerspectiveRewindLoopTests.AnUnpositionedCreatingEvent_WhoseIdSortsBelowTheAppliedUpdates_IsFoldedFirstByTheRewindItDeclaresAsync}
 
 ### A rewind never reaches below the reap floor {#reap-floor}
 
@@ -342,10 +428,18 @@ Each apply pass orders its batch in two steps (`ReplayEventOrder`).
 
 **An origin's event with no origin position (#2379)** is still that origin's event. A producer that publishes before
 its stamper reaches the row sends a position of 0; such an event is dealt into its origin's places too, merged among the
-positioned ones on its id, which the origin minted in the order it produced its events: it goes before the first
-positioned event whose id sorts after its own. Before, it kept its arrival place, so an older event delivered late (from
-a dead letter, say) replayed after the newer one it preceded.
-{verified: ReplayEventOrderTests.Order_WhenAnEventHasNoOriginSequence_TakesItsPlaceInTheOriginByIdAsync, ReplayEventOrderTests.Order_OneOriginsEventsWithNoOriginPosition_TakeTheirPlacesByIdAsync, ReplayEventOrderTests.Order_UnpositionedEventsOfAnOrigin_MergeByIdAmongItsPositionedOnesAsync, LastInReplayOrderTests}
+positioned ones on its id, which the origin minted when it produced the event (events of one millisecond carry ids in no
+particular order): it goes before the first positioned event whose id sorts after its own. Before, it kept its arrival
+place, so an older event delivered late (from a dead letter, say) replayed after the newer one it preceded.
+
+The id is a guess, not a position: until the event's position is filled the merge can place it anywhere among the
+events of that millisecond. Two things keep that guess from leaving a wrong row for good (#2788): the receive chain
+declares a rewind whenever the merge folds a late event before an applied one ([detection](#detection)), so the cursor
+always holds the merge's fold; and the
+[position fill](../../resilience/stream-integrity#filling-missing-origin-positions) rewinds a perspective whenever the
+true position moves the event elsewhere in the replay. A creating event that arrives after its updates, with an id above
+all of theirs, is folded last until its position is filled, and first from then on.
+{verified: ReplayEventOrderTests.Order_WhenAnEventHasNoOriginSequence_TakesItsPlaceInTheOriginByIdAsync, ReplayEventOrderTests.Order_OneOriginsEventsWithNoOriginPosition_TakeTheirPlacesByIdAsync, ReplayEventOrderTests.Order_UnpositionedEventsOfAnOrigin_MergeByIdAmongItsPositionedOnesAsync, LastInReplayOrderTests, PerspectiveRewindLoopTests.AnUnpositionedCreatingEvent_WhoseIdSortsAboveTheAppliedUpdates_IsFoldedFirstOnceTheFillPlacesItAsync, PerspectiveRewindLoopTests.AnUnpositionedCreatingEvent_WhoseIdSortsBelowTheAppliedUpdates_IsFoldedFirstByTheRewindItDeclaresAsync}
 
 Cross-origin events on one stream have **no defined total order** (concurrent writers, per-origin sequence spaces: the numbers collide by design), so origin sequences are only ever compared *within* one origin, and the places between origins are never reordered. Before #2257 a mixed stream fell back to local order entirely, so a single origin's reordered events in a stream that also held local events replayed in arrival order. The purge marker stays the backstop for what replay cannot reorder: see [purge stays purged](perspectives-with-actions#purge-stays-purged).
 
@@ -789,6 +883,7 @@ Meter: **`Whizbang.Perspectives`** (defined in `PerspectiveMetrics`).
 | `whizbang.perspective.rows_leased_without_failure` | Counter | `perspective_name` | Queued rows leased past the warning bound with no failure recorded, each once per process ([rows leased without a failure](../../operations/workers/perspective-worker#rows-leased-without-a-failure)) |
 | `whizbang.perspective.unregistered_cursors_removed` | Counter | | Cursors of perspectives no service runs that the maintenance cycle removed ([perspectives no longer registered](#perspectives-no-longer-registered)) |
 | `whizbang.perspective.stragglers_dropped` | Counter | `perspective_name` | Late events a rewind dropped instead of replaying: an ephemeral perspective's, because no readable snapshot floor preceded them, or any perspective's, because the replay needed an archive that was [deleted](#deleted-archive) |
+| `whizbang.perspective.cursor_generation_mismatches` | Counter | `perspective_name` | Fetched work whose cursor generation differed from the cursor the worker held: a writer asked for a rewind after the worker read the cursor, so the worker read it again ([the cursor generation](#cursor-generation)). A rate close to the rate of rewinds other writers ask for is expected; one far above it names a writer that raises the generation with no rewind following |
 
 The `has_snapshot` tag on the `rewinds` counter reflects snapshot-**store** availability, not actual usage (see [Snapshot-usage caveat](#snapshot-usage-caveat)). A failed rewind also increments the shared `whizbang.perspective.errors` counter.
 

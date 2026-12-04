@@ -121,9 +121,11 @@ rows by the strict total key (arrival, origin, origin position, id), so two clai
 that waits holds back every row after it in receive order, whatever the ids.
 
 **A straggler is found by the same order.** An event stored below a perspective cursor flags that cursor for a rewind.
-Whether it is below is judged against the origin's latest event at or below the cursor's version, by origin position,
-never by id ([rewind detection](../perspectives/rewind#detection)).
-{verified: ReconcileRewindDeclarationSqlTests.InboxEmitChain_LateEventBelowCursor_DeclaresRewindOnTheCursorAsync, ReconcileRewindDeclarationSqlTests.InboxEmitChain_EventAboveCursor_DoesNotDeclareRewindAsync}
+Between two positioned events it is judged against the origin's latest event at or below the cursor's version, by
+origin position, never by id. When either event has no origin position, it is judged against every applied event of
+the origin by the replay's own rule (#2788, migrations 901 and 903), read from the cursor's
+[origin marks](../perspectives/rewind#origin-marks) ([rewind detection](../perspectives/rewind#detection)).
+{verified: ReconcileRewindDeclarationSqlTests.InboxEmitChain_LateEventBelowCursor_DeclaresRewindOnTheCursorAsync, ReconcileRewindDeclarationSqlTests.InboxEmitChain_EventAboveCursor_DoesNotDeclareRewindAsync, UnpositionedStragglerDeclarationSqlTests.UnpositionedLateEvent_WhoseIdSortsBetweenTheAppliedEvents_DeclaresTheRewindAsync, CursorOriginMarksSqlTests.TheMarks_DeclareExactlyWhenTheReplayNeedsIt_AndAs898sWalkDoesAsync}
 
 **One definition, tested against the other.** A test stores many arrangements of origins, positions and arrivals, and
 fails when the stored order differs from the order the replay (`ReplayEventOrder`) folds the same events in.
