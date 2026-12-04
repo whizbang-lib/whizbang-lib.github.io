@@ -12,7 +12,7 @@ tags: >-
   read-contract, read-model, raw-sql, view, store, storage-layout, shared-vectors, rolling-deploy,
   instead-of-trigger, ef-core-migrations, deprecated, read-alias
 codeReferences:
-  - src/Whizbang.Data.Postgres/Migrations/897_AReadModelsNameIsItsReadContract.sql
+  - src/Whizbang.Data.Postgres/Migrations/898_AReadModelsNameIsItsReadContract.sql
   - src/Whizbang.Data.Postgres/ReadContractWindowStep.cs
   - src/Whizbang.Core/Perspectives/PerspectiveStoreNames.cs
   - src/Whizbang.Generators.Shared/Utilities/PerspectiveTableNaming.cs
