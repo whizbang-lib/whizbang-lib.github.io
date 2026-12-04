@@ -1,19 +1,19 @@
 {
   "run": {
-    "runId": "47318172910",
-    "sha": "4e74939a8b3b6bf1c312dbf9449402f7c843b800",
+    "runId": "47329637047",
+    "sha": "68fb5d995f557507b14773ad0eb691f1e43b8518",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1440",
-    "completedAt": "2026-12-04T10:50:34.944Z"
+    "libraryVersion": "0.4522.0-alpha.1477",
+    "completedAt": "2026-12-04T12:07:31.493Z"
   },
   "total": {
-    "passed": 48881,
+    "passed": 48975,
     "failed": 0,
     "skipped": 12
   },
   "suites": {
     "azureblob": {
-      "passed": 99,
+      "passed": 103,
       "failed": 0,
       "skipped": 0
     },
@@ -38,7 +38,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 12708,
+      "passed": 12719,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 26531,
+      "passed": 26610,
       "failed": 0,
       "skipped": 8
     }
@@ -180,13 +180,13 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4191,
+      "passed": 4260,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Dispatcher.Tests": {
       "file": "Whizbang.Core.Unit.Dispatcher.Tests.json",
-      "passed": 2992,
+      "passed": 2993,
       "failed": 0,
       "skipped": 0
     },
@@ -216,7 +216,7 @@
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 12706,
+      "passed": 12717,
       "failed": 0,
       "skipped": 0
     },
@@ -336,7 +336,7 @@
     },
     "Whizbang.Offloads.InMemory.Tests": {
       "file": "Whizbang.Offloads.InMemory.Tests.json",
-      "passed": 9,
+      "passed": 15,
       "failed": 0,
       "skipped": 0
     },
@@ -390,13 +390,13 @@
     },
     "Whizbang.Storage.AzureBlob.Integration.Tests": {
       "file": "Whizbang.Storage.AzureBlob.Integration.Tests.json",
-      "passed": 21,
+      "passed": 25,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Storage.AzureBlob.Tests": {
       "file": "Whizbang.Storage.AzureBlob.Tests.json",
-      "passed": 117,
+      "passed": 120,
       "failed": 0,
       "skipped": 0
     },
