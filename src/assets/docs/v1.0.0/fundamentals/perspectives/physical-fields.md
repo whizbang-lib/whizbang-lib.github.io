@@ -55,6 +55,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/OptionalExtensionBlocks.cs
     src/Whizbang.Data.EFCore.Postgres/QueryTranslation/WhizbangDbContextOptionsBuilderExtensions.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/StrongIdJsonIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/StreamIdPrimaryKeySqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamIdPrimaryKeyIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/PhysicalJsonbContainmentSqlTests.cs
@@ -355,12 +356,13 @@ framework stores as a scalar reaches one.
 | `double` | `((data ->> 'X')::double precision)` |
 | `bool` | `((data ->> 'X')::boolean)` |
 | `Guid` | `((data ->> 'X')::uuid)` |
+| A strong id (`[WhizbangId]`), nullable or not | `((CASE WHEN (data ->> 'X') LIKE '{%' THEN jsonb_extract_path_text((data ->> 'X')::jsonb, 'Value') ELSE (data ->> 'X') END)::uuid)`, the read that finds it in either stored form, so equality, `Contains` and a null test all use the index |
 | `DateTime`, `DateTimeOffset` | `((data ->> 'X')::bigint)` over microseconds since the epoch |
 | `DateOnly` | `((data ->> 'X')::integer)` over days since the epoch |
 | `TimeOnly` | `((data ->> 'X')::bigint)` over microseconds since midnight |
 | `TimeSpan` | `((data ->> 'X')::bigint)` over the tick count |
 
-{verified: JsonIndexUsageTests.TheGeneratedIndexExpression_IsTheOneAQueryUsesAsync, ContainmentTypeEligibilityProbeTests.AnExtractionCanCarryABtreeIndexOnlyWhenItsCastIsImmutableAsync}
+{verified: JsonIndexUsageTests.TheGeneratedIndexExpression_IsTheOneAQueryUsesAsync, ContainmentTypeEligibilityProbeTests.AnExtractionCanCarryABtreeIndexOnlyWhenItsCastIsImmutableAsync, StrongIdJsonIndexUsageTests.Equality_IsAnsweredByTheStrongIdIndex_InEitherStoredFormAsync, StrongIdJsonIndexUsageTests.Contains_IsAnsweredByTheStrongIdIndex_AcrossBothStoredFormsAsync, StrongIdJsonIndexUsageTests.NullComparison_OnANullableStrongId_IsAnsweredByItsIndexAsync}
 
 The date family is on that list because its **stored form** is a number, not because anything about
 the index rules moved. Stored as a rendering it could not be indexed at all: the cast from text to a
