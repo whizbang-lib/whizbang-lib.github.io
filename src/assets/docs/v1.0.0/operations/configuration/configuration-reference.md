@@ -741,7 +741,7 @@ Read whenever `Whizbang:BodyOffload:CipherName` is set and body offload comes fr
 | `PreviousKeyEncryptionKey` | `string?` (base64, 32 bytes) | `null` | `Whizbang__BodyOffload__Cipher__PreviousKeyEncryptionKey` | During a rotation window, the key being retired; a secret |
 | `RetiredKeys:*:KeyId` | `string` | none | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyId` | A retired key's label; any number of retired keys, each with its key below, open what they sealed and never seal. See [The keyring](../../fundamentals/security/cryptography#keyring) |
 | `RetiredKeys:*:KeyEncryptionKey` | `string` (base64, 32 bytes) | none | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyEncryptionKey` | A retired key encryption key; a secret |
-| `SealFormatVersion` | `int` | `1` | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | Descriptor format new seals use: `1` opens on every release, `2` authenticates the algorithms and allows re-wrap. Set `2` once every receiver reads it. See [The descriptor format](../../fundamentals/security/cryptography#descriptor-format) |
+| `SealFormatVersion` | `int?` | unset: format 2, sealed as format 1 in this release by a release-compatibility pin | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | Descriptor format new seals use: `1` opens on every release, `2` authenticates the algorithms and allows re-wrap. An explicit value is never pinned; set `2` once every receiver reads it. See [The descriptor format](../../fundamentals/security/cryptography#descriptor-format) |
 
 ### Whizbang:Storage:AzureBlob:Archive → AzureBlobArchiveOptions {#azure-blob-archive}
 

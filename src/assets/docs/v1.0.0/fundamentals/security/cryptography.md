@@ -19,6 +19,13 @@ codeReferences:
   - src/Whizbang.Core/Offloads/MessageBodyKeyWrapBudget.cs
   - src/Whizbang.Core/Offloads/MessageBodyOffloadOptions.cs
   - src/Whizbang.Core/Offloads/OffloadServiceCollectionExtensions.cs
+  - src/Whizbang.Core/Offloads/IMessageBodyStore.cs
+  - src/Whizbang.Core/Offloads/MessageBodyKeyRewrapper.cs
+  - src/Whizbang.Core/Offloads/MessageBodyCipherDescriptorCodec.cs
+  - src/Whizbang.Core/Commands/System/RewrapOffloadedBodyKeysCommand.cs
+  - src/Whizbang.Data.Postgres/OffloadedBodyKeyRewrapReceptor.cs
+  - src/Whizbang.Storage.AzureBlob/AzureBlobMessageBodyStore.cs
+  - src/Whizbang.Offloads.InMemory/InMemoryMessageBodyStore.cs
   - src/Whizbang.Core/Security/MessageSecurityOptions.cs
   - SECURITY.md
 testReferences:
@@ -26,6 +33,9 @@ testReferences:
   - tests/Whizbang.Core.Tests/Offloads/BodyCipherDescriptorFormatTests.cs
   - tests/Whizbang.Core.Tests/Offloads/MessageBodyKeyringTests.cs
   - tests/Whizbang.Core.Tests/Offloads/RotatingAesKeyWrapperTests.cs
+  - tests/Whizbang.Core.Tests/Offloads/StoredCipherDescriptorTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OffloadedBodyKeyRewrapReceptorTests.cs
+  - tests/Whizbang.Storage.AzureBlob.Integration.Tests/AzureBlobStoredDescriptorTests.cs
 ---
 
 # Cryptography and Post-Quantum Readiness
@@ -90,12 +100,23 @@ The two formats differ in what the authentication tags cover:
 In format 2 an altered algorithm, wrap algorithm, cipher name or format version fails to open; a format 2 body
 relabeled as format 1 fails too, so a downgrade is not possible.
 
-**Rolling it out.** Format 1 is what every release opens. A receiver on a release from before format 2 fails closed
-on a format 2 body: it dead-letters it as an integrity failure (it never reads a wrong body), and the body can be
-redriven once that receiver is upgraded. So new seals stay format 1 until you choose otherwise. {verified: BodyCipherDescriptorFormatTests.Seal_ByDefault_IsFormat1_SoReceiversOnThePreviousReleaseStillOpenItAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThePreviousReleaseOpensWhatThisReleaseSealsByDefault_IgnoringTheNewFieldsAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThisReleaseOpensADescriptorThePreviousReleaseWroteAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThePreviousReleaseCannotOpenAFormat2Seal_WhichIsWhyFormat2IsOptInAsync}
+**Rolling it out.** Format 2 is the declared default (`AesGcmEnvelopeCipherOptions.DEFAULT_SEAL_FORMAT_VERSION`), and
+format 1 is this release's effective setting. A receiver on a release from before format 2 fails closed on a format 2
+body: it dead-letters it as an integrity failure (it never reads a wrong body), and the body can be redriven once that
+receiver is upgraded. So while a fleet may still hold such receivers, a release-compatibility pin seals an unset
+`SealFormatVersion` as format 1. The plan:
+
+| | Unset `SealFormatVersion` seals | Explicit `1` | Explicit `2` |
+|---|---|---|---|
+| This release | Format 1 (the pin) | Format 1 | Format 2 |
+| The next release (the pin removed) | Format 2 (the default) | Format 1 | Format 2 |
+
+{verified: BodyCipherDescriptorFormatTests.SealFormat_TheDeclaredDefaultIs2_ButThisReleasePinsAnUnsetFormatTo1Async, BodyCipherDescriptorFormatTests.SealFormat_WithThePinRemoved_AnUnsetFormatSealsTheDeclaredDefaultAsync, MessageBodyKeyringTests.Settings_SealFormatVersion1_SealsFormat1Async, MessageBodyKeyringTests.Settings_SealFormatVersion2_SealsFormat2Async}
+
+To seal format 2 now, or to hold format 1 past the next release: {verified: BodyCipherDescriptorFormatTests.Seal_ByDefault_IsFormat1_SoReceiversOnThePreviousReleaseStillOpenItAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThePreviousReleaseOpensWhatThisReleaseSealsByDefault_IgnoringTheNewFieldsAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThisReleaseOpensADescriptorThePreviousReleaseWroteAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThePreviousReleaseCannotOpenAFormat2Seal_WhichIsWhyFormat2IsOptInAsync}
 
 1. Upgrade every service that receives offloaded bodies from a sender.
-2. Then set the sender's seal format to 2:
+2. Then set the sender's seal format to 2 (or set `1` to keep format 1 after the pin is removed):
 
 ```json{
 title: "Sealing format 2 once every receiver reads it"
@@ -160,34 +181,71 @@ tags: ["body-offload", "encryption", "key-rotation", "keyring"]
 }
 ```
 
-A retired key can be dropped once no body that still matters was sealed under it. Two things bring that about:
+A retired key can be dropped once no stored body still needs it. Two things bring that about:
 
 - **Expiry.** An offloaded body is deleted by the passive sweep after `PassiveExpiry` (30 days by default), so a key
   retired longer ago than that, plus your dead-letter retention, opens nothing anyone will read.
-- **Re-wrap, for format 2 bodies.** `AesGcmEnvelopeCipher.RewrapAsync` unwraps a format 2 body's data key under the
-  retired key and wraps it again under the current one. Only the descriptor's `KeyId` and `WrappedKey` change; the
+- **Re-wrap, for format 2 bodies.** The [re-wrap command](#rewrap-command) unwraps each format 2 body's data key under
+  the retired key and wraps it again under the current one. Only the descriptor's `KeyId` and `WrappedKey` change; the
   stored body and its claim hash are untouched. A format 1 body cannot be re-wrapped, because its tag binds the key
   id, so it keeps its key until it expires. {verified: MessageBodyKeyringTests.Rewrap_MovesAFormat2DataKeyToTheCurrentKey_WithoutTouchingTheBody_SoTheRetiredKeyCanGoAsync, MessageBodyKeyringTests.Rewrap_AFormat1Descriptor_IsRefused_BecauseItsTagBindsTheKeyIdAsync}
 
+### The re-wrap command {#rewrap-command}
+
+{verified: StoredCipherDescriptorTests.Rewrap_MovesEveryFormat2BodyToTheCurrentKey_AndReportsWhatItCouldNotAsync, StoredCipherDescriptorTests.Rehydrate_PrefersTheStoredDescriptor_SoARewrappedBodyOpensWithTheRetiredKeyGoneAsync, OffloadedBodyKeyRewrapReceptorTests.HandleAsync_RewrapsTheNamedStore_AndLogsWhatItMovedAndTheKeysStillReferencedAsync}
+
+A sealed body's descriptor travels on the claim of the message that carries it, and is also **stored beside the body**:
+the built-in stores keep it in the body's metadata (`whizbang_cipher` on an Azure blob). A receiver prefers the stored
+copy, so a body whose descriptor was re-wrapped opens once the old key is gone. It accepts the stored copy only when it
+describes the same body as the claim's (cipher, algorithms, format and nonce); an altered or unreadable stored copy is
+dead-lettered as an integrity failure. A body uploaded before stored descriptors existed has none, and the claim's
+descriptor is used, exactly as before. {verified: StoredCipherDescriptorTests.Rehydrate_TheStoreHoldsNoDescriptor_UsesTheClaimsAsync, StoredCipherDescriptorTests.Rehydrate_AStoredDescriptorForAnotherBody_DeadLettersAsAnIntegrityFailureAsync, StoredCipherDescriptorTests.Rehydrate_AnUnreadableStoredDescriptor_DeadLettersAsAnIntegrityFailureAsync}
+
+`RewrapOffloadedBodyKeysCommand` names a body store and a cipher. A service that holds both walks the store's bodies
+and, for each format 2 body under a key that is not current, re-wraps its data key under the current key and replaces
+the stored descriptor, only if the body has not changed since it was listed. Nothing else changes: not the body's
+bytes, not its claim hash. Dispatch it in process on a service that holds the keyring, or send it, and every service
+holding both the store and the cipher runs it; two running at once is safe, and the one that loses reports a conflict.
+
 ```csharp{
-title: "Re-wrap a format 2 descriptor under the current key"
-description: "Moves the data key of a body sealed under a retired key to the keyring's current key without touching the stored body."
+title: "Re-wrap a store's offloaded-body keys under the current key"
+description: "Dispatches the operator command on a service that holds the body store and the cipher's keyring; it logs what it moved and the retired keys still referenced."
 framework: "NET10"
 category: "Offloads"
-difficulty: "ADVANCED"
-tags: ["body-offload", "encryption", "key-rotation", "rewrap"]
-tests: ["MessageBodyKeyringTests.Rewrap_MovesAFormat2DataKeyToTheCurrentKey_WithoutTouchingTheBody_SoTheRetiredKeyCanGoAsync", "MessageBodyKeyringTests.Rewrap_ADescriptorAlreadyUnderTheCurrentKey_IsReturnedAsIsAsync"]
+difficulty: "INTERMEDIATE"
+tags: ["body-offload", "encryption", "key-rotation", "rewrap", "operator-command"]
+tests: ["OffloadedBodyKeyRewrapReceptorTests.HandleAsync_RewrapsTheNamedStore_AndLogsWhatItMovedAndTheKeysStillReferencedAsync", "OffloadedBodyKeyRewrapReceptorTests.Registrar_RegistersTheReceptorAtTheThreeDefaultStages_AndStopsAtOnceAsync"]
 }
-var cipher = (AesGcmEnvelopeCipher)services.GetRequiredKeyedService<IMessageBodyCipher>("body-aes-v1");
-
-// claim.Cipher was sealed under a retired key; the result names the current key.
-var rewrapped = await cipher.RewrapAsync(claim.Cipher!, cancellationToken);
-claim = claim with { Cipher = rewrapped };
+await dispatcher.SendAsync(new RewrapOffloadedBodyKeysCommand(
+  ProviderName: "azure-blob-prod",
+  CipherName: "body-aes-v1"));
 ```
 
-A descriptor lives on the claim of the message that carries the body: in flight on the broker, and in a dead-letter
-record when the message could not be delivered. Re-wrapping changes the descriptor you hand it; Whizbang does not yet
-walk stored claims and re-wrap them for you.
+The service logs one report at Information, for example:
+
+```text
+Offloaded-body key re-wrap of store 'azure-blob-prod' under cipher 'body-aes-v1': 1520 re-wrapped, 88 already current,
+12 format 1 (cannot be re-wrapped), 1 failed, 0 changed by another re-wrap, 40 without a stored descriptor, 0 of another
+cipher. Retired keys still referenced: kek-2026-06 (13)
+```
+
+and one Warning per body it could not re-wrap, naming its storage key and key id. **Retired keys still referenced**
+is the list to read before dropping a key: a key it names is still needed by a format 1 body or a body whose key was
+not found. Bodies without a stored descriptor were uploaded before this release (or are unsealed); their keys are not
+known to the store, so keep any key they may need until `PassiveExpiry` has passed since the upgrade.
+
+**Order of operations in a mixed fleet.** A receiver on an earlier release ignores the stored descriptor and opens with
+the claim's, which still names the old key. Run the re-wrap whenever you like, but drop a retired key only after every
+receiver of the store runs this release or later. {verified: StoredCipherDescriptorTests.MixedFleet_AReceiverThatIgnoresTheStoredDescriptor_StillOpensWhileTheRetiredKeyIsKeptAsync}
+
+1. Rotate: put the new key in `KeyId`/`KeyEncryptionKey` and the old one under `RetiredKeys` (or `PreviousKeyId`).
+2. Upgrade every receiver to a release that reads stored descriptors.
+3. Send `RewrapOffloadedBodyKeysCommand` for each store and cipher.
+4. When the report no longer names a retired key, and bodies without a stored descriptor have expired, remove it.
+
+A custom `IMessageBodyStore` keeps no descriptors unless it implements `StoresCipherDescriptors`,
+`DownloadWithDescriptorAsync`, `ListStoredBodiesAsync` and `ReplaceCipherDescriptorAsync`; until it does, receivers use
+the claim's descriptor and the command reports that the store could not be walked.
 
 ### The wrap budget {#wrap-budget}
 
