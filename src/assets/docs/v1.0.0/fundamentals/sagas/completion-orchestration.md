@@ -401,7 +401,8 @@ So the maintenance cycle runs a **stranded-saga sweep** as one of its
 settled, on the maintenance interval. For each saga service it arms **one** tick for every incomplete
 saga whose chain has ended, already at the stall limit, so the tick resolves
 [stranded items](#stranded-items) the moment it arrives instead of serving a stall count the saga has
-already served. A closed run the sweep is given that has no reclaim trigger, and none waiting, is given one
+already served. A closed run with no reclaim trigger, and none waiting, is given one, whether its service lists it or the sweep finds it
+from its closed claim
 ([a run whose trigger was never armed](./closing-the-books#reclaim-trigger-armed-once)).
 
 A chain has ended when both of these hold:

@@ -20,6 +20,7 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/WhizbangIdMigrationsModelDiffer.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadContractSqlTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveStoreNamesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadContractWindowStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadModelMigrationsTests.cs
   - tests/Whizbang.Generators.Tests/ReadContractGenerationTests.cs
@@ -67,7 +68,7 @@ graph LR
 | Name | What it is | Who uses it |
 |---|---|---|
 | `wh_per_<model>` | The read contract: a view the framework defines over the store. A plain read model's view is the store's columns, which the planner inlines, so it costs nothing. A shared vector model's view reads each vector from its vector table by a `LEFT JOIN` on the reference, or from the row while it is being converted. | Everything outside the framework. |
-| `wh_per_<model>__store` | The table that holds the rows (the name is shortened with a digest when it would pass 63 bytes). Every index, constraint and side table keeps the read model's name. | The framework only. |
+| `wh_per_<model>__store` | The table that holds the rows (the name is shortened with a digest when it would pass 63 bytes). The generated code records both names at load (`PerspectiveStoreNames.Register`), so a shortened store still resolves to its read model's name, and the store's indexes, constraints and side tables keep that name. {verified: PerspectiveStoreNamesTests.AReadModelOver56Bytes_ResolvesBothWays_FromItsRegisteredNamesAsync} | The framework only. |
 | `wh_per_<model>__rw` | For a model with a shared vector field: the view an EF Core context maps the row to, which writes through to the store. | The framework only. |
 | `wh_per_<model>__read` | **Deprecated.** The read view shared vectors introduced, kept as an alias of the read contract. | Raw SQL written against it; move it to `wh_per_<model>`. |
 
