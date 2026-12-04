@@ -23,6 +23,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/576_LiveReadsCarryTheirStreamOrder.sql
   - src/Whizbang.Data.Postgres/Migrations/578_StoredPerspectiveWorkJudgesLatenessByStreamOrder.sql
   - src/Whizbang.Data.Postgres/Migrations/579_TheOutboxDrainsInEmissionOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/897_AScheduledMessageDoesNotHoldItsStream.sql
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EmissionOrderVersioningSqlTests.cs
@@ -41,6 +42,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RecoveredWorkReentrySqlTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerStreamRunTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperOutboxStreamContinuationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduledRowStreamOrderSqlTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperScheduledRowStreamOrderTests.cs
 ---
 
 # Stream version ordering
@@ -194,6 +197,8 @@ are no longer ordered by id. Everything that walks a stream's outbox rows follow
   `OutboxStreamCursor.LastPublishedPosition`: the position of the last row the drain published, not the largest id.
 - **A failure** releases the rows after the failed one in emission order (`process_outbox_failures`, and
   `flush_completions`).
+- **A message scheduled for later is not in the walk** until it comes due (migration 897): see
+  [scheduled messages](#scheduled-messages).
 
 Rows are still locked in the canonical (stream, created time, id) order, the order every writer of the outbox takes
 them in, so the change adds no deadlock. The old `fetch_outbox_batch` and `wh_continue_outbox_streams` keep their
@@ -202,6 +207,45 @@ positions once, during the migration, in the order they had been drained in unti
 that implements `ContinueOutboxStreamsAsync` continues a stream after `OutboxStreamCursor.LastPublishedPosition` and
 fills `OutboxBatchRow.StreamPosition` on the rows it fetches; the drain publishes rows without one in the order they
 are returned.
+
+#### A message scheduled for later {#scheduled-messages}
+{verified: ScheduledRowStreamOrderSqlTests.ClaimOrphanedOutbox_ADueRowBehindARowNotYetDue_IsClaimedAsync, ScheduledRowStreamOrderSqlTests.ClaimOrphanedOutbox_ARunWalksPastARowNotYetDue_InEmissionOrderAsync, ScheduledRowStreamOrderSqlTests.ClaimOrphanedOutbox_ARetryDeferredAfterAFailure_StillHoldsTheRowsAfterItAsync, ScheduledRowStreamOrderSqlTests.ClaimWork_ARowNotYetDue_TakesItsPlaceWhenItComesDue_AndDueRowsKeepTheirOrderAsync, ScheduledRowStreamOrderSqlTests.ClaimWork_AStreamWhoseOnlyRowsAreNotYetDue_YieldsNothingAsync, ScheduledRowStreamOrderSqlTests.ContinueOutboxStreams_WalksPastARowNotYetDue_InEmissionOrderAsync, ScheduledRowStreamOrderSqlTests.CountServiceBacklog_AnOutboxRowNotYetDue_IsNotPendingWork_AndADueOneIsAsync, DapperScheduledRowStreamOrderTests.ClaimWork_DueRowsBehindARowNotYetDue_AreClaimedInTheirOrderAsync, DapperScheduledRowStreamOrderTests.ContinueOutboxStreamsAsync_WalksPastARowNotYetDueAsync, DapperScheduledRowStreamOrderTests.CountServiceBacklogAsync_AnOutboxRowNotYetDue_IsNotPendingWorkAsync}
+
+A message dispatched with `DispatchOptions.WithScheduledFor` is stored on its stream like any other, at the emission
+position it was dispatched at, with `wh_outbox.scheduled_for` set to when it becomes due. **Until then it is not part of
+its stream's publish order.** The claim's run and the continuation skip it: it is neither a gap that ends the run nor a
+blocker for the rows emitted after it, so they publish as soon as they are due. When it comes due, the claim finds it
+like any other due row and it is published then, after the rows that went out while it waited. Ordering among due
+rows is unchanged.
+
+For example, a saga schedules its abandon deadline on its run stream, days ahead, and then emits its hook and
+completion events on the same stream:
+
+| Emission position | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| Row | started | abandon deadline (due in 3 days) | hook completed | saga completed |
+| Published | now | when due | now, after 1 | now, after 3 |
+
+Before migration 897 the deadline was a gap, so rows 3 and 4 waited the three days with it.
+
+**A retry is different.** When a publish fails, `process_outbox_failures` sets the row's Failed status bit, moves its
+`scheduled_for` to the backoff and releases the rest of its run behind it. That row already had its turn in the
+stream's order, so it still holds every row after it until the retry goes out, and the stream stays in order through a
+transient failure. "Scheduled for later" is therefore `scheduled_for` in the future on a row that has never failed; a
+deferred retry, and a terminally parked at-most-once schedule occurrence, keep holding their stream.
+
+**What a consumer sees.** A scheduled message can reach a receiver after messages its producer emitted later on the
+same stream. That is what scheduling it means; a message that must not be overtaken should not be scheduled ahead on
+the stream it orders.
+
+**Housekeeping.** The service backlog that housekeeping reads (`CountServiceBacklogAsync`) counts only due outbox rows,
+so a timer days ahead never reads as pending work. Before migration 897 the due rows held behind such a timer did,
+which kept the service reading busy and deferred the maintenance sweep until its forced pass.
+
+**Cost.** None added, and less work on a stream with a timer. The run walk reads the outbox rows it already reads and
+filters a skipped row on the tuple it already fetches, so the row no longer takes a place in the stream's share; the
+walk no longer reads a run only to cut it at the timer and read it again on every poll. A stream whose only open rows
+are not yet due is never a candidate: the claim's window already leaves out rows that are not due.
 
 **Every worker orders through `StreamOrder`.** `StreamOrder.InStreamOrder` orders fetched inbox rows by
 `StreamPosition`, fetched outbox rows by their `StreamPosition`, or one stream's envelopes by `LocalStreamVersion`. Both are stable: an item with no position keeps

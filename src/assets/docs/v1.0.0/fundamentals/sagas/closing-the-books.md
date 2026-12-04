@@ -524,11 +524,12 @@ release parked as `Abandoned` is treated as stalled until its deadline.
 
 ## Archived runs {#archived-runs}
 
-{verified: SagaRunStreamGeneratorTests.GeneratedSagas_AreRegisteredAsRunStreams_KeyedAsTheLedgerRecordsTheirStreamTypeAsync, SagaRunStreamGeneratorTests.TheRegisteredPrefix_FollowedByTheRunsStreamId_IsTheRunsClosedClaimAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync}
+{verified: SagaRunStreamGeneratorTests.GeneratedSagas_AreRegisteredAsRunStreams_KeyedAsTheLedgerRecordsTheirStreamTypeAsync, SagaRunStreamGeneratorTests.TheRegisteredPrefix_FollowedByTheRunsStreamId_IsTheRunsClosedClaimAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync, HandWrittenSagaRunStreamTests.AddSagaService_RegistersTheRunStreamOfTheServicesInitiatedEvent_WithTheSagasClosedClaimAsync, HandWrittenSagaRunStreamTests.TheHostsLifecycleOptions_ResolvedAfterAddSagaService_MakeEverySharedRunStreamARunStreamAsync, DapperArchivedRunStreamTests.AHandWrittenSagaRegisteredWithAddSagaService_RecoversItsRefusedWriteAfterTheUpgrade_WithNothingConfiguredAsync}
 
-Every `[Saga]` registers its run stream (the stream its initiated event opens) as a
-[run stream](../events/archive-store#run-streams), from a module initializer the saga generator emits. Nothing is
-configured.
+Every saga registers its run stream (the stream its initiated event opens) as a
+[run stream](../events/archive-store#run-streams), with nothing configured: a `[Saga]` from a module initializer the
+saga generator emits, and a hand-written saga when it is registered with
+[`AddSagaService`](./whizbang-sagas#registering-a-saga) (#2772).
 
 - **A run's own events always land.** If a run stream was archived (by an end-of-life policy on the initiated event's
   type, an operator, or a closed run's progress disposition), the completion, closing or abandonment published to it
@@ -542,10 +543,15 @@ configured.
   [watchdog](#stalled-runs) and the [abandon deadline](#abandon-timeframe).
 - **Runs stuck before the upgrade recover on their own.** Their held `StreamArchived` dead letters are moved onto the
   restore path by the archive restore step, the stream is restored, and the dead letters are redriven, in every
-  environment, with no operator step.
+  environment, with no operator step. This holds for hand-written sagas from the version that registers their run
+  streams (#2772): the first start after the upgrade syncs the run stream type's `AutoRestore`, and the next
+  maintenance cycles move the held writes.
 
-The run stream type is the initiated event's CLR name without its assembly, for example
-`MyApp.Orders.CheckoutSaga+InitiatedEvent`.
+The run stream type is the CLR name, without its assembly, of the event that opened the run, for example
+`MyApp.Orders.CheckoutSaga+InitiatedEvent`. Sagas that share one initiated event (several hand-written services on a
+common `SagaInitiatedEvent` class, say) share its stream type; each keeps its own closed claim, and a run is closed
+once its own saga's claim exists. A saga on a type derived from the shared one opens streams of the derived type,
+which the ledger records apart.
 
 ## Reclaiming progress {#reclaiming-progress}
 
