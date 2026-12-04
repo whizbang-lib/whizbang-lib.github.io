@@ -372,6 +372,20 @@ A locator that names an unknown codec, misses a part, or has a malformed store n
 | Brotli is the first codec for a byte-stream store, zstd later. | Brotli is in the base class library; zstd needs a new dependency. | {verified: ArchiveLocatorTests.Codec_IsRecordedPerArchive_AndReadBackAsync} |
 | The Azure Blob store writes Brotli at quality 4 by default. | The measured point where more time stops buying bytes; see [its configuration](#azure-blob-configuration). | {verified: ArchiveChunkTests.Quality_IsPassedToTheEncoder_HigherQualityWritesFewerBytesAsync} |
 
+## Encryption at rest {#encryption-at-rest}
+
+Whizbang does not encrypt archive objects at the application layer. An archive chunk is written as its codec
+produced it (Brotli for the Azure Blob store, the rows themselves for the Postgres-table store), and its
+confidentiality at rest is the storage's: Azure Storage service-side encryption, which is always on, optionally
+with a customer-managed key in your key vault; and the database's own encryption at rest for the Postgres-table
+store. The same holds for the event and perspective stores. Offloaded message bodies are different: they can be
+sealed by the [body cipher](../offloads/message-body-store#sealing-bodies) before they leave the process.
+
+For long-retained, sensitive history, the controls are the storage account's or the server's: who can read the
+container or the tables, a customer-managed key you can rotate and revoke, and retention you can prove. Whether
+the archive should also offer application-layer encryption, reusing the body cipher's descriptor and keyring, is an
+open design question; see [Cryptography and post-quantum readiness](../security/cryptography#what-whizbang-inherits).
+
 ## Reading an archive
 
 ```csharp{

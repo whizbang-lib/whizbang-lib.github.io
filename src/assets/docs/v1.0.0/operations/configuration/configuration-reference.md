@@ -727,10 +727,11 @@ Every key binds whenever body offload is registered: `AddWhizbangBodyOffload()`,
 | `PassiveSweepBatchSize` | `int` | `500` | `Whizbang__BodyOffload__PassiveSweepBatchSize` | Ledger rows fetched per sweep batch |
 | `PassiveSweepMaxBatchesPerCycle` | `int` | `10` | `Whizbang__BodyOffload__PassiveSweepMaxBatchesPerCycle` | Upper bound on batches per maintenance cycle |
 | `DownloadTimeout` | `TimeSpan` | `00:01:40` (100s) | `Whizbang__BodyOffload__DownloadTimeout` | Bounded timeout for receive-side body download |
+| `KeyWrapBudgetWarningFraction` | `double` | `0.015625` (1/64) | `Whizbang__BodyOffload__KeyWrapBudgetWarningFraction` | Fraction of a key encryption key's wrap limit (2^32 for local keys) one process may use before the `offload-key-budget` health component reads degraded. See [The wrap budget](../../fundamentals/security/cryptography#wrap-budget) |
 
 ### Whizbang:BodyOffload:Cipher → the built-in AES-256-GCM cipher
 
-Read whenever `Whizbang:BodyOffload:CipherName` is set and body offload comes from configuration (`Whizbang.Storage.AzureBlob` reads it when the container is built; `AddWhizbangBodyCipherFromConfiguration(configuration)` at registration). A name without a valid key, or a half-configured rotation window, fails at startup naming the setting. **Details, key generation, rotation and the operations checklist:** [Message Body Store](../../fundamentals/offloads/message-body-store#cipher-from-settings). {verified: BodyCipherFromConfigurationTests.WithANameAndAKey_RegistersTheAesGcmCipherByName_AndNamesItOnTheOptionsAsync, BodyCipherFromConfigurationTests.WithANameButNoKey_ThrowsAtStartup_NamingTheSettingAsync, AzureBlobOffloadFromConfigurationTests.FromConfiguration_WithACipherInSettings_BindsTheCipherName_AndRegistersTheCipherAsync}
+Read whenever `Whizbang:BodyOffload:CipherName` is set and body offload comes from configuration (`Whizbang.Storage.AzureBlob` reads it when the container is built; `AddWhizbangBodyCipherFromConfiguration(configuration)` at registration). A name without a valid key, a retired key with only one of its two settings, two keys under one id, or an unknown seal format fails at startup naming the setting. **Details, key generation, rotation and the operations checklist:** [Message Body Store](../../fundamentals/offloads/message-body-store#cipher-from-settings). {verified: BodyCipherFromConfigurationTests.WithANameAndAKey_RegistersTheAesGcmCipherByName_AndNamesItOnTheOptionsAsync, BodyCipherFromConfigurationTests.WithANameButNoKey_ThrowsAtStartup_NamingTheSettingAsync, AzureBlobOffloadFromConfigurationTests.FromConfiguration_WithACipherInSettings_BindsTheCipherName_AndRegistersTheCipherAsync}
 
 | Key | Type | Default | Environment variable | Purpose |
 |-----|------|---------|----------------------|---------|
@@ -738,6 +739,9 @@ Read whenever `Whizbang:BodyOffload:CipherName` is set and body offload comes fr
 | `KeyEncryptionKey` | `string` (base64, 32 bytes) | required with a cipher name | `Whizbang__BodyOffload__Cipher__KeyEncryptionKey` | The current key encryption key; a secret, `openssl rand -base64 32` |
 | `PreviousKeyId` | `string?` | `null` | `Whizbang__BodyOffload__Cipher__PreviousKeyId` | During a rotation window, the label being retired; requires `PreviousKeyEncryptionKey` |
 | `PreviousKeyEncryptionKey` | `string?` (base64, 32 bytes) | `null` | `Whizbang__BodyOffload__Cipher__PreviousKeyEncryptionKey` | During a rotation window, the key being retired; a secret |
+| `RetiredKeys:*:KeyId` | `string` | none | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyId` | A retired key's label; any number of retired keys, each with its key below, open what they sealed and never seal. See [The keyring](../../fundamentals/security/cryptography#keyring) |
+| `RetiredKeys:*:KeyEncryptionKey` | `string` (base64, 32 bytes) | none | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyEncryptionKey` | A retired key encryption key; a secret |
+| `SealFormatVersion` | `int?` | unset: format 2, sealed as format 1 in this release by a release-compatibility pin | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | Descriptor format new seals use: `1` opens on every release, `2` authenticates the algorithms and allows re-wrap. An explicit value is never pinned; set `2` once every receiver reads it. See [The descriptor format](../../fundamentals/security/cryptography#descriptor-format) |
 
 ### Whizbang:Storage:AzureBlob:Archive → AzureBlobArchiveOptions {#azure-blob-archive}
 
@@ -2059,13 +2063,13 @@ Connection retry, command timeout, and collective-apply bounds for the PostgreSQ
 
 ### MessageSecurityOptions
 
-Message security context establishment. **Configure:** the security registration lambda, then bound from `Whizbang:MessageSecurity` over it; exempt types via `ExemptMessageTypes` (code-only). **Details:** no dedicated page yet.
+Message security context establishment. **Configure:** the security registration lambda, then bound from `Whizbang:MessageSecurity` over it; exempt types via `ExemptMessageTypes` (code-only). **Details:** [Message Security](../../fundamentals/security/message-security#configuration).
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
 | `AllowAnonymous` | `bool` | `false` | `Whizbang__MessageSecurity__AllowAnonymous` | Allow messages without security context (least privilege by default) |
 | `EnableAuditLogging` | `bool` | `true` | `Whizbang__MessageSecurity__EnableAuditLogging` | Log security context establishment |
-| `ValidateCredentials` | `bool` | `true` | `Whizbang__MessageSecurity__ValidateCredentials` | Extractors validate tokens/credentials |
+| `ValidateCredentials` | `bool` | `true` | `Whizbang__MessageSecurity__ValidateCredentials` | Reserved for verifying signed scope, which is planned; **no effect today**. See [Trust boundary](../../fundamentals/security/message-security#trust-boundary) |
 | `Timeout` | `TimeSpan` | `00:00:05` | `Whizbang__MessageSecurity__Timeout` | Max wait for security context establishment |
 | `PropagateToOutgoingMessages` | `bool` | `true` | `Whizbang__MessageSecurity__PropagateToOutgoingMessages` | Propagate context to cascaded/outgoing messages |
 | `ExemptMessageTypes` | `HashSet<Type>` | empty | — *code-only* | Message types that need no security context |

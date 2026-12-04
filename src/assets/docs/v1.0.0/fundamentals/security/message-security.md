@@ -156,7 +156,8 @@ public sealed class MessageSecurityOptions {
   // DEFAULT: TRUE
   public bool EnableAuditLogging { get; set; } = true;
 
-  // When true, extractors should validate tokens/credentials.
+  // Reserved for verifying signed scope, which is planned. NO EFFECT TODAY:
+  // the scope on a message is applied as written (see "Trust boundary" below).
   // DEFAULT: TRUE
   public bool ValidateCredentials { get; set; } = true;
 
@@ -176,6 +177,32 @@ public sealed class MessageSecurityOptions {
   public bool RequireContextForLocalDispatch { get; set; }
 }
 ```
+
+## Trust boundary {#trust-boundary}
+
+{verified: MessageHopSecurityExtractorTests.ExtractAsync_ValidateCredentialsIsReserved_TheExtractionIsTheSameEitherWayAsync}
+
+The scope a message carries (tenant, user, roles, permissions and security principals, merged from its hops) is
+**trusted as written**. It is not signed, and no receiver verifies where it came from. Anyone who can publish to
+your broker, or write rows into the outbox or inbox tables, can therefore set any scope on a message, including
+one with more privileges than its real sender has.
+
+That makes **write access to the transport and to the database the trust boundary** for message scope:
+
+- Restrict who can send to your queues, topics and exchanges with the broker's own authentication and
+  authorization (Azure Service Bus SAS or Entra ID roles scoped to send, RabbitMQ users and vhost permissions).
+- Restrict who can write to the Whizbang schema in the database; the application's own credentials should be the
+  only writer.
+- Encrypt the connections to both (see [Cryptography and post-quantum readiness](cryptography#what-to-configure)),
+  so a party on the network cannot alter messages in flight.
+
+`MessageSecurityOptions.ValidateCredentials` does not change this. It is **reserved**: it defaults to `true`, no
+built-in extractor reads it, and turning it on or off changes nothing today. When signed scope ships, it becomes the
+switch that makes receivers verify it, so leave it at its default. A custom extractor that validates its own
+credentials (a token in the payload, for example) may read it, and owns that validation.
+
+Signed scope is planned: authenticating the scope on the wire, with the algorithm named per message so it can move
+to a post-quantum signature without a format break. Until it ships, treat the boundary above as the control.
 
 ## Local Dispatch {#local-dispatch}
 
@@ -385,8 +412,9 @@ public class JwtPayloadExtractor : ISecurityContextExtractor {
       return ValueTask.FromResult<SecurityExtraction?>(null);
     }
 
-    // Decode and validate JWT
-    var claims = DecodeJwt(appMessage.Token, options.ValidateCredentials);
+    // This extractor owns its credential check; the framework validates nothing
+    // here, and options.ValidateCredentials is reserved for signed scope.
+    var claims = DecodeAndValidateJwt(appMessage.Token);
 
     return ValueTask.FromResult<SecurityExtraction?>(new SecurityExtraction {
       Scope = new PerspectiveScope {

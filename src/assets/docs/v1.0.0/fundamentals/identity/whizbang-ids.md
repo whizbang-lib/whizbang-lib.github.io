@@ -13,6 +13,8 @@ description: >-
 tags: 'whizbang-ids, identity, uuidv7, tracked-guid, type-safety, value-objects, time-ordering, guid-interception, derived-ids, derive-from'
 codeReferences:
   - src/Whizbang.Core/ValueObjects/NameBasedGuid.cs
+  - src/Whizbang.Data.Dapper.Postgres/DapperPostgresPerspectiveStore.cs
+  - src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs
   - src/Whizbang.Core/IWhizbangId.cs
   - src/Whizbang.Core/ValueObjects/WhizbangId.cs
   - src/Whizbang.Core/ValueObjects/TrackedGuid.cs
@@ -755,6 +757,31 @@ The framework uses it wherever writers must agree:
 
 **Never change a name** once ids derived from it are stored: a later derivation has to produce the ids already on
 disk. Put a version in the namespace name (`.v1`) so a deliberate change gets a new namespace instead.
+
+## Persisted ids derived from MD5 or SHA-1 {#hash-derived-ids}
+
+{verified: FrameworkNonTimeOrderedIdsTests.PerspectiveRowIds_ArePersistedIdentity_DescribedOnceForBothStoresAsync}
+
+A few ids and names are computed with MD5 or SHA-1 and then **stored**. Neither hash has a security role in any of
+them: each value names a row, a stream or a database object, authenticates nothing, and protects no secret. What makes
+the algorithm hard to change is the data already written: a release that derived these values differently would no
+longer find what an earlier release stored. **Changing any of them is a versioned migration that re-keys the existing
+rows or renames the existing objects**, planned as such, never a lint fix or a dependency bump. This is the list a
+future change has to migrate.
+
+| Value | Algorithm and input | Where it is stored | What a change would have to migrate |
+|---|---|---|---|
+| A perspective row's id (Dapper and EF Core stores alike) | The partition key itself when it is a `Guid`; otherwise MD5 of the key's text (`ToString()`, UTF-8), read as a `Guid` | The `id` of every perspective row keyed by a non-`Guid` partition key | Re-key every such row, in every perspective table, in one versioned step that both stores read |
+| Name-based stream and record ids (`NameBasedGuid.V5`, `SagaItemStreams.Of`) | RFC 4122 version 5: SHA-1 over a namespace and a name ([above](#name-based-ids)) | Stream ids on events and streams (audit ledgers, operating-mode and lock events, saga items, repair sessions); audit record ids | Fixed by RFC 4122 itself; a change is a new namespace for new ids, never a re-derivation of old ones |
+| Schedule occurrence ids | MD5 of `schedule_id:occurrence`, its bits placed into a UUIDv7 stamped with the fire time (migration 626; earlier releases stored the raw MD5) | The message id of each published schedule occurrence | Both forms exist in stored data; a change keeps reading both |
+| A closed saga run's purge id | MD5 of the run's closing claim key, read as a `uuid` | `purge_id` in the stream purge markers and the purge audit, where a repeated reclaim of the same run finds its earlier batches | Keep reading the old ids; a new derivation would record a second purge of the same run |
+| Generated object names for shared vector fields | `wh_share_vectors_` + MD5 of the table name; `fk_` + MD5 of the table and column | Table and constraint names in the schema | Rename the objects in a migration |
+| A shared-vector view's tag | `whizbang:` + MD5 of the view's definition and the table's OID | The comment on the generated view, compared to decide whether to recreate it | None beyond one recreation of each view; a different tag only rebuilds it |
+
+The perspective row id has one more property worth knowing: two partition keys whose text hashed alike would share a
+row. An MD5 collision has to be crafted, and both colliding values would have to be accepted as keys of the same
+perspective, so this is not a concern for keys the application generates; a perspective keyed by text taken verbatim
+from untrusted input should key by a `Guid` instead.
 
 ## Derived ids {#derived-ids}
 
@@ -1699,8 +1726,8 @@ identity). A raw hash's version is arbitrary and is listed as 0.
 | `TrackedCompletion.TrackingId` | 4 | NotAMessageId | An in-memory handle of a completion being tracked; never stored. |
 | `EFCoreWorkCoordinator._instanceId` | 4 | NotAMessageId | A service instance id, not a message id. |
 | `EFCorePostgresPerspectiveStore._defaultMetadata` | 4 | NotAMessageId | The placeholder last-applied event id of a row written outside a perspective run. The idempotency filter compares it for equality only, never for order, and a random v4 equals no event. |
-| `EFCorePostgresPerspectiveStore._convertPartitionKeyToGuid` | 0 (hash) | HashKey | An MD5 partition key of a perspective row. |
-| `DapperPostgresPerspectiveStore._convertPartitionKeyToGuid` | 0 (hash) | HashKey | An MD5 partition key of a perspective row. |
+| `EFCorePostgresPerspectiveStore._convertPartitionKeyToGuid` | 0 (hash) | NotAMessageId | A perspective row's id: the partition key when it is a `Guid`, otherwise the MD5 of its text. Persisted row identity; see [Persisted ids derived from MD5 or SHA-1](#hash-derived-ids). |
+| `DapperPostgresPerspectiveStore._convertPartitionKeyToGuid` | 0 (hash) | NotAMessageId | A perspective row's id: the partition key when it is a `Guid`, otherwise the MD5 of its text. Persisted row identity; see [Persisted ids derived from MD5 or SHA-1](#hash-derived-ids). |
 | `RouteNormalizer.RouteId` | 0 (hash) | HashKey | A SHA-256 of a normalized route, used as its identity in trace storage. |
 | `IntegrityDigestMath.SingleMissingEventId` | 0 (hash) | HashKey | The XOR of two digests' id lanes. When exactly one event is missing it is that event's id, looked up for presence; otherwise it is only compared. |
 | `InMemoryMessageBodyStore.UploadAsync` | 4 | NotAMessageId | A storage key of an offloaded message body. |
