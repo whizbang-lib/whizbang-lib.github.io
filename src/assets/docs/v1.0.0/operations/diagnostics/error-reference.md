@@ -47,6 +47,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Schema/SchemaBootstrapRetryTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityCheckOptionsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/OperationalRetentionOptionsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/RestoredStreamAwaitingReplaySqlTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/StreamLifecycleOptionsBinderTests.cs
 ---
 
 # Runtime Error Reference
@@ -167,6 +169,23 @@ Stream {streamId} is archived through version {lastVersion}; the append waits fo
 **Trigger**: An event was appended to a stream archived whole. Under `Refuse` (the default) a direct append or an awaited outbox write throws and stores nothing, and a background write is dead-lettered alone. Under `AutoRestore` the framework restores the stream and retries an awaited write once, so the exception reaches a caller only when that restore did not put the stream back; a background write is dead-lettered awaiting the restore it queues.
 
 **Fix**: Restore the stream (`IArchiveStore.RestoreAsync`) and recover the dead letters, or declare `AppendToArchived: AutoRestore` for the stream's type. See [Archive Store](../../fundamentals/events/archive-store.md#appending-to-an-archived-stream).
+
+### Restore request held for review: restored its limit of times for the same waiting appends {#restore-loop-held-for-review}
+
+{verified: RestoredStreamAwaitingReplaySqlTests.AStreamRestoredItsLimitOfTimesForTheSameWaitingAppend_IsHeldForReview_NotRestoredAgainAsync, RestoredStreamAwaitingReplaySqlTests.WithNoLifecycleOptionsRegistered_TheLimitIsThreeRestoresAsync}
+
+```text
+Held for review: the stream was restored {restores} times for the same waiting appends, and each time they were refused again before they landed (AppendToArchived AutoRestore). Find why the stream is archived again before its waiting appends replay, then restore it and retry them.
+Restore request for archived stream {StreamId} held for review: it was restored {Restores} times for the same waiting appends, and each time they were refused again before they landed (AppendToArchived AutoRestore). Find why the stream is archived again before its waiting appends replay, then restore it and retry them
+```
+
+**Source**: The archive restore step (`ArchiveRestoreRequestStep`, through `wh_hold_looping_restore_requests`, migration 900). The first form is written to the restore request's `error` (`wh_archive_restore_requests`) and appended to the `operator_notes` of each held `AwaitingRestore` (27) dead letter of the stream; the second is the step's Warning log.
+
+**Trigger**: A stream of a type whose `AppendToArchived` policy is `AutoRestore` was restored `Whizbang:StreamLifecycle:MaxRestoresForWaitingAppends` times (3 by default) for the same waiting appends, and each time they were refused again because the stream was archived before they replayed (the dead letter's `failure_count` minus one reached the limit).
+
+**What happens next**: The restore request is `Failed` instead of restored again, and its waiting dead letters are released from the request's hold and held for review. Nothing is restored, and no other stream's restore is held back.
+
+**Fix**: Find what archives the stream before its waiting appends replay and stop it: the framework's own end-of-life paths wait for the replay ([a restored stream waits for its replay](../../fundamentals/events/archive-store.md#a-restored-stream-waits-for-its-replay)), so look for an archive outside them. Then restore the stream (any restore completes the request) and retry the held dead letters ([recovery](../dead-letter-queue/recovery.md#awaiting-restore-updates-in-place)). Raise the limit only if a stream legitimately needs more restores. See [the restore loop guard](../../fundamentals/events/archive-store.md#the-restore-loop-guard).
 
 ### The archive of a stream was refused: its location is not the configured one {#archive-location-mismatch}
 
@@ -645,6 +664,23 @@ Whizbang:OperationalRetention:MaxBatchesPerCycle must be at least 1 (was 0); a c
 **What happens next**: The host fails at start; the operational retention sweep never runs with the broken value.
 
 **Fix**: Set the key to a positive duration (or a count of at least 1), or remove a category override to use the default.
+
+### A stream lifecycle count that is not a whole number of 1 or more {#stream-lifecycle-whole-number}
+
+{verified: StreamLifecycleOptionsBinderTests.MaxRestoresForWaitingAppends_ThatCannotBeUsed_IsRefusedNamingTheKeyAsync}
+
+```text
+Whizbang:StreamLifecycle:MaxRestoresForWaitingAppends is '{value}'; it must be a whole number of 1 or more.
+Whizbang:StreamLifecycle:SweepBatchSize is '{value}'; it must be a whole number of 1 or more.
+```
+
+**Source**: The stream lifecycle binder (`ArchiveOptionsBinder`), as an `InvalidOperationException` when the host starts.
+
+**Trigger**: [`Whizbang:StreamLifecycle:MaxRestoresForWaitingAppends`](../configuration/configuration-reference.md#archive-and-stream-lifecycle-options) or `SweepBatchSize` set to zero, a negative number, a sign, a fraction or text.
+
+**What happens next**: The host fails at start; no maintenance cycle runs with the unusable value.
+
+**Fix**: Set the key to a whole number of 1 or more, or remove it to use the default (3 restores; 500 streams).
 
 ---
 

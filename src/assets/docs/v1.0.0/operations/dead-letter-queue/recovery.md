@@ -29,6 +29,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/279_CollectiveApplyProgress.sql
   - src/Whizbang.Data.Postgres/ArchiveRestoreRequestStep.cs
   - src/Whizbang.Data.Postgres/Migrations/895_AnOpenRunIsNotEndedAndItsRefusedWritesRestore.sql
+  - src/Whizbang.Data.Postgres/Migrations/900_ARestoredStreamWaitsForItsReplay.sql
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/DeadLetterRecoveryWorkerTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
@@ -44,6 +45,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveApplyProgressTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedRunStreamSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/RestoredStreamAwaitingReplaySqlTests.cs
 ---
 
 # Recovery Worker & Policy Matrix
@@ -124,6 +126,33 @@ captured before migration 241 kept no priority and re-enters as background, as r
 It also kept no envelope type: it re-enters under the envelope type its message type names, and an outbox
 message whose event is in the event store re-enters as that event, with its flags and scope.
 {verified: RecoveredWorkReentrySqlTests.ARecoveredOutboxMessage_IsStoredInTheShapeItWasStoredInAsync, RecoveredWorkReentrySqlTests.AnOutboxEventRefusedBeforeItWasAppended_IsAppendedWhenRecovered_WithItsScopeAndFlagsAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveWorkRow_IsStoredInTheShapeTheEventStoreChainStoresItInAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveEvent_BehindItsCursor_FlagsTheCursorForRewindAsync, RecoveredWorkReentrySqlTests.ARecoveredOutboxMessage_DeadLetteredAgain_IsHeldForReview_NamingTheNewDeadLetterAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveWorkRow_DeadLetteredAgain_IsHeldForReview_NamingTheNewDeadLetterAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveEvent_NoLongerInTheEventStore_IsHeldForReview_AndNotReEnteredAsync, RecoveredWorkReentrySqlTests.ARecovery_OfAnOutboxMessageStillInTheOutbox_LeavesItsDeadLetterDueAsync, RecoveredWorkReentrySqlTests.ASecondRecovery_OfAnOutboxDeadLetterAlreadyRecovering_StoresNothingAsync, RecoveredOutboxDeadLetterPublishTests.ARecoveredOutboxEvent_IsPublishedAsTheEventItWasStoredAs_AndReadsRecoveredOncePublishedAsync, RecoveredOutboxDeadLetterPublishTests.AnOutboxDeadLetterCapturedBeforeItKeptTheEnvelopeType_IsPublishedUnderTheNameItsStoreWritesAsync, RecoveredPerspectiveDeadLetterApplyTests.ARecoveredPerspectiveWorkRow_IsApplied_AndReadsRecoveredOnceAppliedAsync}
+
+### A refusal for the restore updates its dead letter {#awaiting-restore-updates-in-place}
+
+{verified: RestoredStreamAwaitingReplaySqlTests.ARecoveryRefusedAgainForItsRestore_UpdatesItsDeadLetter_AndAddsNoRowAsync, RestoredStreamAwaitingReplaySqlTests.ARestore_MakesDueOnlyTheNewestDeadLetterOfEachWaitingAppendAsync}
+
+`AwaitingRestore` (27) is the one reason a second failure does not add a row. When an append being replayed from an
+`AwaitingRestore` dead letter (Recovering) is refused again because its stream is archived, the refusal is folded into
+that dead letter (migration 900, #2802) instead of inserting a new one:
+
+| Column | What the refusal writes |
+|---|---|
+| `failure_count` | One more. A new dead letter starts at 1; the column defaults to 1 for rows written before migration 900. |
+| `last_failed_at` | When the latest refusal happened. Null until a second one. |
+| `error_text`, `error_fingerprint`, `attempts_when_dlq`, `dead_lettered_by`, `generation` | The new refusal's values. |
+| `recovery_status`, `operator_disposition` | HoldForReview, held by the stream's restore request again (`HoldIndefinitely`), or under no hold when that request has failed. |
+
+A `BEFORE INSERT` trigger on `wh_dead_letters` does it, so the outbox and inbox refusal paths fold the same way with no
+change of their own. Every other reason keeps a row per failure, as above: canary campaigns and trickle waves read a
+new row as "the release came back", so folding them would hide a regression.
+
+A restore makes due only the newest dead letter of each waiting append. Before migration 900 each refusal added a
+copy, so a stream that looped left several dead letters for one append; the older copies stay held for review and the
+append is replayed once. A rising `failure_count` on an `AwaitingRestore` dead letter means its stream keeps being
+archived again before the append lands; once it reaches the
+[restore loop guard](../../fundamentals/events/archive-store.md#the-restore-loop-guard)'s limit
+(`Whizbang:StreamLifecycle:MaxRestoresForWaitingAppends`, 3 by default), the stream's restore request fails and the
+dead letter is held for review with the reason in its `operator_notes`.
 
 ### Recovered collectives {#recovered-collectives}
 
@@ -208,7 +237,8 @@ as a **new** dead-letter row with a new `source_id`, not an update to the row it
 came from. Each pass therefore presents a row on its first attempt, so a per-row
 budget alone cannot see a message that keeps coming back, and raising it does not
 help. What bounds that cycle is the redelivery observation counter described
-below.
+below. `AwaitingRestore` is the exception: a refusal for the restore updates the
+row it came from ([above](#awaiting-restore-updates-in-place)).
 ::: Failure reasons without an entry in `PolicyByReason` (e.g. the
 newer `SecurityContextEstablishmentFailure`, `EmptyStreamId`,
 `MessageBodyTooLarge` reasons) fall back to the `Unknown` policy.
