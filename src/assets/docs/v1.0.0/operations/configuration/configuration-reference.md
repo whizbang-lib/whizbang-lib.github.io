@@ -276,7 +276,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:Workers:*` (Claim, Heartbeat, LeaseHandle, LeaseRenewal, BackupTick, Maintenance, OutboxDrain, OutboxPublish, OutboxBatch, OutboxCompletionFlush, InboxDrain, InboxDispatch, InboxHandler, InboxBatch, InboxDeserializeCache, FailureFlush, Perspective, PerspectiveCompletionFlush, RecentlyProcessedEventCache, TransportDeadLetterDrain) | the matching `*WorkerOptions` | Automatic (worker pipeline) |
 | `Whizbang:Transports:AzureServiceBus` | `AzureServiceBusOptions` | Automatic (ASB transport) |
 | `Whizbang:Transports:RabbitMQ` | `RabbitMQOptions` | Automatic (RabbitMQ transport) |
-| `Whizbang:Transports:<transport>:MessageProcessing`, `:Batch`, `:SubscriptionResilience`, `:Consumer` | `MessageProcessingOptions`, `TransportBatchOptions`, `SubscriptionResilienceOptions`, `TransportConsumerOptions` | Automatic (transport consumer, for each registered transport) — see [Transport Sections](#transport-sections) |
+| `Whizbang:Transports:<transport>:MessageProcessing`, `:Batch`, `:SubscriptionResilience`, `:BrokerFiltering`, `:Consumer` | `MessageProcessingOptions`, `TransportBatchOptions`, `SubscriptionResilienceOptions`, `BrokerFilteringOptions`, `TransportConsumerOptions` | Automatic (transport consumer, for each registered transport); see [Transport Sections](#transport-sections) |
 | `Whizbang:Transports:AzureServiceBus:Consumer:Subscriptions` | `ServiceBusConsumerOptions` | Automatic (ASB transport) |
 | `Whizbang:CircuitBreakers:<name>` | `CircuitBreakerOptions` | Automatic, per named breaker — see [Circuit Breakers](#circuit-breakers) |
 | `Whizbang:Postgres` and `Whizbang:Postgres:<database>` | `PostgresOptions` | Automatic (EF Core Postgres driver): a default for every database, then per database — see [Postgres Databases](#postgres-databases) |
@@ -598,10 +598,11 @@ The unnamed instance (`IOptions<CircuitBreakerOptions>`) has no section and keep
 | `Whizbang:Transports:<transport>:MessageProcessing` | [MessageProcessingOptions](#messageprocessingoptions) | the transport consumer (`AddTransportConsumer`) |
 | `Whizbang:Transports:<transport>:Batch` | [TransportBatchOptions](#transportbatchoptions) | the transport consumer |
 | `Whizbang:Transports:<transport>:SubscriptionResilience` | [SubscriptionResilienceOptions](#subscriptionresilienceoptions) | the transport consumer |
+| `Whizbang:Transports:<transport>:BrokerFiltering:Mode`, `:FailStartupWhenExclusionCannotApply` | [BrokerFilteringOptions](#brokerfilteringoptions), one copy per transport | the transport consumer |
 | `Whizbang:Transports:<transport>:Consumer:AdditionalDestinations:<n>` | [TransportConsumerOptions](#transportconsumeroptions) `Destinations` | the transport consumer |
 | `Whizbang:Transports:AzureServiceBus:Consumer:Subscriptions:<n>` | [ServiceBusConsumerOptions](#servicebusconsumeroptions) | `ServiceBusConsumerWorker`, when resolved from the container |
 
-The transport consumer is named by the transport it consumes: there is one per host, and its `MessageProcessing`, `Batch`, `SubscriptionResilience` and `Consumer` children live under that transport's section.
+The transport consumer is named by the transport it consumes: there is one per host, and its `MessageProcessing`, `Batch`, `SubscriptionResilience`, `BrokerFiltering` and `Consumer` children live under that transport's section.
 
 ```bash{
 title: "Per-transport consumer keys"
@@ -2039,6 +2040,15 @@ Service Bus auto-discovery and provisioning. **Configure:** `services.Configure<
 | `AllowPartialSubscriptions` | `bool` | `true` | `Whizbang__Transports__<transport>__SubscriptionResilience__AllowPartialSubscriptions` | Start the worker even if some subscriptions fail |
 | `ReconnectBackoffResetAfter` | `TimeSpan` | `00:00:30` | `Whizbang__Transports__<transport>__SubscriptionResilience__ReconnectBackoffResetAfter` | How long a subscription must stay healthy before its next disconnect reconnects after `InitialRetryDelay` again |
 | `ConnectionRecoveryCooldown` | `TimeSpan` | `00:00:30` | `Whizbang__Transports__<transport>__SubscriptionResilience__ConnectionRecoveryCooldown` | Skip further connection recoveries for this long after one finishes ([Connection Recovery](../../messaging/transports/transport-consumer#connection-recovery)) |
+
+### BrokerFilteringOptions
+
+**Configure:** a `BrokerFilteringOptions` instance registered before `AddTransportConsumer` sets the code values; each registered transport then binds its **own copy** from its own section only, so the keys are per transport: `Whizbang:Transports:AzureServiceBus:BrokerFiltering:Mode` and `Whizbang:Transports:AzureServiceBus:BrokerFiltering:FailStartupWhenExclusionCannotApply` for Service Bus, `Whizbang:Transports:RabbitMQ:BrokerFiltering:Mode` and `Whizbang:Transports:RabbitMQ:BrokerFiltering:FailStartupWhenExclusionCannotApply` for RabbitMQ. An unconfigured key keeps the code value. The transport consumer uses the settings of the transport whose exclusion support is registered ([Transport Sections](#transport-sections)). **Details:** [Broker filtering](../../messaging/transports/transport-consumer#broker-filtering). {verified: BrokerFilteringTests.TransportBrokerFiltering_SectionsDiffer_EachTransportSeesItsOwnAsync, BrokerFilteringTests.TransportBrokerFiltering_NoSectionOrNoTransport_KeepsTheCodeValuesAsync, BrokerFilteringTests.AddTransportConsumer_TwoTransportSections_TheConsumerUsesItsOwnTransportsAsync}
+
+| Property | Type | Default | Environment variable | Purpose |
+|----------|------|---------|----------------------|---------|
+| `Mode` | `BrokerFilteringMode` | `Exclude` | `Whizbang__Transports__<transport>__BrokerFiltering__Mode` | `Exclude` applies the [excluded event types](../../fundamentals/dispatcher/routing#excluded-event-types) at the broker where the transport can; `ReceiveEverything` filters nothing at the broker and the receive boundary discards what nothing here consumes |
+| `FailStartupWhenExclusionCannotApply` | `bool` | `false` | `Whizbang__Transports__<transport>__BrokerFiltering__FailStartupWhenExclusionCannotApply` | Fail startup when an exclusion cannot be applied at the broker (an Azure Service Bus filter over 1,024 characters, or an absorbed namespace) instead of falling back to receiving every event. A transport with no broker exclusion (RabbitMQ) never fails startup for it, absorbed namespace or not |
 
 ## Pinned Connection Pool
 

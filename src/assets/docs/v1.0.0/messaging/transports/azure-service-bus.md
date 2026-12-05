@@ -29,6 +29,7 @@ codeReferences:
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusAdminClientWrapper.cs
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusInfrastructureProvisioner.cs
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusEntityProvisioning.cs
+  - src/Whizbang.Transports.AzureServiceBus/ServiceBusBrokerExclusionSupport.cs
   - src/Whizbang.Hosting.Azure.ServiceBus/ServiceBusSubscriptionExtensions.cs
 testReferences:
   - >-
@@ -69,6 +70,8 @@ testReferences:
     tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusProcessorStopsReceivingTests.cs
   - >-
     tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceBusExcludedEventTypesTests.cs
+  - >-
+    tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceBusBrokerExclusionSupportTests.cs
   - >-
     tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusExcludedEventTypesSubscribeTests.cs
   - >-
@@ -913,6 +916,9 @@ subscription on the list it runs with:
 | Another instance created the rule between the read and the create | The lost create (409) becomes an update of the rule the other instance created | {verified: ServiceBusExcludedEventTypesTests.Apply_Excluded_CreateRacesAnotherInstance_UpdatesTheRuleItCreatedAsync} |
 | Another instance already deleted `$Default` | The 404 is the wanted state and is tolerated | {verified: ServiceBusExcludedEventTypesTests.Apply_Excluded_DefaultAlreadyRemovedByAnotherInstance_IsToleratedAsync} |
 | The list is emptied after types were excluded | The rule is **kept** and its filter replaced in place by a match-all filter, rather than deleted | {verified: ServiceBusExcludedEventTypesTests.Apply_NothingExcluded_PreviouslyExcluded_ReplacesTheRuleInPlaceWithMatchAllAsync, ServiceBusExcludedEventTypesTests.Apply_NothingExcluded_RuleAlreadyMatchAll_TouchesNothingAsync, ServiceBusExcludedEventTypesTests.Apply_NothingExcluded_RuleIsSqlOneEqualsOne_TouchesNothingAsync, ServiceBusExcludedEventTypesTests.Apply_NothingExcluded_RuleHasAnotherFilterKind_ReplacesItWithMatchAllAsync} |
+| The list is too long for one filter and an earlier, shorter list left an exclusion rule | The stale rule's filter is replaced in place by a match-all filter, so the old list stops being excluded. No partial rule is written | {verified: ServiceBusExcludedEventTypesTests.Apply_Excluded_ExpressionOverTheBrokerLimit_ReplacesAStalerExclusionWithMatchAllAsync} |
+| Nothing excluded (or the list is too long) and the subscription has no rule at all | Creates the match-all `$Default` rule, since a subscription with no rule delivers nothing. A 409 from another instance restoring it first is the wanted state | {verified: ServiceBusExcludedEventTypesTests.Apply_NothingExcluded_SubscriptionHasNoRuleAtAll_RestoresDefaultAsync, ServiceBusExcludedEventTypesTests.Apply_NothingExcluded_DefaultRestoredByAnotherInstanceFirst_IsToleratedAsync} |
+| Nothing excluded and the subscription has only rules the reconcile does not manage | Touches nothing: those rules decide what the subscription gets | {verified: ServiceBusExcludedEventTypesTests.Apply_NothingExcluded_OnlyForeignRules_TouchesNothingAsync} |
 | Another rule the reconcile does not manage remains | **Warning**: that rule can still deliver an excluded type | {verified: ServiceBusExcludedEventTypesTests.Apply_Excluded_ForeignRuleRemains_WarnsThatItCanStillDeliverAsync} |
 | A create, update or delete fails for another reason | **Warning**; the subscription keeps delivering what its current rules match | {verified: ServiceBusExcludedEventTypesTests.Apply_Excluded_CreateFails_LogsAWarningAndKeepsDefaultAsync, ServiceBusExcludedEventTypesTests.Apply_Excluded_DeleteFailsWithAnotherStatus_LogsAWarningAsync, ServiceBusExcludedEventTypesTests.Apply_Excluded_CreateFailsWithAnotherConflictStatus_LogsAWarningAsync} |
 
@@ -926,13 +932,36 @@ Each subscribe logs the effective rule at Information: the SQL filter, or that t
 delivers every event.
 
 #### Filter length limit {#excluded-event-types-length-limit}
-{verified: ServiceBusExcludedEventTypesTests.Apply_Excluded_ExpressionOverTheBrokerLimit_LogsAnErrorAndTouchesNothingAsync}
+{verified: ServiceBusBrokerExclusionSupportTests.WhyExclusionCannotApply_ExactlyAtTheLimit_IsNull_AndOneMore_IsFilterTooLongAsync, ServiceBusBrokerExclusionSupportTests.WhyExclusionCannotApply_SixtyLongSubjects_IsFilterTooLongAsync, ServiceBusBrokerExclusionSupportTests.WhyExclusionCannotApply_QuoteDoubled_CountsTowardTheLimitAsync, ServiceBusBrokerExclusionSupportTests.AddAzureServiceBusTransport_RegistersItsExclusionSupportAsync}
 
 A SQL filter is limited to 1,024 characters. Unlike [routing pattern filters](#routing-filters), the
 exclusion cannot be split across rules: the broker delivers a message when **any** rule matches, so a
-second rule would deliver everything the first excludes. When one topic's rule would be longer than the
-limit, **nothing is excluded**, the subscription is left as it is (still delivering every event), and an
-Error names the topic, the count and the length. Exclude fewer types on that topic.
+second rule would deliver everything the first excludes. The limit counts the whole rule as written,
+including the doubled quotes; a rule of exactly 1,024 characters is applied.
+
+The transport registers an `IBrokerExclusionSupport` that checks each subscription's rule length at
+startup, while the transport consumer builds its event destinations. When one topic's rule would be
+longer than the limit, that subscription **falls back to receiving every event**, visibly: it carries no
+excluded subjects, it shows Degraded in the `whizbang_broker_filtering` health check with the reason
+`FilterTooLong`, it is counted in `whizbang.transport.exclusion_not_applied`, and a Warning names it. The
+receive boundary discards what nothing here consumes. To fail startup instead, set
+`Whizbang:Transports:AzureServiceBus:BrokerFiltering:FailStartupWhenExclusionCannotApply` to `true`. See
+[broker filtering](transport-consumer.md#broker-filtering-fallback). Either way, exclude fewer types on
+that topic.
+{verified: BrokerFilteringTests.BuildEventDestinations_FilterTooLong_FallsBackToReceiveEverythingAsync, BrokerFilteringTests.BuildEventDestinations_FailStartup_FilterTooLong_ThrowsNamingTheTopicAndReasonAsync}
+
+**The reconcile is the backstop.** A destination the transport consumer did not build can still reach the
+reconcile with an over-limit list. The reconcile then logs an Error naming the topic, the count and the
+length, and converges the subscription on delivering every event: a subscription on `$Default` is left as
+it is, and an exclusion rule an earlier, shorter list left is replaced by a match-all filter rather than
+kept excluding that old list.
+{verified: ServiceBusExcludedEventTypesTests.Apply_Excluded_ExpressionOverTheBrokerLimit_LogsAnErrorAndTouchesNothingAsync, ServiceBusExcludedEventTypesTests.Apply_Excluded_ExpressionOverTheBrokerLimit_ReplacesAStalerExclusionWithMatchAllAsync}
+
+A topic in an [absorbed namespace](../../fundamentals/dispatcher/routing#absorbed-namespaces) gets no
+exclusion rule either: every event on it is stored, so the subscription receives everything and is
+reported with the reason `AbsorbedNamespace`. Setting
+`Whizbang:Transports:AzureServiceBus:BrokerFiltering:Mode` to `ReceiveEverything` turns the rule off for
+every Service Bus subscription on purpose; the RabbitMQ section does not affect it.
 
 #### When the rule is not applied {#excluded-event-types-not-applied}
 {verified: AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_AutoProvisionDisabled_WithSubjects_WarnsAndTouchesNothingAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_AutoProvisionDisabled_EmptyList_IsSilentAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_NoAdminClient_WithSubjects_WarnsAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_DestinationWithoutTheKey_NeverReadsRulesAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_KeyIsNotAnArray_IsIgnoredAsync}
