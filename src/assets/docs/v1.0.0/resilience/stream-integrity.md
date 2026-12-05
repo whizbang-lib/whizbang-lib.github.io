@@ -151,6 +151,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/375_LedgerRowsWithoutAWindowAreRechecked.sql
   - src/Whizbang.Data.EFCore.Postgres/UnsequencedDigestCompactionStep.cs
   - src/Whizbang.Data.Postgres/Migrations/535_PairHaltsSurviveARestart.sql
+  - src/Whizbang.Data.Postgres/Migrations/906_APairHaltKeepsTheVersionsThePeerSupports.sql
+  - src/Whizbang.Rules/RuleNegotiation.cs
+  - src/Whizbang.Rules/RuleVersions.cs
+  - src/Whizbang.Rules/rule-versions.txt
   - src/Whizbang.Data.Postgres/Migrations/382_LargeWindowsAreWalkedAcrossAudits.sql
   - src/Whizbang.Data.Postgres/Migrations/383_AWholeTypeAnswerThatBringsNothingStopsTheAsking.sql
   - src/Whizbang.Data.Postgres/Migrations/384_AProvenTypeForgetsItsStreamRows.sql
@@ -171,6 +175,11 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityPairGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServicePairGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceCutUnderPairGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceRuleNegotiationTests.cs
+  - tests/Whizbang.Core.Tests/Rules/RuleNegotiationTests.cs
+  - tests/Whizbang.Core.Tests/Rules/RuleVersionLedgerTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityPairGuardTests.Negotiation.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/Compat/V0_4521_0CompatibilityTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/EligibilitySqlVersionTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CleanupIntegrityMatrixTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.cs
@@ -1517,8 +1526,10 @@ as a [migration constant](../operations/infrastructure/migrations#constants) tha
 This is version 2 of the rule (#2588). Version 1, without the exclusion test, is `__DIGEST_ELIGIBLE__` and
 `__INTEGRITY_COUNTED__`: every shipped migration writes it, and a migration is never edited, so its text is frozen and
 migration 662 redefines every reader with the version 2 tokens. A guard test fails any function whose latest
-definition still reads version 1. Changing the rule bumps `RuleSemantics.ELIGIBILITY_SQL_VERSION`, which
-[halts a pair on mixed versions](./integrity-exclusions#the-mixed-version-pause).
+definition still reads version 1. Changing the rule bumps `RuleSemantics.ELIGIBILITY_SQL_VERSION`. Two services on
+different versions compare under the highest version both support
+([rule version negotiation](#rule-version-negotiation), #2615), and pause only when they share none
+([the pause](./integrity-exclusions#the-mixed-version-pause)).
 
 ```sql{
 title: "The rule written as its constant"
@@ -1629,8 +1640,12 @@ The rule-semantics versions so far:
 | 3 | 3.0.0 | A [retired type](#retired-event-types) is counted by no digest, on either side of a pair; `retired` joins every type's rule hash |
 
 Version 2 ships with the cuts that carry their digest and the superseding key slot, in the same release as the pair
-guard, so a service on version 1 and a service on version 2 halt their pair instead of reading a cut as a loss
-(`TwoServiceCutUnderPairGuardTests`).
+guard, so a service on version 1 and a service on version 2 share no version and pause their pair instead of reading a
+cut as a loss
+{verified: TwoServiceCutUnderPairGuardTests.AConsumerOnTheSemanticsBeforeCutsCarried_SharesNoVersion_PausesThePair_AndAPurgeThere_IsNeverRepairedAsync}.
+Rules version 4.0.0 is eligibility SQL 2 (#2588), and 4.1.0 adds the supported version ranges and the frozen
+semantics 2 hash form ([rule version negotiation](#rule-version-negotiation), #2615); neither changes what a digest
+means.
 
 Why each choice:
 
@@ -1649,18 +1664,24 @@ Why each choice:
 
 Integrity runs for a service pair only while both apply the same rules to the event types they share. Every receptor
 asks the guard before it acts. The guard compares what the rules mean (the rules versions and each shared type's rule
-hash), never a package version, so an ordinary upgrade halts nothing. Two services on different rules versions are
-**paused** rather than halted: an expected state while service types upgrade separately, reported as a Warning with its
-own metrics and never the Critical halt alert ([the pause](./integrity-exclusions#the-mixed-version-pause), #2588).
-Shipping the rules library on its own version is #2378, and comparing a mixed pair under the older rule is open
-question #2615:
+hash), never a package version, so an ordinary upgrade halts nothing. Two services on different rules versions compare
+under the highest version both support ([rule version negotiation](#rule-version-negotiation), #2615). Only a pair
+that shares no version is **paused** rather than halted: one side must upgrade, which is expected while services
+deploy separately, so it is reported as a Warning with its own metrics and never the Critical halt alert
+([the pause](./integrity-exclusions#the-mixed-version-pause), #2588). Shipping the rules library on its own version is
+#2378:
 
-```mermaid {caption="The pair guard: an integrity message is acted on only while both services apply the same rules to the types they share" tests=["TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync","TwoServicePairGuardTests.TheSameRules_ThePairProceeds_AndTheLossIsRepairedAsync"]}
+```mermaid {caption="The pair guard: an integrity message is acted on only while both services share a rules version and apply the same rules to the types they share under it" tests=["TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync","TwoServicePairGuardTests.TheSameRules_ThePairProceeds_AndTheLossIsRepairedAsync","TwoServicePairGuardTests.AnOriginWithNoFingerprint_IsNotCompared_AndThePairIsHaltedAsync","TwoServiceRuleNegotiationTests.AConsumerOnAnOlderRelease_IsComparedUnderItsVersion_AndAnOriginLossIsRepairedAsync","TwoServiceCutUnderPairGuardTests.AConsumerOnTheSemanticsBeforeCutsCarried_SharesNoVersion_PausesThePair_AndAPurgeThere_IsNeverRepairedAsync"]}
 flowchart LR
-  M[Integrity message<br/>with the sender's rules] --> G{Same rules over<br/>the shared types?}
+  M[Integrity message<br/>with the sender's rules] --> F{Rules sent?}
+  F -- no --> H[Halt the pair:<br/>Error, metric, nothing done]
+  F -- yes --> V{A rules version<br/>both support?}
+  V -- no --> P[Pause the pair:<br/>Warning, metric, nothing done]
+  V -- "yes: the highest" --> G{Same rules over the<br/>shared types, in that<br/>version's form?}
   G -- yes --> A[Compare, repair,<br/>redeliver as usual]
-  G -- "no, or no rules sent" --> H[Halt the pair:<br/>error, metric, nothing done]
+  G -- no --> H
   H -. next message with matching rules .-> A
+  P -. next message with a shared version .-> A
 ```
 
 | Receiver | On a halt |
@@ -1673,10 +1694,11 @@ flowchart LR
 A halt is logged once at Error, naming the peer, this service's side, the reason (`no_fingerprint` or `type_rules`),
 both sides' versions and fingerprints, and the types whose rules differ. It is logged again only when the reason or the
 types change. A pair still halted after `Whizbang:StreamIntegrity:PairGuard:HaltedAlertAfter` (default 2 hours) is
-logged once at Critical. A pair whose two services run different rules versions (`semantics_version` or
-`eligibility_sql_version`) is **paused** instead (#2588): a Warning, `pair_rules_version_pauses`, the `paused` state, and
-one Warning reminder (`pair_rules_version_pause_alerts`) past the threshold, never the Critical alert, because services
-that deploy separately run two rules versions until both upgrade ([the pause](./integrity-exclusions#the-mixed-version-pause)).
+logged once at Critical. A pair whose two services share no rules version (`no_shared_version`, #2615) is **paused**
+instead: a Warning naming the versions each side supports and which side must upgrade, `pair_rules_version_pauses`, the
+`paused` state, and one Warning reminder (`pair_rules_version_pause_alerts`) past the threshold, never the Critical
+alert ([the pause](./integrity-exclusions#the-mixed-version-pause)). Halts recorded before #2615 with the reasons
+`semantics_version` or `eligibility_sql_version` read as pauses too; no release from #2615 on records them.
 The first message whose rules match resumes the pair, with an information line; nothing has to be reset.
 
 #### A halt survives a restart {#pair-halts-survive-a-restart}
@@ -1693,6 +1715,7 @@ record of halts and resumptions went with the process. Each halt is now kept in 
 | `peer`, `side` | The other service, and which end this service is (0 origin, 1 consumer) |
 | `reason`, `differing_types` | Why the pair halted, and the shared types whose rules differ |
 | `local_*`, `peer_*` | Both sides' rule-semantics version, eligibility SQL version and fingerprint (the peer's are null when it sent none) |
+| `peer_min_*`, `peer_max_*` | The oldest and newest semantics and eligibility SQL versions the peer supports, as its message said (migration 906, #2615). A peer on a release before #2615 is kept with its one version as both bounds; null when it sent no fingerprint, and on rows an older instance wrote |
 | `halted_at` | When the pair was first seen halted |
 | `alerted_at` | When the Critical alert was raised, or null |
 | `resumed_at` | When the pair resumed; null while the halt is open |
@@ -1721,10 +1744,14 @@ Pass null to keep the state in memory only. The framework's receptors already pa
 
 | Instrument (meter `Whizbang.StreamIntegrity`) | Kind | Attributes |
 | --- | --- | --- |
-| `whizbang.stream_integrity.pair_state` | Gauge, 1 per pair | `peer`, `side`, `state` (`agreed` or `halted`) |
+| `whizbang.stream_integrity.pair_state` | Gauge, 1 per pair | `peer`, `side`, `state` (`agreed`, `halted` or `paused`) |
 | `whizbang.stream_integrity.pair_halted_seconds` | Gauge | `peer`, `side` |
 | `whizbang.stream_integrity.pair_halts` | Counter | `reason`, `side` |
 | `whizbang.stream_integrity.pair_halt_alerts` | Counter | `side` |
+| `whizbang.stream_integrity.pair_rules_version_pauses` | Counter | `side` |
+| `whizbang.stream_integrity.pair_rules_version_pause_alerts` | Counter | `side` |
+| `whizbang.stream_integrity.pair_rules_version` | Gauge, the version each pair compares under | `peer`, `side`, `axis` (`semantics` or `eligibility_sql`) |
+| `whizbang.stream_integrity.pair_rules_version_changes` | Counter | `side`, `direction` (`down` or `up`) |
 | `whizbang.stream_integrity.rule_fingerprint_info` | Info gauge | `fingerprint` (this service's, over every type it knows) |
 
 Why each choice:
@@ -1741,6 +1768,183 @@ Why each choice:
 - **Operator requests and subscription backfills are not guarded.** They deliver the events asked for and are not
   judged by a digest, so different rules cannot make them wrong.
 - **A metric per pair, not per stream or tenant.** The attributes are bounded by the services in the deployment.
+
+### Rule version negotiation {#rule-version-negotiation}
+
+{verified: RuleNegotiationTests.Negotiate_TwoRanges_AgreeUnderTheHighestSharedVersion_ReadingThePeersFormOfItAsync, RuleNegotiationTests.Negotiate_AnOldPeerWithinTheRange_AgreesUnderItsVersion_InItsFormAsync, RuleNegotiationTests.Negotiate_NoSharedVersion_IsNoSharedVersion_WithNoVersionAsync, RuleNegotiationTests.Negotiate_NoStamp_IsNoFingerprint_WithNoVersionAsync, RuleNegotiationTests.Negotiate_APeerClaimingAVersionWithoutItsForm_IsNoSharedVersionAsync, RuleNegotiationTests.Support_HighestSharedWith_NegotiatesEachAxisOnItsOwn_AndNeedsBothAsync, TwoServiceRuleNegotiationTests.AConsumerOnAnOlderRelease_IsComparedUnderItsVersion_AndAnOriginLossIsRepairedAsync, TwoServiceRuleNegotiationTests.ACleanPair_UnderAnOlderVersion_FindsNothingToRepairAsync, TwoServiceRuleNegotiationTests.AnOriginOnAnOlderRelease_PausesTheFirstAsk_TeachesItsVersion_AndTheNextAskIsComparedAndRepairedAsync}
+
+Services that deploy separately run different rules versions for as long as the rollout takes, and sometimes longer.
+Before #2615 such a pair paused until both upgraded, and nothing was compared or repaired across it meanwhile. Now
+each service says which versions it can compare under, and the pair compares under the highest version both support.
+
+**Each service advertises ranges.** A rules version has two axes, negotiated each on its own: the rule-semantics
+version (`RuleSemantics.VERSION`) and the eligibility SQL version (`RuleSemantics.ELIGIBILITY_SQL_VERSION`). A release
+supports a range on each, from its floor (`RuleSemantics.MIN_VERSION`, `RuleSemantics.MIN_ELIGIBILITY_SQL_VERSION`)
+to its newest. This release supports semantics 2 to 3 and eligibility SQL 1 to 2
+{verified: RuleNegotiationTests.Support_Current_IsTheFloorToTheNewestVersionOfEachAxisAsync, RuleVersionLedgerTests.CodeSupport_IsTheLedgersFloorToNewestAsync}.
+Every message's [rule fingerprint](#rule-fingerprint) keeps its existing fields, the version it was stamped under and
+the type hashes in that version's form, so a release before #2615 reads it as before. It gains optional fields: the
+oldest and newest version of each axis (`MinSemanticsVersion`, `MaxSemanticsVersion`, `MinEligibilitySqlVersion`,
+`MaxEligibilitySqlVersion`) and `Forms`, the same types' hashes in every other supported semantics form. A message with
+no range (a release before #2615) supports exactly the version it was stamped under; a range that does not hold the
+stamped version, or a form that does not line up with the types, is not believed
+{verified: RuleFingerprintWireTests.From_WithARangeAndForms_CarriesBoth_AndToStampReadsThemBackAsync, RuleFingerprintWireTests.ToStamp_OfAStampWithNoRange_HasNoRangeAndNoFormsAsync, RuleFingerprintWireTests.ToStamp_OfAMalformedRange_LeavesTheRangeOutAsync, RuleFingerprintWireTests.ToStamp_OfAFormThatDoesNotLineUpWithTheTypes_LeavesItOutAsync, RuleNegotiationTests.Stamp_WithoutARange_SupportsExactlyItsPrimaryVersionAsync}.
+
+**A pair compares under the highest shared version.** The receiver takes the highest version both ranges hold on each
+axis, then compares the shared types' rule hashes in that version's form. Each semantics version has a frozen text
+form: version 2 is the line releases before #2329 hashed, without `retired=`, so a hash computed today in that form
+equals the one v0.4521.0 computed. A type retired on one side has no version 2 form; it hashes a marker no declared
+type can match, so a version 2 peer that still declares it sees the type differ, and two sides that both retired it
+agree
+{verified: TypeRulesTests.Hash_InTheSemantics2Form_IsWhatV0_4521_0HashedAsync, TypeRulesTests.Hash_OfARetiredTypeInTheSemantics2Form_IsAMarkerNoDeclaredTypeMatchesAsync, CatalogRuleFingerprintSourceTests.For_AnOlderSemanticsVersion_HashesInThatVersionsForm_AndRejectsAnUnsupportedOneAsync}.
+
+```mermaid {caption="Negotiation between a consumer on this release and an origin on a release before it: the first ask after a start is stamped at the consumer's newest version, the origin declines it and answers with its own version, and every later ask is stamped under that version and compared" tests=["TwoServiceRuleNegotiationTests.AnOriginOnAnOlderRelease_PausesTheFirstAsk_TeachesItsVersion_AndTheNextAskIsComparedAndRepairedAsync","IntegrityPairGuardTests.StampFor_BeforeAnyContact_IsTheNewestVersion_WithTheRangeAndEveryOtherFormAsync","IntegrityPairGuardTests.StampFor_AfterNegotiatingAnOlderVersion_IsStampedUnderIt_InItsForm_ForThatPairOnlyAsync"]}
+sequenceDiagram
+  participant C as Consumer (semantics 2..3, SQL 1..2)
+  participant O as Origin on an older release (semantics 2, SQL 1)
+  C->>O: Ask stamped at semantics 3, SQL 2 (nothing known yet)
+  Note over O: It compares only the stamped version:<br/>no match, the pair is declined
+  O-->>C: Answer with no digests, stamped semantics 2, SQL 1
+  Note over C: Negotiates semantics 2, SQL 1<br/>and remembers it for this origin
+  C->>O: Next ask stamped at semantics 2, SQL 1
+  O-->>C: Digests, compared under semantics 2, SQL 1
+```
+
+**The answerer stamps the version it chose.** An origin admits a request, negotiates, and answers stamped under the
+negotiated version, so the requester learns it from the first answer. Every directed message is stamped under the
+version last negotiated with that peer (`IntegrityPairGuard.StampFor(peer, side, eventTypes)`), or this service's
+newest before anything is known, with the range and the other forms beside it
+{verified: IntegrityPairGuardTests.StampFor_BeforeAnyContact_IsTheNewestVersion_WithTheRangeAndEveryOtherFormAsync, IntegrityPairGuardTests.StampFor_AfterNegotiatingAnOlderVersion_IsStampedUnderIt_InItsForm_ForThatPairOnlyAsync, IntegrityPairGuardTests.StampFor_APairThatSharesNoVersion_IsTheNewestVersionAsync}.
+A peer on a release before #2615 compares only the stamped version. So when the peer is an origin, the consumer's first
+ask after a start is stamped at the consumer's newest and the origin declines it: a release from #2588 on pauses the
+pair with a Warning, an earlier one logs a halt. Either way it answers with its own version, the consumer learns it,
+the next ask matches, and the origin resumes the pair. That happens once per pair per start of the newer side, and
+only while older peers run. The version learned per peer is kept in memory only (owner decision N4)
+{verified: TwoServiceRuleNegotiationTests.AnOriginOnAnOlderRelease_PausesTheFirstAsk_TeachesItsVersion_AndTheNextAskIsComparedAndRepairedAsync, V0_4521_0CompatibilityTests.OurStamp_AtTheNewestVersion_IsHaltedByTheOldCodeAsync, V0_4521_0CompatibilityTests.OurStamp_ToThatPeer_IsReadByTheOldCode_AndAgreesAsync, V0_4521_0CompatibilityTests.AMessageFromTheOldRelease_IsUnderstood_AndAgreesUnderItsVersionAsync}.
+
+**Checkpoints are stamped for the oldest consumer seen.** A checkpoint goes to every consumer, so no one peer's version
+fits it. It is stamped (`StampBroadcast(eventTypes)`) under the lowest version negotiated with any consumer whose
+message was admitted within `Whizbang:StreamIntegrity:PairGuard:BroadcastVersionLookback` (default 1 day), axis by
+axis, and at this service's floor until a consumer is seen. A consumer on this release or later negotiates from the
+range and forms; one on a release before #2615 reads the stamped version, so the oldest one recently seen agrees
+(owner decision N3)
+{verified: IntegrityPairGuardTests.Options_LookBackOneDayForTheCheckpointsVersionByDefaultAsync, IntegrityPairGuardTests.StampBroadcast_WithNoConsumerSeen_IsTheFloor_InItsFormAsync, IntegrityPairGuardTests.StampBroadcast_IsTheOldestVersionOfTheConsumersSeenWithinTheLookback_AxisByAxisAsync, IntegrityPairGuardTests.StampBroadcast_TakesEachAxisMinimum_FromDifferentConsumersAsync, V0_4521_0CompatibilityTests.OurCheckpoint_WithNoConsumerSeen_IsReadByTheOldCode_AndAgreesAsync}.
+Two consumers on two different older releases cannot both read one stamp: the one above the stamp declines each
+checkpoint (a pause or a halt, by its release) and resumes on each answer, so it keeps comparing manifests but skips checkpoint verification until it
+upgrades.
+
+**Nothing stored is recomputed.** Every step between supported versions is one whose older version is answered from
+the same data (class A or B in [the standing rule](#rule-versions-stay-backward-compatible)): semantics 3 changed only
+the hash's text form, and eligibility SQL 2 changes only what a receiver leaves out of its own comparison, never an
+origin's answer. So stream digests, sealed epochs, the held fold, checkpoint counts and answers are the same under
+every supported version, and the compare paths take no version parameter
+{verified: IntegrityExclusionSqlTests.TheTwoEligibilityRuleVersions_DisagreeOnlyOnExcludedReceivedEvents_NeverOnOwnEventsAsync, TwoServiceRuleNegotiationTests.ACleanPair_UnderAnOlderVersion_FindsNothingToRepairAsync}.
+
+**Seals are never lowered or re-checked for an older peer.** A seal records that a window matched; it does not record
+the version it was reached under (owner decision N6). Negotiating down lowers no seal on either side and re-verifies no
+sealed epoch, because the data under the seal is the same under every supported version. Seals still move only for
+the reasons they always have: a rewrite, a change of this service's own rules, or a real divergence.
+
+**Paused, halted, or agreed.**
+
+| Verdict | When | Reported |
+| --- | --- | --- |
+| Agreed, under the negotiated version | A shared version exists and the shared types' rules match in its form | `pair_state` `agreed` (also when below this service's newest); `pair_rules_version` per axis |
+| Paused (`no_shared_version`) | The two ranges share no version on an axis, or the peer claims a version without sending its form | Event 6 Warning naming both ranges and which side must upgrade, `pair_rules_version_pauses`, then the Warning reminder and `pair_rules_version_pause_alerts` past `PairGuard:HaltedAlertAfter` |
+| Halted (`no_fingerprint`) | The peer sent no rule fingerprint: a release before #2362, whose implied semantics 1 is below every floor | Error, `pair_halts`, the Critical alert past `HaltedAlertAfter` |
+| Halted (`type_rules`) | A shared version exists, and a shared type's rules differ in its form | As above, naming the types |
+
+{verified: IntegrityPairGuardTests.Admit_APeerSharingNoRulesVersion_IsPausedWithAWarning_NotHaltedAsync, IntegrityPairGuardTests.Admit_AnOldPeersSharedTypeInItsFormDiffers_IsHaltedForTheType_UnderItsVersionAsync, IntegrityPairGuardTests.IsRulesVersionPause_IsTrueForEveryVersionReason_AndNoOtherAsync, RuleNegotiationTests.Negotiate_ASharedTypesRulesDiffer_IsTypeRules_UnderTheNegotiatedVersionAsync, TwoServicePairGuardTests.AnOriginWithNoFingerprint_IsNotCompared_AndThePairIsHaltedAsync}
+
+The side that must upgrade is the peer when its newest version on either axis is below this service's floor, and this
+service otherwise. A kept halt records the peer's range ([a halt survives a restart](#pair-halts-survive-a-restart),
+migration 906)
+{verified: IntegrityPairHaltSqlTests.AHalt_KeepsTheVersionsThePeerSupports_AndIsLoadedWithThemAsync, IntegrityPairHaltSqlTests.AHaltRecordedByTheOlderRecorder_LoadsWithNoPeerRangeAsync}.
+
+**Logs and metrics.** Event 8 (Information) is logged once each time a pair's negotiated version changes, including a
+first contact below this service's newest, never per message:
+
+```text
+Integrity for the pair with 'orders-svc' (this service is the Consumer) now compares under rule semantics 2, eligibility SQL 1: the highest version both support. This service supports semantics 2..3, eligibility SQL 1..2; the peer supports semantics 2, eligibility SQL 1
+```
+
+Event 6 (Warning) is logged once per pause:
+
+```text
+Integrity paused for the pair with 'orders-svc' (this service is the Consumer): the two services share no rules version (no_shared_version). This service supports semantics 2..3, eligibility SQL 1..2; the peer supports semantics 1, eligibility SQL 1, so the peer must upgrade. Nothing is compared, repaired or redelivered for the pair until they share a version, and it resumes on its own
+```
+
+`whizbang.stream_integrity.pair_rules_version{peer, side, axis}` reports the version each agreed pair compares under,
+one series per axis, and `whizbang.stream_integrity.pair_rules_version_changes{side, direction}` counts each change,
+`down` or `up`
+{verified: IntegrityPairGuardTests.Admit_AnOldPeerWithinTheRange_AgreesUnderItsVersion_ReportsTheChangeOnce_AndGaugesItAsync, IntegrityPairGuardTests.Admit_APeerThatUpgrades_MovesThePairUp_AndOneOnAnOlderSqlRuleMovesItDownAsync, IntegrityPairGuardTests.Admit_APeerThatUpgradesItsSemantics_MovesThePairUpAsync, IntegrityPairGuardTests.Admit_APeerAtThisServicesNewest_ReportsNoChangeAsync}.
+
+**Rolling a consumer back below #2588 while it has exclusions.** This is not a negotiation case, but it looks like
+one. The schema keeps the eligibility SQL 2 rule (migrations do not roll back), and a binary from before
+[integrity exclusions](./integrity-exclusions) does not subtract the exclusion adjustment, so a bucket holding an
+excluded event the origin still holds compares as mismatched. Unmark the exclusions before rolling a consumer back
+past that release ([rolling a consumer back](./integrity-exclusions#rolling-back-with-exclusions)).
+
+**Upgrade.** A custom `IRuleFingerprintSource` implements `Supported` and `RulesFor(eventTypes, semanticsVersion)`;
+the one-argument `RulesFor` is now an extension at the newest version. `IntegrityPairGuard.Stamp` is replaced by
+`StampFor(peer, side, eventTypes)` for a message to one peer and `StampBroadcast(eventTypes)` for a checkpoint.
+
+#### Rule versions stay backward compatible {#rule-versions-stay-backward-compatible}
+
+{verified: RuleVersionLedgerTests.EachAxis_RecordsEveryVersion_TheCodesNewest_AndTheCodesApprovedFloorAsync, RuleVersionLedgerTests.EveryVersionAboveTheFloor_IsAStepAnOlderVersionCanStillBeAnsweredUnderAsync, RuleVersionLedgerTests.NoVersion_IsAnEnumerableDeltaStepYet_SoNoDeltaFunctionIsOwedAsync, RuleVersionLedgerTests.CodeSupport_IsTheLedgersFloorToNewestAsync, RuleVersionLedgerTests.EverySupportedSemanticsVersion_HasAHashFormAsync}
+
+A standing rule, decided by the maintainer: integrity rule versions stay backward compatible. A release keeps
+comparing under every older version it supported, and dropping one needs the maintainer's explicit approval for that
+version. Every rule version is recorded in a ledger, `src/Whizbang.Rules/rule-versions.txt`, appended to and never
+edited, with the **downgrade class** of the step from the version before it: what answering under the older version
+costs.
+
+| Class | The step | Cost of answering under the version before | Steps so far |
+| --- | --- | --- | --- |
+| A, form only | The digest fold is unchanged; only a type's rule text changed, which the type hash carries | Nothing: the same stored folds, the older hash form | semantics 2 to 3 (#2329) |
+| B, receiver-local | Only what a receiver leaves out of its own comparison changed; an origin's answers are unchanged | Nothing | eligibility SQL 1 to 2 (#2588) |
+| C, enumerable delta | The origin's answer changed for a set of events an index enumerates | Per answer, the delta rows inside the answered window folded in or out; never history | none yet |
+| D, history-wide | What every digest means changed | Only a second fold on every write or a refold of history, both forbidden, so a class D step **drops** every older version on its axis | semantics 1 to 2 (#2363) |
+
+The ledger also records each axis's floor, with the approval that set it: today semantics 2 and eligibility SQL 1,
+approved for #2615. A class D step counts as dropping the older versions, so it ships only with the maintainer's
+approval and the floor raised past it on an approved line. A class C step ships with its delta function and a
+compatibility test.
+
+| A change to | Fails | Until |
+| --- | --- | --- |
+| A new rule version without its ledger line, or a floor the code does not match | `RuleVersionLedgerTests` | The version is recorded with its class, and the code's range equals the ledger's floor to newest |
+| A step above the floor that is class D | `RuleVersionLedgerTests.EveryVersionAboveTheFloor_IsAStepAnOlderVersionCanStillBeAnsweredUnderAsync` | The floor is raised past it on a line carrying the maintainer's approval |
+| A supported semantics version with no frozen hash form | `RuleVersionLedgerTests.EverySupportedSemanticsVersion_HasAHashFormAsync` | `TypeRules.Canonical(int)` writes its form |
+| What a supported older version means | `TwoServiceRuleNegotiationTests`, for every supported older version from either end, and `V0_4521_0CompatibilityTests`, against the frozen v0.4521.0 compare code and wire shape | The older version is answered the same again |
+
+#### Design choices {#rule-version-negotiation-design-choices}
+
+Each choice with its reason and the test that fails if it flips. Design note:
+[`plans/integrity-rule-negotiation.md`](https://github.com/whizbang-lib/whizbang/blob/develop/plans/integrity-rule-negotiation.md).
+
+- **Ranges per axis, not one version or a list.** Each axis steps on its own, so any pair in the two ranges can
+  occur, and versions are only ever dropped from the bottom, so a supported set stays contiguous. Locked by
+  `RuleNegotiationTests.Support_HighestSharedWith_NegotiatesEachAxisOnItsOwn_AndNeedsBothAsync`.
+- **Additive wire fields.** An older peer ignores members it does not know, and reads the stamped version and hashes
+  exactly as before. Locked by `V0_4521_0CompatibilityTests.OurStamp_ToThatPeer_IsReadByTheOldCode_AndAgreesAsync`,
+  against fixtures serialized from the real v0.4521.0 types (owner decision N7).
+- **The floor is semantics 2, eligibility SQL 1** (owner decision N1). A release with no fingerprint implies semantics
+  1, a class D step away, so it keeps halting. Locked by `RuleVersionLedgerTests.CodeSupport_IsTheLedgersFloorToNewestAsync`.
+- **No shared version pauses; no fingerprint halts** (owner decision N5). One side must upgrade, which a rollout
+  expects; a peer with no rules may count another way. Locked by
+  `IntegrityPairGuardTests.IsRulesVersionPause_IsTrueForEveryVersionReason_AndNoOtherAsync`.
+- **A checkpoint is stamped for the oldest consumer seen recently** (owner decision N3), the floor before any. Locked by
+  `IntegrityPairGuardTests.StampBroadcast_IsTheOldestVersionOfTheConsumersSeenWithinTheLookback_AxisByAxisAsync`.
+- **The per-peer version is kept in memory only** (owner decision N4): the cost is one declined ask per pair per start,
+  only while older peers run. Locked by
+  `TwoServiceRuleNegotiationTests.AnOriginOnAnOlderRelease_PausesTheFirstAsk_TeachesItsVersion_AndTheNextAskIsComparedAndRepairedAsync`.
+- **Seals stay version-free** (owner decision N6): no seal row records the version, and none is lowered for an older
+  peer, because classes A and B leave the data under it unchanged. Locked by
+  `TwoServiceRuleNegotiationTests.ACleanPair_UnderAnOlderVersion_FindsNothingToRepairAsync` and
+  `IntegrityExclusionSqlTests.TheTwoEligibilityRuleVersions_DisagreeOnlyOnExcludedReceivedEvents_NeverOnOwnEventsAsync`.
+- **Every rule version declares its downgrade class** (owner decision N2), so a step that would drop older versions is
+  visible and approved, never shipped by accident. Locked by `RuleVersionLedgerTests`.
 
 ### How at-most-once events are excluded {#at-most-once-exclusion}
 

@@ -13,6 +13,7 @@ description: >-
 tags: 'metrics, opentelemetry, counters, histograms, monitoring, Prometheus, Grafana, passive-counters, maintenance'
 codeReferences:
   - src/Whizbang.Core/Observability/IntegrityCompletion.cs
+  - src/Whizbang.Core/Messaging/IntegrityPairGuard.cs
   - src/Whizbang.Core/Observability/WhizbangMetrics.cs
   - src/Whizbang.Data.Postgres/ArchiveSweepMetrics.cs
   - src/Whizbang.Core/Observability/PassiveCounter.cs
@@ -1180,7 +1181,7 @@ Meter name: `Whizbang.Ephemeral` (`EphemeralBlockerMetrics`)
 
 ## Whizbang.StreamIntegrity {#stream-integrity}
 
-{verified: StreamIntegrityMetricsTests.Counters_AreCreatedWithExpectedNamesAsync, StreamIntegrityMetricsTests.Counters_AreNotNullAsync}
+{verified: StreamIntegrityMetricsTests.Counters_AreCreatedWithExpectedNamesAsync, StreamIntegrityMetricsTests.Counters_AreNotNullAsync, IntegrityPairGuardTests.Admit_AnOldPeerWithinTheRange_AgreesUnderItsVersion_ReportsTheChangeOnce_AndGaugesItAsync, IntegrityPairGuardTests.Admit_APeerThatUpgrades_MovesThePairUp_AndOneOnAnOlderSqlRuleMovesItDownAsync}
 
 Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 
@@ -1236,6 +1237,8 @@ Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 | `whizbang.stream_integrity.repair_progress_percent` | ObservableGauge\<double\> (`%`) | *Deprecated* (#2317): the old name of `repair_close_ratio_percent`, reporting the same value for one release and removed in the next ([derived completion meters](../../resilience/stream-integrity#derived-completion-meters)) |
 | `whizbang.stream_integrity.backlog_eta_seconds` | ObservableGauge\<double\> (`s`) | Derived: repairable open buckets over the window's net close rate; no measurement while the backlog is flat or growing; maintainer only. Switch: `BacklogEtaGaugeEnabled` ([derived completion meters](../../resilience/stream-integrity#derived-completion-meters)) |
 | `whizbang.stream_integrity.repaired_events` | Counter\<long\> | Repaired events by how their receptors were decided; tagged by `delivery` (state_only \| receptors) and `reason` ([repaired events and receptors](../../resilience/stream-integrity#repaired-events-and-receptors)) |
+| `whizbang.stream_integrity.pair_rules_version` | ObservableGauge\<long\> | The rules version each agreed service pair compares under, the highest both services support; tagged by `peer`, `side` and `axis` (semantics \| eligibility_sql). See [rule version negotiation](../../resilience/stream-integrity#rule-version-negotiation) |
+| `whizbang.stream_integrity.pair_rules_version_changes` | Counter\<long\> | Changes of the rules version a service pair compares under, each also logged once at Information; tagged by `side` and `direction` (down \| up). See [rule version negotiation](../../resilience/stream-integrity#rule-version-negotiation) |
 
 The ledger gauges above, from `sealed_through` to `oldest_delivery_age_seconds`, with `unhealed_buckets_by_kind` and
 `verified_percent`, are read together in one round trip at the start of every maintenance tick on every instance, so

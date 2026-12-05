@@ -1016,6 +1016,27 @@ These matter to services that run [stream integrity](../resilience/stream-integr
   [Dapper's stages](../operations/startup/startup-status.md#dapper-stages) and
   [the registry check](../operations/infrastructure/migrations.md#registry-check).
 
+### Services on different integrity rule versions keep comparing {#integrity-rule-negotiation}
+
+*[#2615](https://github.com/whizbang-lib/whizbang/issues/2615)*
+
+- **What changed:** two services on different [stream integrity](../resilience/stream-integrity.md) rules versions
+  compare under the highest version both support, instead of pausing until both upgrade. Every integrity message
+  advertises the versions its sender supports (rule semantics 2 to 3 and eligibility SQL 1 to 2 on this release). A
+  pair pauses only when the two share no version, and the Warning names both ranges and which side must upgrade.
+  Checkpoints are stamped under the oldest version a consumer was seen on within
+  `Whizbang:StreamIntegrity:PairGuard:BroadcastVersionLookback` (default 1 day). Two new instruments report the
+  version each pair compares under and its changes, and migration 906 adds the peer's version range to the kept pair
+  halts. Nothing stored is recomputed.
+- **Who is affected:** fleets whose services deploy separately; a custom `IRuleFingerprintSource`; code that called
+  `IntegrityPairGuard.Stamp`. A service on a release before this one may log one pause (or, before integrity
+  exclusions, one halt) for the first ask this release sends it after a start; the next ask resumes the pair.
+- **What to do:** a custom `IRuleFingerprintSource` implements `Supported` and `RulesFor(eventTypes, semanticsVersion)`
+  (the one-argument `RulesFor` is now an extension). Replace `IntegrityPairGuard.Stamp` with
+  `StampFor(peer, side, eventTypes)` or, for a checkpoint, `StampBroadcast(eventTypes)`. Before rolling a consumer back
+  to a release before integrity exclusions, unmark its exclusions. See
+  [rule version negotiation](../resilience/stream-integrity.md#rule-version-negotiation).
+
 ### A due schedule on a stream no live instance holds fires, and an unfired one is reported {#schedules-without-a-live-owner}
 
 *[#2575](https://github.com/whizbang-lib/whizbang/issues/2575)*
