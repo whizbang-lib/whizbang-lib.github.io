@@ -14,6 +14,7 @@ tags: >-
   zero-reflection
 codeReferences:
   - src/Whizbang.Generators/MessageJsonContextGenerator.cs
+  - src/Whizbang.Generators/Templates/Snippets/JsonContextSnippets.cs
   - src/Whizbang.Generators/Templates/WhizbangJsonContextFacadeTemplate.cs
   - src/Whizbang.Generators/Templates/WhizbangJsonContextTemplate.cs
   - src/Whizbang.Generators/Templates/MessageJsonContextInitializerTemplate.cs
@@ -23,6 +24,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextRenameAliasTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextPropertyNameTests.cs
+  - tests/Whizbang.Generators.Component.Tests/MessageJsonContextMethodLimitTests.cs
   - tests/Whizbang.Core.Tests/Serialization/GeneratedContextJsonPropertyNameTests.cs
 lastMaintainedCommit: '01f07906'
 ---
@@ -127,8 +129,10 @@ public class WhizbangJsonContext : JsonSerializerContext, IJsonTypeInfoResolver 
 }
 ```
 
-**MessageJsonContext.g.cs** (implementation):
-```csharp{title="Generated Code - MessageJsonContext" description="**MessageJsonContext." category="Internals" difficulty="ADVANCED" tags=["Extending", "Source-Generators", "Generated", "Code"] tests=["MessageJsonContextGeneratorTests.Generator_GeneratesGetTypeInfoSwitchAsync", "MessageJsonContextGeneratorTests.Generator_MessageWithMultipleProperties_GeneratesValidJsonObjectCreatorAsync", "MessageJsonContextGeneratorTests.Generator_WithGetOnlyProperty_UsesNullSetterAsync"]}
+**MessageJsonContext.g.cs** (implementation). The shape below is abbreviated; see
+[Staying Under the Per-Type Method Limit](#method-limit) for why it is laid out this way:
+
+```csharp{title="Generated Code - MessageJsonContext" description="**MessageJsonContext." category="Internals" difficulty="ADVANCED" tags=["Extending", "Source-Generators", "Generated", "Code"] tests=["MessageJsonContextGeneratorTests.Generator_GeneratesGetTypeInfoSwitchAsync", "MessageJsonContextGeneratorTests.Generator_MessageWithMultipleProperties_GeneratesValidJsonObjectCreatorAsync", "MessageJsonContextGeneratorTests.Generator_WithGetOnlyProperty_UsesNullSetterAsync", "MessageJsonContextGeneratorTests.Generator_GeneratesMessageEnvelopeFactoryMethodAsync", "MessageJsonContextGeneratorTests.Generator_MultipleEventsWithSameNestedType_DeduplicatesCorrectlyAsync", "MessageJsonContextGeneratorTests.Generator_WithCompositeEvent_EnvelopeIsDispatchable_NotJustNameRegisteredAsync"]}
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -140,60 +144,40 @@ public partial class MessageJsonContext : JsonSerializerContext, IJsonTypeInfoRe
     // Singleton used in resolver chains
     public static MessageJsonContext Default { get; } = new();
 
-    // Generated JsonTypeInfo factory for CreateOrder (cached behind a lazy property)
-    private JsonTypeInfo<CreateOrder> Create_CreateOrder(JsonSerializerOptions options) {
-        var properties = new JsonPropertyInfo[3];
+    // One generic factory builds MessageEnvelope<T> metadata for every message type
+    private JsonTypeInfo<global::Whizbang.Core.Observability.MessageEnvelope<TMessage>> CreateMessageEnvelope<TMessage>(JsonSerializerOptions options) {
+        // MessageId, Payload, Hops, Target, StateOnly, Priority, ... declared once here
+    }
 
-        properties[0] = JsonMetadataServices.CreatePropertyInfo<Guid>(
-            options,
-            propertyName: "OrderId",
-            getter: static obj => ((CreateOrder)obj).OrderId,
-            setter: null  // Init-only property
-        );
+    // Per-type factories live in nested classes of bounded size
+    private static class MessageTypeMetadata0 {
+        internal static JsonTypeInfo<global::MyApp.Commands.CreateOrder> Create_MyApp_Commands_CreateOrder(MessageJsonContext context, JsonSerializerOptions options) {
+            var objectInfo = new JsonObjectInfoValues<global::MyApp.Commands.CreateOrder> {
+                ObjectWithParameterizedConstructorCreator = static args => new global::MyApp.Commands.CreateOrder(
+                    (Guid)args[0],
+                    (Guid)args[1],
+                    (List<OrderItem>)args[2]
+                ),
+                PropertyMetadataInitializer = _ => CreatePropertiesFor_MyApp_Commands_CreateOrder(context, options),
+                ConstructorParameterMetadataInitializer = () => CreateCtorParamsFor_MyApp_Commands_CreateOrder()
+            };
 
-        properties[1] = JsonMetadataServices.CreatePropertyInfo<Guid>(
-            options,
-            propertyName: "CustomerId",
-            getter: static obj => ((CreateOrder)obj).CustomerId,
-            setter: null
-        );
+            var jsonTypeInfo = JsonMetadataServices.CreateObjectInfo(options, objectInfo);
+            jsonTypeInfo.OriginatingResolver = context;
+            return jsonTypeInfo;
+        }
 
-        properties[2] = JsonMetadataServices.CreatePropertyInfo<List<OrderItem>>(
-            options,
-            propertyName: "Items",
-            getter: static obj => ((CreateOrder)obj).Items,
-            setter: null
-        );
-
-        // Constructor parameters for record with primary constructor
-        var ctorParams = new JsonParameterInfoValues[3];
-        ctorParams[0] = new JsonParameterInfoValues { Name = "OrderId", ParameterType = typeof(Guid) };
-        ctorParams[1] = new JsonParameterInfoValues { Name = "CustomerId", ParameterType = typeof(Guid) };
-        ctorParams[2] = new JsonParameterInfoValues { Name = "Items", ParameterType = typeof(List<OrderItem>) };
-
-        var objectInfo = new JsonObjectInfoValues<CreateOrder> {
-            ObjectWithParameterizedConstructorCreator = static args => new CreateOrder(
-                (Guid)args[0],
-                (Guid)args[1],
-                (List<OrderItem>)args[2]
-            ),
-            PropertyMetadataInitializer = _ => properties,
-            ConstructorParameterMetadataInitializer = () => ctorParams
-        };
-
-        var jsonTypeInfo = JsonMetadataServices.CreateObjectInfo(options, objectInfo);
-        jsonTypeInfo.OriginatingResolver = this;
-        return jsonTypeInfo;
+        // CreatePropertiesFor_... and CreateCtorParamsFor_... follow
     }
 
     // Type resolver - matches type to JsonTypeInfo
     public override JsonTypeInfo? GetTypeInfo(Type type) {
-        if (type == typeof(CreateOrder)) {
-            return Create_CreateOrder(Options);
+        if (type == typeof(global::MyApp.Commands.CreateOrder)) {
+            return MessageTypeMetadata0.Create_MyApp_Commands_CreateOrder(this, options);
         }
 
-        if (type == typeof(OrderCreated)) {
-            return Create_OrderCreated(Options);
+        if (type == typeof(MessageEnvelope<global::MyApp.Commands.CreateOrder>)) {
+            return CreateMessageEnvelope<global::MyApp.Commands.CreateOrder>(options);
         }
 
         // ... more types
@@ -524,6 +508,77 @@ public class OutboxPublisher {
     }
 }
 ```
+
+---
+
+## Staying Under the Per-Type Method Limit {#method-limit}
+
+A .NET type holds at most **65,535 methods**: a type's method list is indexed by a 16-bit row number. An
+assembly with a type past that limit still compiles, but it fails to load at runtime with
+`TypeLoadException` ("contains more methods than the current implementation allows"), so every host that
+loads it crashes at startup while the build stays green.
+
+The generated `MessageJsonContext` therefore never lets members that are emitted per message type
+accumulate in one type. The type to watch is often one the compiler creates: every non-capturing lambda in
+a class lands in that class's single closure class (`<>c`), whichever partial file it was written in. The
+context once wrote a getter lambda and a `ShouldSerialize` lambda for every envelope field of every
+message type, all into one closure class, so a contracts assembly with about 1,375 message types crossed
+the limit when two envelope fields were added.
+
+The context is now laid out so that no type grows with the number of messages:
+
+- **Envelope metadata is written once, for all messages.** One generic `CreateMessageEnvelope<TMessage>(options)`
+  builds the `MessageEnvelope<T>` metadata for every message type. Its lambdas live in one generic closure
+  class, so a new envelope field costs a constant number of methods whatever the message count.
+- **`ShouldSerialize` predicates are shared.** Four static methods (`ShouldSerializeWhenNotNull`,
+  `ShouldSerializeWhenNonZero`, `ShouldSerializeNever` and `ShouldSerializeWhenNotDefault<T>`) are written
+  once per context, and a property assigns the method group instead of a lambda of its own.
+- **Per-type factories are spread across nested classes.** Each type's metadata factories are static
+  methods that take the context as a parameter. They are written into nested `MessageTypeMetadataN`
+  classes, each filled to a budget of **2,048** methods (counting the lambdas the compiler moves into its
+  closure class), so no class and no closure class approaches the limit however many types the assembly
+  carries. A type heavier than the budget gets a class of its own.
+
+What the generated code looks like, as the generator tests assert it:
+
+```csharp{title="Shared envelope factory and per-type factories" description="The envelope factory is generic and called per message type; a type's own factory takes the context." category="Internals" difficulty="ADVANCED" tags=["Extending", "Source-Generators", "Generated", "Code", "AOT"] tests=["MessageJsonContextGeneratorTests.Generator_GeneratesMessageEnvelopeFactoryMethodAsync", "MessageJsonContextGeneratorTests.Generator_WithCompositeEvent_EnvelopeIsDispatchable_NotJustNameRegisteredAsync", "MessageJsonContextGeneratorTests.Generator_MultipleEventsWithSameNestedType_DeduplicatesCorrectlyAsync"]}
+// Written once per context
+CreateMessageEnvelope<TMessage>(JsonSerializerOptions options)
+
+// Called from GetTypeInfo for each message type
+return CreateMessageEnvelope<global::MyApp.Commands.CreateOrder>(options);
+
+// A type's own factory is static and takes the context
+JsonTypeInfo<global::TestApp.SharedItem> Create_TestApp_SharedItem(MessageJsonContext context, JsonSerializerOptions options)
+```
+
+```csharp{title="Shared ShouldSerialize predicates" description="A conditional [JsonIgnore] assigns a shared method group, not a lambda per property." category="Internals" difficulty="ADVANCED" tags=["Extending", "Source-Generators", "Generated", "Code", "Serialization"] tests=["MessageJsonContextPropertyNameTests.Generator_ConditionalJsonIgnore_KeepsThePropertyAndSkipsItOnlyWhenWritingAsync"]}
+properties[n].ShouldSerialize = ShouldSerializeWhenNotNull;          // WhenWritingNull
+properties[n].ShouldSerialize = ShouldSerializeWhenNotDefault<bool>; // WhenWritingDefault
+properties[n].ShouldSerialize = ShouldSerializeNever;                // WhenWriting
+```
+
+Measured on a synthetic set of 5,000 message types:
+
+| | Before | After |
+|---|---|---|
+| Largest generated type | 160,023 methods | 962 methods |
+| Generated methods per message type | 37 | 8 |
+| Assembly load | `TypeLoadException` | Loads |
+
+The wire format is unchanged: every envelope round-trips byte-identical to the output of the earlier
+layout. No action is needed beyond rebuilding against the new package.
+
+### Design choices {#method-limit-design-choices}
+
+| Behavior | Why | Verified by |
+|---|---|---|
+| No generated type reaches half the CLR limit (32,767 methods), measured on 5,000 message types. | A type past 65,535 methods fails to load at runtime while the build stays green; half the limit leaves headroom for growth. | {verified: MessageJsonContextMethodLimitTests.Generator_LargeMessageSet_EveryTypeStaysFarBelowTheClrMethodLimitAsync} |
+| The assembly carrying 5,000 message types loads, compiler-generated closure classes included. | Loading every type is where the oversized closure class threw. | {verified: MessageJsonContextMethodLimitTests.Generator_LargeMessageSet_AssemblyLoadsAndEveryTypeResolvesAsync} |
+| A message type costs at most 8 generated methods; envelope fields cost a constant, not a method per message type. | The envelope's fields are the same for every `MessageEnvelope<T>`, so their accessors are written once; a per-message envelope accessor would push a large set past the limit. | {verified: MessageJsonContextMethodLimitTests.Generator_EnvelopeFields_CostAConstantNotAPerMessageMethodAsync} |
+| Each envelope field's wire name appears once in the generated source, however many message types the context carries. | The envelope metadata is declared once in the shared generic factory. | {verified: MessageJsonContextMethodLimitTests.Generator_EnvelopeFieldWireNames_AppearOnceWhateverTheMessageCountAsync} |
+| Every envelope, stamped and unstamped, round-trips byte-identical to the earlier layout's output. | The layout change must not change the wire. | {verified: MessageJsonContextMethodLimitTests.Generator_LargeMessageSet_EveryEnvelopeRoundTripsThroughTheGeneratedContextAsync} |
+| The generic envelope factory fully qualifies the envelope, hop and message-id types. | A namespace that declares its own `MessageEnvelope<T>`, `MessageHop` or `MessageId` would otherwise capture the reference and fail to compile. | {verified: MessageJsonContextMethodLimitTests.Generator_NamespaceDeclaringItsOwnEnvelopeTypes_StillCompilesTheGenericEnvelopeFactoryAsync} |
 
 ---
 
