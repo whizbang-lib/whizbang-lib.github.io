@@ -39,6 +39,7 @@ codeReferences:
   - src/Whizbang.Core/Routing/MessageDiscardPolicy.cs
   - src/Whizbang.Core/Routing/EventSubject.cs
   - src/Whizbang.Core/Routing/ExcludedEventTypePlanner.cs
+  - src/Whizbang.Core/Routing/HookedTagTypes.cs
   - src/Whizbang.Core/Routing/RoutingOptionsConfigurationBinder.cs
   - src/Whizbang.Core/Routing/TransportSubscriptionBuilder.cs
   - src/Whizbang.Core/Workers/TransportPublishStrategy.cs
@@ -73,6 +74,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/AbsorbedEventReachesEventStoreTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Routing/EventSubjectTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Routing/ExcludedEventTypePlannerTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Routing/ExcludedEventTypeTagHookTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Routing/RoutingOptionsExcludedEventTypesTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Routing/TransportSubscriptionBuilderExcludedEventTypesTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportPublishStrategyCoverageTests.cs
@@ -461,8 +463,8 @@ subscribes to anything.
 
 | Condition | Result | Verified |
 |-----------|--------|----------|
-| An excluded type is one this service consumes: a compile-time receptor or perspective, a tag consumer, a receptor registered at startup, or any type the receive boundary would keep | **Startup fails**, naming the type. An excluded type is never delivered, so a consumed one would silently stop arriving | {verified: ExcludedEventTypePlannerTests.Plan_ExcludedTypeConsumedByACompileTimeConsumer_FailsStartupAsync, ExcludedEventTypePlannerTests.Plan_ExcludedTypeConsumedByARuntimeSubscription_FailsStartupAsync, ExcludedEventTypePlannerTests.Plan_ExcludedTypeTheReceiveBoundaryKeeps_FailsStartupAsync, TransportSubscriptionBuilderExcludedEventTypesTests.BuildDestinations_ExcludedTypeThisServiceConsumes_FailsAsync, TransportSubscriptionBuilderExcludedEventTypesTests.AddTransportConsumer_ExcludedTypeThisServiceConsumes_FailsWhenTheConsumerOptionsResolveAsync} |
-| An excluded type is in an [absorbed namespace](#absorbed-namespaces) | **Allowed, with a startup Warning** naming the type and the namespace: the type is excluded at the broker and will not be delivered, even though the namespace is absorbed. Use it to drop one noisy type from a namespace you otherwise take whole. | {verified: ExcludedEventTypePlannerTests.Plan_ExcludedTypeOnAnAbsorbedNamespace_IsAllowedWithAWarningAndExcludedAsync} |
+| An excluded type is one this service consumes: a compile-time receptor or perspective, a tag consumer, a receptor registered at startup, a type carrying a tag this host has a [tag hook](../messages/message-tags#configuration) for (wherever the tag was declared), or any type the receive boundary would keep | **Startup fails**, naming the type. An excluded type is never delivered, so a consumed one would silently stop arriving | {verified: ExcludedEventTypeTagHookTests.Plan_ExcludedTypeCarriesATagThisHostHooks_FailsStartupAsync, ExcludedEventTypeTagHookTests.AddTransportConsumer_HookRegisteredInCoreOptions_ExcludingTheTaggedType_FailsAsync, ExcludedEventTypeTagHookTests.Plan_ExcludedTypeCarriesATagNoHookHereActsOn_IsExcludedAsync, ExcludedEventTypePlannerTests.Plan_ExcludedTypeConsumedByACompileTimeConsumer_FailsStartupAsync, ExcludedEventTypePlannerTests.Plan_ExcludedTypeConsumedByARuntimeSubscription_FailsStartupAsync, ExcludedEventTypePlannerTests.Plan_ExcludedTypeTheReceiveBoundaryKeeps_FailsStartupAsync, TransportSubscriptionBuilderExcludedEventTypesTests.BuildDestinations_ExcludedTypeThisServiceConsumes_FailsAsync, TransportSubscriptionBuilderExcludedEventTypesTests.AddTransportConsumer_ExcludedTypeThisServiceConsumes_FailsWhenTheConsumerOptionsResolveAsync} |
+| An excluded type is in an [absorbed namespace](#absorbed-namespaces) | **Allowed, with a startup Warning** naming the type and the namespace, but **not applied at the broker**: an absorbed namespace stores every event on it, so the type is still delivered and stored. The subscription receives every event and is reported with the reason `AbsorbedNamespace` ([broker filtering](../../messaging/transports/transport-consumer#broker-filtering-fallback)) | {verified: ExcludedEventTypePlannerTests.Plan_ExcludedTypeOnAnAbsorbedNamespace_IsAllowedWithAWarningAsync, BrokerFilteringTests.BuildEventDestinations_AbsorbedTopic_FallsBackWithoutAskingTheTransportAsync} |
 | Several types break the rules above | One failure names **every** offending type, so one fix covers them all | {verified: ExcludedEventTypePlannerTests.Plan_SeveralViolations_AreAllNamedInOneFailureAsync} |
 | An excluded type is not a message type the application declares | **Warning** (check for a typo). It is still excluded, in case a peer publishes it. Skipped when no message catalog is available | {verified: ExcludedEventTypePlannerTests.Plan_ExcludedTypeUnknownToTheApplication_IsAWarningAndStillExcludedAsync, ExcludedEventTypePlannerTests.Plan_NoCatalogAvailable_DoesNotWarnUnknownAsync, ExcludedEventTypePlannerTests.Plan_NullCatalog_DoesNotWarnUnknownAsync} |
 | An excluded type is published to a topic this service does not subscribe to, or its name has no namespace | **Warning**. It is never delivered here anyway, so it is excluded nowhere | {verified: ExcludedEventTypePlannerTests.Plan_ExcludedTypeOnATopicThisServiceDoesNotSubscribeTo_IsAWarningAndExcludedNowhereAsync, ExcludedEventTypePlannerTests.Plan_NameWithoutNamespace_IsAWarningAndExcludedNowhereAsync} |
@@ -473,12 +475,21 @@ consumed one only by assembly or version is still caught.
 
 #### Transport support {#excluded-event-types-transports}
 
+Whether the broker applies the list is decided per event subscription at startup by the transport's
+[broker filtering mode](../../messaging/transports/transport-consumer#broker-filtering)
+(`Whizbang:Transports:<transport>:BrokerFiltering:Mode`, default `Exclude`). A subscription whose
+exclusion the transport cannot apply receives every event instead, and the fallback is reported by the
+`whizbang_broker_filtering` health check, the `whizbang.transport.exclusion_not_applied` counter and a log
+line, or fails startup when `FailStartupWhenExclusionCannotApply` is `true`.
+
 - **Azure Service Bus** excludes the types with one SQL rule per event subscription. The rule form, how
-  it is reconciled across instances, the filter length limit and rollout behavior are on the
+  it is reconciled across instances, the 1,024-character filter limit and its fallback, and rollout
+  behavior are on the
   [Azure Service Bus page](../../messaging/transports/azure-service-bus#excluded-event-types).
-- **RabbitMQ** ignores the list. A binding has no "not" filter, so an excluded event still arrives and is
-  discarded at the receive boundary like any other event the service does not consume. The startup
-  checks still run.
+- **RabbitMQ** has no broker-side exclusion. Its event queues bind `#`, so an excluded event still arrives
+  and is discarded at the receive boundary like any other event the service does not consume; the health
+  check lists it as Healthy. The startup checks still run. See the
+  [RabbitMQ page](../../messaging/transports/rabbitmq#excluded-event-types).
 
 #### Design choices {#excluded-event-types-design-choices}
 
