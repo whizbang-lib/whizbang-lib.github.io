@@ -21,6 +21,7 @@ codeReferences:
   - src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs
   - src/Whizbang.Transports.AzureServiceBus/AsbAcceptorGovernor.cs
   - src/Whizbang.Transports.AzureServiceBus/AsbThrottleBackoffPolicy.cs
+  - src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs
   - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
   - src/Whizbang.Transports.AzureServiceBus/AzureServiceBusConnectionRetry.cs
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusSubscriptionNameHelper.cs
@@ -74,6 +75,8 @@ testReferences:
     tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceBusAdminClientDefaultsTests.cs
   - >-
     tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceBusAdminClientWrapperTests.cs
+  - >-
+    tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusThrottleRecoveryTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -548,7 +551,8 @@ comes from receiving (error source `Receive` or `AcceptSession`) and is one of:
 | `ObjectDisposedException` | The processor or its client was disposed underneath the subscription |
 
 Everything else is left to the SDK and the transport's existing defenses: transient reasons (communication problems,
-busy, timeouts) go through the SDK's retry policy, connection recovery and the
+busy, timeouts) go through the SDK's retry policy; communication problems and timeouts also ask the consumer for
+[connection recovery](transport-consumer.md#connection-recovery), and busy is answered only by the
 [throttle pause](#namespace-throttling); per-message reasons (a lost message or session lock, a message not found, a
 session that cannot be locked), quota and general errors are not disconnects; nor are errors from a handler,
 settlement, lock renewal or closing a session.
@@ -655,6 +659,14 @@ services.AddAzureServiceBusTransport(
 - **Idempotent**: Safe to call from multiple service instances
 - **Race Condition Handling**: Ignores 409 Conflict errors
 - **Graceful Fallback**: If admin client unavailable, provisioning is skipped
+- **Once per subscription**: A transport instance provisions each subscription, and converges its filter rules, once
+  for each filter set. A later subscribe of the same subscription with the same filters (a connection recovery, a
+  reconnect, the receive-liveness watchdog) makes no management-plane calls, because under
+  [namespace throttling](#namespace-throttling) every one of them counts against the same throttle. Provisioning runs
+  again after a processor reports the entity missing (`MessagingEntityNotFound`), so a deleted subscription is
+  recreated on the reconnect, and after a filter rule convergence that failed and was logged. The same subscription
+  with a different filter set is provisioned for that set.
+  {verified: AzureServiceBusThrottleRecoveryTests.Resubscribe_AfterASuccessfulProvisioning_MakesNoAdminCallsAsync, AzureServiceBusThrottleRecoveryTests.Resubscribe_AfterTheEntityWasReportedMissing_ProvisionsItAgainAsync, AzureServiceBusThrottleRecoveryTests.Resubscribe_AfterARuleConvergenceFailed_ConvergesAgainAsync, AzureServiceBusThrottleRecoveryTests.Resubscribe_AfterAnExclusionRuleFailed_ConvergesAgainAsync, AzureServiceBusThrottleRecoveryTests.Resubscribe_AfterACorrelationFilterFailed_AppliesItAgainAsync, AzureServiceBusThrottleRecoveryTests.Subscribe_SameEntityWithDifferentFilters_ProvisionsEachAsync}
 
 **Configuration Options**:
 
@@ -1237,6 +1249,22 @@ When the broker reports that the namespace is being throttled (`ServiceBusFailur
 Disposing the transport ends a pause still waiting, and disposal waits for it: the processor stays stopped, and the transport logs `Throttle pause for {TopicName}/{SubscriptionName} ended by transport disposal; the processor stays stopped` at Information level. Before [#1721](https://github.com/whizbang-lib/whizbang/issues/1721), the pause ran on after disposal and restarted the processor of a disposed transport once it ran out, after the host had disposed the service provider.
 {verified: AzureServiceBusTransportThrottleAndAdaptiveTests.NamespaceThrottle_TransportDisposedDuringThePause_EndsThePauseWithoutRestartingAsync}
 
+`ServiceBusy` is handled only by the throttle pause and its backoff. It is not a connection error, so it never asks the
+transport consumer for a [connection recovery](transport-consumer.md#connection-recovery): rebuilding every
+subscription cannot help a throttled namespace, and the management-plane calls a re-subscribe makes count against the
+same throttle. Communication problems and timeouts still ask for one.
+{verified: AzureServiceBusThrottleRecoveryTests.ServiceBusyOnASessionProcessor_InvokesNoRecovery_MakesNoAdminCalls_AndPausesAcceptsAsync, AzureServiceBusThrottleRecoveryTests.ServiceBusyOnANonSessionProcessor_InvokesNoRecovery_AndMakesNoAdminCallsAsync, AzureServiceBusThrottleRecoveryTests.ConnectionLevelErrors_StillInvokeRecoveryAsync}
+
+Each throttled receive or session accept is counted on the `Whizbang.Transports.AzureServiceBus` meter:
+
+| Instrument | Kind | Tags | Meaning |
+|---|---|---|---|
+| `whizbang.transport.asb.receive_throttled` | Counter | `topic`, `subscription` | Receives and session accepts the namespace refused as throttled (`ServiceBusy`, 50009). A steady rate means the namespace is over its throughput. |
+
+{verified: AzureServiceBusThrottleRecoveryTests.ServiceBusy_IsCountedPerTopicAndSubscriptionAsync}
+
+Earlier releases answered `ServiceBusy` with a connection recovery; see [Throttling that does not clear](#throttling-that-does-not-clear).
+
 ### Dead Letter Queue Monitoring
 
 ```csharp{title="Dead Letter Queue Monitoring" description="Dead Letter Queue Monitoring" category="Configuration" difficulty="INTERMEDIATE" tags=["Messaging", "Transports", "Dead", "Letter"] unverified="raw Azure Service Bus SDK — not a Whizbang API"}
@@ -1613,6 +1641,23 @@ try {
   // For production: Check network connectivity and connection string
 }
 ```
+
+### Problem: Throttling that does not clear {#throttling-that-does-not-clear}
+
+**Symptoms**: The namespace stays throttled (`ServiceBusy`, 50009) long after the load that started it, with a spike
+in namespace management requests (topic and subscription existence checks, rule reads and writes) and connection
+churn on the consuming hosts, which can exhaust their outbound ports (SNAT exhaustion).
+
+**Cause**: Before [#2826](https://github.com/whizbang-lib/whizbang/issues/2826), a `ServiceBusy` processor error was
+treated as a lost connection. Every throttled receive or session accept closed and re-subscribed every subscription,
+each re-subscribe made management-plane calls that counted against the same throttle, and with no single-flight or
+cooldown the recovery kept the namespace throttled.
+
+**Solution**: Upgrade to a release that includes #2826. `ServiceBusy` is then answered only by the
+[throttle pause](#namespace-throttling) and counted by `whizbang.transport.asb.receive_throttled`; connection recovery
+runs one at a time with a [cooldown](transport-consumer.md#connection-recovery); and a re-subscribe skips provisioning
+a subscription the instance already [provisioned](#auto-provisioning). After the upgrade,
+`whizbang.transport.connection_recoveries_suppressed` shows any storm of connection errors that is still being absorbed.
 
 ### Problem: Messages Dead-Lettered Immediately
 

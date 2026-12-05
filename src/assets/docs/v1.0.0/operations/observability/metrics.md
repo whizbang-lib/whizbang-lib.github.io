@@ -13,6 +13,7 @@ description: >-
 tags: 'metrics, opentelemetry, counters, histograms, monitoring, Prometheus, Grafana, passive-counters, maintenance'
 codeReferences:
   - src/Whizbang.Core/Observability/IntegrityCompletion.cs
+  - src/Whizbang.Core/Messaging/IntegrityPairGuard.cs
   - src/Whizbang.Core/Observability/WhizbangMetrics.cs
   - src/Whizbang.Data.Postgres/ArchiveSweepMetrics.cs
   - src/Whizbang.Core/Observability/PassiveCounter.cs
@@ -79,6 +80,8 @@ testReferences:
   - tests/Whizbang.Core.Tests/Observability/LifecycleMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/LifecycleCoordinatorMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/TransportMetricsTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerRecoveryStormTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusThrottleRecoveryTests.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveRewindMetricsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PendingEventsStatisticsRefreshTests.cs
@@ -460,6 +463,15 @@ so `messages_deduplicated` counts duplicates only. A dashboard or alert that rea
 | Metric Name | Type | Description |
 |-------------|------|-------------|
 | `whizbang.transport.active_subscriptions` | UpDownCounter\<int\> | Currently active transport subscriptions |
+
+### Connection Recovery {#transport-connection-recovery}
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.transport.connection_recoveries` | Counter\<long\> | Connection recoveries run, each replacing every live subscription of the consumer ([connection recovery](../../messaging/transports/transport-consumer#connection-recovery)) |
+| `whizbang.transport.connection_recoveries_suppressed` | Counter\<long\> | Connection recoveries asked for and skipped, tagged `reason`: `in_flight` while another recovery runs, `cooldown` within `ConnectionRecoveryCooldown` of the last one. A steady rate means the transport keeps reporting connection errors |
+
+{verified: TransportConsumerWorkerRecoveryStormTests.ManySimultaneousConnectionErrors_RunExactlyOneRecovery_AndKeepEachSubscriptionsRetryAttemptsAsync, TransportConsumerWorkerRecoveryStormTests.ConnectionErrorWithinTheCooldown_IsSuppressed_AndOneAfterTheCooldownRunsAsync}
 
 ### Event Store
 
@@ -847,8 +859,9 @@ Meter name: `Whizbang.Transports.AzureServiceBus` (created by `AsbAcceptorMetric
 |-------------|------|-------------|
 | `whizbang.transport.asb.orphaned_receivers` | ObservableGauge\<int\> | Receivers the live session processor has orphaned through concurrency decreases, tagged `topic` and `subscription`. The Service Bus SDK frees them only when the processor closes; the transport recycles a processor past `AcceptorOrphanBudget` ([orphaned receivers](../../messaging/transports/azure-service-bus#orphaned-receivers)) |
 | `whizbang.transport.asb.processor_recycles` | Counter\<long\> | Session processors recycled to release their orphaned receivers, tagged `topic` and `subscription`. A fast rate means the pool is oscillating; a longer `AcceptorShrinkHoldTime` cuts it |
+| `whizbang.transport.asb.receive_throttled` | Counter\<long\> | Receives and session accepts the namespace refused as throttled (`ServiceBusy`, 50009), tagged `topic` and `subscription`. Each is answered by the [throttle pause](../../messaging/transports/azure-service-bus#namespace-throttling), never by a connection recovery; a steady rate means the namespace is over its throughput |
 
-{verified: AsbAcceptorOrphanedReceiverTests.OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync, AsbAcceptorMetricsTests.TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync}
+{verified: AsbAcceptorOrphanedReceiverTests.OrphanedReceiversGauge_ReportsTheLiveProcessorsCountAsync, AsbAcceptorMetricsTests.TurnkeyList_CarriesTheMeterName_MatchingTheOwningConstantAsync, AzureServiceBusThrottleRecoveryTests.ServiceBusy_IsCountedPerTopicAndSubscriptionAsync}
 
 ## Whizbang.Maintenance {#maintenance}
 
@@ -1168,7 +1181,7 @@ Meter name: `Whizbang.Ephemeral` (`EphemeralBlockerMetrics`)
 
 ## Whizbang.StreamIntegrity {#stream-integrity}
 
-{verified: StreamIntegrityMetricsTests.Counters_AreCreatedWithExpectedNamesAsync, StreamIntegrityMetricsTests.Counters_AreNotNullAsync}
+{verified: StreamIntegrityMetricsTests.Counters_AreCreatedWithExpectedNamesAsync, StreamIntegrityMetricsTests.Counters_AreNotNullAsync, IntegrityPairGuardTests.Admit_AnOldPeerWithinTheRange_AgreesUnderItsVersion_ReportsTheChangeOnce_AndGaugesItAsync, IntegrityPairGuardTests.Admit_APeerThatUpgrades_MovesThePairUp_AndOneOnAnOlderSqlRuleMovesItDownAsync}
 
 Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 
@@ -1224,6 +1237,8 @@ Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 | `whizbang.stream_integrity.repair_progress_percent` | ObservableGauge\<double\> (`%`) | *Deprecated* (#2317): the old name of `repair_close_ratio_percent`, reporting the same value for one release and removed in the next ([derived completion meters](../../resilience/stream-integrity#derived-completion-meters)) |
 | `whizbang.stream_integrity.backlog_eta_seconds` | ObservableGauge\<double\> (`s`) | Derived: repairable open buckets over the window's net close rate; no measurement while the backlog is flat or growing; maintainer only. Switch: `BacklogEtaGaugeEnabled` ([derived completion meters](../../resilience/stream-integrity#derived-completion-meters)) |
 | `whizbang.stream_integrity.repaired_events` | Counter\<long\> | Repaired events by how their receptors were decided; tagged by `delivery` (state_only \| receptors) and `reason` ([repaired events and receptors](../../resilience/stream-integrity#repaired-events-and-receptors)) |
+| `whizbang.stream_integrity.pair_rules_version` | ObservableGauge\<long\> | The rules version each agreed service pair compares under, the highest both services support; tagged by `peer`, `side` and `axis` (semantics \| eligibility_sql). See [rule version negotiation](../../resilience/stream-integrity#rule-version-negotiation) |
+| `whizbang.stream_integrity.pair_rules_version_changes` | Counter\<long\> | Changes of the rules version a service pair compares under, each also logged once at Information; tagged by `side` and `direction` (down \| up). See [rule version negotiation](../../resilience/stream-integrity#rule-version-negotiation) |
 
 The ledger gauges above, from `sealed_through` to `oldest_delivery_age_seconds`, with `unhealed_buckets_by_kind` and
 `verified_percent`, are read together in one round trip at the start of every maintenance tick on every instance, so

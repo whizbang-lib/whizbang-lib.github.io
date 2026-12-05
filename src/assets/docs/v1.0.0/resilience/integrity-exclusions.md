@@ -19,6 +19,8 @@ codeReferences:
   - src/Whizbang.Rules/RuleSemantics.cs
   - src/Whizbang.Data.Postgres/Migrations/662_TheEligibilityRuleLeavesOutExcludedEvents.sql
   - src/Whizbang.Data.Postgres/Migrations/663_AnOperatorCanExcludeReceivedEventsFromIntegrity.sql
+  - src/Whizbang.Rules/RuleNegotiation.cs
+  - src/Whizbang.Rules/rule-versions.txt
 ---
 
 # Integrity exclusions
@@ -206,7 +208,7 @@ their reasons. Exclusions are not emitted as audited system events.
   probe that returns nothing.
 - **Marking** is batched, bounded and idle-gated.
 
-## The pause while services run different rules versions {#the-mixed-version-pause}
+## Services on different rules versions {#the-mixed-version-pause}
 
 Testing the flag changes the eligibility rule, so `RuleSemantics.ELIGIBILITY_SQL_VERSION` moved from 1 to 2 and the
 rules library's own version track (`src/Whizbang.Rules/rules-version.txt`) moved to `4.0.0`. The
@@ -214,24 +216,36 @@ rules library's own version track (`src/Whizbang.Rules/rules-version.txt`) moved
 each shared type's rule hash), never the package version, so an ordinary upgrade pauses nothing. Only a real change in
 the rules, like this one, does.
 
-All instances of one service deploy together; different services may not. So while one service of a pair runs a
-release before this one and the other runs this one or later, **the pair is paused**: nothing is compared, verified,
-repaired or redelivered, so nothing is falsely repaired, and it resumes on its own with the first message after both
-sides run the same rules version. This is an expected state between services that upgrade separately, not a fault, so
-it is reported apart from a real halt:
+All instances of one service deploy together; different services may not. Since #2615 a pair whose services run
+different rules versions compares under the highest version both support
+([rule version negotiation](/v1.0.0/resilience/stream-integrity#rule-version-negotiation)). Eligibility SQL 2 changes
+only what a receiver leaves out of its own comparison (an origin never excludes its own events), so a service on this
+release still compares with one on eligibility SQL 1 from the same stored digests. **A pair is paused** only when the
+two share no version: one runs a release older than the other's floor, or newer than everything the other supports.
+Nothing is compared, verified, repaired or redelivered across a paused pair, so nothing is falsely repaired, and it
+resumes on its own with the first message after the two share a version. This is an expected state between services
+that upgrade separately, not a fault, so it is reported apart from a real halt:
 
-- one **Warning** per paused pair, "Integrity paused for the pair with '...'", naming both sides' rules versions;
+- one **Warning** per paused pair, "Integrity paused for the pair with '...'", naming the versions each side supports
+  and which side must upgrade;
 - `whizbang.stream_integrity.pair_rules_version_pauses` counting the pause (tagged by side), and
   `whizbang.stream_integrity.pair_state` reporting the pair `paused` (a real halt reports `halted`);
 - once the pause outlasts `PairGuard:HaltedAlertAfter` (two hours by default), one more **Warning**, "still paused", and
   `whizbang.stream_integrity.pair_rules_version_pause_alerts`. **Never** the Critical pair-halt alert or
   `pair_halt_alerts`, which stay for pairs that disagree on a type's rules or send no rules at all.
 
-It lasts until both services of the pair run version 2. Shipping the rules library on its own version, so a rules
-change can be rolled out ahead of everything else, is the remaining packaging step:
-[#2378](https://github.com/whizbang-lib/whizbang/issues/2378). Comparing a mixed pair under the older rule instead of
-pausing is open question [#2615](https://github.com/whizbang-lib/whizbang/issues/2615); every version's rule text is
-kept in `Whizbang.Rules` so that option can be added.
+A release from before #2615 compares only one version, so between it and a release on a different version it is the
+older release that pauses (a release before integrity exclusions halts instead) until the newer one learns its version: see
+[rule version negotiation](/v1.0.0/resilience/stream-integrity#rule-version-negotiation). Shipping the rules library on
+its own version, so a rules change can be rolled out ahead of everything else, is the remaining packaging step:
+[#2378](https://github.com/whizbang-lib/whizbang/issues/2378).
+
+### Rolling a consumer back past this release {#rolling-back-with-exclusions}
+
+Unmark every exclusion before rolling a consumer back to a release before this one. The schema keeps the eligibility
+SQL 2 rule (migrations do not roll back), but the older binary does not subtract the exclusion adjustment, so a bucket
+holding an excluded event the origin still holds compares as mismatched. Unmarking first puts the events back in every
+fold before the older binary reads them.
 
 ## Configuration {#configuration}
 
