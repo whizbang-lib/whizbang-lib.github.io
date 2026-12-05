@@ -24,7 +24,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextRenameAliasTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextPropertyNameTests.cs
-  - tests/Whizbang.Generators.Tests/MessageJsonContextMethodLimitTests.cs
+  - tests/Whizbang.Generators.Component.Tests/MessageJsonContextMethodLimitTests.cs
   - tests/Whizbang.Core.Tests/Serialization/GeneratedContextJsonPropertyNameTests.cs
 lastMaintainedCommit: '01f07906'
 ---
