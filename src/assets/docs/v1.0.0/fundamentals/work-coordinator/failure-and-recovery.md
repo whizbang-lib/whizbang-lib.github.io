@@ -104,9 +104,18 @@ and its lease renewal.
   the outbox table before the stream ledger, outbox rows by `(stream_id, created_at, message_id)`,
   ledger rows by `stream_id`. Two sessions that lock in the same order cannot wait on each other in
   a cycle.
-- A write that does not have to happen now does not wait at all. The drain's stream continuation
-  skips a row another session holds (a run stops early; an activity timestamp is left to the session
-  already writing it), so the continuation never waits on a lock and cannot be part of a deadlock.
+- A failure flush locks every outbox row it will write before it writes any: each failed row and the
+  rows behind it that the failure releases, in one pass in the same order, and it releases only the
+  rows that pass locked (migration 930). Visited failure by failure, the rows released behind one
+  failure could reach past a later failed row of the same stream, so the flush held a later row while
+  it waited on an earlier one.
+  {verified: OutboxStreamRunDeadlockSqlTests.ProcessOutboxFailures_TwoFailuresOfAStream_WhileAnotherTransactionCompletesTheSecondAndTheRun_NeverDeadlocksAsync, OutboxStreamRunDeadlockSqlTests.ProcessOutboxFailures_ARowLeasedBehindAFailureAfterItsRowsAreLocked_IsNotTakenOutOfOrderAsync}
+- A write that does not have to happen now skips rows another session holds. The drain's stream
+  continuation skips a locked row (a run stops early; an activity timestamp is left to the session
+  already writing it), so in practice it does not wait. PostgreSQL can still make a skip-locked
+  statement wait in one narrow race, when a row's updater commits between the visibility check and
+  the lock, so a claim or continuation can rarely take part in a deadlock; that case is tracked in
+  [#2845](https://github.com/whizbang-lib/whizbang/issues/2845) and is covered by the retry below.
 - If a continuation still loses a deadlock or a serialization failure, the drain retries it at once
   from the same stream cursors, up to three attempts. The failed statement changed nothing, so the
   retry is exact.

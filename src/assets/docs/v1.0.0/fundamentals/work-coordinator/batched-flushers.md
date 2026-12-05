@@ -301,6 +301,8 @@ rows, and the rest of each failed row's run that the failure releases, in one pa
 `(stream_id, created_at, message_id)` order. Two separate ordered passes in one transaction are not one order,
 and could deadlock against another instance completing the same rows. Its steps then run in the canonical
 table order: outbox completions and failures, inbox failures, then perspective completions and failures.
+`process_outbox_failures`, which the failure flush worker calls on its own, takes the same single ordered
+pass (migration 930) and releases only the run rows that pass locked.
 {verified: OutboxStreamRunDeadlockSqlTests.FlushCompletions_FailingARowAnotherTransactionCompletesFirst_NeverDeadlocksAsync, OutboxStreamRunDeadlockSqlTests.FlushCompletions_ReleasingARunAnotherTransactionCompletesFirst_NeverDeadlocksAsync}
 
 ## Failure handling
