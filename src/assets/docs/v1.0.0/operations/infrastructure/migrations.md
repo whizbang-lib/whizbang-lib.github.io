@@ -149,6 +149,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/PacedBackfillIndexTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerPendingCountSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/RedefinedFunctionsCarryEveryBranchTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InitConnectionContextScopeTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -1112,6 +1114,13 @@ The application can run with a role that reads and writes data and cannot change
 - the `ANALYZE` of perspective tables whose new expression indexes have no statistics, which needs the table owner's rights;
 - the opt-in table rewrite (`immediate` rewrite policy, off by default), whose `VACUUM FULL` also needs the table owner's rights.
 
+A host initializes through its `-init` connection only the contexts it registers. Every context of a loaded assembly
+registers its initialization callback process-wide, and before [#2833](https://github.com/whizbang-lib/whizbang/issues/2833)
+the callback built a context from the `-init` string without asking, so a host with an `-init` connection migrated every
+context of its assemblies into its own database. The callback now skips a context the host's container does not
+register, before the `-init` connection is read, as the path without an `-init` string always did.
+{verified: InitConnectionContextScopeTests.AHostWithAnInitConnection_InitializesOnlyTheContextsItRegistersAsync, EFCoreServiceRegistrationGeneratorTests.Generator_InitializationCallback_SkipsAContextTheHostDoesNotRegister_BeforeTheInitConnectionAsync}
+
 Without an `-init` string, all of it runs on the application's connection, which then needs the same rights. Postgres does not refuse a `VACUUM FULL` from a role that does not own the table: it skips the table with a warning. The rewrite step measures the table again afterwards, so a skipped rewrite is reported as ineffective and stays queued for the next start.
 
 ```sql{
@@ -1327,6 +1336,38 @@ table is offered), `table_rewrite_min_rows` (tables smaller than this are ignore
 (the [post-rewrite floor](./storage-maintenance#post-rewrite-floor)) and `pending_table_rewrites` (the queued
 requests). The first three are written from configuration on every start ([rewrite thresholds](./storage-maintenance#rewrite-thresholds)).
 
+## A redefinition copies the last word {#a-redefinition-copies-the-last-word}
+{verified: RedefinedFunctionsCarryEveryBranchTests.EveryFunctionRedefinedMoreThanOnce_FinalDefinitionCarriesEveryRedefinitionsChangeAsync, RedefinedFunctionsCarryEveryBranchTests.TwoBranchesCopyingTheSameDefinition_TheLaterDropsTheEarliersChange_IsReportedAsync, RedefinedFunctionsCarryEveryBranchTests.AChangeToALineTheOtherBranchAlsoRewrote_IsReportedByTheTokensItGainedAsync, RedefinedFunctionsCarryEveryBranchTests.AMergedRedefinitionCarryingBothChanges_LosesNothingAsync, RedefinedFunctionsCarryEveryBranchTests.AChangeUndoneByADescendant_IsDeliberate_AndNotReportedAsync, RedefinedFunctionsCarryEveryBranchTests.ARemovalTheFinalDefinitionStillHas_IsReportedAsync, RedefinedFunctionsCarryEveryBranchTests.CommentsWhitespaceAndDynamicTemplates_AreNotChangesAsync, RedefinedFunctionsCarryEveryBranchTests.WithinOneFile_TheLastDefinitionCountsAsync}
+
+A migration that changes a SQL function replaces it whole, and migrations apply in number order. When two changes made
+in parallel each copy the function from the same earlier definition, the higher-numbered copy wins and the other
+change is gone, with no error anywhere. This happened: two later redefinitions of the outbox and inbox emit chains had
+been copied from definitions older than the one that made each queued perspective row carry its event's stream
+version, and dropped that change.
+
+So from migration 905 on, a redefinition copies the function's current last word, and a test enforces it. For every
+function redefined more than once, it finds the definition each one was copied from (the earlier definition it is most
+similar to) and requires the final definition to carry every change made off its own line of descent: an added line,
+the tokens a rewritten line gained, a removed line. A change undone on the final definition's own line of descent is
+deliberate and passes, as does a line-for-line revert.
+
+```mermaid{caption="Two redefinitions copied from the same parent: the higher number applies last, so the final definition must carry the other branch's change too, or the guard fails." tests=["RedefinedFunctionsCarryEveryBranchTests.TwoBranchesCopyingTheSameDefinition_TheLaterDropsTheEarliersChange_IsReportedAsync", "RedefinedFunctionsCarryEveryBranchTests.AMergedRedefinitionCarryingBothChanges_LosesNothingAsync"]}
+flowchart LR
+  P[Parent definition] --> A[Redefinition A<br/>adds change a]
+  P --> B[Redefinition B<br/>adds change b,<br/>higher number]
+  A -.change a.-> F{final definition<br/>carries a and b?}
+  B --> F
+  F -- no --> X[guard fails, naming<br/>the lost change]
+  F -- yes --> OK[passes]
+```
+
+| Choice | Reason |
+|---|---|
+| Parent by similarity, not by number | Two changes made in parallel both copy the same earlier definition; the numbers say which applies last, not what each was copied from. |
+| Applies from 905 | Earlier history holds deliberate rewrites from older definitions; the rule is for every redefinition from now on. |
+| Tokens, not lines, for a rewritten line | A merge that combines two changes to one line matches neither copy's line, but carries both changes' tokens. |
+| Comments, whitespace and dynamic SQL templates are not changes | They change no behavior, and a template's text is data the function formats, not its own code. |
+
 ## Indexes built after the migrations {#indexes-built-after-the-migrations}
 
 {verified: ConcurrentIndexBuildTests.NoMigration_BuildsTheBackfillIndex_InsideItsTransactionAsync, ConcurrentIndexBuildTests.AfterTheMigrations_TheIndexIsNotThereYet_AndTheMaintenanceStepBuildsItAsync, ConcurrentIndexBuildTests.Ensure_BuildsOnce_ThenFindsItValidAsync, ConcurrentIndexBuildTests.ThePostgresDriver_RegistersTheStepAsync}
@@ -1337,7 +1378,7 @@ holds a lock that blocks every write to the table until the build commits. On a 
 but it cannot run inside a transaction at all. So a framework index on such a table is never created by a migration.
 It is declared in `ConcurrentIndexBuild.FrameworkIndexes` and built after the migrations by the `framework-index-build`
 [maintenance step](../../fundamentals/workers/maintenance-steps#framework-index-build), which the EF Core Postgres
-driver registers. There are four:
+driver registers. There are seven:
 
 | Index | Table | What reads it |
 | --- | --- | --- |
@@ -1345,6 +1386,13 @@ driver registers. There are four:
 | `idx_integrity_ledger_answer_pending` | `wh_integrity_ledger` | The paced repair drain's count of the [repair answers it is waiting for](../../resilience/stream-integrity#outstanding-repair-answers-are-capped), on every tick it has tokens to spend |
 | `idx_inbox_state_held_lanes_covering` | `wh_inbox_state` | `claim_work`'s re-offer of the inbox rows an instance holds (see [below](#the-inbox-held-lanes-index-covers-the-walk)); replaces `idx_inbox_state_held_lanes` |
 | `idx_inbox_state_lease_order` | `wh_inbox_state` | `claim_work`'s reads of the inbox leases that ran out: the [owner's renewal](../../fundamentals/work-coordinator/claim-loop#an-owner-renews-the-leases-it-let-run-out), acquisition's expired lanes and the expired guard (see [below](#the-inbox-lease-order-index)); replaces `idx_inbox_state_expired` |
+| `idx_perspective_stream_order` | `wh_perspective_events` | The perspective claim's walk of a stream's pending work in its version order, `(stream_id, version, event_id)` ([the perspective walk](../../fundamentals/work-coordinator/claim-loop#perspective-walk-by-version), #2800); replaces `idx_perspective_stream_pending` |
+| `idx_perspective_stream_probe` | `wh_perspective_events` | The claim's ordering probe, reading one perspective's earlier work on a stream as one range, `(stream_id, perspective_name, version, event_id)`; replaces `idx_perspective_event_order`, which duplicated the unique key `uq_perspective_event` |
+| `idx_perspective_event_urgency_versioned` | `wh_perspective_events` | The claim's window of the most urgent work, covering each row's stream version so the window stays index-only; replaces `idx_perspective_event_urgency` |
+
+Each index that replaces another is built first and the one it replaces is dropped only once it is valid, so the queue
+keeps its index count and a read always has an index to use. The perspective claim keeps its earlier query until both
+stream-order indexes are valid ([the perspective walk](../../fundamentals/work-coordinator/claim-loop#perspective-walk-by-version)).
 
 The ledger is far smaller than the event store, but the drain's claims and the comparisons write to it continuously,
 so its index is kept out of the migration (371) for the same reason: a build inside the migration's transaction would
@@ -1393,7 +1441,9 @@ interrupted concurrent build` (Information), `an index build is in progress on i
 SELECT c.relname, i.indisvalid
 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
 WHERE c.relname IN ('idx_event_store_type_commit_sequence', 'idx_integrity_ledger_answer_pending',
-                    'idx_inbox_state_held_lanes_covering', 'idx_inbox_state_lease_order');
+                    'idx_inbox_state_held_lanes_covering', 'idx_inbox_state_lease_order',
+                    'idx_perspective_stream_order', 'idx_perspective_stream_probe',
+                    'idx_perspective_event_urgency_versioned');
 ```
 
 ### The inbox held-lanes index covers the walk {#the-inbox-held-lanes-index-covers-the-walk}

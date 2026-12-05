@@ -145,6 +145,11 @@ condition given must hold. Selections never pick this service's own events.
 | `Unhealed` | The stored events of repair-ledger stream buckets marked unhealable or exhausted, first seen before `Until`. The events such a bucket is missing are not stored here and stay counted ([#2616](https://github.com/whizbang-lib/whizbang/issues/2616)). |
 | `All` | All three. |
 
+An event its origin keeps answering unknown is resolved without an operator when its stream holds the origin's own copy
+of it: it is excluded by rule, `marked_by` `integrity (by rule)`, after `OriginPositionFill:UnknownAnswersBeforeResolution`
+answers. The rest are reported with the selection to use (`Unresolved = UnknownAnswers`); see
+[an event the origin never stored is resolved](stream-integrity#an-event-the-origin-never-stored-is-resolved).
+
 ### A dry run first {#a-dry-run-first}
 
 Run a selection as a dry run first, read the counts per origin and outcome, then repeat it without `DryRun`. A dry run

@@ -50,7 +50,7 @@ the replay order cannot disagree:
 
 | Events in the stream | What the re-sequence stores |
 |---|---|
-| One origin throughout | That origin's order: by its commit sequence, and an event without one placed among the others by its id, which the origin minted in the order it produced its events |
+| One origin throughout | That origin's order: by its commit sequence, and an event without one placed among the others by its origin stream version, or by its id only when neither event carries a version (history from before versions). A cascade received before its origin stamped it is therefore left in the order it was stored in ([the precedence](../../fundamentals/event-store/version-ordering#the-precedence)) |
 | One origin among local events | The origin's events take its order in the versions they already hold; the local events keep their versions |
 | Several origins | Each origin's events take that origin's order in its own versions, independently; which version belongs to which origin does not change, so the interleaving of origins stays as stored |
 | No origins (local events only) | Nothing: a local stream's order is never an origin's to correct |

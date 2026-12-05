@@ -212,6 +212,39 @@ Each location reads `{provider}, endpoint {endpoint}, connection '{name}', conta
 
 A location written only in another case, with surrounding whitespace, a trailing slash or the scheme's default port is the same location and is never refused ([normalized locations](../../fundamentals/events/archive-store.md#normalized-locations)).
 
+### Derived id is already stored for another emission {#derived-id-collision}
+
+{verified: DerivedIdCollisionSqlTests.Outbox_AnAwaitedCollision_RaisesNamingBothEmissions_AndStoresNothingOfTheWriteAsync, DerivedIdCollisionSqlTests.Outbox_ACollisionNobodyAwaits_IsDeadLettered_AndTheRestOfTheWriteIsStoredAsync, DerivedIdCollisionRefusalTests.RunAsync_TheStoreRefusesACollision_ThrowsWithTheIdBothTypesAndBothFingerprintsAsync, DapperDerivedIdCollisionTests.StoreOutboxMessagesAsync_AnAwaitedCollision_ThrowsNamingBothEmissionsAsync}
+
+```text
+Derived id {id} is already stored for another emission: stored {type} (derivation {fingerprint}), refused {type} (derivation {fingerprint}).
+A derived-id collision was refused at {Store}, not deduplicated: {Refusal}
+```
+
+**Source**: The stores (`store_outbox_messages`, `store_inbox_messages` and the two emit chains, migrations 927 and 928), with SQLSTATE `WHD01`. Both drivers surface an awaited refusal as `DerivedIdCollisionException` (namespace `Whizbang.Core.Messaging`), whose properties carry `MessageId`, `StoredMessageType`, `RefusedMessageType`, `StoredFingerprint` and `RefusedFingerprint`. The second form is the driver's Warning log, written for every refusal, awaited or not.
+
+**Trigger**: A write named a derived message id the store already holds, and the two copies carry different [derivation fingerprints](../../fundamentals/dispatcher/message-cascade#a-collision-is-refused): two different emissions derived the same id. A retry of the same emission (the same fingerprint) and a copy without a fingerprint are never refused.
+
+**What happens next**: A caller that awaits the write receives the exception, and nothing of that write is stored. A write nobody awaits (a background flush, a delivery to the inbox, the inbox's copy into the event store) dead-letters the refused message with `MessageFailureReason.DerivedIdCollision` (34), held for review and never redriven automatically, and stores the rest. Each refusal is counted once on `whizbang.derived_ids.collisions`, tagged by `store`.
+
+**Fix**: Treat it as a defect in id derivation, not a transient fault: the two messages named are different emissions that derived one id. Compare the two message types and the handlings that produced them, then recover the held dead letter by hand once the cause is understood. A sustained count on `whizbang.derived_ids.collisions` is worth an issue against the framework.
+
+### Events answered unknown by their origin wait for an operator {#unknown-answers-await-an-operator}
+
+{verified: OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WithNoOriginCopyInItsStream_WaitsForAnOperatorAsync}
+
+```text
+{Count} event(s) received from '{OriginServiceName}' ({OriginServiceId}) were answered unknown by it {Answers} times and their stream holds no copy of theirs from it: their windows stay undecided until an operator excludes them (selection: OriginServiceId = {OriginServiceId}, Unresolved = UnknownAnswers) (#2818)
+```
+
+**Source**: The origin-position answer receptor (`OriginPositionReceptors`), a Warning.
+
+**Trigger**: The origin answered *unknown* for these received events `OriginPositionFill:UnknownAnswersBeforeResolution` times (3 by default), and their streams hold no positioned copy from that origin with the same type and body, so the framework cannot exclude them by rule ([an event the origin never stored is resolved](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved)).
+
+**What happens next**: Nothing changes; the windows that hold the events stay undecided, so the origin's seal on this service does not advance past them.
+
+**Fix**: Check whether the events are genuine (the origin lost them) or copies the origin never wrote. Then exclude them with the selection the message names ([integrity exclusions](../../resilience/integrity-exclusions#selections)), or repair the origin.
+
 ## Dispatch & Receptors
 
 ### No receptor found for message type
@@ -414,6 +447,38 @@ Rebuild {Perspective}: failed on stream {StreamId} ({Processed}/{Total})
 
 **Fix**: Read the attached exception to find the root cause (deserialization, upcaster, or store failure), fix it, then re-run the rebuild — or re-run just the failed streams with `IncludeStreamIds`.
 
+### A strict perspective cannot be rebuilt in place without rebuild holds {#strict-perspective-rebuild-without-holds}
+
+{verified: PerspectiveRebuilderStrictHoldTests.Rebuild_OfAStrictPerspective_WithNoHoldsRegistered_IsRefused_AndWritesNothingAsync}
+
+```text
+Perspective '{perspectiveName}' never shows a stale order (NeverShowsStaleOrder), and this host registers no rebuild holds (IPerspectiveRebuildHolds), so it is not rebuilt in place: its rows could interleave with a worker's. The storage driver registers them; rebuild it blue-green, or register the driver.
+```
+
+**Source**: `PerspectiveRebuilder`, as an `InvalidOperationException`, before anything is written.
+
+**Trigger**: A rebuild in place of a perspective under the [strict order guarantee](../../fundamentals/perspectives/rewind#order-guarantee), declared or service-wide, in a host with no `IPerspectiveRebuildHolds` registered. Both storage drivers register it, so the usual cause is a host that rebuilds without a storage driver.
+
+**What happens next**: Nothing is rebuilt or written.
+
+**Fix**: Register the storage driver, or rebuild the perspective blue-green, which needs no hold ([under a rebuild](../../fundamentals/perspectives/rewind#order-guarantee-rebuild)).
+
+### A strict perspective has a collective event applied to its model {#strict-perspective-with-a-collective-event}
+
+{verified: StrictPerspectiveCollectiveValidatorTests.AServiceWideStrictGuarantee_RefusesTheHost_NamingThePerspectiveAndTheCollectiveEventAsync, StrictPerspectiveCollectiveValidatorTests.ADeclaredStrictPerspective_IsRefusedToo_WhateverTheServiceSetsAsync}
+
+```text
+These perspectives never show a stale order (NeverShowsStaleOrder), but a collective event is applied to their model: {perspective} (the collective {event} is applied to its model {model}); .... A collective is written by predicate over many rows, outside any stream's cursor, so it cannot keep that guarantee. Set Whizbang:Workers:Perspective:OrderGuarantee to RepairsAfter, or declare [PerspectiveOrderGuarantee(PerspectiveOrderGuarantee.RepairsAfter)] on each of these perspectives.
+```
+
+**Source**: `StrictPerspectiveCollectiveValidator`, a hosted service the collective registration adds, as an `InvalidOperationException` when the host starts.
+
+**Trigger**: A perspective is strict (it declares `NeverShowsStaleOrder`, or declares nothing while `Whizbang:Workers:Perspective:OrderGuarantee` is `NeverShowsStaleOrder`) and a collective event is applied to its model. The build reports a declared pair as [WHIZ301](whiz301); only the service-wide option, which the build cannot see, reaches this check first.
+
+**What happens next**: The host does not start.
+
+**Fix**: See [WHIZ301](whiz301#how-to-fix): drop the strict guarantee from the perspectives named, or apply the change per stream with an ordinary event.
+
 ### No IPerspectiveRunner found for perspective
 
 ```text
@@ -613,6 +678,21 @@ Whizbang:StreamIntegrity:PairGuard:HaltedAlertAfter must be positive (was 00:00:
 **Trigger**: [`PairGuard:HaltedAlertAfter`](../../resilience/stream-integrity#the-pair-guard) set to zero or less.
 
 **Fix**: Set a positive duration, such as the default `02:00:00`. Choose one longer than a normal rollout of the services that exchange events, so only a rollout that did not finish raises the alert.
+
+### An origin position fill setting below one {#origin-position-fill-setting-below-one}
+{verified: OriginPositionFillOptionsTests.OriginPositionFill_BoundsBelowTheirFloor_FailNamingTheKeyAsync}
+
+```text
+Whizbang:StreamIntegrity:OriginPositionFill:UnknownAnswersBeforeResolution must be at least 1 (was 0); it is how many unknown answers resolve an event, and a bound below one would resolve an event no origin was asked about (#2818).
+Whizbang:StreamIntegrity:OriginPositionFill:CatchUpBacklog must be at least 1 (was 0); it is the backlog of one origin at which a cycle catches up, and a mark below one catches up on every cycle (#2817).
+Whizbang:StreamIntegrity:OriginPositionFill:CatchUpMaxBatchesPerCycle must be at least 1 (was 0); it bounds the position requests one catching-up cycle sends, and a bound below one sends none (#2817).
+```
+
+**Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
+
+**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog) set below 1.
+
+**Fix**: Set 1 or more, or remove the key to take the default (3, 10,000 and 40). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}
@@ -845,6 +925,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ201 | Error | [A perspective model holds a circular reference and cannot be saved](whiz201.md) |
 | WHIZ202 | Info | [A recursive type stores the perspective model as one opaque document](whiz202.md) |
 | WHIZ300 | Error | [Inconsistent Perspective Model Types](whiz300.md) |
+| WHIZ301 | Error | [A Strict Perspective Has A Collective Event Applied To Its Model](whiz301.md) |
 | WHIZ302 | Warning | [Filtered Perspective Field Has No Index](whiz302.md) |
 | WHIZ303 | Warning | [Declared Index Cannot Be Built For This Field''s Type](whiz303.md) |
 | WHIZ304 | Warning | [Declared Index Cannot Be Reached For This Model''s Storage](whiz304.md) |
