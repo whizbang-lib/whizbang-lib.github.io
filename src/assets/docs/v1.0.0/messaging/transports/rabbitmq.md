@@ -840,12 +840,14 @@ reports it plainly rather than letting an exclusion read as a broker saving:
   and an Information log, never a Warning;
 - the `whizbang_broker_filtering` health check stays **Healthy** and lists each such queue in its data;
 - the `whizbang.transport.exclusion_not_applied` counter counts it with `reason` `transport_has_no_broker_exclusion`;
-- `BrokerFiltering:FailStartupWhenExclusionCannotApply` never fails startup for it.
+- `Whizbang:Transports:RabbitMQ:BrokerFiltering:FailStartupWhenExclusionCannotApply` never fails startup for it.
 
 The queue named in the report is `DefaultQueueName` when set, otherwise `<service>-<topic>`.
 {verified: RabbitMQBrokerExclusionSupportTests.SubscriptionNameFor_IsTheQueueTheTransportBindsAsync, RabbitMQBrokerExclusionSupportTests.SubscriptionNameFor_DefaultQueueName_IsThatQueueAsync}
 
-A topic in an absorbed namespace is reported as `AbsorbedNamespace` on RabbitMQ too, which is Degraded.
+A topic in an absorbed namespace is reported the same way, as `TransportHasNoBrokerExclusion`: Healthy,
+logged at Information, and never a startup failure.
+{verified: BrokerFilteringTests.BuildEventDestinations_AbsorbedTopicOnATransportWithoutBrokerExclusion_IsReportedAsSuchAsync}
 See [broker filtering](transport-consumer.md#broker-filtering).
 
 ### Pause and Resume Subscriptions

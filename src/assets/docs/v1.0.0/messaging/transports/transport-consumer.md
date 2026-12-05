@@ -142,7 +142,7 @@ services.AddWhizbang()
 Additional destinations are appended after auto-generated ones.
 
 ## Broker filtering {#broker-filtering}
-{verified: BrokerFilteringTests.Options_ByDefault_ExcludeAndFallBackRatherThanFailAsync, BrokerFilteringTests.AddTransportConsumer_BrokerFilteringSection_BindsOverTheDefaultsAsync, BrokerFilteringTests.AddTransportConsumer_NoSection_KeepsTheDefaultsAsync}
+{verified: BrokerFilteringTests.Options_ByDefault_ExcludeAndFallBackRatherThanFailAsync, BrokerFilteringTests.TransportBrokerFiltering_SectionsDiffer_EachTransportSeesItsOwnAsync, BrokerFilteringTests.TransportBrokerFiltering_NoSectionOrNoTransport_KeepsTheCodeValuesAsync, BrokerFilteringTests.AddTransportConsumer_TwoTransportSections_TheConsumerUsesItsOwnTransportsAsync}
 
 An event subscription can drop the event types this service names in its
 [excluded event types](../../fundamentals/dispatcher/routing#excluded-event-types) list at the broker,
@@ -160,7 +160,7 @@ subscription converges on under the metadata key `TransportSubscriptionBuilder.B
 A third mode, `Addressed`, is planned: publishers address each event to the services that consume it, so
 filtering no longer depends on a list of types (see the [Addressed delivery proposal](/proposals/addressed-delivery)).
 
-```json{title="Broker filtering for the Azure Service Bus transport" description="Keeps the default Exclude mode and makes an exclusion the broker cannot apply fail startup instead of falling back to receiving every event." tests=["BrokerFilteringTests.AddTransportConsumer_BrokerFilteringSection_BindsOverTheDefaultsAsync"]}
+```json{title="Broker filtering for the Azure Service Bus transport" description="Keeps the default Exclude mode and makes an exclusion the broker cannot apply fail startup instead of falling back to receiving every event." tests=["BrokerFilteringTests.TransportBrokerFiltering_SectionsDiffer_EachTransportSeesItsOwnAsync"]}
 {
   "Whizbang": {
     "Transports": {
@@ -180,16 +180,22 @@ filtering no longer depends on a list of types (see the [Addressed delivery prop
 | `Whizbang:Transports:<transport>:BrokerFiltering:Mode` | `Exclude` | `Exclude` or `ReceiveEverything` |
 | `Whizbang:Transports:<transport>:BrokerFiltering:FailStartupWhenExclusionCannotApply` | `false` | Fail startup when an exclusion cannot be applied at the broker, instead of falling back |
 
-The section is bound over `BrokerFilteringOptions` when `AddTransportConsumer` registers it; see the
-[configuration reference](../../operations/configuration/configuration-reference#transport-sections).
+Broker filtering is **per transport**: each transport reads only its own
+`Whizbang:Transports:<transport>:BrokerFiltering` section, so a host that runs Azure Service Bus and
+RabbitMQ can set them differently. The transport consumer uses the settings of the transport whose
+`IBrokerExclusionSupport` is registered. Each transport binds its section over its own copy of the code
+values: a `BrokerFilteringOptions` instance registered before `AddTransportConsumer`, or the defaults
+above. An unconfigured key keeps the code value. See the
+[configuration reference](../../operations/configuration/configuration-reference#brokerfilteringoptions).
 
 ### When an exclusion cannot be applied {#broker-filtering-fallback}
-{verified: BrokerFilteringTests.BuildEventDestinations_FilterTooLong_FallsBackToReceiveEverythingAsync, BrokerFilteringTests.BuildEventDestinations_AbsorbedTopic_FallsBackWithoutAskingTheTransportAsync, BrokerFilteringTests.AddTransportConsumer_ExclusionCannotApply_IsVisibleInTheHealthCheckAsync}
+{verified: BrokerFilteringTests.BuildEventDestinations_FilterTooLong_FallsBackToReceiveEverythingAsync, BrokerFilteringTests.BuildEventDestinations_AbsorbedTopicOnATransportThatExcludes_IsAbsorbedNamespaceAsync, BrokerFilteringTests.BuildEventDestinations_AbsorbedTopicWithNoTransportKnown_FallsBackAsync, BrokerFilteringTests.AddTransportConsumer_ExclusionCannotApply_IsVisibleInTheHealthCheckAsync}
 
 Each transport registers an `IBrokerExclusionSupport` that says, for one subscription's excluded
-subjects, whether it can apply them at the broker. When it cannot, or when the topic is an
-[absorbed namespace](../../fundamentals/dispatcher/routing#absorbed-namespaces) (on any transport, since
-every event on an absorbed namespace is stored), that subscription falls back:
+subjects, whether it can apply them at the broker. When a transport that does exclude at the broker
+cannot apply a subscription's exclusion, or the topic is an
+[absorbed namespace](../../fundamentals/dispatcher/routing#absorbed-namespaces) (every event on an
+absorbed namespace is stored, so none is excluded), that subscription falls back:
 
 - it gets `ReceiveEverything` with no excluded subjects, never a partial rule, and the receive boundary
   discards what nothing here consumes;
@@ -202,8 +208,8 @@ every event on an absorbed namespace is stored), that subscription falls back:
 | Reason (`BrokerExclusionNotAppliedReason`) | `reason` tag | When | Health | Log | Verified |
 |--------------------------------------------|--------------|------|--------|-----|----------|
 | `FilterTooLong` | `filter_too_long` | The exclusion filter is longer than the broker accepts for one rule: on Azure Service Bus, a SQL filter over 1,024 characters ([filter length limit](azure-service-bus.md#excluded-event-types-length-limit)) | Degraded | Warning | {verified: BrokerFilteringTests.BuildEventDestinations_FilterTooLong_FallsBackToReceiveEverythingAsync, ServiceBusBrokerExclusionSupportTests.WhyExclusionCannotApply_SixtyLongSubjects_IsFilterTooLongAsync} |
-| `AbsorbedNamespace` | `absorbed_namespace` | The topic is a namespace this service absorbs: every event on it is stored, so none is excluded at the broker | Degraded | Warning | {verified: BrokerFilteringTests.BuildEventDestinations_AbsorbedTopic_FallsBackWithoutAskingTheTransportAsync} |
-| `TransportHasNoBrokerExclusion` | `transport_has_no_broker_exclusion` | The transport has no broker-side exclusion at all ([RabbitMQ](rabbitmq.md#excluded-event-types)). This is how the transport works, not a fault | Healthy, listed in the data | Information | {verified: BrokerFilteringTests.BuildEventDestinations_TransportHasNoBrokerExclusion_IsRecordedAsInformationAsync, RabbitMQBrokerExclusionSupportTests.WhyExclusionCannotApply_AnyExclusion_IsTransportHasNoBrokerExclusionAsync} |
+| `AbsorbedNamespace` | `absorbed_namespace` | The topic is a namespace this service absorbs: every event on it is stored, so none is excluded at the broker. Reported for a transport that excludes at the broker, or when no transport registered its support; a transport with no broker exclusion reports `TransportHasNoBrokerExclusion` instead | Degraded | Warning | {verified: BrokerFilteringTests.BuildEventDestinations_AbsorbedTopicOnATransportThatExcludes_IsAbsorbedNamespaceAsync, BrokerFilteringTests.BuildEventDestinations_AbsorbedTopicWithNoTransportKnown_FallsBackAsync} |
+| `TransportHasNoBrokerExclusion` | `transport_has_no_broker_exclusion` | The transport has no broker-side exclusion at all ([RabbitMQ](rabbitmq.md#excluded-event-types)), on every topic, absorbed namespace or not. This is how the transport works, not a fault | Healthy, listed in the data | Information | {verified: BrokerFilteringTests.BuildEventDestinations_TransportHasNoBrokerExclusion_IsRecordedAsInformationAsync, BrokerFilteringTests.BuildEventDestinations_AbsorbedTopicOnATransportWithoutBrokerExclusion_IsReportedAsSuchAsync, RabbitMQBrokerExclusionSupportTests.WhyExclusionCannotApply_AnyExclusion_IsTransportHasNoBrokerExclusionAsync} |
 
 A transport that registers no `IBrokerExclusionSupport` gets the excluded subjects as they are, in
 `Exclude` mode. {verified: BrokerFilteringTests.BuildEventDestinations_NoExclusionSupport_HandsTheSubjectsToTheTransportAsync}

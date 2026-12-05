@@ -248,8 +248,8 @@ or degrades. See [Capabilities: Health](capabilities.md#health).
 
 `AddTransportConsumer` registers `whizbang_broker_filtering` (tagged `transport`): **Degraded** while an event
 subscription's excluded event types cannot be applied at the broker and it receives every event instead (an Azure
-Service Bus filter over 1,024 characters, or an absorbed namespace), naming each topic, subscription and reason;
-**Healthy** otherwise, with a transport that has no broker exclusion (RabbitMQ) listed in the data. See
+Service Bus filter over 1,024 characters, or an absorbed namespace on a transport that excludes at the broker), naming each topic, subscription and reason;
+**Healthy** otherwise, with a transport that has no broker exclusion (RabbitMQ) listed in the data, absorbed namespaces included. See
 [Broker filtering](../../messaging/transports/transport-consumer.md#broker-filtering-health).
 {verified: BrokerFilteringTests.Health_ExclusionFellBack_IsDegradedNamingTopicSubscriptionAndReasonAsync, BrokerFilteringTests.Health_TransportWithoutBrokerExclusion_IsHealthyAndListsItAsync, BrokerFilteringTests.AddTransportConsumer_RegistersTheBrokerFilteringHealthCheckOnceAsync}
 

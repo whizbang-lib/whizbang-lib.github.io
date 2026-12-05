@@ -959,8 +959,9 @@ kept excluding that old list.
 
 A topic in an [absorbed namespace](../../fundamentals/dispatcher/routing#absorbed-namespaces) gets no
 exclusion rule either: every event on it is stored, so the subscription receives everything and is
-reported with the reason `AbsorbedNamespace`. Setting `BrokerFiltering:Mode` to `ReceiveEverything` turns
-the rule off for every subscription on purpose.
+reported with the reason `AbsorbedNamespace`. Setting
+`Whizbang:Transports:AzureServiceBus:BrokerFiltering:Mode` to `ReceiveEverything` turns the rule off for
+every Service Bus subscription on purpose; the RabbitMQ section does not affect it.
 
 #### When the rule is not applied {#excluded-event-types-not-applied}
 {verified: AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_AutoProvisionDisabled_WithSubjects_WarnsAndTouchesNothingAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_AutoProvisionDisabled_EmptyList_IsSilentAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_NoAdminClient_WithSubjects_WarnsAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_DestinationWithoutTheKey_NeverReadsRulesAsync, AzureServiceBusExcludedEventTypesSubscribeTests.Subscribe_KeyIsNotAnArray_IsIgnoredAsync}

@@ -598,7 +598,7 @@ The unnamed instance (`IOptions<CircuitBreakerOptions>`) has no section and keep
 | `Whizbang:Transports:<transport>:MessageProcessing` | [MessageProcessingOptions](#messageprocessingoptions) | the transport consumer (`AddTransportConsumer`) |
 | `Whizbang:Transports:<transport>:Batch` | [TransportBatchOptions](#transportbatchoptions) | the transport consumer |
 | `Whizbang:Transports:<transport>:SubscriptionResilience` | [SubscriptionResilienceOptions](#subscriptionresilienceoptions) | the transport consumer |
-| `Whizbang:Transports:<transport>:BrokerFiltering` | [BrokerFilteringOptions](#brokerfilteringoptions) | the transport consumer |
+| `Whizbang:Transports:<transport>:BrokerFiltering:Mode`, `:FailStartupWhenExclusionCannotApply` | [BrokerFilteringOptions](#brokerfilteringoptions), one copy per transport | the transport consumer |
 | `Whizbang:Transports:<transport>:Consumer:AdditionalDestinations:<n>` | [TransportConsumerOptions](#transportconsumeroptions) `Destinations` | the transport consumer |
 | `Whizbang:Transports:AzureServiceBus:Consumer:Subscriptions:<n>` | [ServiceBusConsumerOptions](#servicebusconsumeroptions) | `ServiceBusConsumerWorker`, when resolved from the container |
 
@@ -2043,12 +2043,12 @@ Service Bus auto-discovery and provisioning. **Configure:** `services.Configure<
 
 ### BrokerFilteringOptions
 
-**Configure:** bound from `Whizbang:Transports:<transport>:BrokerFiltering` when `AddTransportConsumer` runs and that transport is registered (`Whizbang:Transports:AzureServiceBus:BrokerFiltering` for Service Bus, `Whizbang:Transports:RabbitMQ:BrokerFiltering` for RabbitMQ) ([Transport Sections](#transport-sections)). **Details:** [Broker filtering](../../messaging/transports/transport-consumer#broker-filtering). {verified: BrokerFilteringTests.AddTransportConsumer_BrokerFilteringSection_BindsOverTheDefaultsAsync, BrokerFilteringTests.AddTransportConsumer_NoSection_KeepsTheDefaultsAsync}
+**Configure:** a `BrokerFilteringOptions` instance registered before `AddTransportConsumer` sets the code values; each registered transport then binds its **own copy** from its own section only, so the keys are per transport: `Whizbang:Transports:AzureServiceBus:BrokerFiltering:Mode` and `Whizbang:Transports:AzureServiceBus:BrokerFiltering:FailStartupWhenExclusionCannotApply` for Service Bus, `Whizbang:Transports:RabbitMQ:BrokerFiltering:Mode` and `Whizbang:Transports:RabbitMQ:BrokerFiltering:FailStartupWhenExclusionCannotApply` for RabbitMQ. An unconfigured key keeps the code value. The transport consumer uses the settings of the transport whose exclusion support is registered ([Transport Sections](#transport-sections)). **Details:** [Broker filtering](../../messaging/transports/transport-consumer#broker-filtering). {verified: BrokerFilteringTests.TransportBrokerFiltering_SectionsDiffer_EachTransportSeesItsOwnAsync, BrokerFilteringTests.TransportBrokerFiltering_NoSectionOrNoTransport_KeepsTheCodeValuesAsync, BrokerFilteringTests.AddTransportConsumer_TwoTransportSections_TheConsumerUsesItsOwnTransportsAsync}
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
 | `Mode` | `BrokerFilteringMode` | `Exclude` | `Whizbang__Transports__<transport>__BrokerFiltering__Mode` | `Exclude` applies the [excluded event types](../../fundamentals/dispatcher/routing#excluded-event-types) at the broker where the transport can; `ReceiveEverything` filters nothing at the broker and the receive boundary discards what nothing here consumes |
-| `FailStartupWhenExclusionCannotApply` | `bool` | `false` | `Whizbang__Transports__<transport>__BrokerFiltering__FailStartupWhenExclusionCannotApply` | Fail startup when an exclusion cannot be applied at the broker (an Azure Service Bus filter over 1,024 characters, or an absorbed namespace) instead of falling back to receiving every event. A transport with no broker exclusion (RabbitMQ) never fails startup for it |
+| `FailStartupWhenExclusionCannotApply` | `bool` | `false` | `Whizbang__Transports__<transport>__BrokerFiltering__FailStartupWhenExclusionCannotApply` | Fail startup when an exclusion cannot be applied at the broker (an Azure Service Bus filter over 1,024 characters, or an absorbed namespace) instead of falling back to receiving every event. A transport with no broker exclusion (RabbitMQ) never fails startup for it, absorbed namespace or not |
 
 ## Pinned Connection Pool
 
