@@ -41,6 +41,14 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/902_ARewindAskedForWhileAWorkerAppliesTheStreamIsNotClearedByIt.sql
   - src/Whizbang.Data.Postgres/Migrations/903_AStragglerIsJudgedFromTheCursorsOriginMarks.sql
   - src/Whizbang.Core/Workers/PerspectiveWorker.DrainGroups.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveOrderGuarantee.cs
+  - src/Whizbang.Core/Perspectives/StrictPerspectiveCollectiveValidator.cs
+  - src/Whizbang.Core/Workers/FlaggedRewindCarryStep.cs
+  - src/Whizbang.Core/Workers/ReplayOrderCatchUpOptions.cs
+  - src/Whizbang.Data.Postgres/ReplayOrderCatchUpStep.cs
+  - src/Whizbang.Data.Postgres/Migrations/906_AStrictPerspectiveHoldsItsCursorOnEveryWriteAndRebuild.sql
+  - src/Whizbang.Data.Postgres/Migrations/916_AFlaggedRewindIsCarriedWithoutQueuedWork.sql
+  - src/Whizbang.Data.Postgres/Migrations/917_AReadModelOutOfReplayOrderIsRewoundOnce.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRewindOptionsTests.cs
@@ -80,6 +88,17 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.CursorGeneration.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PerspectiveCursorCacheGenerationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRewindLoopTests.UnpositionedLateEvent.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveOrderGuaranteeTests.cs
+  - tests/Whizbang.Generators.Tests/PerspectiveOrderGuaranteeGeneratorTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StrictOrderWriteFenceSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StrictOrderRebuildHoldSqlTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderStrictHoldTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/StrictOrderWritePathGuardTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.StrictOrder.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.StrictRebuildHold.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/FlaggedRewindCarrySqlTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/FlaggedRewindCarryStepTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReplayOrderCatchUpStepTests.cs
 ---
 
 # Perspective Rewind
@@ -160,7 +179,7 @@ sequenceDiagram
     Note over Cursor: a completion naming 4 would<br/>leave flag, trigger and position
 ```
 
-A rewind asked for between a worker's fetch and its write can still show the row folded in arrival order until the rewind runs, as any [declared rewind](#detection) does.
+A rewind asked for between a worker's fetch and its write can still show the row folded in arrival order until the rewind runs, as any [declared rewind](#detection) does. A perspective that must never show that row opts into [the strict order guarantee](#order-guarantee).
 
 | Writer | Raises the generation |
 |---|---|
@@ -170,6 +189,98 @@ A rewind asked for between a worker's fetch and its write can still show the row
 | Worker completion (live or rewind) | No |
 
 {verified: CursorGenerationSqlTests, PerspectiveWorkerDeepPathDrainTests.DrainMode_ARewindAskedForAfterTheCursorWasCached_IsSeenOnTheFetchedRow_AndRewoundAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AFetchedGenerationEqualToTheCachedOne_ReadsNoCursorAgainAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AGenerationTheReReadDoesNotReach_IsReadOnceForThePair_AndTheDrainCompletesAsync, PerspectiveCursorCacheGenerationTests}
+
+### Order guarantee {#order-guarantee}
+{verified: PerspectiveOrderGuaranteeTests.WorkerOptions_DefaultToRepairsAfterAsync, PerspectiveOrderGuaranteeTests.ADeclaredGuarantee_OverridesTheServices_AndAnUndeclaredPerspectiveTakesItAsync, PerspectiveOrderGuaranteeGeneratorTests.APerspectiveThatDeclaresNeverShowsStaleOrder_IsRegisteredWithItAsync, PerspectiveOrderGuaranteeGeneratorTests.APerspectiveThatDeclaresRepairsAfter_IsRegisteredWithIt_SoAStrictServiceDoesNotOverrideItAsync, StrictOrderWriteFenceSqlTests.AfterARewindIsAskedFor_RepairsAfterWritesTheArrivalOrderRow_NeverShowsStaleOrderWritesNothingAsync, StrictOrderWriteFenceSqlTests.TheSink_AStaleFence_LandsNowhere_ACurrentOne_AndAnUnfencedOne_AreWrittenAsync, StrictOrderWriteFenceSqlTests.ThePerPairUpsert_AStaleFenceThrows_ACurrentOneWrites_AndAPairWithNoCursorWritesAtZeroAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AStrictPair_AppliesWithItsCursorFenceInScope_ARelaxedOneWithNoneAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AStrictWriteWhoseCursorMoved_IsRedoneThroughTheRewind_NotFailedAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AStrictPairWhoseRedoIsStoppedToo_TakesTheFailurePath_OnceAsync}
+
+A rewind can be asked for while the worker is applying a stream: the receive chain judges a late event a straggler, or
+an origin position moves an event elsewhere in the replay. [The cursor generation](#cursor-generation) makes sure the
+rewind runs, but a row written in that moment still shows its events in arrival order until it does. Each perspective
+chooses what its rows promise meanwhile ([#2788](https://github.com/whizbang-lib/whizbang/issues/2788)).
+
+| Guarantee | What a reader can see | Cost |
+|---|---|---|
+| `RepairsAfter` (default) | A row written while a rewind was being asked for can show its events in arrival order until the rewind runs and repairs it | None |
+| `NeverShowsStaleOrder` (opt-in) | Never a row the stream has been told is in the wrong order | One probe of the cursor's key per row write, and a share lock on the cursor row until the write commits; other perspectives' writes are unchanged |
+
+Under `NeverShowsStaleOrder` each row write carries the cursor generation the worker read and checks it in its own
+statement (`wh_hold_cursor_generation`, migration 906), on every write path: set-based writes, per-stream writes, purges
+and rewinds. A write whose cursor moved on lands nowhere (SQLSTATE `WHF03`). That is not a failure: the worker reads the
+cursor again and redoes the stream through the rewind it now finds, once; a second stop in the same pass takes the
+normal failure path.
+
+```mermaid{caption="Under NeverShowsStaleOrder a row write prepared before a rewind was asked for lands nowhere, and the worker redoes the stream through the rewind; under RepairsAfter the arrival-order row is written and repaired later." tests=["StrictOrderWriteFenceSqlTests.AfterARewindIsAskedFor_RepairsAfterWritesTheArrivalOrderRow_NeverShowsStaleOrderWritesNothingAsync", "PerspectiveWorkerDeepPathDrainTests.DrainMode_AStrictWriteWhoseCursorMoved_IsRedoneThroughTheRewind_NotFailedAsync"]}
+sequenceDiagram
+    participant Worker as Perspective worker
+    participant Cursor as Cursor row
+    participant Chain as Receive chain
+    Worker->>Cursor: read cursor (generation 4)
+    Worker->>Worker: fold the stream in arrival order
+    Chain->>Cursor: flag a rewind (generation 5)
+    Worker->>Cursor: row write holding generation 4
+    Note over Cursor: 4 is not 5: the write lands nowhere
+    Worker->>Cursor: read cursor again (flagged, generation 5)
+    Worker->>Worker: rewind, fold in replay order
+    Worker->>Cursor: row write holding generation 5 lands
+```
+
+Choose it per perspective with the attribute, or for the whole service with
+`Whizbang:Workers:Perspective:OrderGuarantee`. A perspective's own `[PerspectiveOrderGuarantee]` wins over the service's
+setting in either direction: one that declares `RepairsAfter` keeps it in a strict service.
+
+```csharp{title="A perspective that never shows a stale order" description="Opt one perspective into the strict order guarantee; the generator registers it so the worker knows it without reflection" category="Configuration" difficulty="INTERMEDIATE" tags=["Perspectives", "Rewind", "Order Guarantee"] tests=["PerspectiveOrderGuaranteeGeneratorTests.APerspectiveThatDeclaresNeverShowsStaleOrder_IsRegisteredWithItAsync"]}
+[PerspectiveOrderGuarantee(PerspectiveOrderGuarantee.NeverShowsStaleOrder)]
+public class OrderPerspective : IPerspectiveFor<OrderModel, OrderPlaced> {
+  public OrderModel Apply(OrderModel currentData, OrderPlaced @event) => currentData;
+}
+```
+
+```json{title="The service's default" description="Every perspective that declares no guarantee takes the service's" category="Configuration" difficulty="BEGINNER" tags=["Perspectives", "Configuration", "Order Guarantee"]}
+{
+  "Whizbang": {
+    "Workers": {
+      "Perspective": {
+        "OrderGuarantee": "NeverShowsStaleOrder"
+      }
+    }
+  }
+}
+```
+
+#### Under a rebuild {#order-guarantee-rebuild}
+{verified: PerspectiveRebuilderStrictHoldTests.Rebuild_OfAStrictPerspective_HoldsEachBatchBeforeWritingIt_AndEveryWriteCarriesItsHoldAsync, PerspectiveRebuilderStrictHoldTests.Rebuild_InPlaceOfEveryStream_AndTheAuditsRebuildOfOneStream_HoldTheirStreamsAsync, PerspectiveRebuilderStrictHoldTests.Rebuild_OfAPerspectiveStrictByTheServicesOption_HoldsItsStreamsAsync, PerspectiveRebuilderStrictHoldTests.Rebuild_OfAPerspectiveThatIsNotStrict_TakesNoHold_AndWritesAsBeforeAsync, PerspectiveRebuilderStrictHoldTests.Rebuild_OfAStrictPerspective_WithNoHoldsRegistered_IsRefused_AndWritesNothingAsync, PerspectiveRebuilderStrictHoldTests.Rebuild_AStreamWhoseHoldWasLostBeforeItsCursor_FailsThatStream_AndKeepsTheOthersAsync, PerspectiveRebuilderStrictHoldTests.Rebuild_AStreamThatFails_IsReleased_SoAWorkerResumesItAtOnceAsync, PerspectiveRebuilderStrictHoldTests.Rebuild_AHeldStreamWithNothingToReplay_IsReleased_NotWrittenThroughItsHoldAsync, StrictOrderRebuildHoldSqlTests.TakingAHold_RaisesTheGeneration_AndGivesAStreamWithNoCursorOneAtGenerationOneAsync, StrictOrderRebuildHoldSqlTests.WhileHeld_AWorkersWriteIsRefusedAtAnyGeneration_TheRebuildsIsWrittenAsync, StrictOrderRebuildHoldSqlTests.ALapsedHold_OrAnotherRebuildsHold_RefusesTheRebuildsWrite_AndALapsedOneLetsTheWorkerWriteAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AStrictPairARebuildHolds_IsLeft_AndItsCursorIsReadAgainOnTheNextLapAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AFlaggedRewindOfACursorARebuildHolds_Waits_NeitherRewoundNorFailedAsync}
+
+A rebuild in place of a strict perspective (every stream, named streams, or the integrity audit's rebuild of one)
+holds each batch of streams before it writes them (`wh_take_rebuild_holds`). Taking the hold raises the cursor's
+generation, so a worker's write that read the cursor before the rebuild is refused, and while the hold is live any
+worker write is refused. A worker that meets a held cursor leaves the stream (drain, claimed path or flagged rewind)
+without counting a failure, and reads it again once the rebuild releases it or the hold lapses. The rebuild writes each
+held stream's cursor through its hold, which releases it; a stream that fails or replays nothing is released.
+
+A rebuild that stalls past `Whizbang:Perspectives:Rebuild:StrictHoldTimeout` (default 2 minutes) loses its holds. Its own
+late writes are then refused, and its streams are reported failed rather than written over a worker that resumed.
+
+A blue-green rebuild needs no hold: it writes a shadow table no worker writes. A host with no rebuild holds registered
+refuses to rebuild a strict perspective in place ([the error](../../operations/diagnostics/error-reference#strict-perspective-rebuild-without-holds));
+both storage drivers register them.
+
+#### What strict mode refuses {#order-guarantee-refusals}
+{verified: StrictPerspectiveCollectiveAnalyzerTests.AStrictPerspective_WhoseModelACollectiveIsAppliedTo_IsAnError_NamingThePerspectiveAndTheEventAsync, StrictPerspectiveCollectiveValidatorTests.AServiceWideStrictGuarantee_RefusesTheHost_NamingThePerspectiveAndTheCollectiveEventAsync, StrictPerspectiveCollectiveValidatorTests.ADeclaredStrictPerspective_IsRefusedToo_WhateverTheServiceSetsAsync}
+
+A [collective event](../messaging/collective-events) is written by predicate over many rows, outside any stream's
+cursor, so a strict perspective cannot have one applied to its model. The build refuses it
+([WHIZ301](../../operations/diagnostics/whiz301)); when strictness comes from the service-wide option, which the build
+cannot see, the host refuses to start and names each perspective and the collective event
+([the error](../../operations/diagnostics/error-reference#strict-perspective-with-a-collective-event)).
+
+#### Every write path {#order-guarantee-paths}
+{verified: StrictOrderWritePathGuardTests.EveryTypeThatWritesPerspectiveRows_CarriesTheCursorFence_OrIsExemptWithAReasonAsync, StrictOrderWritePathGuardTests.EveryFunctionThatWritesATableNamedAtRunTime_CarriesTheCursorFence_OrIsExemptWithAReasonAsync, StrictOrderWritePathGuardTests.TheGuard_FlagsAnUnfencedPath_AndAStaleExemption_AndPassesAFencedOneAsync}
+
+A guard test finds every path that writes perspective rows by machine and fails unless it carries the fence or is
+exempt with a reason: the set-based sink and writer, the per-stream stores of both drivers (writes and purges), the
+upsert strategies, the collective executors (refused, above), the stream purger and the table swapper (removals and the
+blue-green shadow), and each SQL function that writes a table named at run time (removals, archive moves, ledger and
+partition maintenance). A new writer cannot opt out by forgetting.
 
 ### Origin marks {#origin-marks}
 
@@ -250,6 +361,65 @@ Only a flagged cursor takes this path, so a batch in which every row's perspecti
 row and nothing else. An unflagged row of a type the perspective does not read is left as before: a newer instance may
 read it during a rolling deploy. A perspective with no runner here is left to
 [the cleanup step](#perspectives-no-longer-registered).
+
+### A flag with no queued work {#a-flag-with-no-queued-work}
+{verified: FlaggedRewindCarrySqlTests.Carry_AFlaggedCursorWithNoQueuedWork_QueuesItsTrigger_ClearsItsFrontier_AndDropsTheSnapshotsFromTheTriggerAsync, FlaggedRewindCarrySqlTests.Carry_LeavesACursorWithQueuedWork_AnUnflaggedOne_TheCollectiveSinks_AndOneWhoseTriggerTheStoreDoesNotHoldAsync, FlaggedRewindCarrySqlTests.Carry_AFlagWithNothingReplayable_IsCleared_AndATriggerWithoutABody_IsMovedToItsFloorAsync, FlaggedRewindCarrySqlTests.Carry_TakesAtMostItsBound_TheNextPassTakesTheRest_AndACarriedFlagWaitsForItsRetryAsync, FlaggedRewindCarrySqlTests.Carry_SkipsACursorAnotherTransactionHolds_AndABoundOfZeroCarriesNothingAsync, FlaggedRewindCarryStepTests.Carry_AsksTheCoordinatorWithTheConfiguredBoundAndRetry_AndCountsAndLogsWhatItCarriedAsync, FlaggedRewindCarryStepTests.Carry_AFlagItCleared_IsLoggedAtWarning_AndCountedAsync, FlaggedRewindCarryStepTests.Carry_IsSkipped_WhenRewindsAreOff_TheBoundIsZero_OrThereIsNoCoordinatorAsync}
+
+A rewind runs from a drain pair, and a drain pair forms only when perspective work is queued for the stream. A cursor
+can be flagged `RewindRequired` while nothing is queued for its stream: an operator sets the flag by hand, a maintenance
+step declares it, or the queued row that carried it was dead-lettered. Such a cursor was never rewound until a new event
+happened to arrive ([#2811](https://github.com/whizbang-lib/whizbang/issues/2811)). The flag itself is now the request:
+the work that carries it is queued for it (`wh_carry_flagged_rewinds`, migration 916).
+
+- **At startup**, the [rewind scan](#startup-scan) queues the trigger of every flagged cursor it finds with nothing
+  queued. In Blocking mode the read-model barrier then clears as those cursors are rewound, instead of waiting to its cap.
+- **While running**, the `flagged-rewind-carry` maintenance step does the same each maintenance pass, for flags raised
+  after the start. It runs in the maintenance cycle, so it is housekeeping-gated and runs on the maintainer.
+
+Carrying a flag declares the rewind again from the cursor's own trigger, the same way every rewind is declared:
+
+1. The trigger is floored to the first event at or after it that still has a body and that the perspective reads
+   ([the reap floor](#reap-floor)). A flag whose trigger has no such event can never replay anything, so it is
+   **cleared**, logged at Warning and counted on `whizbang.perspective.flagged_rewinds_cleared`; the read model keeps
+   what it holds.
+2. The perspective's snapshots at the trigger's version or above are dropped.
+3. The cursor's replay frontier is cleared. A frontier at or above the trigger would mark the queued trigger as already
+   replayed, and the drain would complete it without rewinding.
+4. The trigger is queued at background priority, at its stream version. A drain pair forms and rewinds the stream.
+
+```mermaid{caption="A flagged cursor with no queued work is carried: its trigger is floored, the snapshots and frontier cleared, and the trigger queued, so a drain pair forms and rewinds the stream." tests=["FlaggedRewindCarrySqlTests.Carry_AFlaggedCursorWithNoQueuedWork_QueuesItsTrigger_ClearsItsFrontier_AndDropsTheSnapshotsFromTheTriggerAsync", "FlaggedRewindCarrySqlTests.Carry_AFlagWithNothingReplayable_IsCleared_AndATriggerWithoutABody_IsMovedToItsFloorAsync"]}
+flowchart TD
+  A[Cursor flagged RewindRequired] --> B{work queued for<br/>the stream?}
+  B -- yes --> C[left to the drain pair]
+  B -- no --> D{an event at or after the trigger<br/>with a body the perspective reads?}
+  D -- no --> E[flag cleared, Warning,<br/>flagged_rewinds_cleared]
+  D -- yes --> F[drop snapshots from the floor,<br/>clear the replay frontier]
+  F --> G[queue the trigger at background priority]
+  G --> H[drain pair forms and rewinds]
+```
+
+**Across instances.** The carry takes the flagged cursors `FOR UPDATE SKIP LOCKED`, so two instances never carry the
+same cursor and neither waits on the other. The queued row is claimed under the claim's normal partition ownership, so
+one instance rewinds the pair. A cursor whose work is already queued, or leased by a running drain, is left to that
+drain; so are the collective sink's cursor and one whose trigger the event store does not hold.
+
+A carried flag is carried again only after `FlaggedRewindCarryRetryInterval`, so a rewind that fails until its row is
+dead-lettered is retried at that cadence rather than on every pass.
+
+| Key (`Whizbang:Perspectives:Rewind:`) | Default | Meaning |
+|---|---|---|
+| `MaxFlaggedRewindsCarriedPerPass` | `1000` | The most flagged cursors one maintenance pass carries, and the size of each statement the startup scan carries them in. Zero or less carries none. |
+| `FlaggedRewindCarryRetryInterval` | `01:00:00` | How long a carried flag waits before it is carried again. |
+
+`Enabled = false` carries nothing, as it rewinds nothing.
+
+**Cost.** A partial index holds only the flagged cursors (`idx_perspective_cursors_rewind_required`, migration 916), so a
+pass with nothing flagged reads one index page, and the startup scan's read of the flag uses the same index. The index
+changes no completion's write: a completion that keeps its status is still a HOT update. Nothing is added to the drain
+or the claim.
+
+**Rolling deploys.** An older instance never calls the carry; the row a newer one queues is an ordinary pending
+perspective row any instance drains, rewinding from the flag.
 
 ### Execution
 
@@ -768,6 +938,69 @@ maintenance cycle, after startup, idle-gated like every step, and logs each cycl
 | `BatchCursors` | `1000` | Cursors one batch removes, with their queued rows and snapshots |
 | `MaxBatchesPerCycle` | `10` | Batches one maintenance cycle runs |
 
+## Replay-order catch-up (transitional) {#replay-order-catch-up}
+{verified: ReplayOrderCatchUpStepTests.TheDefault_IsDeclare_AndAnUnconfiguredHostDeclaresTheRewindsAsync, ReplayOrderCatchUpStepTests.DryRun_CountsAndLogsPerPerspective_WritesNothing_AndCompletesOnceAsync, ReplayOrderCatchUpStepTests.Declare_AfterADryRun_RewalksAndDeclaresARewindAtTheEarliestOutOfPlaceEventAsync, ReplayOrderCatchUpStepTests.Declare_StopsAtTheRewindCap_AndTheNextPassResumesAtTheCursorItStoppedAtAsync, ReplayOrderCatchUpStepTests.TheWalk_SkipsTheCollectiveSink_ACursorWithCompleteMarks_AndReadsNothingForOneWithoutAPositionAsync, ReplayOrderCatchUpStepTests.TheOrder_IsReadFromThePerspectivesOwnTypes_AtOrBelowTheCursorAsync, ReplayOrderCatchUpStepTests.AnOriginsEventsPublishedBeforeTheirStamp_AreJudgedByTheirOriginStreamVersion_AsTheReplayPlacesThemAsync, ReplayOrderCatchUpStepTests.APass_StopsAtItsBatchBudget_AndIsSkipped_WhenTurnedOffAsync, ReplayOrderCatchUpStepTests.ThePostgresDriver_RegistersTheStepAsync}
+
+:::warning
+**Transitional: removed before the 1.0 release.** This pass repairs history written by releases before the ordering
+fixes. It, its options and the objects of migration 917 will be removed before 1.0. Data written since keeps the replay
+order at write time and never needs it.
+:::
+
+Read models applied before the ordering fixes can hold rows built in arrival order rather than replay order, and
+nothing revisits a settled stream: a rewind is declared only when a new event arrives for it
+([#2810](https://github.com/whizbang-lib/whizbang/issues/2810)). The `replay-order-catch-up` maintenance step walks every
+perspective cursor once and, for each whose applied order differs from the replay order, declares a rewind.
+
+**How it decides.**
+
+- The live apply folds a stream in **stream order** (by version). A replay folds it in the **replay order**: each
+  origin's events dealt, in the origin's order, into the places that origin holds ([one order for a
+  stream](#one-order-for-a-stream)).
+- For each cursor it reads the events its perspective applied (of the types the perspective reads, at or below the
+  cursor) and compares the two orders, placing an event received without its commit sequence by its
+  [origin stream version](../event-store/version-ordering#the-precedence), as the replay does. The first event whose
+  place differs is the trigger: a rewind from it replays every misplaced event.
+- A cursor whose [origin marks](#origin-marks) are complete was replayed, or straggler-checked, under the current rule
+  and is skipped. So is the collective sink's cursor, and one whose last event the store no longer holds.
+
+The declaration is the one every writer uses: the cursor flagged `RewindRequired` at the earlier of the trigger and any
+trigger it already holds, the snapshots from the trigger dropped, the replay frontier cleared and the trigger queued.
+
+The walk is batched and resumable: it moves through the cursors by key from a mark stored in the database
+(`wh_replay_order_catch_up`), each batch in its own transaction, so it survives restarts and a second instance waits
+instead of repeating a batch. Once it has walked every cursor in a mode it does nothing more in that mode; changing the
+mode starts the walk again.
+
+| Key (`Whizbang:Workers:Perspective:ReplayOrderCatchUp:`) | Default | Meaning |
+|---|---|---|
+| `Mode` | `Declare` | `Declare` (repair: declare the rewinds, capped per pass), `DryRun` (count and log per perspective, write nothing) or `Off`. |
+| `BatchCursors` | `200` | Cursors one batch reads, with their streams. |
+| `MaxBatchesPerPass` | `10` | Batches one maintenance pass runs. |
+| `MaxRewindsPerPass` | `100` | Rewinds one pass declares in `Declare` mode. The walk stops at the cursor that would exceed it and resumes there next pass. |
+
+**Running it.** It repairs on first deploy, with no configuration. The default mode, `Declare`, walks every cursor once
+and declares the rewinds it finds, at most `MaxRewindsPerPass` per maintenance pass, so a large backlog drains over
+several passes without flooding the workers. Each pass logs, per perspective, how many cursors it found out of order
+(`Replay-order catch-up ({Mode}): {Count} cursor(s) of {Perspective} applied their stream in an order other than the
+replay order`), and a completion line totals the walk.
+
+To only count, without writing anything, set `Whizbang:Workers:Perspective:ReplayOrderCatchUp:Mode` to `DryRun` before
+deploying; the dry run's per-perspective lines say what a repair would rewind. Setting the mode back to `Declare` walks
+the cursors again and repairs. `Off` stops the pass.
+
+Metrics (meter `Whizbang.Perspectives`): `whizbang.perspective.replay_order_catch_up.remaining` (cursors the walk has
+still to read), `whizbang.perspective.replay_order_catch_up.out_of_order` and
+`whizbang.perspective.replay_order_catch_up.declared`.
+
+**Cost.** One read of the cursor table's count when a walk starts; then per batch, a keyset range of the cursor primary
+key, and per cursor one range of its stream's events by (stream, version). Nothing on any hot path.
+
+**A known limit.** A rewind starts only from an event the perspective's association rows name
+([the read floor](#read-floor)), and a type-change upcaster's source type is never among them, though the replay reads it
+through the read seam. A rewind declared from upcast history (by a straggler, the fill, the carry or this catch-up) is
+therefore skipped. This predates the catch-up.
+
 ## Configuration
 
 Rewind detection and execution are governed by `PerspectiveRewindOptions`:
@@ -805,6 +1038,13 @@ public enum RewindStartupMode { Blocking = 0, Background = 1 }
 | `MaxConcurrentRewinds` | int | `3` | Intended limit on parallel rewind operations |
 | `DebounceWindow` | TimeSpan | `5s` | Intended window before a rewind executes (see [Debounce](#debounce)) |
 | `MaxDebounceWindow` | TimeSpan | `30s` | Intended hard cap on the debounce window |
+| `MaxFlaggedRewindsCarriedPerPass` | int | `1000` | The most flagged cursors with no queued work one maintenance pass carries, and the statement size the startup scan carries them in; zero or less carries none. See [a flag with no queued work](#a-flag-with-no-queued-work) |
+| `FlaggedRewindCarryRetryInterval` | TimeSpan | `01:00:00` | How long a carried flag waits before it is carried again |
+
+Two more settings shape a rewind: `Whizbang:Workers:Perspective:OrderGuarantee` (`PerspectiveWorkerOptions`, default
+`RepairsAfter`; see [order guarantee](#order-guarantee)) and `Whizbang:Perspectives:Rebuild:StrictHoldTimeout`
+(`PerspectiveRebuildOptions`, default 2 minutes; see [under a rebuild](#order-guarantee-rebuild)). The transitional
+`Whizbang:Workers:Perspective:ReplayOrderCatchUp` keys are listed under [replay-order catch-up](#replay-order-catch-up).
 
 :::updated
 At commit `0bc6065b`, `MaxConcurrentRewinds`, `DebounceWindow`, and `MaxDebounceWindow` are defined and unit-tested for their defaults, but no consuming code path reads them — only `StartupScanEnabled` and `StartupRewindMode` are honoured by `PerspectiveWorker`. Treat the debounce/concurrency knobs as present-but-not-yet-wired.
@@ -816,6 +1056,8 @@ The neighbouring `PerspectiveSnapshotOptions` (`Enabled=true`, `SnapshotEveryNEv
 {verified: PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanClean_QueriesExactlyOnceAsync, PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanBlockingMode_StartsConsumersAndHoldsOnlyTheBarrierAsync, PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanDisabled_NeverQueriesAsync, PerspectiveWorkerStartupRewindBarrierTests.CleanScan_OpensTheBarrierAtOnce_WithNoRereadAsync}
 
 On startup the worker runs `_scanAndRepairRewindsOnStartupAsync`, which queries `wh_perspective_cursors` for rows carrying the RewindRequired flag (`(status & 32) = 32`). This catches rewinds that were flagged but never executed, for example if the service crashed before processing them. The scan reads the cursor table **once**. When nothing is flagged it logs EventId 57 and the read-model barrier (`StartupScanComplete`) opens at once. If the scan itself throws, the worker logs a warning (EventId 56), the barrier opens, and the flagged rewinds are still processed by the consumer loops.
+
+The scan also queues the work that carries each flag it found with nothing queued ([a flag with no queued work](#a-flag-with-no-queued-work)), in statements of `MaxFlaggedRewindsCarriedPerPass` cursors; the consumer loops then rewind them. A carry that fails is logged at Warning, and the `flagged-rewind-carry` maintenance step carries what it did not.
 
 ### Startup modes {#startup-modes}
 {verified: PerspectiveWorkerStartupRewindBarrierTests.Blocking_BarrierHeldUntilEveryScanTimeCursorClears_RereadingOnlyThoseStreamsAsync, PerspectiveWorkerStartupRewindBarrierTests.Blocking_ThisWorkersRewindOfTheScanTimeCursor_OpensTheBarrierWithoutAPollAsync, PerspectiveWorkerStartupRewindBarrierTests.Blocking_FlagRaisedAfterTheScan_DoesNotExtendTheWaitAsync, PerspectiveWorkerStartupRewindBarrierTests.Blocking_ConsumerLoopsRunWhileTheBarrierIsHeldAsync, PerspectiveWorkerStartupRewindBarrierTests.Blocking_AtTheCap_OpensTheBarrierAndWarnsNamingWhatIsStillRewindingAsync, PerspectiveWorkerStartupRewindBarrierTests.Blocking_RereadThrows_LogsAndOpensTheBarrierAsync, PerspectiveWorkerStartupRewindBarrierTests.Blocking_RereadOnDisposedServices_SettlesTheBarrierCanceledAsync, PerspectiveWorkerStartupRewindBarrierTests.Blocking_StopWhileWaiting_SettlesTheBarrierCanceledAndStopsCleanlyAsync, PerspectiveWorkerStartupRewindBarrierTests.BackgroundMode_OpensTheBarrierAfterTheScan_WithNoRereadAsync}
@@ -883,6 +1125,11 @@ Meter: **`Whizbang.Perspectives`** (defined in `PerspectiveMetrics`).
 | `whizbang.perspective.rows_leased_without_failure` | Counter | `perspective_name` | Queued rows leased past the warning bound with no failure recorded, each once per process ([rows leased without a failure](../../operations/workers/perspective-worker#rows-leased-without-a-failure)) |
 | `whizbang.perspective.unregistered_cursors_removed` | Counter | | Cursors of perspectives no service runs that the maintenance cycle removed ([perspectives no longer registered](#perspectives-no-longer-registered)) |
 | `whizbang.perspective.stragglers_dropped` | Counter | `perspective_name` | Late events a rewind dropped instead of replaying: an ephemeral perspective's, because no readable snapshot floor preceded them, or any perspective's, because the replay needed an archive that was [deleted](#deleted-archive) |
+| `whizbang.perspective.flagged_rewinds_carried` | Counter | | Rewind flags with no queued work whose trigger was queued, by the startup scan or the maintenance step ([a flag with no queued work](#a-flag-with-no-queued-work)) |
+| `whizbang.perspective.flagged_rewinds_cleared` | Counter | | Rewind flags cleared because nothing at or after the trigger can be replayed |
+| `whizbang.perspective.replay_order_catch_up.remaining` | Gauge | | Cursors the transitional replay-order catch-up's walk has still to read ([replay-order catch-up](#replay-order-catch-up)) |
+| `whizbang.perspective.replay_order_catch_up.out_of_order` | Counter | | Cursors the catch-up found applied in an order other than the replay order |
+| `whizbang.perspective.replay_order_catch_up.declared` | Counter | | Rewinds the catch-up declared |
 | `whizbang.perspective.cursor_generation_mismatches` | Counter | `perspective_name` | Fetched work whose cursor generation differed from the cursor the worker held: a writer asked for a rewind after the worker read the cursor, so the worker read it again ([the cursor generation](#cursor-generation)). A rate close to the rate of rewinds other writers ask for is expected; one far above it names a writer that raises the generation with no rewind following |
 
 The `has_snapshot` tag on the `rewinds` counter reflects snapshot-**store** availability, not actual usage (see [Snapshot-usage caveat](#snapshot-usage-caveat)). A failed rewind also increments the shared `whizbang.perspective.errors` counter.

@@ -8,9 +8,9 @@ category: Fundamentals
 order: 1
 description: >-
   A stream's version is its position, and an id is never one. The event store numbers a stored batch in the order its
-  events were emitted and a received stream in its origin's order, and every read and worker hands a stream on by the
-  position each event or message carries.
-tags: 'event-store, stream-order, versions, emission-order, receive-order, dispatch-order, StreamOrder, uuidv7'
+  events were emitted and a received stream in its origin's order (commit sequence, then origin stream version), and
+  every read, claim and worker hands a stream on by the position each event or message carries.
+tags: 'event-store, stream-order, versions, emission-order, receive-order, dispatch-order, StreamOrder, uuidv7, origin-stream-version, precedence, event-categories'
 codeReferences:
   - src/Whizbang.Core/Messaging/StreamOrder.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
@@ -25,6 +25,11 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/579_TheOutboxDrainsInEmissionOrder.sql
   - src/Whizbang.Data.Postgres/Migrations/897_AScheduledMessageDoesNotHoldItsStream.sql
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
+  - src/Whizbang.Core/Perspectives/ReplayEventOrder.cs
+  - src/Whizbang.Data.Postgres/Migrations/912_EveryEventGoesOutWithItsOriginStreamVersion.sql
+  - src/Whizbang.Data.Postgres/Migrations/913_AReceivedEventIsPlacedByItsOriginStreamVersion.sql
+  - src/Whizbang.Data.Postgres/Migrations/922_QueuedPerspectiveWorkCarriesItsStreamVersion.sql
+  - src/Whizbang.Data.Postgres/Migrations/923_APerspectiveClaimFollowsItsStreamsVersions.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EmissionOrderVersioningSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveOrderVersioningSqlTests.cs
@@ -44,6 +49,14 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperOutboxStreamContinuationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduledRowStreamOrderSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperScheduledRowStreamOrderTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveOriginVersionSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxOriginVersionSqlTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderOriginVersionTests.cs
+  - tests/Whizbang.Core.Tests/Observability/EnvelopeOriginVersionWireTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveClaimStreamOrderSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkStreamVersionSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/SequencingByEventCategoryTests.cs
 ---
 
 # Stream version ordering
@@ -73,7 +86,8 @@ flowchart LR
 | Where | Position it orders by | Section |
 |---|---|---|
 | Storing a batch the producer wrote | The event's place in the batch | [Emission order](#emission-order) |
-| Storing a received stream | The origin's commit sequence, dealt into arrival slots | [Receive order](#receive-order) |
+| Storing a received stream | The origin's commit sequence, then its stream version, dealt into arrival slots | [Receive order](#receive-order), [the precedence](#the-precedence) |
+| Claiming a stream's perspective work | The stream version each queued row carries | [Claiming perspective work](#claiming-perspective-work) |
 | The perspective reads | The stored version | [Reads](#reads) |
 | The inbox and outbox fetches, and the workers | The position each row or envelope carries | [Dispatch order](#dispatch-order) |
 
@@ -111,9 +125,9 @@ a replay folds a received stream in, so the store and the replay agree:
    it.
 2. **Between origins, by arrival:** each origin's events are dealt into the arrival slots that origin holds in the
    batch, so one origin never jumps another's earlier arrival.
-3. **An event with no origin position** (a fan-out child, or a redelivery that lost it) goes before the first of its
-   origin's positioned events whose id sorts after its own. That is the replay's documented fallback, and the only
-   place an id decides anything, because nothing positional exists for that event.
+3. **An event with no origin commit sequence** (published before its stamp, a fan-out child, or a redelivery that lost
+   it) goes before the first of its origin's positioned events that it precedes: by its origin stream version when both
+   carry one, by id only when neither position exists. See [the precedence](#the-precedence).
 
 **The hold-back uses the same order.** A claim that does not hold an earlier event of the stream
 ([received streams keep the producer's order](../events/event-store#received-stream-order)) compares that head with its
@@ -129,6 +143,87 @@ the origin by the replay's own rule (#2788, migrations 901 and 903), read from t
 
 **One definition, tested against the other.** A test stores many arrangements of origins, positions and arrivals, and
 fails when the stored order differs from the order the replay (`ReplayEventOrder`) folds the same events in.
+
+## The precedence {#the-precedence}
+{verified: ReplayEventOrderOriginVersionTests.Order_EventsPublishedBeforeTheirStamp_ArePlacedByTheirOriginVersion_NoIdInvolvedAsync, ReplayEventOrderOriginVersionTests.Order_AnEventPublishedAheadOfItsStreamsEarlierEvents_TakesItsPlaceAmongThemByVersionAsync, ReplayEventOrderOriginVersionTests.Order_WhenPositionsDisagreeWithIds_PositionsWinAsync, ReplayEventOrderOriginVersionTests.Order_AnOlderProducersEventWithoutAVersion_StillOrdersByIdAsync, ReplayEventOrderOriginVersionTests.Order_UnpositionedEventsBeforeTheSamePositionedEvent_PutThoseWithoutAVersionFirst_ThenByVersionAsync, ReplayEventOrderOriginVersionTests.Order_AnotherOriginsVersions_NeverPlaceThisOriginsEventsAsync, ReplayEventOrderOriginVersionTests.Order_OverManyRandomBatches_EqualsTheRuleAsWrittenAsync, ReceiveOriginVersionSqlTests.OneClaim_UnstampedEventsOfACascade_AreVersionedByTheirOriginVersion_NotByIdAsync, ReceiveOriginVersionSqlTests.OneClaim_AnUnstampedEvent_TakesItsPlaceAmongStampedOnesByVersionAsync, ReceiveOriginVersionSqlTests.AnUnstampedCascadeArrivingInItsOriginsOrder_DeclaresNoRewind_WhateverItsIdsAsync, ReceiveOriginVersionSqlTests.AnEventArrivingAfterALaterVersionWasApplied_DeclaresTheRewindAsync, EnvelopeOriginVersionWireTests.AnEventPublishedBeforeItsStamp_CarriesItsOriginVersion_ThroughEveryShapeAsync, EnvelopeOriginVersionWireTests.AnOlderProducer_WithoutTheVersion_IsReceivedWithNoneAsync, OutboxOriginVersionSqlTests.Fetch_AnEventWrittenHere_ReturnsItsStreamVersion_StampedOrNotAsync, OutboxOriginVersionSqlTests.Fetch_AReceivedEventForwardedFromHere_ReturnsItsOriginsVersion_NotThisStoresAsync}
+
+An event id is identity: unique, repeatable on a retry (a retried handling derives the same ids, so the store turns the
+repeat into a no-op), and shaped as a version 7 id so the store's indexes keep their locality. It is never a stream
+position. Ids derived inside a cascade keep the root's millisecond and counter and replace the ordinal at every level,
+so below the first level they sort by hash bits, which are random. A stream's order is therefore decided only by
+positions ([#2800](https://github.com/whizbang-lib/whizbang/issues/2800),
+[#2801](https://github.com/whizbang-lib/whizbang/issues/2801)).
+
+Where a stream is written, its order is the version each event is appended at, in the order the handling emitted them
+([emission order](#emission-order)). Where a stream is received, each event carries two positions from the service that
+wrote it:
+
+| Position | Wire field | Assigned | Present when |
+|---|---|---|---|
+| Origin commit sequence | `sseq` | by the origin's commit-order stamper, after the commit | the event was stamped before it was published |
+| Origin stream version | `sver` | in the transaction that appended the event | always, from a producer of this release |
+
+Within one origin, an event's place is decided by the first of these that both events carry:
+
+| Precedence | Compares | Used for |
+|---|---|---|
+| 1 | Origin commit sequence | events stamped before they were published |
+| 2 | Origin stream version | an event published before its stamp (the default bounded hold ran out, or `SequenceIntegrity.None`) |
+| 3 | Event id | history from before positions, and a producer that sends no version |
+
+```mermaid{caption="Within one origin, two events are compared by the first position both carry: the commit sequence, then the origin stream version, and the id only when neither is there." tests=["ReplayEventOrderOriginVersionTests.Order_OverManyRandomBatches_EqualsTheRuleAsWrittenAsync", "ReplayEventOrderOriginVersionTests.Order_WhenPositionsDisagreeWithIds_PositionsWinAsync"]}
+flowchart TD
+  A[Two events of one origin] --> B{both carry a<br/>commit sequence?}
+  B -- yes --> C[order by commit sequence]
+  B -- no --> D{both carry an<br/>origin stream version?}
+  D -- yes --> E[order by origin stream version]
+  D -- no --> F[order by event id:<br/>history before positions]
+```
+
+The two positions never disagree: the stamper stamps a stream in version order. An event without a commit sequence goes
+before the first stamped event of its origin that it precedes (by version when both carry one, by id otherwise); events
+placed before the same stamped event go those without a version first, then by version, then by id. Another origin's
+versions never place this origin's events. `SequenceIntegrity` decides only when an event is published, never whether it
+has a position.
+
+The same rule is applied by the receive chain (the version a received event is stored at, migration 913), the replay
+(`ReplayEventOrder`), the straggler check that declares a rewind (the cursor keeps each origin's highest applied version
+beside its [origin marks](../perspectives/rewind#origin-marks)), the received-stream
+[re-sequence](../../operations/infrastructure/resequencing-received-streams#the-order) and the origin-position fill
+(migration 914), the fan-out refile (915, 920), archived history (921) and coalesced composite children. A guard test
+fails any store, receive or replay path, in SQL or C#, that orders a stream by id or compares two ids as positions, and
+fails an allowed id fallback that is not preceded by the commit sequence and the version.
+
+**Across origins.** Two services write a shared stream independently, and there is no true order between their writes.
+A receiver keeps the order it received the origins' events in: each origin's events are dealt, in that origin's order,
+into the places that origin's events hold in the stream, and the interleaving between origins is the arrival order. No
+id of one origin is compared with an id of another to decide which came first.
+
+**Not detected: gaps.** A receiver does not detect that an event of an origin is missing. Subscriptions filter by type,
+so a skipped version is normal at a receiver; detecting a missing event would need the producer to state the previous
+version it sent, which is a separate feature.
+
+**Rolling deploys.** A producer of an older release sends no version: its events order by commit sequence and then by
+id, exactly as before. A consumer of an older release ignores `sver`. Either side can be upgraded first.
+
+### Claiming a stream's perspective work {#claiming-perspective-work}
+{verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.AnEventBehindALeasedEarlierVersion_IsNotClaimed_ThoughItsIdSortsFirstAsync, PerspectiveClaimStreamOrderSqlTests.WorkQueuedWithoutAVersion_IsClaimedBeforeTheStreamsVersionedWorkAsync, PerspectiveClaimStreamOrderSqlTests.WorkQueuedWithoutAVersion_IsClaimedAmongItselfByIdAsync, PerspectiveClaimStreamOrderSqlTests.TheRowBound_TakesAPrefixOfEachStream_NeverALaterEventWithoutAnEarlierOneAsync, PerspectiveClaimStreamOrderSqlTests.AnAppliedEarlierRow_DoesNotBlock_EvenWithItsLeaseStillLiveAsync, PerspectiveWorkStreamVersionSqlTests.TheOutboxChain_QueuesEachEventsWork_AtTheVersionTheEventIsStoredAtAsync, PerspectiveWorkStreamVersionSqlTests.TheInboxChain_QueuesEachReceivedEventsWork_AtTheVersionTheEventIsStoredAtAsync, PerspectiveWorkStreamVersionSqlTests.TheResequence_MovesTheQueuedCopies_WithTheVersionsItRenumbersAsync, PerspectiveWorkStreamVersionSqlTests.TheRefile_RenumbersTheQueuedCopiesOfTheEventsItLeavesBehindAsync, QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.EveryFunctionThatQueuesPerspectiveWork_WritesItsEventsStreamVersionAsync, QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.EveryFunctionThatRenumbersEvents_KeepsTheQueuedCopiesOfTheirVersionsAsync}
+
+A stream's queued perspective work is claimed in the stream's order. Each work row carries its event's stream version,
+written by the statement that queues it (migration 922) and updated by everything that renumbers the stream (the
+received-stream re-sequence and the fan-out refile); a guard test fails a function that queues work without it or
+renumbers events without moving it. The claim (migration 923) walks a stream's pending work by version, holds an event
+back while an earlier event of the same perspective is leased or scheduled for later, and when its row bound cuts a
+batch takes a prefix of each stream, never a later event without the earlier ones. The event id decides only between
+rows of one version. A row already applied (debug mode keeps them) holds nothing back.
+
+A row queued by an instance of an earlier release has no version: it is claimed before the stream's versioned work, and
+such rows among themselves by id, which is how every row was claimed before, so instances can be upgraded in any order.
+
+The stream-order claim reads two indexes built concurrently after the migrations
+([indexes built after the migrations](../../operations/infrastructure/migrations#indexes-built-after-the-migrations)).
+Until both are valid the claim keeps the query it ran before this release; see
+[the claim loop](../work-coordinator/claim-loop#the-claim-runs-only-what-can-find-work).
 
 ## Reads {#reads}
 {verified: StreamOrderNeverByIdGuardTests.NoStoreReceiveOrReplayFunction_OrdersAStreamById_InItsLatestDefinitionAsync, StreamOrderNeverByIdGuardTests.TheGuard_FlagsEachWayOfOrderingAStreamById_AndPassesPositionalOrdersAsync, PerspectiveWorkerOrderingTests.GroupAndDedupe_GivenShuffledEventsForOneStream_ReturnsTheGroupInVersionOrder_NotByIdAsync}
@@ -269,6 +364,71 @@ List<MessageEnvelope<IEvent>> events = StreamOrder.InStreamOrder(envelopes);
 **Cost.** The store adds one sequence value per element and one column per row, with no index. The fetch adds one
 primary-key probe of `wh_event_store` per leased row and three window passes over the rows it already reads. The
 stream read returns a column it already reads.
+
+## Every category of event {#every-category-of-event}
+{verified: SequencingByEventCategoryTests.QueuedWork_CarriesItsEventsStreamVersion_AndIsClaimedFromTheHead_LockInAsync, SequencingByEventCategoryTests.AStreamsWork_WaitsBehindItsHeadRow_WhileThatRowIsScheduledForLater_LockInAsync, SequencingByEventCategoryTests.EveryEvent_KeepsThePositionTheReplayOrdersItBy_LockInAsync, SequencingByEventCategoryTests.AStrictRowWrite_PreparedBeforeARewindOfItsStream_IsFenced_LockInAsync, SequencingByEventCategoryTests.ACollectiveEvent_IsNotFenced_ItIsRefusedForAStrictPerspective_ByDesign_LockInAsync, SequencingByEventCategoryTests.AFlagWithNoQueuedWork_IsCarried_AtItsTriggersStreamVersion_LockInAsync, SequencingByEventCategoryTests.AStreamInItsReplayOrder_IsNotRewoundByTheCatchUp_LockInAsync, IntegrityByEventCategoryTests.ARecheckByStreams_AnswersTheStreamAsThePagedAuditDoes_LockInAsync, IntegrityByEventCategoryTests.AnEventTheStampMarked_ThatTheDrainSentWithoutItsPosition_IsRecordedSo_LockInAsync}
+
+The precedence holds for every kind of event that queues perspective work: emitted, collective (the collective sink's
+rows), ephemeral (including a stream whose earlier bodies were reaped), superseding, coalesced (at the producer, and the
+children a coalesced composite or a redelivery bundle fans out into on receive), saga run-stream events, a schedule's
+occurrences, a message dispatched for a later time, events restored from an archive, upcast history, and work a rewind,
+a refile or a re-sequence queues or renumbers.
+
+Each feature of the sequencing and integrity changes is proven for each category by a matrix of tests
+(`SequencingByEventCategoryTests`, `IntegrityByEventCategoryTests`), beside each change's own category tests.
+
+**Legend.** **M**: a matrix test. **B**: the change's own category test. **F**: found failing by the matrix and fixed.
+**x**: excluded by design, and the exclusion asserted. **n/a**: does not apply (notes below). **Gap**: a known limit,
+noted below.
+
+**Categories.** Emit: emitted here. Coal: coalesced singles. CompC: composite children fanned out on receive. RedC:
+redelivery-bundle children. Coll: collective. Temp: a schedule's occurrences. Sched: dispatched for a later time, stored
+once due. Eph: ephemeral. EphR: ephemeral with a reaped body. Sup: superseding (keyed). Saga: a saga run stream. Rest:
+restored from an archive. Upc: upcast (stored under an earlier type name). Rew: rewound. Ref: refiled. Reseq:
+re-sequenced.
+
+| Feature | Emit | Coal | CompC | RedC | Coll | Temp | Sched | Eph | EphR | Sup | Saga | Rest | Upc | Rew | Ref | Reseq |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Queued work carries its stream version; claimed from the head | M B | M B | M B | M B | M B | M B | M | M B | M B | M B | M B | M B | M | M B | M B | M B |
+| A stream's work waits behind its head row while that row is scheduled for later | M | M | M | M | M | M | M | M | M | M | M | M | M | M | M | M |
+| Every event keeps the position the replay orders it by | M | M | M B | M | M | M | M | M | M | M | M | M B | M | M | M B | M B |
+| A strict row write is fenced by a rewind of its stream | M | M | M | M | x | M | M | M | M | M | M | M | Gap | M B | M | M |
+| A collective is refused for a strict perspective (WHIZ301 and at startup) | n/a | n/a | n/a | n/a | B M | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| A flag with no queued work is carried at its trigger's version | M B | M | M | M | x M | M | M | M | M B | M | M | M | Gap | M B | M | M |
+| Replay-order catch-up: a stream in replay order is not rewound | M | M | M | M | x M | M | M | M | M | M | M | M | M | M | M | M |
+| The catch-up places unstamped received events by origin stream version | n/a | n/a | F | B | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | Gap | n/a | n/a | n/a |
+| A re-check by streams answers as the paged audit | M | M | M x | M x | M | M | M | M x | M x | M | M | M | M | M | M | M |
+| One-chunk window, quiet ownership, consumer seal | B | B | B | B | B | B | B | B | B | B | B | B | B | B | B | B |
+| An unknown answer is resolved | n/a | n/a | B | B | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| The position fill catches up | n/a | n/a | B | B | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| The restore wait and closing the books | B | B | B | B | B | B | B | B | B | B | B | B | B | B | B | B |
+| Object-store archive windows | n/a | n/a | B | B | n/a | n/a | n/a | x B | x B | x B | n/a | B | n/a | n/a | n/a | n/a |
+| A derived-id collision is refused, a retry is a no-op, no fingerprint deduplicates | B | B | B | B | B | n/a | B | B | B | B | B | B | B | B | n/a | n/a |
+| An event sent without its position is recorded | M | M | n/a | n/a | M | M | M | M | M | M | M | M | M | M | M | M |
+
+Notes:
+
+- **x in the re-check row.** Ephemeral events are never counted in a digest, and a received event is audited in its
+  origin's lane, not this service's. The matrix asserts both folds agree and that these categories are absent from the
+  local lane.
+- **x for collective (fence, carry, catch-up).** A collective is applied by predicate through the collective sink,
+  outside any stream's cursor. The fence refuses the pair ([WHIZ301](../../operations/diagnostics/whiz301) at build,
+  the startup check for the service-wide option); the carry and the catch-up leave the sink's cursor alone.
+- **One-chunk window, quiet ownership, consumer seal.** These act on digest answers (counts per window and type), so a
+  category reaches them only through digest eligibility, which the re-check row proves per category.
+- **Unknown resolution and the fill's catch-up.** These apply only to received events: an event written here always has
+  its own position.
+- **Restore wait.** The guard derives every path that archives, cuts, ends or seals a stream from the migrations
+  themselves, so the rule holds for every category's stream.
+- **Object-store archive windows.** Received events only; ephemeral is never counted, and superseding counts its key's
+  slot, which an object cannot name.
+- **Derived-id collision.** A schedule's occurrence ids are minted by the database, not derived, so there is no
+  derivation to collide; a refile and a re-sequence renumber stored events and derive no ids.
+- **Sent without its position.** A received event is sent on by its origin with the origin's position.
+- **Gap (upcast).** A rewind starts only from an event the perspective's association rows name
+  ([the read floor](../perspectives/rewind#read-floor)), and a type-change upcaster's source type is never among them,
+  though the replay reads it through the read seam. A rewind declared from upcast history (a straggler, the fill, the
+  carry, the catch-up or the strict fence) is therefore skipped. This predates these changes.
 
 ## Upgrading {#upgrading}
 

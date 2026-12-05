@@ -82,6 +82,7 @@ codeReferences:
   - src/Whizbang.Core/Archival/RunStreamDeclarations.cs
   - src/Whizbang.Data.Postgres/Migrations/895_AnOpenRunIsNotEndedAndItsRefusedWritesRestore.sql
   - src/Whizbang.Data.Postgres/Migrations/900_ARestoredStreamWaitsForItsReplay.sql
+  - src/Whizbang.Data.Postgres/Migrations/911_ClosingTheBooksWaitsForARestoredStreamsReplay.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamSealingSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveBatchTests.cs
@@ -711,7 +712,7 @@ sequenceDiagram
   E->>E: nothing waits: the stream's policy applies again
 ```
 
-Every path that removes a stream's events reads the rule:
+Every path that removes a stream's events, or seals it, reads the rule:
 
 | Path | What it answers while the stream waits |
 |---|---|
@@ -719,10 +720,14 @@ Every path that removes a stream's events reads the rule:
 | Prefix truncate (`wh_truncate_stream_prefix`), and so every prefix archive and version-cap cut | `awaiting_replay` |
 | Readiness of a due or policy-picked stream (`wh_stream_disposition_readiness`, `wh_due_stream_dispositions`) | `StreamDispositionReadiness.AwaitingReplay` ([scheduled disposition](stream-end-of-life#scheduled-disposition)) |
 | Reclaim of a closed saga run's item streams (`wh_reclaim_closed_saga_run`) | `ClosedRunReclaimStatus.AwaitingReplay`, a deferral ([reclaiming progress](../sagas/closing-the-books#reclaiming-progress)) |
+| Closing the books (`wh_close_books`) | `BookCloseStatus.AwaitingReplay`; nothing is appended or sealed, and a later cycle closes them ([closing the books](closing-the-books)) |
+| An end-of-life policy's seal before a purge or compaction (`wh_seal_stream_if_unchanged`) | Not sealed (false), as for a stream appended since the policy picked it; read under the stream's lock |
 
 | Choice | Reason | Verified |
 |---|---|---|
-| One rule, read by every path that archives, cuts or ends a stream; a test derives those paths from the migrations themselves (every function that deletes from the event store or applies the destruction gates) and fails when one skips the rule or an exemption goes stale. | A path added later that forgets the rule would reopen the loop; finding the paths by machine means nobody has to remember the list. | {verified: RestoreWaitGuardTests.EveryPathThatArchivesCutsOrEndsAStream_ReadsTheRestoreWaitRuleAsync, RestoreWaitGuardTests.TheGuard_FlagsAPathThatSkipsTheRule_AndAStaleExemption_AndPassesOneThatReadsItAsync} |
+| One rule, read by every path that archives, cuts, ends or seals a stream; a test derives those paths from the migrations themselves (every function that deletes from the event store, applies the destruction gates, writes a stream's `sealed_at`, or calls a function that does) and fails when one skips the rule or an exemption goes stale. | A path added later that forgets the rule would reopen the loop; a seal refuses the waiting appends as sealed rather than as waiting for their restore, so they would not fold into their dead letter ([#2808](https://github.com/whizbang-lib/whizbang/issues/2808)). Finding the paths by machine means nobody has to remember the list. | {verified: RestoreWaitGuardTests.EveryPathThatArchivesCutsOrEndsAStream_ReadsTheRestoreWaitRuleAsync, RestoreWaitGuardTests.TheGuard_FlagsAPathThatSkipsTheRule_AndAStaleExemption_AndPassesOneThatReadsItAsync} |
+| Closing the books, and a policy's seal, of a stream whose appends wait for their replay change nothing (`awaiting_replay`, `AwaitingReplay`). | Sealing first would refuse the appends the stream was restored for (#2808). | {verified: RestoredStreamAwaitingReplaySqlTests.ClosingTheBooks_OrASealByPolicy_OfAStreamWhoseRestoreRequestIsOpen_WaitsAwaitingReplay_AndSealsNothingAsync, CloseBooksSqlTests.CloseBooks_OfAStreamWhoseRestoredAppendsWait_ReportsAwaitingReplay_AndChangesNothingAsync} |
+| An application's explicit finalize (`IStreamFinalizer`, `wh_finalize_stream`) does not read the rule. | It is the application's own decision that the stream is done, as an explicit purge is the operator's; every framework path that calls it (closing the books, a closed saga run's reclaim) reads the rule first. The guard names it as exempt with this reason. | {verified: RestoreWaitGuardTests.EveryPathThatArchivesCutsOrEndsAStream_ReadsTheRestoreWaitRuleAsync} |
 | An archive or a cut of a stream whose restore request is open is refused with `awaiting_replay`, and nothing moves. | The restore is about to bring the stream back for appends that are waiting; archiving it first is the loop. | {verified: RestoredStreamAwaitingReplaySqlTests.AnArchiveOrACut_OfAStreamWhoseRestoreRequestIsOpen_IsRefusedAwaitingReplayAsync} |
 | The hand-off is carried by the waiting dead letters, not a new request state. | A restore already makes them due in its own transaction; reading them adds no write to any completion path, and the stream is released exactly when the last of them lands or settles. | {verified: RestoredStreamAwaitingReplaySqlTests.ARestoredStream_StaysWhileItsReplayIsInFlight_AndIsArchivedAgainUnderItsPolicyOnceNothingWaitsAsync} |
 | The readiness of a stream waiting for its replay is `AwaitingReplay` (4); it is disposed of on a later cycle once nothing waits. | The scheduled disposition and the policy triggers defer it as they defer a blocked stream. | {verified: RestoredStreamAwaitingReplaySqlTests.Readiness_OfAStreamWithAReplayDue_IsAwaitingReplay_AndOfAStreamWithNoneIsReadyAsync} |
@@ -733,7 +738,9 @@ Every path that removes a stream's events reads the rule:
 
 During a rolling deploy an instance before migration 900 reads readiness 4 as not Ready and `awaiting_replay` as a
 refused archive or cut, and defers either way; the two new dead-letter columns have defaults, so its inserts are
-unchanged. Rolling the migration back is lossy: its down script drops `failure_count` and `last_failed_at`.
+unchanged. Rolling the migration back is lossy: its down script drops `failure_count` and `last_failed_at`. An instance
+before migration 911 reads closing the books' `awaiting_replay` answer as `NothingToClose`, changes nothing, and closes
+the books on a later cycle.
 
 #### The restore loop guard {#the-restore-loop-guard}
 

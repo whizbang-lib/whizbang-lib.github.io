@@ -20,6 +20,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/315_CloseTheBooks.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreDirectAppendRowBuilder.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs
+  - src/Whizbang.Data.Postgres/Migrations/911_ClosingTheBooksWaitsForARestoredStreamsReplay.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CloseBooksSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperCloseBooksTests.cs
@@ -77,6 +78,7 @@ constructed and the framework's link members are set after it (see
 | `AlreadySealed` | The stream is sealed already; nothing changed. |
 | `Archived` | The stream is archived whole; nothing changed. Restore it first. |
 | `StreamChanged` | An event was appended to the stream while its books were closing; nothing changed, and a retry closes them. |
+| `AwaitingReplay` | The stream was restored for appends still waiting to be replayed; nothing changed, and a later attempt closes the books once they landed ([a restored stream waits for its replay](archive-store#a-restored-stream-waits-for-its-replay)). |
 | `NothingToClose` | The empty stream id, or a stream with no Sourced event; nothing changed. |
 
 | Choice | Reason | Verified |
@@ -117,6 +119,7 @@ public sealed class LedgerBooks(ILedgerBalances balances) : IBookClosingHandler 
 | `BooksToClose.Of` keeps each event's type, so the closer stores each as what it is. | A summary typed as `IEvent` would be stored, routed and read back as the wrong type. | {verified: BookCloserTests.BooksToClose_KeepsItsEvents_AndClosesWithThemAsTheirOwnTypesAsync} |
 | Closing the books by policy runs no consumption gate, no destruction hold and no PreDestruction hook, and a version cap whose action closes the books closes them instead of cutting the prefix. | It destroys nothing: the predecessor is sealed whole, and its own disposition later runs the gates and the hook. | {verified: StreamDispositionStepTests.CloseBooks_AsksTheHandlerForTheEvents_ThenTheCloserClosesTheBooks_WithNoHookNoGateAndNoTruncateAsync} |
 | A close the closer refuses (`StreamChanged`, sealed, archived) is logged and not deferred; with no handler or no closer the stream is deferred and logged. | A refused close is decided afresh next cycle if a trigger still holds; a missing service is a host problem to report. | {verified: StreamDispositionStepTests.CloseBooks_NoHandlerOrNoCloser_DefersAndLogs_AndARefusedClose_IsLoggedAndLeftForTheNextCycleAsync} |
+| A stream whose type closes its books is read in the step's one readiness query; while it waits for the replay of appends it was restored for (`AwaitingReplay`), the `IBookClosingHandler` is not asked and the stream is offered again after the backoff (`DestructionRetryBackoffSeconds`). Only that wait stops a close; a perspective that owes events or a destruction hold does not. | The handler is application code with possible cost and side effects; asking it every cycle for books the closer would refuse is wasted work. The destruction gates guard the sealed predecessor's own disposition later, not the close. | {verified: StreamDispositionStepTests.CloseBooks_WhileTheStreamAwaitsItsReplay_DoesNotAskTheHandler_DefersIt_AndAsksItOnceTheWaitClearsAsync, StreamDispositionStepTests.CloseBooks_OfAStreamAPerspectiveOwesOrAHoldCovers_StillClosesThem_SinceClosingDestroysNothingAsync} |
 | `CloseBooks` maps to the `Archive` disposition. | It is the disposition of the sealed predecessor a closed book leaves. | {verified: StreamLifecycleOptionsBinderTests.Action_CloseBooks_IsAnAction_AndItsSealedPredecessorIsArchivedAsync} |
 
 ## Tests {#tests}

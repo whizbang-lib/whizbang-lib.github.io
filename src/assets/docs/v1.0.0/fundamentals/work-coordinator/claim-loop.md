@@ -312,6 +312,23 @@ plans it will keep, fills every queue table with wide rows, polls again on the s
 from `pg_stat_user_tables` how many tuples each table gave up for that one call. A bounded poll reads
 a few batches; one bounded by the backlog reads all of it.
 
+### The perspective walk follows the stream's versions {#perspective-walk-by-version}
+{verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.OnceTheIndexesAreBuilt_TheWalkAndItsProbesReadTheStreamOrderIndexesAsync, PerspectiveClaimStreamOrderSqlTests.BeforeTheIndexesAreBuilt_TheClaimKeepsItsEarlierShape_ReadingWhatItLeasesAsync, PerspectiveClaimStreamOrderSqlTests.ASecondClaimOnTheSameSession_DoesNotReadTheCatalogAgainAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexDroppedAfterTheSessionSawItValid_TheClaimFallsBack_AndDoesNotFail_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexRebuiltUnderItsName_IsCheckedAgain_AndUsedOnceValid_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexPresentButNotYetValid_KeepsTheEarlierQuery_AndIsNotRemembered_LockInAsync}
+
+The perspective acquisition walks a chosen stream in its version order, not by event id
+([claiming a stream's perspective work](../event-store/version-ordering#claiming-perspective-work), migration 923). The
+walk reads a stream's pending rows through `idx_perspective_stream_order` (stream, version, id), and its ordering probe
+reads one perspective's rows before a given one as a single range of `idx_perspective_stream_probe` (stream, perspective,
+version, id). The window it chooses streams from reads each row's version from `idx_perspective_event_urgency_versioned`
+without a heap fetch.
+
+The three indexes are [built concurrently after the migrations](../../operations/infrastructure/migrations#indexes-built-after-the-migrations).
+Until the two stream-order indexes are valid, the claim keeps the query it ran before this release, which takes a
+stream's work by event id: without them the stream-order query would read every stream it selects whole, and a deep
+queue during a bulk load is exactly when the maintenance that builds them may wait. Whether they are valid is read from
+the catalog once per database session and then kept, by the indexes' ids, so a dropped or rebuilt index is noticed and
+an index present but not yet valid is not remembered.
+
 ### The stream walk stops at its bound at every depth {#the-stream-walk-stops-at-every-depth}
 {verified: ClaimPollPerCallCostScenarioTests.ClaimPollPerCallCost_DoesNotFollowStreamDepth_ReportAsync}
 

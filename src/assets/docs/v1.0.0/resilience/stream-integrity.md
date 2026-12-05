@@ -158,6 +158,12 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/382_LargeWindowsAreWalkedAcrossAudits.sql
   - src/Whizbang.Data.Postgres/Migrations/383_AWholeTypeAnswerThatBringsNothingStopsTheAsking.sql
   - src/Whizbang.Data.Postgres/Migrations/384_AProvenTypeForgetsItsStreamRows.sql
+  - src/Whizbang.Data.EFCore.Postgres/OriginPositionReceptors.cs
+  - src/Whizbang.Data.Postgres/OriginPositionFillStep.cs
+  - src/Whizbang.Data.Postgres/Migrations/907_ARecheckWalksAWideWindow.sql
+  - src/Whizbang.Data.Postgres/Migrations/908_ReceivedEventsArchivedToAnObjectStoreWithoutAPositionArePlaced.sql
+  - src/Whizbang.Data.Postgres/Migrations/910_AnEventTheOriginNeverStoredIsResolved.sql
+  - src/Whizbang.Data.Postgres/Migrations/924_ARecheckIsAnsweredForItsRowsStreams.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
   - tests/Whizbang.Observability.Tests/IntegrityTracingTests.cs
@@ -367,6 +373,15 @@ testReferences:
   - tests/Whizbang.Core.Tests/Observability/MaintenanceMetricsEligibleTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityDigestMathBranchCoverageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceSettleClockSkewTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.OneChunkWindow.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.WalkBudget.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.QuietOwnership.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.ConsumerSeal.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.RecheckWalk.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityRecheckWindowSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.UnknownResolution.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/IntegrityByEventCategoryTests.cs
 verifiedAgainstCommit: a64ba9a0
 verifiedDate: 2026-08-04
 ---
@@ -1191,7 +1206,9 @@ origin, the first window included. The rules:
 - **The seal advances only over a window that starts at or below it.** A continuation that arrives after a seal reset
   starts above the seal, and sealing it would certify the history beneath it unverified.
 - **Only a single-chunk answer is continued.** A multi-chunk answer arrives as several messages and continuing from
-  each would ask for the next window once per chunk; it also never moves the seal, as before.
+  each would ask for the next window once per chunk; it also never moves the seal, as before. A type-level window is
+  shortened by the origin until its answer fits one chunk ([a window is answered in one chunk](#a-window-is-answered-in-one-chunk)),
+  and the budget counts the positions the walk covered.
 - **Directed or not at all.** Without the origin's request address the walk stops and the next scheduled audit
   continues from the seal. Reaching the budget is logged at Information with the windows walked and where they ended.
 
@@ -1202,6 +1219,76 @@ store in a few daily audits without turning one audit into a scan of the whole s
 behind a stuck difference or to catch up faster; lower it to bound one audit's load more tightly. Both settings must be
 at least 1, and host start fails naming the key otherwise: a window below one sequence covers nothing, so no seal
 could ever advance, and an audit is at least its first window.
+
+#### A window is answered in one chunk {#a-window-is-answered-in-one-chunk}
+{verified: IntegrityManifestReceptorTests.RequestReceptor_ATypeLevelWindowThatWouldTakeTwoChunks_IsShortenedToOne_AndSaysItWasCappedAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowFarTooRichForOneChunk_IsHalvedUntilItFitsAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowThatReachedTheSettledHead_IsShortenedToo_AndThenSaysItWasCappedAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowThatFitsOneChunk_IsAnsweredAsAskedAsync, IntegrityManifestReceptorTests.RequestReceptor_OnlyTheTypesTheOriginOwnsCount_TowardsOneChunkAsync, IntegrityManifestReceptorTests.RequestReceptor_AnEngineThatCannotFoldTheShorterWindow_AnswersTheWindowItHadAsync, IntegrityManifestReceptorTests.RequestReceptor_AShorterWindowWithNothingSettled_KeepsTheWindowItHadAsync, IntegrityManifestReceptorTests.RequestReceptor_AOnePositionWindowCannotBeShortened_AndGoesOutInItsChunksAsync, IntegrityManifestReceptorTests.AnOriginWithManyTypes_AndAConsumerAtSealZero_SealsTheShortenedWindow_AndWalksOnAsync}
+
+A type-level window seals only from an answer that arrives whole, in one chunk. Chunks carry no assembly protocol: a
+chunk can be lost, skipped by the consumer's compare gate, or arrive out of order, and a partial set must never seal.
+An origin that emits many types therefore never sealed a window whose type-level answer held more than
+`MaxDigestsPerManifest` (default 500) digests, and every consumer's seal on it stopped at the first such window
+([#2813](https://github.com/whizbang-lib/whizbang/issues/2813)).
+
+The origin now shortens a windowed type-level answer until it fits one chunk. When the digests it would report (after
+its [ownership filter](#an-origin-that-does-not-own-the-type), so only the types it owns count) are more than one chunk
+holds, it folds again over the first half of the window, from the same start, and repeats until the answer fits. It
+marks the answer `WindowCapped`, and `ComputedThrough` is the end of the shorter window, so the consumer compares it,
+seals it when it matches, and [walks on](#audit-window-budget) from where it ended.
+
+```mermaid{caption="A window too rich for one chunk is halved from its start until its answer fits; the consumer seals the shorter window and asks for the next one, hinting twice its width." tests=["IntegrityManifestReceptorTests.RequestReceptor_AWindowFarTooRichForOneChunk_IsHalvedUntilItFitsAsync", "IntegrityManifestReceptorTests.AShortenedWindow_IsFollowedByOneHintedAtTwiceItsWidth_CountingThePositionsWalkedAsync", "IntegrityManifestReceptorTests.AnOriginWithManyTypes_AndAConsumerAtSealZero_SealsTheShortenedWindow_AndWalksOnAsync"]}
+sequenceDiagram
+  participant C as Consumer
+  participant O as Origin
+  C->>O: type-level ask from the seal S (positions walked 0)
+  O->>O: fold [S, S + cap): more digests than one chunk holds
+  O->>O: fold [S, S + cap/2): still more than one chunk
+  O->>O: fold [S, S + cap/4): fits one chunk
+  O-->>C: one chunk, WindowCapped, Shortened, through S + cap/4
+  C->>C: compare; it matches: seal advances to S + cap/4
+  C->>O: next window from S + cap/4, width hint cap/2, positions walked cap/4
+  O->>O: fold the hinted width first (never past the cap)
+```
+
+- **Why the origin and not the consumer.** Assembling chunks on the consumer would need per-request state that survives
+  restarts, replicas and the compare gate declining chunks. A shortened window needs no state on either side, and a lost
+  answer is simply asked again.
+- **Where it stops.** A window one position wide is answered as it is, in its chunks. An engine that cannot fold the
+  shorter window, or finds nothing settled in it, answers the window it had: that answer is still compared and its
+  deficits repaired, but it does not seal.
+- **The next window is hinted.** After a shortened window the walk asks for the next one with
+  `RequestIntegrityManifest.WindowWidthHint` set to twice the shortened width. The origin folds that width first (never
+  past its cap), so a type-rich origin folds about what one chunk holds instead of its whole cap for every short window,
+  and it says so on the answer (`IntegrityManifest.Shortened`). An origin that predates the field ignores the hint.
+- **The budget counts positions, not windows.** The audit's first ask carries `AuditPositionsWalked = 0`, the origin
+  echoes it, and each continuation adds the width it covered. The walk stops once it has covered
+  `MaxAuditWindowsPerAudit` times `MaxAuditWindowSequences` positions, however many windows that took, so a type-rich
+  origin's short windows do not slow its consumers' catch-up. An answer from an origin that does not echo the count is
+  walked by windows, as before.
+  {verified: IntegrityManifestReceptorTests.AShortenedWindow_IsFollowedByOneHintedAtTwiceItsWidth_CountingThePositionsWalkedAsync, IntegrityManifestReceptorTests.AWindowThatWasNotShortened_AsksTheNextAtTheCap_WithNoHintAsync, IntegrityManifestReceptorTests.ManyShortWindows_DoNotSpendTheBudget_WhilePositionsRemainAsync, IntegrityManifestReceptorTests.TheWalkStops_OnceItHasCoveredTheBudgetsPositionsAsync, IntegrityManifestReceptorTests.AnAnswerFromAnOriginThatDoesNotEchoThePositions_CountsWindowsAsBeforeAsync, IntegrityManifestReceptorTests.RequestReceptor_AHintedAsk_FoldsOnlyTheHintedWidth_AndSaysItWasShortenedAsync, IntegrityManifestReceptorTests.RequestReceptor_AHintPastTheCap_FoldsTheCapAsync, IntegrityManifestReceptorTests.RequestReceptor_AHintedWindowThatReachedTheSettledHead_IsNeitherCappedNorShortenedAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowShortenedToFitOneChunk_SaysItWasShortenedAsync, IntegrityManifestReceptorTests.RequestReceptor_AHintNearTheLargestSequence_SaturatesAsync, IntegrityManifestReceptorTests.RequestReceptor_AHintOnAStreamLevelAsk_IsIgnoredAsync, IntegrityManifestReceptorTests.RequestReceptor_AHintThatIsNotPositive_IsIgnoredAsync}
+
+| Cost | |
+| --- | --- |
+| A window that fits one chunk | Nothing: one fold, as before |
+| A window too rich for one chunk | One more fold per halving, each over half the positions of the last; with the hint and at most one halving, the fold work per audit stays about three times the positions covered |
+
+**Rolling deploys.** Both sides need the release. Until the origin has it, its type-rich windows still go out in
+several chunks and do not seal; lowering `Whizbang:StreamIntegrity:MaxAuditWindowSequences` on the origin works around
+it. A consumer that predates the fields sends no hint and no count, and is answered and walked as before.
+
+#### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
+{verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
+
+An origin records each consumer's seal on it from the consumer's type-level asks, and
+[a cut waits for its consumers](#a-cut-waits-for-the-seal) by that record. It used to take a window's start as the
+seal. But a walk that goes on past a window that did not verify asks for the next window from where that one stopped,
+so a continuation window's start says nothing of the seal, and the origin recorded a seal the consumer did not hold
+([#2816](https://github.com/whizbang-lib/whizbang/issues/2816)).
+
+A type-level ask now carries `RequestIntegrityManifest.ConsumerSealedThrough`, the seal the consumer holds on the
+origin, and the origin records exactly that. A re-check or a stream-level ask records nothing.
+
+**Rolling deploys.** An ask from an older consumer carries no seal. The origin then records the start of an audit's
+first window only, which is that consumer's seal, and nothing from later windows of the walk.
 
 #### A large window is walked across audits {#a-large-window-is-walked-across-audits}
 {verified: IntegrityManifestReceptorTests.DrillCursor_AWalkStoppedByThePageBudget_ResumesWhereItStopped_AtTheNextAuditsDrillDownAsync, IntegrityManifestReceptorTests.DrillCursor_TheResumedWalkEnds_TheNextDrillDownStartsFromTheFirstStreamAsync, IntegrityManifestReceptorTests.DrillCursor_ADrillDownStartsAFreshPageBudget_ForItsWindowAsync, IntegrityManifestReceptorTests.DrillCursor_ARecheckWalkStoppedByThePageBudget_KeepsNoCursorAsync, IntegrityManifestReceptorTests.DrillCursor_AnUnwindowedDrillDown_TakesNoCursorAsync, IntegrityManifestReceptorTests.DrillCursor_ADrillDownWithoutTheOriginsAddress_LeavesTheCursorForTheNextAuditAsync, IntegrityDrillCursorSqlTests.Take_AKeptCursor_ReturnsItOnce_ThenNothingAsync, IntegrityDrillCursorSqlTests.Take_WithNothingKept_IsNullAsync, IntegrityDrillCursorSqlTests.Save_AgainForTheSameWindow_KeepsTheLaterCursorAsync, IntegrityDrillCursorSqlTests.Cursors_OfOtherWindowsAndOrigins_AreKeptApartAsync, IntegrityDrillCursorSqlTests.Save_ForgetsTheOriginsCursorsOfWindowsBelowItsSealAsync, IntegrityDrillCursorSqlTests.Cursor_UnreachableStore_TakesNothing_AndKeepingDoesNotThrowAsync}
@@ -2201,9 +2288,9 @@ rows, and the gauge counts it. When the answer names its position, its part of t
 epoch -1 into the removed row of the epoch that position falls in, and that epoch is refolded when sealed. The digest is
 then exactly what it would have been had the event been positioned when it was cut: the closed window it belongs to
 answers in full, and the lane's whole answer does not change. Until then it keeps counting in the open window, as
-before. Migration 801 records, once, the events the database archive store (`wh_event_archive`) holds this way; an
-archive store outside the database keeps no such rows in the database, so those events count where they did until they
-are restored.
+before. Migration 801 records, once, the events the database archive store (`wh_event_archive`) holds this way. Those an
+object store holds are recorded as the maintenance step reads their objects back
+([events archived to an object store without a position are placed](#events-archived-to-an-object-store-without-a-position-are-placed)).
 
 | Choice | Reason | Verified |
 |---|---|---|
@@ -2430,8 +2517,9 @@ spent its attempts and ended exhausted, adding dead letters on every attempt.
 
 The receive path adds one primary-key probe of the stream's lifecycle row only for a repair child the store does not
 hold; ordinary traffic reads nothing new. Received events in an object-store archive written before
-[positions were kept](#events-archived-to-an-object-store-keep-their-position) are not yet placed into their windows;
-see [#2727](https://github.com/whizbang-lib/whizbang/issues/2727).
+[positions were kept](#events-archived-to-an-object-store-keep-their-position) are placed into their windows as the
+maintenance step reads their objects back
+([events archived to an object store without a position are placed](#events-archived-to-an-object-store-without-a-position-are-placed)).
 
 ## Scheduling, startup, and the repair policy ladder
 
@@ -2904,7 +2992,8 @@ compares (it keeps them and the origin is authoritative for them), every per-str
 the answer did not name, and of which this service holds no digest, is removed
 (`IWorkCoordinator.IntegrityHealBucketsAbsentOnBothSidesAsync`, `wh_integrity_heal_absent_buckets`, migration 798).
 A windowed answer covers a row whose window lies inside the answer's window; an answer over the whole history covers a
-row with no window. Each removal counts on `ledger_rows_recheck_cleared` and `bucket_heal_seconds`, and an answer with no
+row with no window. A row wider than one answer is walked slice by slice
+([a re-check walks a wide window](#a-recheck-walks-a-wide-window)). Each removal counts on `ledger_rows_recheck_cleared` and `bucket_heal_seconds`, and an answer with no
 digest at all heals and compares nothing else.
 
 **What heals nothing.** A page of a longer answer or one chunk of several (the stream may be on another), an ordinary
@@ -2915,6 +3004,52 @@ a surplus, not an absence).
 **Why absence is proof here.** A complete answer lists every stream of the asked types that holds a settled event in the
 window, so a stream it leaves out holds none at the origin. A gap the ledger recorded for it can only be a gap in events
 that no longer count on either side, and nothing a repair could ship would change that.
+
+#### A re-check walks a wide window {#a-recheck-walks-a-wide-window}
+{verified: IntegrityRecheckWindowSqlTests.ADeficitHealedPastTheFirstSlice_IsWalkedToItsEnd_AndClosesAsync, IntegrityRecheckWindowSqlTests.ASliceProvesOnlyTheRowsItCovers_AndLeavesTheRestAsync, IntegrityRecheckWindowSqlTests.AStreamOutsideThePagesBounds_IsNotJudgedAsync, IntegrityRecheckWindowSqlTests.WithoutPageBounds_NoUnnamedRowIsJudgedAsync, IntegrityRecheckWindowSqlTests.WithOnlySomeStreamsAsked_OnlyTheirRowsAreJudgedBySilenceAsync, IntegrityRecheckWindowSqlTests.TheByStreamWindowFold_EqualsThePagedFoldForTheAskedStreams_AndNamesNoOtherAsync, IntegrityManifestReceptorTests.Recheck_ASliceOfAWideRow_ProvesTheSlice_InsteadOfHealingTheRowAsync, IntegrityManifestReceptorTests.Recheck_ARowProvenOverItsWholeWindow_IsCountedAsClearedAsync, IntegrityManifestReceptorTests.Recheck_AnEmptyPageWithItsBounds_ProvesTheStreamsItDidNotName_AndFollowsItsCursorAsync, IntegrityManifestReceptorTests.Recheck_OneChunkOfSeveral_ProvesOnlyItsMatchedBucketsAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowedStreamPage_StatesTheStreamItStartsAfterAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckNamingItsStreams_IsAnsweredForThoseStreamsAlone_InOnePageAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckNamingItsStreams_OnAnEngineThatCannotFoldByStream_IsAnsweredPagedAsync, IntegrityManifestReceptorTests.Recheck_AnAnswerForNamedStreams_JudgesOnlyThoseStreamsByItsSilenceAsync}
+
+The idle re-check asks over a row's recorded window, and the origin answers at most
+[`MaxAuditWindowSequences`](#audit-window-cap) positions of it, from the window's start. A row recorded over a wider
+window was therefore asked for its first slice on every re-check and never further, so a deficit whose repair landed
+past that slice stayed open for good. A matched bucket in such a slice also closed the row outright, though the slice
+said nothing of the rest of its window ([#2815](https://github.com/whizbang-lib/whizbang/issues/2815)).
+
+A re-check answer now proves only the slice it covered (`wh_integrity_prove_recheck_window`, migration 907). Of the
+origin's per-stream rows whose window starts inside the slice, a row is proven when its bucket matched there, or, on a
+page that states its stream bounds, when its stream lies inside the page, the page did not name it, and the row is a
+deficit or this service holds nothing of the stream. A proven row whose window ends inside the slice is healed. One
+whose window reaches past the slice has its window start moved to the slice's end, so the next re-check asks for what
+is left of it. A wide row is walked to its end, one slice per re-check.
+
+```mermaid{caption="A row recorded over a window wider than one answer is walked slice by slice: each re-check proves its slice and moves the row's start, and the row closes on the slice that holds its end." tests=["IntegrityRecheckWindowSqlTests.ADeficitHealedPastTheFirstSlice_IsWalkedToItsEnd_AndClosesAsync", "IntegrityRecheckWindowSqlTests.ASliceProvesOnlyTheRowsItCovers_AndLeavesTheRestAsync"]}
+sequenceDiagram
+  participant C as Consumer (re-check)
+  participant L as Ledger row [0, W)
+  participant O as Origin
+  C->>O: re-check over [0, W)
+  O-->>C: slice [0, cap): the row's stream matches
+  C->>L: proven, but W lies past the slice: start moves to cap
+  C->>O: re-check over [cap, W)
+  O-->>C: slice [cap, 2 cap): the repaired event is here, it matches
+  C->>L: start moves to 2 cap
+  C->>O: re-check over [2 cap, W)
+  O-->>C: slice [2 cap, W): matches, and W lies inside it
+  C->>L: healed, counted on ledger_rows_recheck_cleared
+```
+
+- **A page states where it starts.** A stream-level page states the stream it starts after
+  (`IntegrityManifest.PageAfterStreamId`, the empty id on a window's first page). With its resume cursor that bounds the
+  streams the page's silence covers, so a stream outside the page is never judged by it.
+- **A re-check names its rows' streams.** A windowed stream-level re-check names the streams of the rows it re-checks
+  (`RequestIntegrityManifest.StreamIds`). The origin answers exactly those streams, in one page, from a by-stream window
+  fold (`wh_compute_stream_digests_window_streams`, migration 924) whose digests equal the paged fold's for the same
+  streams, and echoes them (`IntegrityManifest.RequestedStreamIds`). The slice then judges silence only for those
+  streams. So every open row is compared however many streams its type has in the window, where a paged answer stopped
+  after `MaxManifestPagesPerAudit` pages. An origin that predates the field answers paged, as before.
+- **What heals nothing.** An answer without its page bounds proves only its matched buckets; one chunk of several proves
+  only its own; a slice with nothing matched and no bounds proves nothing.
+- **After the upgrade.** Open rows heal on their own as the re-check walks them; nothing is repaired or rewritten. A row
+  whose start was moved keeps the shorter window if the migration is rolled back, and a later comparison re-stamps it.
 
 ### A matching type heals its type lane {#a-matching-type-heals-its-type-lane}
 {verified: IntegrityManifestReceptorTests.TypeLevel_AFullHistoryMatch_HealsTheTypeLaneRow_AndRecordsTheHealAsync, IntegrityManifestReceptorTests.TypeLevel_AWindowAtTheSeal_ThatReachedTheSettledHead_HealsTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowAboveTheSeal_LeavesTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowTheOriginCapped_LeavesTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AnUndecidedType_LeavesTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_OneTypeMatchesAndAnotherDiverges_HealsOnlyTheMatchingTypesLaneAsync, IntegrityManifestReceptorTests.TypeLevel_AnUnstampedWindowStartWithNoMetrics_StillHealsTheTypeLaneRowAsync, IntegrityManifestReceptorTests.TypeLevel_AFullHistoryMatch_ForgetsEveryStreamRowOfTheType_AndRecordsEachHealAsync, IntegrityManifestReceptorTests.TypeLevel_AWindowAtTheSeal_ThatReachedTheSettledHead_ForgetsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_AStreamGenuinelyMissing_KeepsEveryStreamRowOfTheTypeAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowAboveTheSeal_KeepsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_AMatchingWindowTheOriginCapped_KeepsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_AnUndecidedType_KeepsTheTypesStreamRowsAsync, IntegrityManifestReceptorTests.TypeLevel_OneTypeMatchesAndAnotherDiverges_ForgetsOnlyTheMatchingTypesStreamRowsAsync}
@@ -5602,6 +5737,43 @@ SELECT origin_service_id, unfilled FROM wh_origin_positions_unfilled();
 SELECT origin_service_id, count(*) AS unknown_to_origin FROM wh_origin_position_unknown GROUP BY 1;
 ```
 
+##### Catching up a large backlog {#catching-up-a-large-backlog}
+
+{verified: OriginPositionFillSqlTests.Step_AnOriginsBacklogAtTheCatchUpMark_TakesTheCatchUpBudget_AndNeverLessThanTheBaseAsync, OriginPositionFillOptionsTests.OriginPositionFill_IsOnByDefault_WithTheDocumentedBoundsAsync, OriginPositionFillOptionsTests.OriginPositionFill_BindsFromItsSectionAsync, OriginPositionFillOptionsTests.OriginPositionFill_BoundsBelowTheirFloor_FailNamingTheKeyAsync}
+
+The fill shares one budget per maintenance cycle across every origin this service audits: `MaxBatchesPerCycle` requests
+(default 10) of `BatchSize` events (default 500), served to the origin asked least recently. That is enough when an
+origin publishes nearly every event with its position. It is not enough for a service that consumes a large share of a
+busy origin's events while that origin publishes many of them before its commit-order stamper reaches them, for example
+under a bulk load whose stamp lags the bounded hold (`Whizbang:Core:SequenceHoldTime`, default 1 second). The origin
+then gets one request per cycle, and the backlog grows faster than the cycles drain it
+([#2817](https://github.com/whizbang-lib/whizbang/issues/2817)). The root cause, publishing before the stamp, is fixed
+for new events by the [origin stream version](../fundamentals/event-store/version-ordering#the-precedence) every event
+now carries; the fill still has to place the history.
+
+So a cycle reads the per-origin backlog it already reads for the `whizbang.stream_integrity.origin_positions_unfilled`
+gauge. When any origin still holds at least `CatchUpBacklog` received events without a position (default 10,000, that
+is twenty batches), the cycle sends up to `CatchUpMaxBatchesPerCycle` requests (default 40) instead, and logs one
+Information line naming the origin with the largest backlog (`Origin position fill catching up: this cycle sends up to
+{Budget} request(s), ...`). Below the mark, the base budget applies.
+
+What does not change, and why it is safe:
+
+- **Each request is still `BatchSize` events**, so each answer's fill locks no more streams and rewinds no more
+  perspective cursors than a normal one. A larger batch would have done the opposite: one answer filling thousands of
+  positions in one transaction.
+- **The step still runs only in the maintenance cycle**, which is idle-gated and deferred under a bulk import; requests
+  and answers travel at background priority.
+- **Origins are still served least recently first**, so a backlogged origin never starves the others: once the small
+  ones end their lap, the rest of the budget goes to the origins with a backlog.
+
+| Key (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
+|---|---|---|
+| `CatchUpBacklog` | `10000` | One origin's unfilled events at which a cycle catches up. At least 1, checked at host start. |
+| `CatchUpMaxBatchesPerCycle` | `40` | Requests one catching-up cycle sends; never fewer than `MaxBatchesPerCycle`. At least 1, checked at host start. Set it to `MaxBatchesPerCycle` to turn catching up off. |
+
+Watch `origin_positions_unfilled` fall and `origin_positions_requested` rise while a cycle logs that it is catching up.
+
 ##### Events archived to an object store keep their position {#events-archived-to-an-object-store-keep-their-position}
 
 {verified: ArchivedEventPositionsTests.PositionsOf_AnEventArchivedThroughTheManifest_AnswersItsPositionAndBucketAsync, ArchivedEventPositionsTests.PositionsOf_APrefixArchivedThroughTheManifest_AnswersTheArchivedAndTheHotEventsAsync, ArchivedEventPositionsTests.Restore_AndDelete_ForgetTheArchivedPositions_WithTheirManifestRowsAsync, ArchivedEventPositionsTests.Index_ObjectsArchivedBeforeTheIndex_AreIndexedFromTheObjects_OnceAsync, ArchivedEventPositionsTests.Index_KeepsOnlyEventsWrittenHereWithAPosition_AndMarksTheObjectIndexedAnywayAsync, ArchivedEventPositionsTests.Index_AnObjectRemovedBeforeItIsRecorded_RecordsNothingAsync, ArchivedEventPositionsTests.Index_ReadsOnlyObjectsOfTheConfiguredLocation_AndNothingWhereThisDatabaseNeverWroteAsync, ArchivedEventPositionsTests.Step_IndexesThroughTheRegisteredCoordinator_AndDoesNothingWithTheTableStoreAsync, ArchivedEventPositionsTests.Step_OneCycle_ReadsBatchAfterBatchUntilCaughtUp_AndTheOriginPlacesEveryEventAsync, ArchivedEventPositionsTests.Step_ACycleThatSpentItsBudget_Stops_AndTheNextCycleContinuesFromTheCursorAsync, ArchivedEventPositionsTests.Step_AllUnreadable_EndsTheCycleAfterOnePass_CountingEachOnceAsync, ArchivedEventPositionsTests.Index_AnUnreadableObject_IsCounted_NotMarkedIndexed_DoesNotHoldBackTheRest_AndIsReadAgainNextLapAsync, ArchivedPositionIndexOptionsTests.ArchivedPositionIndex_SpendsAtMostTenSecondsPerCycle_ByDefaultAsync}
@@ -5637,6 +5809,50 @@ The archive now keeps each archived event's position (migration 800):
 | Per asked event | One primary-key probe more in the answer |
 | Backfill | Reads only objects not indexed yet, through a partial index that is empty once it caught up; bounded per cycle by `MaxCycleDuration` |
 
+##### Events archived to an object store without a position are placed {#events-archived-to-an-object-store-without-a-position-are-placed}
+
+{verified: ObjectArchivedCarriedEventsTests.Index_AReceivedEventArchivedToAnObjectWithoutItsPosition_IsPlacedInItsClosedWindowOnceTheOriginAnswersAsync, ObjectArchivedCarriedEventsTests.Index_AnObjectWhosePositionsAreKeptAlready_IsReadOnceMoreForItsCarriedEvents_AndNeverAgainAsync, ObjectArchivedCarriedEventsTests.Index_RecordsByTheBucketRule_NotABucketThatCarriedNothing_NorASupersedingOrIneligibleEvent_NorOneHeldAgainAsync, ObjectArchivedCarriedEventsTests.Index_AStreamSpreadOverObjects_IsDecidedOnlyOnceEveryObjectIsRead_EvenPastAnUnreadableOneAsync, ObjectArchivedCarriedEventsTests.Index_AnObjectRemovedBeforeItsCarriedEventsAreRecorded_RecordsNothingAsync, ObjectArchivedCarriedEventsTests.Archive_WrittenNow_IsNeverReadBackForItsCarriedEvents_TheCutRecordedThemAsync, ObjectArchivedCarriedEventsTests.Mark_LeavesToReadOnlyObjectsOfAStreamAReceivedBucketCarriedFor_OnceAsync, ObjectArchivedCarriedEventsTests.Step_ReportsTheObjectsLeftToRead_AndNothingBeforeItMeasuredAsync}
+
+A consumer whose archive writes to an object store moves received events into objects too. One its cuts removed
+without its origin position, before cuts recorded what they carry (migration 801), counts only in the open window: its
+part sits in the removed row at epoch -1, and every closed window it belongs to reads short by it. Migration 801's
+one-time backfill read only the database archive, so these events were never recorded for the
+[position fill](#a-cut-waits-for-a-received-events-position) to place, and repair could not heal the gap either: every
+repair re-sent them, and the archived stream refused them
+([#2727](https://github.com/whizbang-lib/whizbang/issues/2727)).
+
+The same maintenance step that [reads objects back for their positions](#events-archived-to-an-object-store-keep-their-position)
+now records them (migration 908):
+
+- **What it reads.** Each manifest row says whether its object still owes its positions (`positions_indexed`) or its
+  carried events (`carried_indexed`), and the step walks both, so an object owing both is read once. An object listed
+  before 908 owes its carried events, unless no received bucket of its stream ever carried an event (marked once by the
+  migration). An object listed from 908 on owes nothing: its cut recorded what it carried before the events were moved.
+- **What it records.** From each object, the received events with no origin position that the digest counts and that do
+  not supersede (a superseding event's digest counts its key's slot, which the object cannot name). They wait until
+  every object of the stream is read; the stream is then decided by 801's rule: each bucket's events are recorded only
+  when the bucket carried at least as many events as it would record (with those already recorded), and never one the
+  store holds again.
+- **What follows.** The recorded events are asked for and placed exactly as those a cut records itself: the position
+  fill asks the origin, and each event's part moves from epoch -1 into its position's epoch, so the closed windows
+  answer in full and the seal can advance.
+
+An object the step cannot read holds its stream's decision until it can; `whizbang.archive.position_index.remaining`
+(meter `Whizbang.Archive.AzureBlob`) reports the objects still to read after each cycle.
+
+| Choice | Reason | Verified |
+|---|---|---|
+| Decide a stream once all its objects are read, not object by object. | A stream archived in parts on both sides of migration 460 holds events no cut carried; deciding a part against the bucket's whole carried count could record one of them and take from epoch -1 a part that was never there, corrupting the open window. Deciding the stream whole is 801's rule exactly. | {verified: ObjectArchivedCarriedEventsTests.Index_AStreamSpreadOverObjects_IsDecidedOnlyOnceEveryObjectIsRead_EvenPastAnUnreadableOneAsync} |
+| One walk for both flags. | An object-store read can be slow and billed; an object that owes both its positions and its carried events is read once. | {verified: ObjectArchivedCarriedEventsTests.Index_AnObjectWhosePositionsAreKeptAlready_IsReadOnceMoreForItsCarriedEvents_AndNeverAgainAsync} |
+| New objects start read. | Since 801 a cut records what it carries before the archive moves the events, so reading a new object back would find nothing to record. | {verified: ObjectArchivedCarriedEventsTests.Archive_WrittenNow_IsNeverReadBackForItsCarriedEvents_TheCutRecordedThemAsync} |
+
+| Cost | |
+| --- | --- |
+| Per object read back | One call more when it owes its carried events; no extra object read |
+| Staged events | One narrow row each, only until the stream's last object is read, removed with their object's manifest row |
+| Upgrade | One pass over `wh_archive_manifest` and the received buckets of `wh_stream_digests`, marking the objects that owe nothing |
+| Remaining gauge | One count per cycle over the walk's partial index, which is empty once caught up |
+
 ##### An unknown answer is asked again {#an-unknown-answer-is-asked-again}
 
 {verified: OriginPositionFillSqlTests.Ask_AnUnknownAnswerOlderThanTheRecheck_IsAskedOnceMore_AndWaitsTheIntervalAgainAsync, OriginPositionFillSqlTests.Ask_WithoutARecheck_NeverAsksAnUnknownAnswerAgainAsync, OriginPositionFillOptionsTests.OriginPositionFill_IsOnByDefault_WithTheDocumentedBoundsAsync}
@@ -5652,6 +5868,39 @@ re-ask every event at the moment of the upgrade, before the origin's maintenance
 the origin would answer *unknown* again for all of them; the consumer would then never ask again. An interval re-asks
 after the origin has had time to catch up, and keeps doing so for any later reason an origin learns a position. An
 instance of the previous release calls the ask without an interval and keeps the old rule (never asked again).
+
+##### An event the origin never stored is resolved {#an-event-the-origin-never-stored-is-resolved}
+
+{verified: OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WhoseStreamHoldsTheOriginsCopy_IsExcludedByRuleAsync, OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WithNoOriginCopyInItsStream_WaitsForAnOperatorAsync, OriginPositionFillSqlTests.OnlyTheEventsThisAnswerNamed_AreCountedAndResolvedAsync, OriginPositionFillSqlTests.AnAnswerAfterTheBound_ExcludesThePhantomAndRecordsNoUnknownAgain_AndAPhantomWithNoCopyIsReportedAsync, OriginPositionFillSqlTests.AnAnswerOnAHostWithNoOptionsOrName_ResolvesByTheDefaultBound_AndOneWithItsName_PassesItAsync}
+
+An origin answers *unknown* for an event when it holds no event with that id at all, in its store or its archive. The
+answer is asked again once per [`UnknownRecheckAfter`](#an-unknown-answer-is-asked-again), because an origin can come to
+place an event later. But an event the origin never stored stays unknown for good, and its windows stay undecided on
+every audit. When the stream also holds the origin's own copy of the event, positioned, under another id, the unknown
+one is a phantom beside it ([#2818](https://github.com/whizbang-lib/whizbang/issues/2818)).
+
+Each repeated unknown answer is now counted (migration 910; an answer recorded before it counts as one). At
+`OriginPositionFill:UnknownAnswersBeforeResolution` answers (default 3, at least 1) the event is resolved:
+
+- **Excluded by rule** when its stream holds the origin's copy of it: a positioned event of the same origin and type,
+  other than it, with the same body (JSON equality). The event is excluded from integrity through the same mark an
+  operator makes ([integrity exclusions](integrity-exclusions#the-past-everything-unresolved-before-a-time)), with `marked_by` `integrity (by rule)` and a reason
+  naming the count, and logged at Information (`Excluded {Count} event(s) from integrity by rule: ...`).
+- **Reported for an operator** otherwise: a Warning names the origin and the selection to use
+  (`OriginServiceId = {id}, Unresolved = UnknownAnswers`), and the event is left as it is.
+
+```mermaid{caption="An event the origin keeps answering unknown is counted; at the bound it is excluded by rule when its stream holds the origin's copy, and reported for an operator otherwise." tests=["OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WhoseStreamHoldsTheOriginsCopy_IsExcludedByRuleAsync", "OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WithNoOriginCopyInItsStream_WaitsForAnOperatorAsync"]}
+flowchart TD
+  A[Origin answers unknown] --> B[count one more answer]
+  B --> C{answers at least<br/>UnknownAnswersBeforeResolution?}
+  C -- no --> D[asked again after UnknownRecheckAfter]
+  C -- yes --> E{stream holds a positioned event<br/>of the same origin and type<br/>with the same body?}
+  E -- yes --> F[excluded by rule<br/>marked_by: integrity by rule]
+  E -- no --> G[Warning naming the origin<br/>and the selection; left for an operator]
+```
+
+The eligibility rule does not change: [version 2](#one-eligibility-rule) already leaves an excluded event out. Only
+which events are marked does.
 
 ##### A rewind never reaches below the reap floor {#a-rewind-never-reaches-below-the-reap-floor}
 
@@ -6565,6 +6814,43 @@ It answered from the ownership map alone. A caller of `IsOwnedByAnother(type, or
 `IsNotAuthoritative(type, origin, ownedDomains)`, passing this service's own owned domains
 (`RoutingOptions.OwnedDomains`). An empty list gives the old answer.
 :::
+
+#### A quiet answer is read by the origin's ownership {#a-quiet-answer-is-read-by-the-origins-ownership}
+{verified: IntegrityManifestReceptorTests.ManifestReceptor_AQuietWindowHoldingOnlyTypesAnotherServiceOwns_SealsAsync, IntegrityManifestReceptorTests.ManifestReceptor_AQuietWindowHoldingOnlyTypesOutsideTheOriginsAnnouncedDomains_SealsAsync, IntegrityManifestReceptorTests.ManifestReceptor_AQuietWindowHoldingATypeTheOriginOwns_DoesNotSealAsync, IntegrityManifestReceptorTests.ManifestReceptor_AQuietWindow_FromAnOriginThatAnnouncedNoDomains_CountsEveryLocalTypeAsync}
+
+A quiet answer (a windowed type-level answer with no digests, only a watermark) seals its window only when this
+service holds nothing there that the origin would have reported. The origin reports only the types in its owned
+domains, or every type when it declares none. The consumer used to compare the quiet answer against every type it holds
+in the window, so a window whose local events were all shared-namespace types another service emits never sealed, and
+the seal stopped at the first such window ([#2814](https://github.com/whizbang-lib/whizbang/issues/2814)).
+
+The consumer now reads its local fold of the window by the same rule the origin answered by, with the domains the
+origin [announced on its checkpoint](#ownership-is-exchanged-on-the-checkpoint), and leaves out the types the origin is
+not authoritative for. Such a window seals. An origin that announced no domains is read as before: every local type
+counts.
+
+## Every category of event {#every-category-of-event}
+{verified: IntegrityByEventCategoryTests.ARecheckByStreams_AnswersTheStreamAsThePagedAuditDoes_LockInAsync, IntegrityByEventCategoryTests.AnEventTheStampMarked_ThatTheDrainSentWithoutItsPosition_IsRecordedSo_LockInAsync}
+
+The integrity changes hold for every category of event, and a matrix of tests proves each one per category
+(`IntegrityByEventCategoryTests`, beside each change's own category tests):
+
+- **A re-check by streams** ([above](#a-recheck-walks-a-wide-window)) answers every category's stream exactly as the
+  paged audit does: the by-stream fold and the paged fold give the same digests. The categories the
+  [eligibility rule](#one-eligibility-rule) leaves out of this service's own lane, ephemeral events (never digested) and
+  received events (audited in their origin's lane), are absent from both.
+- **A sent-without-position record** ([what the flag records](../fundamentals/messaging/sequence-integrity#what-the-flag-records))
+  applies to every event written here that the drain sent without its position, whatever its category. A received event
+  is sent on with its origin's position, so it never needs one.
+- **The one-chunk window, the quiet answer and the consumer seal** act on digest answers (counts per window and type),
+  so a category reaches them only through digest eligibility, which the re-check row proves.
+- **The unknown resolution and the fill's catch-up** apply only to received events, since an event written here always
+  has its own position.
+- **Object-store archive windows** apply to received events only; ephemeral events are never counted and a superseding
+  event counts its key's slot, which an object cannot name.
+
+The full feature by category table, sequencing included, is on
+[stream version ordering](../fundamentals/event-store/version-ordering#every-category-of-event).
 
 ## Observability
 
