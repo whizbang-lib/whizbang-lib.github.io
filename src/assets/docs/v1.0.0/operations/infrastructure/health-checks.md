@@ -17,10 +17,12 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Postgres/PostgresHealthCheck.cs
   - src/Whizbang.Hosting.Azure.ServiceBus/ServiceBusReadinessCheck.cs
   - src/Whizbang.Core/Transports/ITransportReadinessCheck.cs
+  - src/Whizbang.Core/HealthChecks/BrokerFilteringHealthCheck.cs
 testReferences:
   - tests/Whizbang.Transports.Tests/AzureServiceBusHealthCheckTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ServiceCollectionExtensionsTests.cs
   - tests/Whizbang.Hosting.Azure.ServiceBus.Tests/ServiceBusReadinessCheckTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Routing/BrokerFilteringTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -241,6 +243,15 @@ public class ServiceBusReadinessCheck : ITransportReadinessCheck {
 `AddWhizbangCapabilities()`, which every Postgres driver calls, registers `whizbang_capabilities`: unhealthy while
 an explicitly configured feature lacks the capability it requires, degraded while a required capability warns
 or degrades. See [Capabilities: Health](capabilities.md#health).
+
+### Broker filtering
+
+`AddTransportConsumer` registers `whizbang_broker_filtering` (tagged `transport`): **Degraded** while an event
+subscription's excluded event types cannot be applied at the broker and it receives every event instead (an Azure
+Service Bus filter over 1,024 characters, or an absorbed namespace), naming each topic, subscription and reason;
+**Healthy** otherwise, with a transport that has no broker exclusion (RabbitMQ) listed in the data. See
+[Broker filtering](../../messaging/transports/transport-consumer.md#broker-filtering-health).
+{verified: BrokerFilteringTests.Health_ExclusionFellBack_IsDegradedNamingTopicSubscriptionAndReasonAsync, BrokerFilteringTests.Health_TransportWithoutBrokerExclusion_IsHealthyAndListsItAsync, BrokerFilteringTests.AddTransportConsumer_RegistersTheBrokerFilteringHealthCheckOnceAsync}
 
 ## Registration Patterns
 

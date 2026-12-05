@@ -28,8 +28,8 @@ complete, whether the service keeps the message or not. Two attempts to cut it r
 - **Exclusion lists stop working past 1,024 characters** ([whizbang#2835](https://github.com/whizbang-lib/whizbang/issues/2835)).
   The [excluded event types rule](../v1.0.0/messaging/transports/azure-service-bus.md#excluded-event-types) is one SQL
   filter, `sys.Label IS NULL OR NOT (sys.Label IN (...))`. A SQL filter expression is limited to 1,024 characters, which
-  is about 12 subjects. Over the limit Whizbang logs an error and keeps `$Default`, so the subscription keeps receiving
-  everything. The rule cannot be split into several rules, because the broker delivers a message when *any* rule
+  is about 12 subjects. Over the limit the subscription falls back to receiving everything, reported by the
+  `whizbang_broker_filtering` health check. The rule cannot be split into several rules, because the broker delivers a message when *any* rule
   matches.
 - **Type-list rules churn on every deploy** ([whizbang#2826](https://github.com/whizbang-lib/whizbang/issues/2826)).
   An exclusion or allow-list rule names types, so it has to be rewritten whenever a service's consumed set changes.
@@ -46,6 +46,10 @@ the limits from [Service Bus quotas](https://learn.microsoft.com/en-us/azure/ser
 
 Addressed is the third value of the per-subscription filtering-mode setting introduced by
 [whizbang#2835](https://github.com/whizbang-lib/whizbang/issues/2835) stage 1.
+
+The `ReceiveEverything` and `Exclude` modes and the visible fallback for an exclusion the broker cannot apply shipped in
+[whizbang#2855](https://github.com/whizbang-lib/whizbang/pull/2855); see
+[broker filtering](../v1.0.0/messaging/transports/transport-consumer.md#broker-filtering).
 
 | Mode | Rule on the subscription | What the broker delivers | Limits |
 |---|---|---|---|

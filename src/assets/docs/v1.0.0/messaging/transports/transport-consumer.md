@@ -8,7 +8,7 @@ category: Core Concepts
 description: >-
   Configure transport message consumption with auto-generated subscriptions,
   subscription resilience, and connection recovery support
-tags: 'transport, consumer, subscriptions, resilience, messaging'
+tags: 'transport, consumer, subscriptions, resilience, messaging, broker-filtering, excluded-event-types'
 codeReferences:
   - src/Whizbang.Core/Workers/TransportConsumerBuilderExtensions.cs
   - src/Whizbang.Core/Workers/TransportConsumerWorker.cs
@@ -31,6 +31,13 @@ codeReferences:
   - src/Whizbang.Core/Workers/NoTransportConfiguredNotice.cs
   - src/Whizbang.Core/Workers/TransportConsumerWorker.cs
   - src/Whizbang.Core/RunControl/WhizbangRunPermit.cs
+  - src/Whizbang.Core/Transports/BrokerFilteringMode.cs
+  - src/Whizbang.Core/Transports/BrokerFilteringOptions.cs
+  - src/Whizbang.Core/Transports/BrokerFilteringStatus.cs
+  - src/Whizbang.Core/Transports/BrokerExclusionNotAppliedReason.cs
+  - src/Whizbang.Core/Transports/IBrokerExclusionSupport.cs
+  - src/Whizbang.Core/HealthChecks/BrokerFilteringHealthCheck.cs
+  - src/Whizbang.Core/Routing/TransportSubscriptionBuilder.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportConsumerBuilderExtensionsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportConsumerBuilderExtensionsServiceNameTests.cs
@@ -61,6 +68,9 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerRunPermitTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/ServiceBusConsumerWorkerRunPermitTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RunPermitAuditTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Routing/BrokerFilteringTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceBusBrokerExclusionSupportTests.cs
+  - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQBrokerExclusionSupportTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -130,6 +140,98 @@ services.AddWhizbang()
 ```
 
 Additional destinations are appended after auto-generated ones.
+
+## Broker filtering {#broker-filtering}
+{verified: BrokerFilteringTests.Options_ByDefault_ExcludeAndFallBackRatherThanFailAsync, BrokerFilteringTests.AddTransportConsumer_BrokerFilteringSection_BindsOverTheDefaultsAsync, BrokerFilteringTests.AddTransportConsumer_NoSection_KeepsTheDefaultsAsync}
+
+An event subscription can drop the event types this service names in its
+[excluded event types](../../fundamentals/dispatcher/routing#excluded-event-types) list at the broker,
+before they are delivered. Whether it does is the transport's **broker filtering mode**, set per
+transport under `Whizbang:Transports:<transport>:BrokerFiltering` and decided once, at startup, while the
+transport consumer builds its event destinations. Each event destination carries the mode its
+subscription converges on under the metadata key `TransportSubscriptionBuilder.BrokerFilteringModeMetadataKey`
+(`BrokerFilteringMode`), next to the excluded subjects.
+
+| Mode | What the broker delivers | Verified |
+|------|--------------------------|----------|
+| `Exclude` (default) | Every event on the topic except the excluded types, where the transport can apply the exclusion. A subscription that excludes nothing is not asked about | {verified: BrokerFilteringTests.BuildEventDestinations_ExclusionApplies_KeepsTheSubjectsAndCarriesExcludeAsync, BrokerFilteringTests.BuildEventDestinations_NothingExcluded_CarriesTheConfiguredModeAndAsksNothingAsync} |
+| `ReceiveEverything` | Every event on the topic. No broker filtering: the destination carries no excluded subjects, so the subscription converges on its match-all rule, and the receive boundary discards what nothing here consumes. Logged at Information; not reported as a fallback, since it was asked for | {verified: BrokerFilteringTests.BuildEventDestinations_ReceiveEverything_CarriesNoSubjectsAsync} |
+
+A third mode, `Addressed`, is planned: publishers address each event to the services that consume it, so
+filtering no longer depends on a list of types (see the [Addressed delivery proposal](/proposals/addressed-delivery)).
+
+```json{title="Broker filtering for the Azure Service Bus transport" description="Keeps the default Exclude mode and makes an exclusion the broker cannot apply fail startup instead of falling back to receiving every event." tests=["BrokerFilteringTests.AddTransportConsumer_BrokerFilteringSection_BindsOverTheDefaultsAsync"]}
+{
+  "Whizbang": {
+    "Transports": {
+      "AzureServiceBus": {
+        "BrokerFiltering": {
+          "Mode": "Exclude",
+          "FailStartupWhenExclusionCannotApply": true
+        }
+      }
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `Whizbang:Transports:<transport>:BrokerFiltering:Mode` | `Exclude` | `Exclude` or `ReceiveEverything` |
+| `Whizbang:Transports:<transport>:BrokerFiltering:FailStartupWhenExclusionCannotApply` | `false` | Fail startup when an exclusion cannot be applied at the broker, instead of falling back |
+
+The section is bound over `BrokerFilteringOptions` when `AddTransportConsumer` registers it; see the
+[configuration reference](../../operations/configuration/configuration-reference#transport-sections).
+
+### When an exclusion cannot be applied {#broker-filtering-fallback}
+{verified: BrokerFilteringTests.BuildEventDestinations_FilterTooLong_FallsBackToReceiveEverythingAsync, BrokerFilteringTests.BuildEventDestinations_AbsorbedTopic_FallsBackWithoutAskingTheTransportAsync, BrokerFilteringTests.AddTransportConsumer_ExclusionCannotApply_IsVisibleInTheHealthCheckAsync}
+
+Each transport registers an `IBrokerExclusionSupport` that says, for one subscription's excluded
+subjects, whether it can apply them at the broker. When it cannot, or when the topic is an
+[absorbed namespace](../../fundamentals/dispatcher/routing#absorbed-namespaces) (on any transport, since
+every event on an absorbed namespace is stored), that subscription falls back:
+
+- it gets `ReceiveEverything` with no excluded subjects, never a partial rule, and the receive boundary
+  discards what nothing here consumes;
+- it is recorded in the `whizbang_broker_filtering` [health check](#broker-filtering-health), which reports
+  Degraded naming the topic, subscription and reason;
+- the `whizbang.transport.exclusion_not_applied` [counter](../../operations/observability/metrics#transport-broker-filtering)
+  counts it once, tagged `transport`, `topic`, `subscription` and `reason`;
+- a Warning names the topic, subscription, how many types it excludes and the reason.
+
+| Reason (`BrokerExclusionNotAppliedReason`) | `reason` tag | When | Health | Log | Verified |
+|--------------------------------------------|--------------|------|--------|-----|----------|
+| `FilterTooLong` | `filter_too_long` | The exclusion filter is longer than the broker accepts for one rule: on Azure Service Bus, a SQL filter over 1,024 characters ([filter length limit](azure-service-bus.md#excluded-event-types-length-limit)) | Degraded | Warning | {verified: BrokerFilteringTests.BuildEventDestinations_FilterTooLong_FallsBackToReceiveEverythingAsync, ServiceBusBrokerExclusionSupportTests.WhyExclusionCannotApply_SixtyLongSubjects_IsFilterTooLongAsync} |
+| `AbsorbedNamespace` | `absorbed_namespace` | The topic is a namespace this service absorbs: every event on it is stored, so none is excluded at the broker | Degraded | Warning | {verified: BrokerFilteringTests.BuildEventDestinations_AbsorbedTopic_FallsBackWithoutAskingTheTransportAsync} |
+| `TransportHasNoBrokerExclusion` | `transport_has_no_broker_exclusion` | The transport has no broker-side exclusion at all ([RabbitMQ](rabbitmq.md#excluded-event-types)). This is how the transport works, not a fault | Healthy, listed in the data | Information | {verified: BrokerFilteringTests.BuildEventDestinations_TransportHasNoBrokerExclusion_IsRecordedAsInformationAsync, RabbitMQBrokerExclusionSupportTests.WhyExclusionCannotApply_AnyExclusion_IsTransportHasNoBrokerExclusionAsync} |
+
+A transport that registers no `IBrokerExclusionSupport` gets the excluded subjects as they are, in
+`Exclude` mode. {verified: BrokerFilteringTests.BuildEventDestinations_NoExclusionSupport_HandsTheSubjectsToTheTransportAsync}
+
+**Failing startup instead.** With `FailStartupWhenExclusionCannotApply: true`, a `FilterTooLong` or
+`AbsorbedNamespace` subscription fails startup when the consumer options resolve, with one
+`InvalidOperationException` naming every such topic, subscription and reason and the key that asked for
+it. The subscription is still recorded first. A transport with no broker exclusion never fails startup
+for it. {verified: BrokerFilteringTests.BuildEventDestinations_FailStartup_FilterTooLong_ThrowsNamingTheTopicAndReasonAsync, BrokerFilteringTests.BuildEventDestinations_FailStartup_AbsorbedTopicWithNoTransportKnown_ThrowsAsync, BrokerFilteringTests.AddTransportConsumer_FailStartupConfigured_FailsWhenTheConsumerOptionsResolveAsync, BrokerFilteringTests.BuildEventDestinations_TransportHasNoBrokerExclusion_IsRecordedAsInformationAsync}
+
+**Changing the mode converges again.** The Azure Service Bus provisioning cache keys on the mode, so a
+subscription already provisioned in this process is reconciled again when its mode changes.
+{verified: AzureServiceBusThrottleRecoveryTests.Subscribe_SameEntityWithADifferentBrokerFilteringMode_ConvergesAgainAsync}
+
+### The `whizbang_broker_filtering` health check {#broker-filtering-health}
+{verified: BrokerFilteringTests.Health_NothingRecorded_IsHealthyAsync, BrokerFilteringTests.Health_TransportWithoutBrokerExclusion_IsHealthyAndListsItAsync, BrokerFilteringTests.Health_ExclusionFellBack_IsDegradedNamingTopicSubscriptionAndReasonAsync, BrokerFilteringTests.AddTransportConsumer_RegistersTheBrokerFilteringHealthCheckOnceAsync, BrokerFilteringTests.AddTransportConsumer_TheBrokerFilteringCheck_ToleratesAnAbsentStatusAsync}
+
+`AddTransportConsumer` registers it once, tagged `transport` and `whizbang_broker_filtering`, with no
+further setup.
+
+| State | Result |
+|-------|--------|
+| No subscription recorded | Healthy: excluded event types are applied at the broker where configured |
+| Only subscriptions whose transport has no broker exclusion | Healthy, with each one listed in the data |
+| Any subscription fell back (`FilterTooLong`, `AbsorbedNamespace`) | Degraded, the description naming each `topic/subscription (reason)` |
+
+Each data entry is keyed `<transport>:<topic>/<subscription>`, and its value gives the reason and how
+many excluded event types are delivered and discarded at the receive boundary.
 
 ## Complete Worker Setup
 
@@ -615,6 +717,10 @@ Health check results:
 The health check includes diagnostic data:
 - `failed_destinations`: List of failed subscription addresses
 - `recovering_destinations`: List of subscriptions currently retrying
+
+`AddTransportConsumer` also registers `whizbang_broker_filtering`, which reports the event subscriptions
+whose excluded event types are not applied at the broker; see
+[the broker filtering health check](#broker-filtering-health).
 
 ### Connection Recovery {#connection-recovery}
 

@@ -80,6 +80,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/Observability/LifecycleMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/LifecycleCoordinatorMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/TransportMetricsTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Routing/BrokerFilteringTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerRecoveryStormTests.cs
   - tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusThrottleRecoveryTests.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveMetricsTests.cs
@@ -472,6 +473,14 @@ so `messages_deduplicated` counts duplicates only. A dashboard or alert that rea
 | `whizbang.transport.connection_recoveries_suppressed` | Counter\<long\> | Connection recoveries asked for and skipped, tagged `reason`: `in_flight` while another recovery runs, `cooldown` within `ConnectionRecoveryCooldown` of the last one. A steady rate means the transport keeps reporting connection errors |
 
 {verified: TransportConsumerWorkerRecoveryStormTests.ManySimultaneousConnectionErrors_RunExactlyOneRecovery_AndKeepEachSubscriptionsRetryAttemptsAsync, TransportConsumerWorkerRecoveryStormTests.ConnectionErrorWithinTheCooldown_IsSuppressed_AndOneAfterTheCooldownRunsAsync}
+
+### Broker filtering {#transport-broker-filtering}
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.transport.exclusion_not_applied` | Counter\<long\> | Event subscriptions whose [excluded event types](../../fundamentals/dispatcher/routing#excluded-event-types) are not applied at the broker, counted once per subscription when the transport consumer builds its destinations at startup. Tagged `transport` (the transport's section key, e.g. `AzureServiceBus`), `topic`, `subscription`, and `reason`: `filter_too_long` (an Azure Service Bus filter over 1,024 characters), `absorbed_namespace` (the topic is an absorbed namespace), or `transport_has_no_broker_exclusion` (RabbitMQ, working as designed). The first two are the [visible fallback](../../messaging/transports/transport-consumer#broker-filtering-fallback) |
+
+{verified: BrokerFilteringTests.RecordNotApplied_CountsEachSubscriptionTagged_AndKeepsTheLatestEntryAsync, BrokerFilteringTests.RecordNotApplied_WithoutMetrics_StillRecordsAsync}
 
 ### Event Store
 

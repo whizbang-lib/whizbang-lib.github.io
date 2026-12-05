@@ -22,6 +22,7 @@ codeReferences:
   - src/Whizbang.Transports.RabbitMQ/RabbitMQInfrastructureProvisioner.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQHealthCheck.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQReadinessCheck.cs
+  - src/Whizbang.Transports.RabbitMQ/RabbitMQBrokerExclusionSupport.cs
 testReferences:
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQTransportTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQChannelPoolTests.cs
@@ -33,6 +34,7 @@ testReferences:
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQSubscriptionTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQPausedSubscriptionTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQHealthCheckTests.cs
+  - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQBrokerExclusionSupportTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/ServiceCollectionExtensionsTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Integration.Tests/RabbitMQFifoIntegrationTests.cs
 lastMaintainedCommit: '01f07906'
@@ -820,6 +822,31 @@ var destination = new TransportDestination(
     }
 );
 ```
+
+### Excluded event types {#excluded-event-types}
+{verified: RabbitMQBrokerExclusionSupportTests.WhyExclusionCannotApply_AnyExclusion_IsTransportHasNoBrokerExclusionAsync, RabbitMQBrokerExclusionSupportTests.WhyExclusionCannotApply_Nothing_IsNullAsync, RabbitMQBrokerExclusionSupportTests.AddRabbitMQTransport_RegistersItsExclusionSupportAsync, BrokerFilteringTests.BuildEventDestinations_TransportHasNoBrokerExclusion_IsRecordedAsInformationAsync, BrokerFilteringTests.Health_TransportWithoutBrokerExclusion_IsHealthyAndListsItAsync}
+
+RabbitMQ has **no broker-side exclusion**. A topic binding names what to deliver but cannot name what to
+leave out, so each event queue the transport consumer builds is bound with `#` to everything on its
+exchange, and the types in the
+[excluded event types](../../fundamentals/dispatcher/routing#excluded-event-types) list are delivered and
+discarded at the receive boundary like any other event the service does not consume. The startup checks
+on the list still run.
+
+`AddRabbitMQTransport` registers an `IBrokerExclusionSupport` that says so, so the transport consumer
+reports it plainly rather than letting an exclusion read as a broker saving:
+
+- each event subscription that excludes types is recorded with the reason `TransportHasNoBrokerExclusion`
+  and an Information log, never a Warning;
+- the `whizbang_broker_filtering` health check stays **Healthy** and lists each such queue in its data;
+- the `whizbang.transport.exclusion_not_applied` counter counts it with `reason` `transport_has_no_broker_exclusion`;
+- `BrokerFiltering:FailStartupWhenExclusionCannotApply` never fails startup for it.
+
+The queue named in the report is `DefaultQueueName` when set, otherwise `<service>-<topic>`.
+{verified: RabbitMQBrokerExclusionSupportTests.SubscriptionNameFor_IsTheQueueTheTransportBindsAsync, RabbitMQBrokerExclusionSupportTests.SubscriptionNameFor_DefaultQueueName_IsThatQueueAsync}
+
+A topic in an absorbed namespace is reported as `AbsorbedNamespace` on RabbitMQ too, which is Degraded.
+See [broker filtering](transport-consumer.md#broker-filtering).
 
 ### Pause and Resume Subscriptions
 

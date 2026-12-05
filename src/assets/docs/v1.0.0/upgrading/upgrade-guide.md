@@ -751,6 +751,23 @@ These matter to services that run [stream integrity](../resilience/stream-integr
 
 ## Unreleased
 
+### An exclusion on an absorbed namespace is no longer applied at the broker {#absorbed-namespace-exclusion}
+
+*[#2835](https://github.com/whizbang-lib/whizbang/issues/2835)*
+
+- **What changed:** an [excluded event type](../fundamentals/dispatcher/routing.md#excluded-event-types) on a topic in
+  an [absorbed namespace](../fundamentals/dispatcher/routing.md#absorbed-namespaces) used to be excluded at the broker,
+  so it was neither delivered nor stored. An absorbed namespace stores every event on it, so that subscription now
+  receives every event and the type is delivered and stored. Startup still allows the exclusion, with a Warning. The
+  subscription shows Degraded in the new `whizbang_broker_filtering` health check with the reason `AbsorbedNamespace`
+  and is counted in `whizbang.transport.exclusion_not_applied`. On Azure Service Bus the `ExcludedEventTypes` rule an
+  earlier version wrote on that subscription is replaced in place by a match-all filter.
+- **Who is affected:** services that both absorb a namespace and exclude event types published to it.
+- **What to do:** nothing, if storing those events is acceptable. To stop them, stop absorbing the namespace. To fail
+  startup on any exclusion the broker cannot apply, set
+  `Whizbang:Transports:<transport>:BrokerFiltering:FailStartupWhenExclusionCannotApply` to `true`
+  ([broker filtering](../messaging/transports/transport-consumer.md#broker-filtering)).
+
 ### A hand-written saga service names its run stream {#saga-run-stream-owner}
 
 *[#2772](https://github.com/whizbang-lib/whizbang/issues/2772)*
