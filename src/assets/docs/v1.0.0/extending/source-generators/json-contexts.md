@@ -20,6 +20,7 @@ codeReferences:
   - src/Whizbang.Core/Attributes/WhizbangSerializableAttribute.cs
   - src/Whizbang.Core/Serialization/JsonContextRegistry.cs
 testReferences:
+  - tests/Whizbang.Generators.Tests/MessageJsonContextShardingTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextRenameAliasTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextPropertyNameTests.cs
@@ -140,8 +141,14 @@ public partial class MessageJsonContext : JsonSerializerContext, IJsonTypeInfoRe
     // Singleton used in resolver chains
     public static MessageJsonContext Default { get; } = new();
 
-    // Generated JsonTypeInfo factory for CreateOrder (cached behind a lazy property)
-    private JsonTypeInfo<CreateOrder> Create_CreateOrder(JsonSerializerOptions options) {
+    // Factories live in nested shard classes, never on the context itself (see
+    // "Large contracts assemblies" below). Each shard holds a bounded group of types.
+    [CompilerGenerated]
+    private sealed class JsonMetadataShard0(MessageJsonContext context) {
+    private readonly MessageJsonContext _context = context;
+
+    // Generated JsonTypeInfo factory for CreateOrder
+    internal JsonTypeInfo<CreateOrder> Create_CreateOrder(JsonSerializerOptions options) {
         var properties = new JsonPropertyInfo[3];
 
         properties[0] = JsonMetadataServices.CreatePropertyInfo<Guid>(
@@ -182,18 +189,23 @@ public partial class MessageJsonContext : JsonSerializerContext, IJsonTypeInfoRe
         };
 
         var jsonTypeInfo = JsonMetadataServices.CreateObjectInfo(options, objectInfo);
-        jsonTypeInfo.OriginatingResolver = this;
+        jsonTypeInfo.OriginatingResolver = _context;
         return jsonTypeInfo;
     }
+    }
 
-    // Type resolver - matches type to JsonTypeInfo
+    // One lazily created instance per shard
+    private JsonMetadataShard0? _shard0;
+    private JsonMetadataShard0 Shard0 => _shard0 ??= new JsonMetadataShard0(this);
+
+    // Type resolver - matches type to JsonTypeInfo, through the shard that holds it
     public override JsonTypeInfo? GetTypeInfo(Type type) {
         if (type == typeof(CreateOrder)) {
-            return Create_CreateOrder(Options);
+            return Shard0.Create_CreateOrder(Options);
         }
 
         if (type == typeof(OrderCreated)) {
-            return Create_OrderCreated(Options);
+            return Shard0.Create_OrderCreated(Options);
         }
 
         // ... more types
@@ -202,6 +214,26 @@ public partial class MessageJsonContext : JsonSerializerContext, IJsonTypeInfoRe
     }
 }
 ```
+
+### Large contracts assemblies {#large-contracts-assemblies}
+
+The runtime allows at most 65,535 methods in one type, and that limit also applies to the class the compiler creates
+to cache a type's lambdas. A contracts assembly with thousands of message types produces tens of thousands of property
+getters, setters and `ShouldSerialize` lambdas, so the generator never puts them all in one class:
+
+- Each type's factories (the message, its nested types, collections, enums, polymorphic bases and its
+  `MessageEnvelope<T>`) go into a nested `JsonMetadataShard{N}` class, one group per type, and each shard has its own
+  lambda class.
+- A shard closes before its estimated method count passes 8,192, an eighth of the limit. The estimate counts every
+  lambda and member, so it is an upper bound. A single type larger than that gets a shard of its own.
+- The context itself holds a fixed number of members (one lazily created field per shard), not one per type.
+- Shards are marked `[CompilerGenerated]`, so tools that walk a nested type out to its declaring type still reach
+  `MessageJsonContext`.
+
+The public surface, the JSON on the wire and AOT-safety are the same as before sharding. Without sharding, a large
+enough contracts assembly failed to load with `TypeLoadException: Type '<>c' ... contains more
+methods than the current implementation allows`.
+{verified: MessageJsonContextShardingTests.AContractsAssemblyBeyondTheOldLimit_LoadsAndListsItsTypesAsync, MessageJsonContextShardingTests.EveryGeneratedType_StaysFarBelowThePerTypeMethodLimitAsync, MessageJsonContextShardingTests.TheContextClass_HoldsAFixedNumberOfMethods_NotOnePerTypeAsync, MessageJsonContextShardingTests.EveryTypeNestedInTheContext_WalksOutThroughCompilerGeneratedTypesToTheContextAsync}
 
 ---
 
