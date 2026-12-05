@@ -24,6 +24,12 @@ codeReferences:
   - src/Whizbang.Core/Observability/MessageDispatchContext.cs
   - src/Whizbang.Core/Observability/WorkCoordinatorMetrics.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
+  - src/Whizbang.Core/Messaging/DerivedIdentity.cs
+  - src/Whizbang.Core/Messaging/DerivedIdCollisionException.cs
+  - src/Whizbang.Data.Postgres/DerivedIdCollisionNotices.cs
+  - src/Whizbang.Data.Postgres/Migrations/927_ADerivedIdCollisionIsRefusedAtTheOutbox.sql
+  - src/Whizbang.Data.Postgres/Migrations/928_ADerivedIdCollisionIsRefusedAtTheInbox.sql
+  - src/Whizbang.Data.Postgres/Migrations/929_AnArchivedEventKeepsItsDerivationFingerprint.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherCascadeTests.cs
   - tests/Whizbang.Core.Tests/Dispatcher/DispatcherRoutedCascadeTests.cs
@@ -38,6 +44,13 @@ testReferences:
   - tests/Whizbang.Core.Tests/Observability/WorkCoordinatorMetricsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreOutboxEmissionDedupTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DerivedIdCollisionSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DerivedIdCollisionMetricSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DerivedIdCollisionCategorySqlTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DerivationFingerprintTests.cs
+  - tests/Whizbang.Core.Tests/Observability/EnvelopeDerivationFingerprintWireTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CompositeChildDerivationFingerprintTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperDerivedIdCollisionTests.cs
 ---
 
 # Automatic Message Cascade {#automatic-message-cascade}
@@ -648,7 +661,7 @@ Guid eventId = EmissionIdentity.Derive(
 
 The hash is SHA-256 over the UTF-8 canonical string `whizbang.emission.v2\n{source:N}\n{service}\n{handler}\n{emittedType}\n{ordinal}`; 36 bits of it land in the id.
 
-**Why the source's counter is kept.** A stream's events are versioned, claimed and applied in event id order. Two commands sent one after the other on one stream are usually issued in the same millisecond and differ only in the generator's counter. An earlier layout kept only the millisecond and filled the rest with hash bits, so the two commands' events sorted in random order and the second command's event could become version 1 (for example, a field added to a record before the record was created, which the read model then lost). Keeping the counter makes an event sort where the command that caused it sorts, and the ordinal then orders the several events one handling emits, in the order it emitted them.
+**Why the source's counter is kept.** Keeping the source's millisecond and counter gives a derived id the index locality of the message that caused it, and the ordinal sorts one handling's emissions among themselves. It orders nothing else: every level of a cascade keeps the root's prefix, so the ids of two nested handlings sort by hash bits. A stream's order comes from positions, never from ids: its version, and for a received stream the origin's commit sequence and stream version (see [the precedence](../event-store/version-ordering#the-precedence)). An earlier release versioned, claimed and applied a stream's events in event id order, and an earlier layout that kept only the millisecond let a second command's event become version 1; neither depends on the id any more.
 
 **Limits.** Past ordinal 4095 the field saturates: those ids still sort after every lower ordinal and stay unique, because the hash covers the full ordinal, but their order among themselves is the hash's. The hash also separates two handlers of one message that emit at the same ordinal; with 36 bits, a collision needs about 2^36 such pairs. A source id that did not come from the framework's generator (a client-supplied random id) has no counter to keep, so its events stay unique but carry no order relative to other sources.
 
@@ -691,6 +704,70 @@ sequenceDiagram
     S-->>D: was_newly_created = false
     D->>D: emission_deduplicated{message_type} + 1, Debug log; nothing republished
 ```
+
+### A collision is refused, never deduplicated {#a-collision-is-refused}
+{verified: DerivationFingerprintTests.FromCanonical_TheFingerprintIsTheHashBytesTheIdDoesNotUseAsync, DerivationFingerprintTests.FromCanonical_WithAFingerprint_DerivesTheSameIdAsWithoutAsync, DerivationFingerprintTests.FromCanonical_OtherInputs_AnotherFingerprint_TheSameInputs_TheSameOneAsync, DerivedIdCollisionSqlTests.Outbox_ARetryWithTheSameFingerprint_IsASilentNoOpAsync, DerivedIdCollisionSqlTests.Outbox_AnAwaitedCollision_RaisesNamingBothEmissions_AndStoresNothingOfTheWriteAsync, DerivedIdCollisionSqlTests.Outbox_ACollisionNobodyAwaits_IsDeadLettered_AndTheRestOfTheWriteIsStoredAsync, DerivedIdCollisionSqlTests.Outbox_AStoredCopyWithoutAFingerprint_IsDeduplicatedAsBefore_TheRollingDeployCaseAsync, DerivedIdCollisionSqlTests.EventStore_ARetryAfterThePublish_IsASilentNoOpAsync, DerivedIdCollisionSqlTests.EventStore_AnAwaitedCollisionAfterThePublish_RaisesAndStoresNothingAsync, DerivedIdCollisionCategorySqlTests.Receiver_ACollision_IsRefusedAndCountedAsync, DerivedIdCollisionCategorySqlTests.Receiver_ARedelivery_IsASilentNoOpAsync, DerivedIdCollisionCategorySqlTests.ARestoredEvent_IsComparedLikeAHotOneAsync, DapperDerivedIdCollisionTests.StoreOutboxMessagesAsync_AnAwaitedCollision_ThrowsNamingBothEmissionsAsync}
+
+Derived ids are repeatable on purpose: a retry of a handling derives the same ids, and the stores absorb the second copy
+(above). Ids derived by the nested handlings of one cascade share the root's first 80 bits, so two of them can differ
+only in their ordinal and their 36-bit hash. When two *different* emissions derive the same id, absorbing the second as
+a duplicate would lose it with no signal ([#2832](https://github.com/whizbang-lib/whizbang/issues/2832)).
+
+Every derivation therefore also yields a 32-bit **derivation fingerprint**: bytes 5 to 8 of the same SHA-256, which the
+id does not use, so it costs no second hash. The dispatcher records it against the message it derived the id for, and
+the envelope carries it on the wire as `dfp` (`IMessageEnvelope.DerivationFingerprint`, omitted when null). A child a
+receiver derives from its composite carries the fingerprint of that derivation. A minted id, a carried one and a
+message from an older producer carry none.
+
+Every store that finds the id already written compares the two fingerprints, and only then: a write that does not
+conflict reads and writes nothing more.
+
+| Store | Where the check runs |
+|---|---|
+| Outbox (the first copy still pending) | `store_outbox_messages`, after its insert conflicts (migration 927) |
+| Event store, written here (the first copy already published) | the outbox emit chain, when it stored fewer events than it was given (927) |
+| Inbox deduplication | `store_inbox_messages`: the deduplication upsert returns the fingerprint the id first arrived with (928) |
+| Event store, received | the inbox emit chain, when its stamp finds an event already stored (928) |
+
+| Outcome | What happens |
+|---|---|
+| Same fingerprint | A retry or a redelivery: the silent, counted no-op it always was |
+| Either side has none | Deduplicated as before (minted ids, and producers or consumers before this release) |
+| Different fingerprint, the caller awaits the write | `DerivedIdCollisionException` (SQLSTATE `WHD01`) naming the id, both message types and both fingerprints; nothing of the write is stored ([the error](../../operations/diagnostics/error-reference#derived-id-collision)) |
+| Different fingerprint, nobody awaits it | The refused message is dead-lettered with `MessageFailureReason.DerivedIdCollision` (34), held for review and never redriven automatically, and logged in `wh_log`; the rest of the write or delivery is stored |
+
+```mermaid{caption="A derived id the store already holds is compared by fingerprint only on conflict: the same fingerprint is a retry and a no-op, a missing one deduplicates as before, and a different one is refused." tests=["DerivedIdCollisionSqlTests.Outbox_ARetryWithTheSameFingerprint_IsASilentNoOpAsync", "DerivedIdCollisionSqlTests.Outbox_AnAwaitedCollision_RaisesNamingBothEmissions_AndStoresNothingOfTheWriteAsync", "DerivedIdCollisionSqlTests.Outbox_ACollisionNobodyAwaits_IsDeadLettered_AndTheRestOfTheWriteIsStoredAsync", "DerivedIdCollisionSqlTests.Outbox_AStoredCopyWithoutAFingerprint_IsDeduplicatedAsBefore_TheRollingDeployCaseAsync"]}
+flowchart TD
+  A[write names a derived id] --> B{id already stored?}
+  B -- no --> C[stored; nothing compared]
+  B -- yes --> D{both copies carry<br/>a fingerprint?}
+  D -- no --> E[deduplicated as before]
+  D -- yes --> F{fingerprints equal?}
+  F -- yes --> G[retry: silent counted no-op]
+  F -- no --> H{caller awaits the write?}
+  H -- yes --> I[DerivedIdCollisionException<br/>nothing of the write stored]
+  H -- no --> J[dead letter DerivedIdCollision 34<br/>rest of the write stored]
+```
+
+**Watching it.** Every refusal, raised or dead-lettered, raises the notice `whizbang.derived_id_collision {store} {id}:
+{wording}` on the call's own connection. Both drivers watch every call that can refuse one (the stores, the claim that
+runs the inbox's copy, handler commits, dead-letter recovery), count it once on `whizbang.derived_ids.collisions`
+(meter `Whizbang.WorkCoordinator`, tag `store`: `outbox`, `event_store`, `inbox` or `inbox_event_store`) and log it at
+Warning (`A derived-id collision was refused at {Store}, not deduplicated: {Refusal}`). A refused message is never
+counted on `whizbang.work_coordinator.outbox.emission_deduplicated`.
+{verified: DerivedIdCollisionNoticesTests.AScope_CountsEachRefusalByStore_LogsItAtWarning_AndKnowsTheIdsAsync, DerivedIdCollisionMetricSqlTests.Outbox_ABackgroundCollision_IsCountedOnce_AndNotAsADeduplicatedRepublishAsync, DerivedIdCollisionMetricSqlTests.Inbox_ACollidingDelivery_IsCountedOnceAsync, DerivedIdCollisionMetricSqlTests.InboxCopy_AReceivedEventCollidingWithAnEventWrittenHere_IsCountedOnceByTheClaimAsync, DapperDerivedIdCollisionTests.StoreOutboxMessagesAsync_ABackgroundCollision_IsCountedOnceAsync}
+
+**Carried fingerprints.** A coalesced composite (`InnerDerivationFingerprints`, beside `InnerStreamVersions`), a
+redelivery bundle (read from `wh_event_store.derivation_fingerprint`) and an archived event
+(`wh_event_archive.derivation_fingerprint` and the object archive's line, migration 929) keep each event's fingerprint,
+so their children and restored events are compared like a direct delivery. A refused message received through the inbox
+is completed in place and never dispatched as if it were stored; an inbox handling whose awaited write is refused fails
+its attempt with the same reason.
+{verified: CompositeChildDerivationFingerprintTests.TryExpand_CoalescedChildren_CarryTheirSinglesFingerprintsAsync, CompositeChildDerivationFingerprintTests.TryExpand_ARedeliveryBundle_GivesEachChildTheFingerprintItsOriginStoredAsync, DerivedIdCollisionCategorySqlTests.ARedeliverySelection_ReadsEachEventsStoredFingerprintAsync, EnvelopeDerivationFingerprintWireTests.ADerivedMessage_CarriesItsFingerprint_ThroughEveryShapeAsync, EnvelopeDerivationFingerprintWireTests.AnOlderProducer_WithoutTheFingerprint_IsReceivedWithNoneAsync}
+
+**Rolling deploys.** The field is additive on the wire and in the stores (`wh_event_store.derivation_fingerprint`,
+`wh_message_deduplication.derivation_fingerprint`, both nullable), and a copy without it is deduplicated exactly as
+before. Either side can be upgraded first.
 
 ### Explicit `PublishAsync` inside a receptor derives too {#explicit-publish-identity}
 {verified: DispatcherDerivedIdentityInHandlingTests.PublishAsync_InsideAHandling_DerivesTheIdTheHandlingsCascadeWouldAsync, DispatcherDerivedIdentityInHandlingTests.PublishAsync_InsideAHandling_ARetryPublishesUnderTheSameIdsAsync, DispatcherDerivedIdentityInHandlingTests.PublishAsync_WithOptions_InsideAHandling_ARetryPublishesUnderTheSameIdAsync, DispatcherDerivedIdentityInHandlingTests.PublishAsync_AfterTheHandlingReturnedAnEvent_TakesTheHandlingsNextOrdinalAsync, DispatcherDerivedIdentityInHandlingTests.PublishAsync_SiblingHandlersOfOneMessage_PublishUnderDistinctIdsAsync, DispatcherDerivedIdentityInHandlingTests.PublishAsync_OutsideAHandling_MintsAFreshIdEachTimeAsync, ReceptorHandlingTests.InvokeAsync_TheReceptorBody_RunsInTheHandlingOfItsEnvelopeAsync}

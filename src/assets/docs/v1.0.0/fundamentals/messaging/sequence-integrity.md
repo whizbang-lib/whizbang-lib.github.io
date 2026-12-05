@@ -36,6 +36,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/851_AnOrderCriticalEventCarriesItsPredecessor.sql
   - src/Whizbang.Data.Postgres/Migrations/852_AReceivedEventRecordsWhatItWaitsFor.sql
   - src/Whizbang.Data.Postgres/Migrations/853_AReceivedEventWaitsForItsPredecessor.sql
+  - src/Whizbang.Data.Postgres/Migrations/909_ACompletionRecordsAnEventSentWithoutItsPosition.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/SequenceIntegrityPolicyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DispatcherSequenceIntegrityTests.cs
@@ -54,6 +55,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxPredecessorWireSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxGapWaitSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OrderedDeliveryE2ETests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PublishedWithSequenceRecordsWhatWasSentSqlTests.cs
 ---
 
 # Sequence Integrity
@@ -266,6 +268,35 @@ The stamper already rings the perspective doorbell of each stream it stamps. It 
 instance holding them. A held event therefore goes out as soon as its stamp lands, not when its hold
 runs out: a `Bounded` hold's deadline is the fallback for a stamper that is slow or stopped, not the
 normal path. The probe is one index lookup per stamped stream.
+
+#### What the flag records {#what-the-flag-records}
+
+{verified: PublishedWithSequenceRecordsWhatWasSentSqlTests.Complete_AnEventTheStampMarkedAfterTheDrainFetchedIt_IsRecordedAsSentWithoutItsPositionAsync, PublishedWithSequenceRecordsWhatWasSentSqlTests.Complete_AnEventSentWithoutItsPosition_ThatNoStampMarked_IsNotWrittenAsync, PublishedWithSequenceRecordsWhatWasSentSqlTests.Complete_ThatMarksNoRow_StillRecordsWhatWasSentWithoutItsPositionAsync, PublishedWithSequenceRecordsWhatWasSentSqlTests.ThePreviousReleasesForms_StillCompleteTheRows_AndLeaveTheFlagAsync, PublishedWithSequenceRecordsWhatWasSentSqlTests.Coordinator_CompletesTheRows_AndRecordsTheEventsSentWithoutTheirPositionAsync, OutboxDrainWorkerGapTests.OutboxDrainWorker_CompletesEachRow_SayingWhetherItLeftWithoutItsPositionAsync}
+
+`wh_event_store.published_with_sequence` says whether an event left carrying its commit sequence, and the stamp of the
+stream's next event continues the published chain from it. The stamper sets it when it stamps an event whose outbox row
+is still waiting, because such a row normally goes out after the stamp, with its sequence. The outbox drain, though,
+reads the sequence when it fetches the row. A stamp that landed after that fetch and before the completion marked an
+event that had already been built without its sequence, so a consumer held no position for an event its origin called
+positioned ([#2825](https://github.com/whizbang-lib/whizbang/issues/2825)).
+
+So the drain now reports, with each completion, whether the message left without its sequence (an event written here
+that was not stamped when fetched; a received event carries its origin's position instead). The completion statement,
+the one that already removes the outbox rows (`wh_complete_outbox_published_as_sent`, migration 909), unmarks each such
+event the stamp had marked. It is recorded even when the completion marks no row (fenced to another owner, or completed
+by an earlier flush): the message left all the same. A stamp that already recorded the raced event as the next event's
+predecessor keeps that record; later stamps of the stream continue from the corrected flag.
+
+**Cost.** No new statement and no round trip. One primary-key probe of the event store per event sent without its
+position, and a write only on an event the stamp marked in that window. Events sent with their position are never
+named, so they are never read.
+
+**Custom implementations.** `IOutboxCompletionChannel.EnqueueAsync(id, sentWithoutPosition, cancellationToken)` and
+`IWorkCoordinator.CompleteOutboxPublishedAsync(ids, epochs, sentWithoutPosition, debugMode, cancellationToken)` default
+to the existing overloads, so a custom channel or coordinator keeps working and simply does not record it.
+
+**Rolling deploys.** An instance of the previous release completes through the earlier functions, which are left as
+they were, and leaves the flag as the stamp wrote it.
 
 ## Ordered delivery at the receiver {#ordered-delivery}
 

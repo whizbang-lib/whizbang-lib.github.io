@@ -22,3 +22,16 @@ Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2
 Whizbang:Transports:<transport>:SubscriptionResilience:ConnectionRecoveryCooldown  # temporary until whizbang#2828 merges (#2826); drop once it does
 Whizbang:StreamIntegrity:PairGuard:BroadcastVersionLookback  # temporary until whizbang#2834 merges (#2615); drop once it does
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
+
+Whizbang:Perspectives:Rebuild:StrictHoldTimeout                             # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Perspectives:Rewind:FlaggedRewindCarryRetryInterval                # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Perspectives:Rewind:MaxFlaggedRewindsCarriedPerPass                # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:CatchUpBacklog                  # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:CatchUpMaxBatchesPerCycle       # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:UnknownAnswersBeforeResolution  # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Workers:Perspective:OrderGuarantee                                 # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Workers:Perspective:ReplayOrderCatchUp                             # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Workers:Perspective:ReplayOrderCatchUp:BatchCursors                # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Workers:Perspective:ReplayOrderCatchUp:MaxBatchesPerPass           # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Workers:Perspective:ReplayOrderCatchUp:MaxRewindsPerPass           # read by the library from whizbang-lib/whizbang#2836; remove once it merges
+Whizbang:Workers:Perspective:ReplayOrderCatchUp:Mode                        # read by the library from whizbang-lib/whizbang#2836; remove once it merges
