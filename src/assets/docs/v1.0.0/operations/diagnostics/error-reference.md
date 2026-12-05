@@ -10,6 +10,7 @@ description: >-
 order: 1
 tags: 'errors, error-reference, troubleshooting, runtime, logs, dead-letter-queue, transport, perspectives, rebuild, serialization'
 codeReferences:
+  - src/Whizbang.Core/Messaging/IntegrityPairGuard.cs
   - src/Whizbang.Core/Startup/StartupAssessmentSource.cs
   - src/Whizbang.Data.Postgres/StartupVerdictBinding.cs
   - src/Whizbang.Core/ReceptorNotFoundException.cs
@@ -622,9 +623,22 @@ Integrity halted for the pair with 'orders-svc' (this service is the Consumer): 
 
 **Source**: `IntegrityPairGuard`, logged at Error once per halt (and again only when the reason or the differing types change), beside the `pair_halts` counter and the `pair_state` gauge.
 
-**Trigger**: Two services that exchange events apply different [eligibility rules](../../resilience/stream-integrity#rule-fingerprint) to a type they share, run different rule versions, or one of them runs a release that predates the fingerprint (`no_fingerprint`). Expected briefly during a rolling deployment.
+**Trigger**: Two services that exchange events apply different [eligibility rules](../../resilience/stream-integrity#rule-fingerprint) to a type they share, under the highest rules version both support (`type_rules`), or one of them runs a release that predates the fingerprint (`no_fingerprint`). Expected briefly during a rolling deployment. Two services that only run different rules versions are not halted: they compare under the highest version both support, and pause only when they share none ([integrity paused for a service pair](#integrity-pair-paused)).
 
 **Fix**: Nothing, during a rollout: the pair resumes on its own once both run the same release. If it lasts, the Critical alert after [`PairGuard:HaltedAlertAfter`](../configuration/configuration-reference) follows: align the two services' releases, or the declarations of the named types (for example `[Ephemeral]` or `[Superseding]` on one side only).
+
+### Integrity paused for a service pair {#integrity-pair-paused}
+{verified: IntegrityPairGuardTests.Admit_APeerSharingNoRulesVersion_IsPausedWithAWarning_NotHaltedAsync, TwoServiceCutUnderPairGuardTests.AConsumerOnTheSemanticsBeforeCutsCarried_SharesNoVersion_PausesThePair_AndAPurgeThere_IsNeverRepairedAsync}
+
+```text
+Integrity paused for the pair with 'orders-svc' (this service is the Consumer): the two services share no rules version (no_shared_version). This service supports semantics 2..3, eligibility SQL 1..2; the peer supports semantics 1, eligibility SQL 1, so the peer must upgrade. Nothing is compared, repaired or redelivered for the pair until they share a version, and it resumes on its own
+```
+
+**Source**: `IntegrityPairGuard`, log event 6, at Warning once per pause, beside the `pair_rules_version_pauses` counter and the `paused` state of the `pair_state` gauge. Past `PairGuard:HaltedAlertAfter` it is followed by one "still paused" Warning (event 7) and `pair_rules_version_pause_alerts`, never the Critical halt alert.
+
+**Trigger**: The two services' supported [rules versions](../../resilience/stream-integrity#rule-version-negotiation) share no version on an axis (one runs a release older than the other's floor), or the peer claims a version without the type hashes in its form. The message names both ranges and which side must upgrade. A service on a release from #2588 up to #2615 logs its older form of this line ("the two services run different rules versions") for the first ask a newer peer sends after the newer one starts, before that peer learns its version; the next ask resumes the pair, and nothing needs doing.
+
+**Fix**: Upgrade the side the message names. The pair resumes on its own with the first message after the two share a version.
 
 ### A sealing or seal re-check setting below its floor {#sealing-setting-below-its-floor}
 {verified: IntegrityCheckOptionsTests.Validate_ALimitBelowItsFloor_FailsNamingTheKeyAsync, IntegrityCheckOptionsTests.Validate_TheDefaults_SucceedAsync}
