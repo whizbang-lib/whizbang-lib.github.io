@@ -2404,7 +2404,7 @@ A service audits only the origins whose checkpoints announced a request address.
 advance and holds no cut ([a seal nothing audits](#a-seal-nothing-audits)). Once nothing has been heard from such an
 origin for `Whizbang:StreamIntegrity:UnauditedOriginRetentionDays` (default 30; its last checkpoint, or its seal's last
 move when no checkpoint was recorded), the maintenance cycle forgets it: its seal row, drill cursors, pending checkpoint
-gaps, [seal pin](#a-pinned-seal-is-not-narrowed-again) and known-origin row are removed
+gaps, [narrowing pin](#a-pinned-seal-is-not-narrowed-again) and known-origin row are removed
 (`wh_integrity_forget_unaudited_origins`, migrations 939 and 948, #2866), and one Information line names each origin
 forgotten. The forgetting runs before the unaudited-seal report, so the report warns only about what is left. An origin
 this service audits is never forgotten, however long it is silent. An origin that returns starts fresh: its next
@@ -2552,9 +2552,9 @@ instance's part treats it the same way. No eligibility or fingerprint computatio
 
 {verified: IntegrityManifestReceptorTests.ManifestReceptor_NarrowingThatStopsAtTheSeal_PinsIt_WithThisServicesFoldOfThePositionAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWindowStoppedAtAPinThatStillHolds_IsNotNarrowedAgainAsync, IntegrityManifestReceptorTests.ManifestReceptor_APinWhosePositionMovedOrAgedOut_AsksThatPositionAloneAsync, IntegrityManifestReceptorTests.ManifestReceptor_APinAtAnotherSeal_IsIgnored_AndTheWindowIsHalvedAsync, IntegrityManifestReceptorTests.ManifestReceptor_APinWhoseFoldCannotBeRead_IsAskedAgain_AndNoneIsKeptWithoutOneAsync, IntegrityManifestReceptorTests.ManifestReceptor_WithNoMaximumSkip_APinNeverHolds_AndThePositionIsAskedEveryAuditAsync, SealPinSqlTests.APin_IsKeptPerOrigin_TheLaterReplacingTheEarlierAsync, IntegrityExclusionAgreementTests.AMarkSettledAtThePinnedPosition_LetsTheNextAuditSealPastIt_WithoutWaitingForThePinToAgeAsync}
 
-When narrowing stops, the first unproven position is the seal itself. The consumer keeps a pin per origin (the
-`wh_integrity_seal_pins` table, migration 948; not the `wh_integrity_seal_pins()` report function of the
-[seal repair gave up on](#a-seal-repair-gave-up-on)): the seal, its own fold of that one position (both digest lanes and
+When narrowing stops, the first unproven position is the seal itself. The consumer keeps a narrowing pin per origin
+(`wh_integrity_seal_narrowing_pins`, migration 948; a different thing from the pins that the
+[seal repair gave up on](#a-seal-repair-gave-up-on) report, `wh_integrity_seal_pins()`, names): the seal, its own fold of that one position (both digest lanes and
 the count), and what its [integrity exclusions](integrity-exclusions) remove there or leave pending. The origin's settled
 history below its head does not change without a new generation, which lowers the seal, so only this side can change
 the answer there. While the seal and the fold are unchanged and the pin is younger than
