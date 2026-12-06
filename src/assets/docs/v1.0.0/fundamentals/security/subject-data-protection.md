@@ -450,9 +450,12 @@ out of the process entirely. When it is set it is used instead of `KeyEncryption
 A provider package registers its store through `AddWhizbangSubjectKeyStore(sp => ...)` in `Whizbang.Core`; an
 application rarely calls it directly.
 
-**A service with protected types must register a key store.** The `SubjectKeyStore` startup step checks it: when the
-service's commands or events have `[Protected]` members and no `ISubjectKeyStore` is registered, the step fails start,
-naming the types, and the instance never becomes ready. A service with no protected types skips the step.
+**A service that handles protected data must register a key store.** The `SubjectKeyStore` startup step checks it:
+when an event the service's perspectives read has `[Protected]` members and no `ISubjectKeyStore` is registered, the
+step fails start, naming the types, and the instance never becomes ready. The check covers the events this service
+reads, not every protected type loaded in the process, so services hosted together each answer for their own reads. A
+protected message written or received without a key store is refused one by one (`ProtectedDataException`), never
+stored or read in plaintext.
 
 ## Configuration {#configuration}
 
@@ -493,7 +496,7 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | A protected member is serialized with no key lease (outside the pipeline, or with a lease that does not hold its key) | `ProtectedDataException`; nothing is written |
 | A protected message's subject id is not set | `ProtectedDataException` naming the type and member |
 | A protected payload is written or read in a service with no key store registered | `ProtectedDataException` naming the type |
-| A service with protected types starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails; the instance never becomes ready |
+| A service whose perspectives read protected events starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails; the instance never becomes ready |
 | The key database is the service's own database | `SubjectKeyDatabaseRefusedException` from the `SubjectKeyDatabase` startup step; the instance never becomes ready |
 | The key database has no connection string, or no KEK and no key wrapper | Building the store fails |
 | A destroy is given a fully open selector | `ArgumentException`; nothing is destroyed |
