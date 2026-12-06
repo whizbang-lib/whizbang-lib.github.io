@@ -212,6 +212,22 @@ Each location reads `{provider}, endpoint {endpoint}, connection '{name}', conta
 
 A location written only in another case, with surrounding whitespace, a trailing slash or the scheme's default port is the same location and is never refused ([normalized locations](../../fundamentals/events/archive-store.md#normalized-locations)).
 
+### Events the owner disowned went to their first hop {#disowned-events-returned-to-their-first-hop}
+
+{verified: WriterAnsweredOriginSqlTests.TheAnswerReceptor_ReturnsWhatTheOriginDisowned_ToItsAnswererAsync, WriterAnsweredOriginSqlTests.ReturnDisowned_MovesWhatTheOwnerDisowned_ToItsAnswerer_AndNothingElseAsync}
+
+```text
+{Count} event(s) '{OriginServiceName}' ({OriginServiceId}) answered unknown went to the known origin their first hop names, the service that wrote or answered them, which is asked for their position next (#2867)
+```
+
+**Source**: The origin-position answer receptor (`OriginPositionReceptors`), log event 7, a Warning.
+
+**Trigger**: The owner of the events' namespace answered *unknown* for received events recorded under it whose first hop names another known service: the service that answered an older redelivery bundle they came in. Only that service can have written them, so they move to it ([the first hop names the origin](../../resilience/stream-integrity#the-first-hop-names-the-origin)).
+
+**What happens next**: The position fill asks the named service for their positions on its next cycle, and their windows decide once it answers.
+
+**Fix**: Nothing. The line records a correction the framework made; it stops once the history an earlier release moved to the owner has gone back to its writers.
+
 ### Derived id is already stored for another emission {#derived-id-collision}
 
 {verified: DerivedIdCollisionSqlTests.Outbox_AnAwaitedCollision_RaisesNamingBothEmissions_AndStoresNothingOfTheWriteAsync, DerivedIdCollisionSqlTests.Outbox_ACollisionNobodyAwaits_IsDeadLettered_AndTheRestOfTheWriteIsStoredAsync, DerivedIdCollisionRefusalTests.RunAsync_TheStoreRefusesACollision_ThrowsWithTheIdBothTypesAndBothFingerprintsAsync, DapperDerivedIdCollisionTests.StoreOutboxMessagesAsync_AnAwaitedCollision_ThrowsNamingBothEmissionsAsync}
@@ -361,6 +377,8 @@ Lifecycle stage {Stage} failed for {MessageType} message {MessageId}; every othe
 **What happens next**: The rest of the flush still runs, as for [a failing receptor](#distribute-receptor-failed).
 
 **Fix**: For a payload that cannot be read, check that the message type is registered for serialization in the host that flushes it. For a custom `IReceptorInvoker`, implement `InvokeEveryReceptorAsync` so a failure names its receptor.
+
+A `SecurityContextRequiredException` at every stage of a message that carries no scope, under a strict security policy, means the message was published with no ambient context. Saga triggers scheduled with no context (a reclaim, a deadline, a deferred reclaim) are published as the system for all tenants since #2864, so a run whose stream is archived no longer produces these ([the run's tenant, also for an archived run](../../fundamentals/sagas/closing-the-books#reclaim-trigger-tenant-of-an-archived-run)).
 
 ### IClaimedEmissionStore is not registered
 
@@ -686,13 +704,15 @@ Whizbang:StreamIntegrity:PairGuard:HaltedAlertAfter must be positive (was 00:00:
 Whizbang:StreamIntegrity:OriginPositionFill:UnknownAnswersBeforeResolution must be at least 1 (was 0); it is how many unknown answers resolve an event, and a bound below one would resolve an event no origin was asked about (#2818).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpBacklog must be at least 1 (was 0); it is the backlog of one origin at which a cycle catches up, and a mark below one catches up on every cycle (#2817).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpMaxBatchesPerCycle must be at least 1 (was 0); it bounds the position requests one catching-up cycle sends, and a bound below one sends none (#2817).
+Whizbang:StreamIntegrity:OriginPositionFill:CatchUpTarget must be positive (was 00:00:00); it is the time a catching-up backlog is sized to drain in, and an empty target cannot size a cycle (#2862).
+Whizbang:StreamIntegrity:OriginPositionFill:MaxRowsReadPerBatch must be at least 1 (was 0); it bounds the held rows one position request's batch reads, and a bound below one reads none (#2862).
 ```
 
 **Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
 
-**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog) set below 1.
+**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog) or [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
 
-**Fix**: Set 1 or more, or remove the key to take the default (3, 10,000 and 40). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
+**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}
@@ -708,15 +728,15 @@ Integrity halted for the pair with 'orders-svc' (this service is the Consumer): 
 **Fix**: Nothing, during a rollout: the pair resumes on its own once both run the same release. If it lasts, the Critical alert after [`PairGuard:HaltedAlertAfter`](../configuration/configuration-reference) follows: align the two services' releases, or the declarations of the named types (for example `[Ephemeral]` or `[Superseding]` on one side only).
 
 ### Integrity paused for a service pair {#integrity-pair-paused}
-{verified: IntegrityPairGuardTests.Admit_APeerSharingNoRulesVersion_IsPausedWithAWarning_NotHaltedAsync, TwoServiceCutUnderPairGuardTests.AConsumerOnTheSemanticsBeforeCutsCarried_SharesNoVersion_PausesThePair_AndAPurgeThere_IsNeverRepairedAsync}
+{verified: IntegrityPairGuardTests.Admit_APeerSharingNoRulesVersion_IsPausedWithAWarning_NotHaltedAsync, TwoServiceRuleNegotiationTests.APeerOnADroppedVersion_PausesThePairCleanly_AndItResumesOnceThePeerRunsTheFloorAsync, TwoServiceCutUnderPairGuardTests.AConsumerOnTheSemanticsBeforeCutsCarried_SharesNoVersion_PausesThePair_AndAPurgeThere_IsNeverRepairedAsync}
 
 ```text
-Integrity paused for the pair with 'orders-svc' (this service is the Consumer): the two services share no rules version (no_shared_version). This service supports semantics 2..3, eligibility SQL 1..2; the peer supports semantics 1, eligibility SQL 1, so the peer must upgrade. Nothing is compared, repaired or redelivered for the pair until they share a version, and it resumes on its own
+Integrity paused for the pair with 'orders-svc' (this service is the Consumer): the two services share no rules version (no_shared_version). This service supports semantics 4, eligibility SQL 1..2; the peer supports semantics 2..3, eligibility SQL 1..2, so the peer must upgrade. Nothing is compared, repaired or redelivered for the pair until they share a version, and it resumes on its own
 ```
 
 **Source**: `IntegrityPairGuard`, log event 6, at Warning once per pause, beside the `pair_rules_version_pauses` counter and the `paused` state of the `pair_state` gauge. Past `PairGuard:HaltedAlertAfter` it is followed by one "still paused" Warning (event 7) and `pair_rules_version_pause_alerts`, never the Critical halt alert.
 
-**Trigger**: The two services' supported [rules versions](../../resilience/stream-integrity#rule-version-negotiation) share no version on an axis (one runs a release older than the other's floor), or the peer claims a version without the type hashes in its form. The message names both ranges and which side must upgrade. A service on a release from #2588 up to #2615 logs its older form of this line ("the two services run different rules versions") for the first ask a newer peer sends after the newer one starts, before that peer learns its version; the next ask resumes the pair, and nothing needs doing.
+**Trigger**: The two services' supported [rules versions](../../resilience/stream-integrity#rule-version-negotiation) share no version on an axis (one runs a release older than the other's floor; since rule semantics 4 every release that runs semantics 2 or 3 is below the floor, see [rule semantics 4 and the version floor](../../resilience/stream-integrity#rule-semantics-4-and-the-version-floor)), or the peer claims a version without the type hashes in its form. The message names both ranges and which side must upgrade. A service on a release from #2588 up to #2615 logs its older form of this line ("the two services run different rules versions") for the first ask a newer peer sends after the newer one starts, before that peer learns its version; the next ask resumes the pair, and nothing needs doing.
 
 **Fix**: Upgrade the side the message names. The pair resumes on its own with the first message after the two share a version.
 

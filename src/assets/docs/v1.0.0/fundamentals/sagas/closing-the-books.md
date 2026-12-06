@@ -632,6 +632,33 @@ grace ends; one a guard deferred, after the maintenance worker's `DestructionRet
 claim, or whose stream holds no closing event, is logged and left alone. A repeated delivery after a successful one
 removes nothing more: an item stream already purged is not purged again and a truncated prefix has nothing left.
 
+#### The run's tenant, also for an archived run {#reclaim-trigger-tenant-of-an-archived-run}
+
+{verified: ClosedRunReclaimTests.Scan_ARunWhoseStreamIsArchived_IsNamedWithItsStreamsTenantAsync, DapperClosedRunReclaimTests.Scan_ARunWhoseStreamIsArchived_IsNamedWithItsStreamsTenantAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublish_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_InTheCallersContext_IsPublishedInItAsync, StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync}
+
+The sweep publishes a closed run's trigger in the tenant of the run's closing event. A run whose stream was archived
+whole has no closing event in the hot store, so the scan reads the tenant the stream ledger keeps for the stream (the
+tenant of its first event; #2864, migration 932). The trigger's append to the archived stream is then refused and waits
+for the stream's restore ([`AppendToArchived` `AutoRestore`](../events/archive-store#restore-requests)), and the trigger
+recovered after the restore carries the same scope into its receptor.
+
+**No context at all.** A scheduled saga trigger (a reclaim, a deadline, a deferred reclaim) published with no ambient
+context, as the sweep publishes for a run with no tenant, is published as the system for all tenants, the context the
+saga framework's once-only publish already uses for no tenant. Under a strict security policy a message with no scope
+fails every lifecycle stage of the flush that stores it (`SecurityContextRequiredException`) and the receptor it fires
+later. The trigger's scope travels in its outbox row and, if its append is refused, in its dead letter's envelope, so the
+trigger recovered after a restore reaches its receptor with it.
+
+Why a refused append logged security errors before this change: the distribute stages run for every message a flush
+stores, before and after the store, whatever the store then does with it, and under a strict policy each stage
+establishes the message's security context before it looks for receptors. The refusal (an archived stream) was not the
+cause: the trigger had no scope because its run's tenant could not be read while the stream was archived. See
+[lifecycle stage failed for a message](../../operations/diagnostics/error-reference#distribute-message-failed).
+
+| Choice | Reason | Verified |
+|---|---|---|
+| Only the emission is given a context; the sweep's reads for a saga with no tenant keep the caller's own context. | The system-for-all-tenants scope is what a message with no tenant needs to be stored and delivered; widening the reads would change what the sweep sees. | {verified: StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublish_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_InTheCallersContext_IsPublishedInItAsync} |
+
 ### What it removes {#what-reclaim-removes}
 
 | Topology | `Delete` (the default) | `Archive` |

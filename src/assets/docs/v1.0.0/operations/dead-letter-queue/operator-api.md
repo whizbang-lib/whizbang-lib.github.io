@@ -125,6 +125,14 @@ Marks the row `HoldForReview` (terminal). The recovery worker skips it
 until an operator explicitly re-issues `retry`. Use when you've identified
 a bug that needs a code fix before the row can succeed.
 
+The hold is recorded as the operator's
+(`IDeadLetterRecoveryService.MarkHeldByOperatorAsync`, `mark_dead_letter_held_by_operator`),
+so nothing automatic makes the row due again: not the restore step's
+revival of appends held while their stream was archived, and not the
+stream's restore, which releases the row from its restore request's hold
+but leaves it held for review. Only `retry` replays it. See
+[an operator's hold is the operator's](../../fundamentals/events/archive-store#an-operators-hold-is-the-operators).
+
 ### `POST /whizbang/dlq/{id}/give-up`
 
 Marks the row `PermanentlyFailed` (terminal). Use when you've decided the
