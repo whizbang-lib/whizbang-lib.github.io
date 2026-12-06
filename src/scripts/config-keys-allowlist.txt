@@ -26,3 +26,9 @@ Whizbang:Transports:AzureServiceBus:BrokerFiltering:Mode  # temporary until whiz
 Whizbang:Transports:AzureServiceBus:BrokerFiltering:FailStartupWhenExclusionCannotApply  # temporary until whizbang#2855 merges (#2835); drop once it does
 Whizbang:Transports:RabbitMQ:BrokerFiltering:Mode  # temporary until whizbang#2855 merges (#2835); drop once it does
 Whizbang:Transports:RabbitMQ:BrokerFiltering:FailStartupWhenExclusionCannotApply  # temporary until whizbang#2855 merges (#2835); drop once it does
+Whizbang:Storage:AzureBlob:Archive:Replicas  # temporary until whizbang#2879 merges (#2870); drop once it does
+Whizbang:Storage:AzureBlob:Archive:RepairMaxObjectsPerRun  # temporary until whizbang#2879 merges (#2870); drop once it does
+Whizbang:Storage:AzureBlob:Archive:RepairMaxBytesPerRun  # temporary until whizbang#2879 merges (#2870); drop once it does
+Whizbang:Archive:AzureBlob:Replicas  # temporary until whizbang#2879 merges (#2870); drop once it does
+Whizbang:Archive:AzureBlob:RepairMaxObjectsPerRun  # temporary until whizbang#2879 merges (#2870); drop once it does
+Whizbang:Archive:AzureBlob:RepairMaxBytesPerRun  # temporary until whizbang#2879 merges (#2870); drop once it does
