@@ -213,6 +213,7 @@ Built-in control-plane signals (developers can add their own — see below).
 | `PartitionAssignmentPublishedSignal` | `partition-assignment-published` | broadcast | **durable** | a claim that reports its copy stale |
 | `RowsCommittedSignal` | `committed` | broadcast | best-effort | the stamper's backstop tick |
 | `MultiStreamWorkSignal` | `multi-stream-work` | broadcast | best-effort | the multi-stream worker's poll |
+| `AddressedRetirementConfirmedSignal` | `addressed-retirement-confirmed` (Postgres channel `wh_addressed_retirement_confirmed`; payload `<retirement id> <service>`) | broadcast | best-effort | none: the [retire call](../../messaging/addressed-delivery) reports what it counted when it times out |
 | `WorkOrphanedSignal` | `orphan` | targeted | best-effort | the claim loop's poll |
 | `DeadLetterReadySignal` | `deadletter` | targeted | best-effort | the dead-letter recovery worker's poll |
 | `NewerVersionOnlineSignal` | `newer-version-online` | broadcast | **durable** | the standby watcher's slow re-assessment (`ObsolescenceInterval`) |
