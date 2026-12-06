@@ -1541,13 +1541,15 @@ one location, and behaves exactly as before.
 
 ### The records {#replica-records}
 
-{verified: ArchiveReplicaSqlTests.OlderInstanceWrite_AManifestRowWithALocation_RecordsItsHomeCopy_VerifiedAsync, ArchiveReplicaSqlTests.Backfill_RecordsEveryExistingObjectsHomeCopy_FromItsArchiveTime_AndRunsOnceAsync}
+{verified: ArchiveReplicaSqlTests.OlderInstanceWrite_AManifestRowWithALocation_RecordsItsHomeCopy_VerifiedAsync, ArchiveReplicaSqlTests.Backfill_RecordsEveryExistingObjectsHomeCopy_FromItsArchiveTime_AndRunsOnceAsync, ArchiveReplicaSqlTests.AnObjectWhoseHomeChanges_MovesItsHomeCopy_AndHasNoneWithoutALocation_QueuingNothingAsync}
 
 Migration 970 records each object's **copy** per location in `wh_archive_object_copies`: the object (its manifest
 row), the location, the path, the checksum it was checked against, and when it was copied and last verified. A copy
 whose `verified_at` is null failed a check and is re-copied by the repair step. The manifest row's own location is the
 object's **home**; a trigger records the home copy of every row written, so an instance of the previous release that
-writes manifest rows during a rolling deploy leaves records this release reads. Existing manifest rows became their home
+writes manifest rows during a rolling deploy leaves records this release reads. When a row's location changes (a merge,
+353's backfill of a record written before locations existed, a repair by hand), its home copy follows it, and a row with
+no location has no home copy: the record alone says where the object's home is. Existing manifest rows became their home
 location's copies when the migration ran, verified at the time they were archived; no object moved.
 
 Each location row carries its replica state: `backfilling` (still being filled), `backfill_paused`, and when the state
@@ -1662,6 +1664,7 @@ location.
 | A copy that failed its check is deleted and put again: the one case an object name is written twice. | The name carries the content hash, so the bytes put are the ones the name always meant; leaving the bad copy would leave a replica that cannot serve the object. | {verified: ObjectArchiveReplicaTests.Repair_ACorruptCopy_IsReplacedFromAVerifiedOne_AndEveryCopyEndsIdenticalAsync} |
 | The repair step is budgeted in objects and bytes per run and records each copy as it lands. | A backfill of a large archive must not compete with live archiving and reads, and a restart must not repeat work. | {verified: ObjectArchiveReplicaTests.Backfill_IsRateLimited_AndResumesAfterARestart_WithNoObjectCopiedTwiceAsync} |
 | Each object's home copy is recorded by a trigger, not by the writer. | An instance of the previous release keeps writing manifest rows during a rolling deploy; the trigger records their copies for it. | {verified: ArchiveReplicaSqlTests.OlderInstanceWrite_AManifestRowWithALocation_RecordsItsHomeCopy_VerifiedAsync, ArchiveReplicaSqlTests.OlderInstanceWrite_ALocatorOnlyRow_RecordsItsHomeCopyAtItsContainersLegacyLocationAsync} |
+| An object's home copy follows its record's location, and a record with no location has none. | The location check reads the record and the copies together; a copy left behind would make a record repaired by hand, or one with no location, look held where it is not. | {verified: ArchiveReplicaSqlTests.AnObjectWhoseHomeChanges_MovesItsHomeCopy_AndHasNoneWithoutALocation_QueuingNothingAsync, AzureBlobArchiveStoreTests.Read_ARecordWithNoLocation_IsRefused_AndTouchesNoObjectAsync} |
 | A copy dropped while its object is still listed is never queued for deletion. | A merge of two locations drops the second copy of an object that is now one location's; deleting it would delete the live one. | {verified: ArchiveReplicaSqlTests.Merge_MovesEveryCopy_KeepsOneOfAnObjectHeldInBoth_QueuesNothing_AndTheSurvivorIsInSyncUnlessBothBackfillAsync} |
 | Deletion is queued per copy, drained per location, and never outside a configured location. | A purge must remove every copy, and deleting cannot be undone. | {verified: ObjectArchiveReplicaTests.DeleteAndPurge_RemoveTheObjectsFromEveryReplica_AndNothingOutsideAConfiguredLocationAsync, ArchiveReplicaSqlTests.Purge_QueuesEveryReplicasCopy_ByTheCascadeFromTheLifecycleRowAsync} |
 | A location row is repointed to any configured location, primary or replica, and still only that one row changes. | Disaster recovery moves replicas as well as primaries; the rule of #2137 holds for each. | {verified: ObjectArchiveReplicaTests.AStreamRecordedOnlyOutsideTheConfiguredLocations_IsStillRefused_AndARepointToAReplicaMakesItReadableAsync} |
