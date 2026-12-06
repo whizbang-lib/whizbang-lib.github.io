@@ -126,7 +126,7 @@ Whizbang follows the standard .NET configuration model ([Microsoft: Configuratio
 
 | Mechanism | What it means | Applies to |
 |-----------|---------------|------------|
-| **Bound automatically** | `AddWhizbang()` / the database driver registration reads these configuration sections with hand-rolled, AOT-safe binders. Setting a key in `appsettings.json` or as an environment variable just works. | **68 sections**: `Whizbang` itself, `Whizbang:Core`, `Whizbang:Tracing`, `Whizbang:SchemaInitialization`, `Whizbang:WorkCoordinator`, every `Whizbang:Workers:*` worker, `Whizbang:StreamIntegrity`, `Whizbang:DeadLetterRecovery`, `Whizbang:DeadLetterLogging`, `Whizbang:DatabaseFailureEscalation`, `Whizbang:Redelivery`, `Whizbang:Perspectives:*`, `Whizbang:Temporal`, `Whizbang:Tags` and the rest listed in the [Quick Map](#quick-map); plus `Whizbang:AspNet:*` with ASP.NET hosting, `Whizbang:Sagas` with sagas, `Whizbang:Scope` and `Whizbang:StartupStatusGraph` with GraphQL, `Whizbang:Database*` with the Postgres driver, `Whizbang:Transports:AzureServiceBus` / `Whizbang:Transports:RabbitMQ` with those transports, the [per-instance sections](#per-instance-sections) keyed by breaker, transport, database and tag, and `Whizbang:ServiceName`, `Whizbang:ShowBanner`, `ConnectionStrings:*`, `ConnectionPool:*` |
+| **Bound automatically** | `AddWhizbang()` / the database driver registration reads these configuration sections with hand-rolled, AOT-safe binders. Setting a key in `appsettings.json` or as an environment variable just works. | **69 sections**: `Whizbang` itself, `Whizbang:Core`, `Whizbang:Tracing`, `Whizbang:SchemaInitialization`, `Whizbang:WorkCoordinator`, every `Whizbang:Workers:*` worker, `Whizbang:StreamIntegrity`, `Whizbang:DeadLetterRecovery`, `Whizbang:DeadLetterLogging`, `Whizbang:DatabaseFailureEscalation`, `Whizbang:Redelivery`, `Whizbang:Perspectives:*`, `Whizbang:Temporal`, `Whizbang:Tags` and the rest listed in the [Quick Map](#quick-map); plus `Whizbang:AspNet:*` with ASP.NET hosting, `Whizbang:Sagas` with sagas, `Whizbang:Scope` and `Whizbang:StartupStatusGraph` with GraphQL, `Whizbang:Database*` with the Postgres driver, `Whizbang:Transports:AzureServiceBus` / `Whizbang:Transports:RabbitMQ` with those transports, the [per-instance sections](#per-instance-sections) keyed by breaker, transport, database and tag, and `Whizbang:ServiceName`, `Whizbang:ShowBanner`, `ConnectionStrings:*`, `ConnectionPool:*` |
 | **Bound with a referenced package** | A package that activates itself (a turnkey package) reads its section when `AddWhizbang()` runs; with the package referenced, setting a key just works, and without it the key does nothing (the startup log warns, naming the package). | `Whizbang:Storage:AzureBlob` (with its `Offloads` and `Archive` sections) and the earlier `Whizbang:Offloads:AzureBlob:<name>` and `Whizbang:Archive:AzureBlob`, via `Whizbang.Storage.AzureBlob` ([details](#azure-blob-storage)) |
 | **Code-configured** | The options class is configured through an `Action<TOptions>` lambda (or `services.Configure<TOptions>(...)`). The library never reads a configuration section for it — **a configuration key for one of these does nothing unless your service binds it**. Every table below carries an environment-variable column; these read `— *code-only*`, so a blank is always deliberate rather than an omission (see [the binding recipe](#code-configured-options-the-binding-recipe)). | The classes with no configuration section in the [Quick Map](#quick-map): `ServiceRegistrationOptions`, `PerStreamSerializerOptions`, `WhizbangGraphQLOptions`, and the keys a bound class marks *code-only* |
 
@@ -265,6 +265,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:BacklogAge` | `BacklogAgeOptions` | Automatic |
 | `Whizbang:TableStatistics` | `TableStatisticsOptions` | Automatic (PostgreSQL driver, EF Core or Dapper) |
 | `Whizbang:StreamIntegrity` | `StreamIntegrityOptions` | Automatic |
+| `Whizbang:AddressedDelivery` | `AddressedDeliveryOptions` | Automatic (with a transport); see [Whizbang:AddressedDelivery](#addressed-delivery-options) |
 | `Whizbang:ReceivedStreamResequence` (`Enabled`, `Interval`, `BatchSize`, `MaxStreamsPerCycle`) | `ReceivedStreamResequenceOptions` | Automatic (worker pipeline); see [re-sequencing received streams](../infrastructure/resequencing-received-streams#on-a-schedule) |
 | `Whizbang:DeadLetterRecovery` | `DeadLetterRecoveryOptions` | Automatic |
 | `Whizbang:DeadLetterLogging` | `DeadLetterLoggingOptions` | Automatic (worker pipeline, and the transport consumer on its own); see [Dead-letter logging](#dead-letter-logging) |
@@ -357,6 +358,22 @@ Bound alongside `Whizbang:Database`. Controls the commit-order stamper, one lead
 | `NotifyHealthyPollingInterval` | `TimeSpan?` | `00:00:30` | `Whizbang__Database__Stamper__NotifyHealthyPollingInterval` | Relaxed polling while LISTEN/NOTIFY is verified working; drops back to `PollingInterval` the moment it is not. Ignored unless greater than `PollingInterval`; `null` polls at `PollingInterval` always |
 
 The stamper's leader is the `commit-stamper` role; the stamper takes no lock of its own. `AdvisoryLockKey` is a [removed key](#removed-keys).
+
+### Whizbang:AddressedDelivery → AddressedDeliveryOptions {#addressed-delivery-options}
+
+Bound by the transport registration, so every service with a transport reads it. The consumer directory's handshake and
+publish stamping (#2847); on by default, since it changes no delivery. **Details:** [Addressed Delivery](../../messaging/addressed-delivery#configuration).
+{verified: AddressedDeliveryOptionsTests.Binding_ReadsEveryKeyFromItsSection_AndValidatesAsync}
+
+| Key | Type | Default | Environment variable | Purpose |
+|-----|------|---------|----------------------|---------|
+| `Enabled` | `bool` | `true` | `Whizbang__AddressedDelivery__Enabled` | Take part in the handshake, keep the consumer directory, and stamp every publish {verified: AddressedDeliveryOptionsTests.Defaults_DirectoryAndStampingOn_WithTheHandshakesBoundsAsync} |
+| `HandshakeTimeoutSeconds` | `int` | `30` | `Whizbang__AddressedDelivery__HandshakeTimeoutSeconds` | Warm-up bound; how long a retire call waits for confirmations; least time between two exchange redos with one peer (minimum 1) |
+| `ShrinkDwellMinutes` | `int` | `15` | `Whizbang__AddressedDelivery__ShrinkDwellMinutes` | How long a type no live instance keeps stays in the service's set (minimum 0) |
+| `ChangeDebounceSeconds` | `int` | `2` | `Whizbang__AddressedDelivery__ChangeDebounceSeconds` | Wait after a runtime registration change before the new set is sent (minimum 0) |
+| `MaxKeepSetBytes` | `int` | `131072` | `Whizbang__AddressedDelivery__MaxKeepSetBytes` | Size cap before the largest namespaces replace their types and the set is marked incomplete (minimum 1024) |
+
+A value below its minimum fails startup, naming the key {verified: AddressedDeliveryOptionsTests.Validator_RefusesANonPositiveValue_NamingTheKeyAsync}.
 
 ### Whizbang:Database:RoleAssignment → RoleAssignmentOptions {#role-assignment-options}
 
@@ -1356,6 +1373,8 @@ Transport-level batch collection before the batch is stored in the inbox with on
 | `BatchSize` | `int` | `200` | `Whizbang__Transports__<transport>__Batch__BatchSize` | Messages collected before flushing immediately |
 | `SlideMs` | `int` | `20` | `Whizbang__Transports__<transport>__Batch__SlideMs` | Sliding window; resets on each enqueue |
 | `MaxWaitMs` | `int` | `1000` | `Whizbang__Transports__<transport>__Batch__MaxWaitMs` | Hard max wait regardless of arrivals |
+| `MaxRetryDelayMs` | `int` | `30000` | `Whizbang__Transports__<transport>__Batch__MaxRetryDelayMs` | Longest wait before a batch whose flush failed is retried; the delay starts at `SlideMs` and doubles per consecutive failure. See [failed flushes back off](../../messaging/transports/transport-consumer#failed-flushes-back-off) |
+| `FailureLogIntervalMs` | `int` | `60000` | `Whizbang__Transports__<transport>__Batch__FailureLogIntervalMs` | How often the same flush failure (exception type, SQLSTATE, message) is logged; the next line carries the count not logged |
 
 ### SlidingWindowBatcherOptions
 

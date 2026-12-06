@@ -13,10 +13,20 @@ tags: transport, service-bus, rabbitmq, subscriptions, filtering, correlation-ru
 **Publishers address events to the services that consume them; every subscription keeps the same two rules forever.**
 
 :::planned
-**Planned (decided 2026-12-05), not shipped.** Tracked in [whizbang#2847](https://github.com/whizbang-lib/whizbang/issues/2847);
-the design note is in [whizbang#2848](https://github.com/whizbang-lib/whizbang/pull/2848). Every decision below (D1 to D9) was
-accepted by the maintainer on 2026-12-05. No code exists yet. **Nothing changes delivery until a service opts in:** the
-directory and stamping ship dark, and `Addressed` is a per-service filtering mode that is off by default.
+**Planned (decided 2026-12-05, revised 2026-12-06); phases 1 and 2 implemented, the `Addressed` mode not shipped.**
+Tracked in [whizbang#2847](https://github.com/whizbang-lib/whizbang/issues/2847); the design note is in
+[whizbang#2848](https://github.com/whizbang-lib/whizbang/pull/2848). Every decision below (D1 to D9) was accepted by the
+maintainer on 2026-12-05. **Nothing changes delivery until a service opts in:** the directory and stamping ship dark,
+and `Addressed` is a per-service filtering mode that is off by default.
+:::
+
+:::updated
+**Phase 1 (the consumer directory by handshake, with dark stamping) is implemented** in
+[whizbang#2884](https://github.com/whizbang-lib/whizbang/pull/2884) and documented in
+[Addressed Delivery](../v1.0.0/messaging/addressed-delivery.md). On 2026-12-06, after the phase 0 spike ran on a real
+namespace, the maintainer replaced the periodic advertisement with an **event-driven handshake** on a dedicated topic,
+`whizbang.addressed-delivery` (see [the handshake revision](#the-handshake-revision)). Where this page still describes
+the advertisement window, the freshness window or the `Stalled` state, the revision supersedes it.
 :::
 
 ## The problem
@@ -70,8 +80,9 @@ message.
   deploy: `whizbang.to.<self> = true` and `whizbang.broadcast = true`. Correlation rules have no length limit and add
   no per-send charge.
 - **Broadcast fallback.** A publisher stamps recipients only when its directory is *settled*: loaded from its database,
-  warmed up (it has heard every entry that was live at startup, or the freshness window has passed), and alive (some
-  advertisement arrived within the freshness window). A cold, warming or stalled directory broadcasts. A message whose
+  and warmed up (it has heard every entry it held at startup, or the handshake timeout has passed). A cold or warming
+  directory broadcasts. (Before the 2026-12-06 revision a directory that heard no advertisement within a freshness
+  window was also `Stalled`; the handshake has no periodic traffic, so silence says nothing and that state is gone.) A message whose
   type the stamper cannot read, such as a body-offload claim, is also broadcast.
 - **The safety rule for publishers that do not stamp.** A publisher on an older release sets neither property, and a
   correlation rule cannot match "property absent". So by default each Addressed subscription also carries a third,
@@ -90,23 +101,25 @@ sequenceDiagram
   participant S as Consumer subscription
   Note over C,S: Consumer starts consuming type T (deploy or runtime registration)
   C->>S: Add bridge rule (whizbang.addressed marker)
-  C->>CT: Advertise keep set, generation g
-  CT->>P: Advertisement g
+  C->>CT: Types changed: keep set, hash h
+  CT->>P: Keep set h
   P->>P: Store in own database, reload index
-  P->>CT: Next advertisement: Applied[consumer] >= g
+  P->>CT: Here, addressed to the consumer: holds h
   CT->>C: Acknowledgment
-  C->>S: Remove bridge rule (every live advertiser acknowledged g)
+  C->>S: Remove bridge rule (every live service acknowledged h)
   Note over P,S: Steady state
   P->>T: Event T, whizbang.to.consumer = true, whizbang.addressed
   T->>S: Delivered by the addressed-to-self rule
-  Note over P,T: Directory cold, warming or stalled
+  Note over P,T: Directory cold or warming
   P->>T: Event, whizbang.broadcast = true
   T->>S: Delivered by the broadcast rule (over-delivery)
 ```
 
 ## The consumer directory and handshake
 
-A publisher learns recipients from a **consumer directory**.
+A publisher learns recipients from a **consumer directory**. This section records the 2026-12-05 design; the
+[handshake revision](#the-handshake-revision) below replaced how the directory moves, and the
+[released page](../v1.0.0/messaging/addressed-delivery.md) describes what was built.
 
 - **What a service advertises.** Its keep set: exactly the types the receive gate keeps (compile-time receptors,
   perspectives, lifecycle and tag consumers, runtime event subscriptions and runtime-registered receptors), plus
@@ -131,6 +144,31 @@ A publisher learns recipients from a **consumer directory**.
   backfill. Residual gaps show up as a deficit against the origin's integrity checkpoint and are repaired on the
   service's control inbox, which Addressed does not filter. Backfill is state-only: perspectives rebuild, but receptors
   do not re-fire, which is why the handshake, not integrity, is the primary guarantee.
+
+### The handshake revision (2026-12-06) {#the-handshake-revision}
+
+Decided by the maintainer after phase 0 ran on a real namespace; implemented in phase 1
+([whizbang#2884](https://github.com/whizbang-lib/whizbang/pull/2884)).
+
+- **Its own topic.** The directory moves on `whizbang.addressed-delivery`. Each service's subscription has two fixed
+  correlation rules, `addressed-to-self` (`whizbang.to.<service>` = true) and `addressed-broadcast`
+  (`whizbang.broadcast` = true); no inbox rows and no receptors, a dedicated listener reads it.
+- **Hello and here.** A starting service's maintainer instance says hello to every service (its protocol range, its
+  keep-set hash, the hash it holds for each peer); each live service answers once, addressed to the new service.
+- **Sets move only when hashes differ**, so a rolling deploy with an unchanged set moves a hello and one reply per
+  service, nothing more.
+- **Stored in each service's database**, every instance reloading on a signal-bus signal; nothing polls.
+- **Types changed.** A runtime keep-set change is sent once, and every service that stores it acknowledges with the
+  hash it now holds (this replaces the `Applied` map).
+- **A drift net with no traffic of its own.** The integrity checkpoint carries its sender's keep-set hash
+  (`IntegrityCheckpoint.DirectoryHash`); a receiver holding a different hash redoes the exchange with that service. The
+  integrity rule-semantics version does not move.
+- **Retirement is fleet-wide**, and automatic retirement after a silence is withdrawn: a service that changes nothing is
+  silent by design.
+
+Removed from the 2026-12-05 design: the advertisement window, the freshness window and the `Stalled` state, the
+`Applied` map, and automatic retirement. The steady-state directory cost is zero credits per second; a deploy of one
+service costs one hello plus one reply per service, plus one set per peer whose hash changed.
 
 ## The guarantee
 
@@ -158,8 +196,9 @@ and each delivery costs one credit to receive and one to complete.
 
 Overheads:
 
-- **Directory.** 20 advertisements per minute, each one send plus fan-out to 20 services, is about 14 credits per second
-  for the whole fleet.
+- **Directory.** Zero credits per second in steady state since the handshake revision; a deploy of one service costs
+  one hello plus one reply per service, plus one set per peer whose hash changed. (The 2026-12-05 design estimated 20
+  advertisements per minute, about 14 credits per second for 20 services.)
 - **Headers.** Each stamped recipient adds about 35 bytes and the marker about 25; with 3 recipients about 130 bytes,
   which on average adds about 1.6 percent to send and receive credits, much less for small messages.
 - **Management calls.** Switching a subscription to Addressed costs 4 or 5 calls once (40 or 50 credits). After that a
@@ -179,8 +218,8 @@ All accepted by the maintainer on 2026-12-05. Each will be locked by a test that
 |---|---|---|
 | D1 | The mode is named **`Addressed`** | "Directed" already means a message with an envelope target (directed integrity traffic); `Addressed` says what the publisher does and does not collide |
 | D2 | Publishers that do not stamp are covered by a **safety rule by default, removable by opt-out** | Two correlation rules plus a fleet gate leave a rollback loss window that integrity heals only as state; a permanent rule never drops its per-send cost. The default never loses, and the unstamped counter makes the exit observable |
-| D3 | **Silence never expires a directory entry**; operator retirement, with automatic retirement after a long silence available and off by default | Expiring a silent entry would stop addressing a consumer that is merely down while its subscription queues, which is a loss. Retiring on subscription deletion was rejected because it costs a management read per check |
-| D4 | The directory is **advertised on the control topic and stored in each service's database** | Services do not share a database; riding the integrity checkpoint would tie delivery to integrity settings and enlarge a hot message; a central service is optional |
+| D3 | **Silence never expires a directory entry**; operator retirement, fleet-wide since 2026-12-06. Automatic retirement after a long silence was available and off by default, and the handshake revision withdrew it | Expiring a silent entry would stop addressing a consumer that is merely down while its subscription queues, which is a loss. Retiring on subscription deletion was rejected because it costs a management read per check |
+| D4 | The directory is **exchanged on a control topic (a handshake on `whizbang.addressed-delivery` since 2026-12-06) and stored in each service's database** | Services do not share a database; riding the integrity checkpoint would tie delivery to integrity settings and enlarge a hot message; a central service is optional |
 | D5 | **One bridge rule per subscription per growth event** | Constant management cost (2 calls), and absorbed namespaces need it anyway; per-type bridges cost 2 calls per type |
 | D6 | **Addressed refuses to start without integrity checkpoints** | Integrity heals what the handshake misses, with the caveat that healed events are state-only |
 | D7 | **Directory and stamping on by default (dark); `Addressed` mode opt-in per service** | Turnkey at about 14 credits per second for 20 services, and publishers are ready before any consumer opts in |
@@ -192,8 +231,8 @@ All accepted by the maintainer on 2026-12-05. Each will be locked by a test that
 | Phase | Ships | Delivery change | Release |
 |---|---|---|---|
 | 0. Spike | Confirms correlation filters on dotted property names, the SQL `IS NULL` safety rule, header byte cost, and the RabbitMQ exchange-to-exchange and headers binding | None | Before phase 1 |
-| 1. Directory, dark | Keep-set enumeration, the per-window advertiser with union and dwell, receive and store in each service's database, in-memory index, metrics, and a "who would receive each type" report | None: advertisements only | 1.0 |
-| 2. Stamping, dark | Transport decorator stamping recipients, the marker and broadcast; settled logic; counters for stamped, broadcast and unsettled | Extra headers only | 1.0 |
+| 1. Directory, dark | Keep-set enumeration with union and dwell, the handshake on its own topic, store in each service's database, in-memory index, metrics, the drift net, fleet-wide retirement, and a "who would receive each type" report. **Implemented** in [whizbang#2884](https://github.com/whizbang-lib/whizbang/pull/2884) | None: handshake traffic only | 1.0 |
+| 2. Stamping, dark | Transport decorator stamping recipients, the marker and broadcast; settled logic; counters for stamped, broadcast and unsettled. **Implemented** with phase 1 | Extra headers only | 1.0 |
 | 3. Addressed on Service Bus | The `Addressed` filtering mode, rule convergence, bridges and handshake, intra-service gate, the safety rule and its opt-out, operator retirement of directory entries | Opt-in per service | 1.0 |
 | 4. RabbitMQ parity | Headers exchange, bindings and transitions | Opt-in | After 1.0 |
 | 5. Docs and failure matrix | Released docs with every design choice and its test; an integration matrix over every failure mode | None | With the phases it documents |

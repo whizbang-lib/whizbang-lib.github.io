@@ -210,7 +210,7 @@ were stored as background work on partition 0.
 | `Unknown` | OneShotThenHold | 1 | 1 h | HoldForReview |
 | `MixedStreamRefused` ([WHIZ133](../diagnostics/whiz133)) | HoldForReview | 0 | none | HoldForReview |
 | `OutboxStoreFailed` (23, [outbox batcher](../../extending/internals/outbox-batch-strategy.md#when-a-flush-fails)) | AggressiveRetry | 5 | 1 min | HoldForReview |
-| `InboxStoreFailed` (24, [inbox batcher](../../extending/internals/inbox-batch-strategy.md#when-a-flush-fails)) | AggressiveRetry | 5 | 1 min | HoldForReview |
+| `InboxStoreFailed` (24, [inbox batcher](../../extending/internals/inbox-batch-strategy.md#when-a-flush-fails), or [a message the consumer's inbox store refused](../../messaging/transports/transport-consumer.md#a-message-the-store-refuses)) | AggressiveRetry | 5 | 1 min | HoldForReview |
 | `StreamSealed` (25, [a sealed stream](../../fundamentals/events/stream-end-of-life.md#a-sealed-stream-refuses-appends)) | HoldForReview | 0 | none | HoldForReview |
 | `StreamArchived` (26, [an archived stream under Refuse](../../fundamentals/events/archive-store.md#appending-to-an-archived-stream)) | HoldForReview | 0 | none | HoldForReview |
 | `AwaitingRestore` (27, [an archived stream under AutoRestore](../../fundamentals/events/archive-store.md#restore-requests); held by its restore request until the restore makes it due) | AfterRestore | 3 | 1 min | HoldForReview |
@@ -255,6 +255,11 @@ has likely passed.
 and could not store, nearly always because the database was unreachable or out
 of connections for longer than the batcher's own retries, so they are re-driven
 soon and often, then held for review so a store that keeps refusing is visible.
+`InboxStoreFailed` also covers a message the transport consumer's inbox store refused because of what it holds (a
+data exception or integrity constraint violation, an empty stream id, a message that cannot be written as JSON),
+dead-lettered so the rest of its delivery could be stored. A retry stores it again only once the cause is fixed, so
+such a message usually ends held for review
+([a message the store refuses](../../messaging/transports/transport-consumer.md#a-message-the-store-refuses)).
 
 ## Custom policy
 

@@ -90,7 +90,7 @@ public enum MessageFailureReason {
     BodyClaimUnsealed = 21,                    // Unsealed body claim where sealed is required
     MixedStreamRefused = 22,                   // WHIZ133: same event refused on a mixed stream
     OutboxStoreFailed = 23,                    // Outbox batcher could not store an accepted message
-    InboxStoreFailed = 24,                     // Inbox batcher could not store an accepted message
+    InboxStoreFailed = 24,                     // Inbox batcher could not store an accepted message, or the inbox store refused a received one
     StreamSealed = 25,                         // Event refused: its stream is sealed (finalized or ended)
     StreamArchived = 26,                       // Event refused: its stream is archived and its type refuses appends
     AwaitingRestore = 27,                      // Event refused: its stream is archived; held until its restore

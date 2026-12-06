@@ -33,6 +33,7 @@ testReferences:
   - tests/Whizbang.Transports.Tests/BulkPublishTests.cs
   - tests/Whizbang.Transports.Component.Tests/SubscribeBatchTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportBatchCollectorTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/TransportBatchCollectorFailureTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportPublishStrategyTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MessagePublishStrategyTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerTests.cs
@@ -244,18 +245,19 @@ await subscription.ResumeAsync();
 subscription.Dispose();
 ```
 
-`TransportBatchOptions` defaults: `BatchSize = 200`, `SlideMs = 20`, `MaxWaitMs = 1000`.
+`TransportBatchOptions` defaults: `BatchSize = 200`, `SlideMs = 20`, `MaxWaitMs = 1000`, `MaxRetryDelayMs = 30000`, `FailureLogIntervalMs = 60000`. The last two govern a batch whose handler throws ([failed flushes back off](transport-consumer.md#failed-flushes-back-off)).
 
 ### Batch window clock {#batch-clock}
 
 {verified: SubscribeBatchTests.SubscribeBatchAsync_SlideWindowFlushesPartialBatchAsync, SubscribeBatchTests.Constructor_NullClock_ThrowsAsync, TransportBatchCollectorTests.Enqueue_FlushesOnSlidingWindowTimeoutAsync, TransportBatchCollectorTests.Enqueue_HardMaxIsNotPostponedByLaterArrivalsAsync, TransportBatchCollectorTests.Constructor_WithoutAClock_RunsOnTheSystemClockAsync}
 
-Every batch subscription buffers into a `TransportBatchCollector<T>`, whose sliding window (`SlideMs`) and hard maximum (`MaxWaitMs`) are timers on a `TimeProvider`. `InProcessTransport` has two constructors:
+Every batch subscription buffers into a `TransportBatchCollector<T>`, whose sliding window (`SlideMs`) and hard maximum (`MaxWaitMs`) are timers on a `TimeProvider`. `InProcessTransport` has three constructors:
 
-| Constructor | Batch windows run on |
-|---|---|
-| `new InProcessTransport()` | `TimeProvider.System` |
-| `new InProcessTransport(TimeProvider timeProvider)` | The given clock. A null clock throws `ArgumentNullException` |
+| Constructor | Batch windows run on | A failed batch flush is |
+|---|---|---|
+| `new InProcessTransport()` | `TimeProvider.System` | Retried with a backoff, and not reported |
+| `new InProcessTransport(TimeProvider timeProvider)` | The given clock. A null clock throws `ArgumentNullException` | Retried with a backoff, and not reported |
+| `new InProcessTransport(TimeProvider timeProvider, ILogger<InProcessTransport>? logger, TransportMetrics? metrics)` | The given clock. A null clock throws `ArgumentNullException` | Retried with a backoff, logged at Warning to `logger` and counted on `metrics`; either may be null ([failed flushes back off](transport-consumer.md#failed-flushes-back-off)) {verified: TransportBatchCollectorFailureTests.InProcessTransport_HandlerThatKeepsFailing_IsLoggedAndBacksOffAsync} |
 
 A test that passes a fake clock closes a partial batch by advancing that clock, with no sleep and no timing budget:
 
@@ -276,7 +278,7 @@ clock.Advance(TimeSpan.FromMilliseconds(50)); // closes the sliding window
 var count = await received.Task;               // 1
 ```
 
-`TransportBatchCollector<T>` itself takes an optional trailing `TimeProvider` (`new TransportBatchCollector<T>(options, flushCallback, timeProvider)`). Null keeps the system clock. The RabbitMQ and Azure Service Bus transports pass their own clock to every collector they build, so a host's registered `TimeProvider` drives their batch windows too.
+`TransportBatchCollector<T>` itself takes an optional trailing `TimeProvider` (`new TransportBatchCollector<T>(options, flushCallback, timeProvider)`). Null keeps the system clock. A second constructor, `new TransportBatchCollector<T>(options, flushCallback, timeProvider, logger, metrics)`, also reports each failed flush to the given `ILogger` and `TransportMetrics`. The RabbitMQ and Azure Service Bus transports pass their own clock to every collector they build, so a host's registered `TimeProvider` drives their batch windows too.
 
 :::updated
 Before this release the collector armed its windows on raw `System.Threading.Timer`s, so only real time could close a batch, and `InProcessTransport` had no way to take a clock. A batch flush and the collector's timers also start without the ambient (`AsyncLocal`) context of the caller that filled the batch or built the collector ([details](../../extending/internals/outbox-batch-strategy.md#ambient-context)).

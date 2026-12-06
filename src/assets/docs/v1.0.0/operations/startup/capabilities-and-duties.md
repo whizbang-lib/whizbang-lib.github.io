@@ -370,6 +370,11 @@ The grant tells the handler where the role came from. `IDutyGrant.PreviousHolder
 
 A handler runs on the holder loop, so it is bounded the same way owed work is: one that hangs stops the loop, which stops renewing, and the role goes to another instance at the end of its progress window; the handler's token is linked to the grant's `LostToken`, so the loss cancels it. A failure is logged with the handler and the role, and the role is kept. Handlers need the holder loop; a host without one holds no duty from the loop, and no handler runs. A role held only for its acquisition work is still woken at once when its holder releases it, like any other role (see [what starts a pass](#what-starts-a-pass)).
 
+[Addressed delivery](../../messaging/addressed-delivery#the-handshake) says hello for the service from the instance that
+wins the `maintainer` duty (`AddressedDeliveryHelloOnAcquisition`), so a deploy of many instances says hello once per new
+holder; a host with no role election for that duty says hello from every instance at start.
+{verified: AddressedDeliveryWorkerTests.HelloOnAcquisition_WaitsForTheSubscription_ThenSaysHello_AndIsTheMaintainersAsync, AddressedDeliveryWorkerTests.Registration_SaysHelloAtStart_OnlyWhereNoRoleElectionManagesTheMaintainerAsync}
+
 ### Vacuum on acquiring the maintainer duty {#vacuum-on-acquiring-the-maintainer-duty}
 
 The work tables (`wh_outbox`, `wh_inbox`, `wh_perspective_events`, `wh_message_deduplication`) are vacuumed by the instance that acquires the `maintainer` duty, never merely by an instance that started:
