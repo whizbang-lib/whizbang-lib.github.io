@@ -507,8 +507,8 @@ plaintext, and each is planned:
 - A protected event carried inside a composite (fan-out) message, and refiling a fan-out child.
 - A protected event that is also `[Superseding]` and is received from another service: reading its key on receipt
   deserializes the payload.
-- An archived stream restored from the archive keeps its events' `ds` metadata, but its restored rows have no
-  `subject_ids` until the erasure cascade's backfill.
+- The events of an archived stream that is restored from the archive come back without `subject_ids` on their rows;
+  their protected members still read as before, and the erasure cascade will locate them another way.
 
 ## Analyzers {#analyzers}
 
