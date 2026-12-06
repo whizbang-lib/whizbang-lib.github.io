@@ -217,6 +217,17 @@ published yet, and on a slow backstop (`RepublishInterval`, default 5 minutes). 
 publish log line says how many partitions it moved
 (`Published partition assignment {Epoch}:{Revision} with {MemberCount} members, moving {MovedPartitions} partitions ({Reason})`).
 
+**A map removed under the assigner is published again at once.** Each tick also reads the published map (one keyed
+read, on the assigner instance only; nothing is added to the claim path). When the map this tenure published is gone,
+or a map of another revision has replaced it, as when the service's coordination tables are reset under a running
+instance ([#2873](https://github.com/whizbang-lib/whizbang/issues/2873)), the assigner publishes again on that tick
+instead of waiting for a membership change or the backstop, asks for the [ownership-by-map switch](#ownership-switch)
+again (it may have gone with the map), and logs at Warning (EventId 11)
+`The partition assignment {Epoch}:{Revision} this assigner published is no longer the published one (removed or replaced under it); publishing it again now, so claims do not wait for a valid map.`
+A map published at a newer epoch means another instance holds the assigner role: the role epoch refuses this
+assigner's publish, and its tenure ends.
+{verified: PartitionAssignerWorkerTests.Tick_WhenThePublishedMapIsGone_PublishesItAgainAtOnce_AndAsksForTheSwitchAgainAsync, PartitionAssignerWorkerTests.Tick_WhenThePublishedMapIsNoLongerThisTenures_PublishesAgain_AndAFenceEndsTheTenureAsync, PartitionAssignerWorkerTests.Tick_WhileThePublishedMapStands_PublishesNothingAsync, PartitionAssignerWorkerPostgresTests.ALoneAssigner_WhoseMapIsRemovedUnderIt_PublishesItAgainOnItsNextTick_AndOwnsEveryPartitionAgainAsync}
+
 **Fencing.** The role epoch is checked in two places:
 
 - where the assignment is written: a deposed assigner's publish is refused;
@@ -349,6 +360,20 @@ So an assigner that lapses never stalls claims while the map's members are live,
 past its lease waits for the next assigner. Validity is judged on the database's clock alone; no host clock decides it.
 The lease is tested first, so while the assigner renews its map the liveness rule (which reads `pg_locks`) is never
 consulted.
+
+**A lone instance has a valid map within one assigner tick.** It publishes on its first tenure, so a host that starts
+alone, even on a database whose map names a predecessor that is gone, owns every partition after that tick. And when
+its map is removed under it, its next tick [publishes it again](#how-it-behaves) and turns the switch back on, so
+claims wait at most one renewal interval for a valid map, not until a membership change or the five-minute backstop.
+{verified: PartitionAssignerWorkerPostgresTests.AnInstanceStartingOnADatabaseWhoseMapNamesAGoneInstance_PublishesOnItsFirstTenure_AndOwnsEveryPartitionAsync, PartitionAssignerWorkerPostgresTests.ALoneAssigner_WhoseMapIsRemovedUnderIt_PublishesItAgainOnItsNextTick_AndOwnsEveryPartitionAgainAsync}
+
+**Test fixtures: keep the coordination tables.** `wh_published_partition_assignment` (the map),
+`wh_partition_ownership` (the ownership rows), `wh_settings` (the ownership-by-map switch) and `wh_role_assignments`
+(who holds the assigner role) hold a running service's coordination state, not its data. A cleanup between tests
+should empty the message, event and perspective tables and leave these four as they are. Whizbang recovers when the
+map, the ownership rows and the switch are removed under a running instance (the assigner publishes again and nothing
+on a stream claimed with no epoch is [fenced](#fencing)), but the recovery costs up to one assigner tick, during which
+claims in map mode wait for a valid map.
 
 ### The per-service switch {#ownership-switch}
 {verified: PartitionOwnershipSqlTests.Mode_IsOffUntilTheSwitchIsWrittenAsync, PartitionOwnershipSqlTests.Switch_StaysOffWhileALiveInstanceDoesNotSupportTheMode_AndTurnsOnOnceEveryLiveOneDoesAsync, PartitionOwnershipSqlTests.Switch_AStaleInstanceThatDoesNotSupportTheMode_DoesNotHoldItOffAsync, PartitionOwnershipSqlTests.Switch_WithNoMapPublished_StaysOffAsync, PartitionOwnershipSqlTests.Switch_ByADeposedAssigner_IsRefusedAsync, PartitionOwnershipSqlTests.Switch_OnceOn_StaysOn_WhenAnInstanceThatDoesNotSupportItJoinsAsync, PartitionOwnershipSqlTests.Candidates_InMapMode_LeaveOutAnInstanceThatDoesNotSupportTheMode_AndOffIncludeItAsync, PartitionOwnershipSqlTests.Supports_ReadsTheLevelTheHeartbeatRecords_AndNothingElseAsync, PartitionAssignerWorkerTests.Tick_WithOwnershipByMapOff_NeverAsksForTheSwitchAsync, PartitionAssignerWorkerTests.Tick_WithOwnershipByMapOn_AsksForTheSwitchAfterPublishing_AtItsEpochAsync, PartitionAssignerWorkerTests.Tick_WhileTheSwitchStaysOff_AsksAgainOnTheNextTickAsync, PartitionAssignerWorkerTests.Tick_OnceTheSwitchIsOn_DoesNotAskAgainAsync, HeartbeatRequestStoredFormLevelTests.PartitionOwnershipLevel_IsOne_TheLevelThatSupportsOwnershipByMapAsync}
@@ -510,6 +535,17 @@ protects concurrent edits of one row, and the epoch protects ownership; they ans
 partition hands over, its epoch stays the old owner's, so the batch it has in flight and the models it saves still
 land; the flip raises the epoch, and only what the old owner writes after that is fenced.
 
+**A stream claimed with no epoch keeps no tenure from an earlier claim.** A claim made while the service's ownership by
+map is off (for instance after the coordination tables were reset under a running instance,
+[#2873](https://github.com/whizbang-lib/whizbang/issues/2873)) carries no epoch for its streams. The coordinator
+records every stream such a claim returned as unfenced in `PartitionTenures`, so nothing on it (the work fetched
+next, its perspective writes, its perspective and outbox completions) is judged by the epoch of a claim from before,
+which no ownership row holds any more. Once the switch is back on, the next claim records a tenure again; work still
+in flight from before is judged by its own epoch, as always. A partition that really moved to another owner is still
+fenced: the old owner's completion lands nowhere and the new owner applies the work itself. Both PostgreSQL drivers
+behave alike.
+{verified: PartitionTenuresTests.AStreamClaimedWithNoEpoch_KeepsNoTenureFromAnEarlierClaim_UntilAClaimRecordsOneAsync, TenureFillTests.RecordClaim_OfAStreamClaimedWithNoEpoch_LeavesNothingOnItFencedByAnEarlierClaimAsync, CoordinatorNamesTheClaimedEpochTests.ALoneInstance_WhoseOwnershipWasResetUnderIt_LandsItsNextWork_UnfencedByTheEpochFromBeforeAsync, DapperOwnershipNoticesTests.ALoneInstance_WhoseOwnershipWasResetUnderIt_LandsItsNextWork_UnfencedByTheEpochFromBeforeAsync, CoordinatorNamesTheClaimedEpochTests.WorkFetchedBeforeItsPartitionMovedToAnotherInstance_IsFencedForTheOldOwner_AndLandsForTheNewAsync}
+
 **A claim with no valid map says so.** In map mode a claim that waits because no valid partition map is published
 sets `WorkBatch.PartitionMapUnavailable`, is counted on `whizbang.work_coordinator.partition_map_unavailable`, and is
 warned once per streak (`This instance claims nothing: the service owns partitions by map and no valid partition map
@@ -518,7 +554,8 @@ is published ...`), by both PostgreSQL drivers. The warning comes again only aft
 
 **Upgrade.** `IWorkCoordinator` gains epoch-taking overloads of `CompleteOutboxPublishedAsync` and
 `CompletePerspectiveAsync`, whose default implementations ignore the epochs, so a custom coordinator is unaffected.
-`HandlerBatchResult` gains an optional `Fenced`.
+`HandlerBatchResult` gains an optional `Fenced`. `PartitionTenures.RecordClaim` gains an overload that takes every
+stream the claim returned, so a custom coordinator that records claims can pass the streams claimed with no epoch.
 
 ## Handover {#handover}
 {verified: PartitionHandoverSqlTests.Publish_InMapMode_AMovedPartitionWithALiveOwner_HandsOver_KeepingTheOwnerAndEpochAsync, PartitionHandoverSqlTests.Publish_InMapMode_TheDeadlineIsTheOneThePublishNamesAsync, PartitionHandoverSqlTests.Publish_InMapMode_AMovedPartitionWhoseOwnerIsNotLive_HandsOverWithAnImmediateDeadline_AndTheSweepFlipsItAsync, PartitionHandoverSqlTests.Publish_InMapMode_APartitionHandingOverWhoseOwnerIsNoLongerLive_IsDueAtOnceAsync, PartitionHandoverSqlTests.Publish_SwitchOff_MovesAPartitionAtOnce_AsBeforeAsync, PartitionHandoverSqlTests.Claims_APartitionHandingOver_IsClaimableByNeitherSide_UntilTheFlipAsync, PartitionHandoverSqlTests.Ack_FlipsToTheNextOwnerAtEpochPlusOne_AndReleasesTheOldOwnersUnstartedRowsAsync, PartitionHandoverSqlTests.Ack_UnderAStaleEpoch_OrByAnInstanceThatIsNotTheOwner_FlipsNothingAsync, PartitionHandoverSqlTests.Ack_OfAnActivePartition_FlipsNothingAsync, PartitionHandoverSqlTests.HandingOver_ListsWhatTheOldOwnerMustHandOver_AndNothingForAnyoneElseAsync, PartitionHandoverSqlTests.Order_TheNewOwnerTakesTheStreamAfterTheOldOwnersCompletedEvent_AndNotBeforeAsync}
@@ -758,6 +795,9 @@ Every transition has a public event, for diagnostics and for tests that wait on 
 - `PartitionAssignerWorker`: `OnBecameAssigner`, `OnStoppedAssigning`, `OnEvaluated` (its reason is `Settling` while a
   change waits out the [settle window](#settle-window)), `OnPublished`.
 - `PartitionAssignmentCache`: `OnPublishAnnounced`, `OnRefreshed`, `OnAssignmentChanged`.
+
+The assigner logs at Warning (EventId 11) when the map it published is no longer the published one and it publishes
+again ([why](#how-it-behaves)), alongside EventId 8 and 9 for the [switch](#ownership-switch).
 
 The handover worker raises no event; it logs what each pass flipped (EventId 1, Information), a pass that failed
 (EventId 2, Warning), and how a graceful leave ended (EventId 3, Information, and EventId 4, Warning, past its
