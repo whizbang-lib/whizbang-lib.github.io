@@ -1628,7 +1628,8 @@ and still to copy; the gauges `whizbang.archive.replica.objects_remaining`, `byt
 `IArchiveReplicaCoordinator.ReplicaProgressAsync` returns it. To pause or start a backfill on demand, send
 `ArchiveReplicaBackfillCommand` (a control-plane system command): `Pause` or `Start`, for every location or the one its
 `Container` (and `Endpoint`) names. The paused state is kept in the database, so it holds on every instance and across
-restarts, and a start runs one repair at once.
+restarts. On a start, the instance holding the maintainer duty runs one repair at once; any other instance leaves it to
+the holder's next cycle.
 
 ```json{
 title: "Pause, then start, the backfill of one replica"
@@ -1668,6 +1669,7 @@ location.
 | A copy dropped while its object is still listed is never queued for deletion. | A merge of two locations drops the second copy of an object that is now one location's; deleting it would delete the live one. | {verified: ArchiveReplicaSqlTests.Merge_MovesEveryCopy_KeepsOneOfAnObjectHeldInBoth_QueuesNothing_AndTheSurvivorIsInSyncUnlessBothBackfillAsync} |
 | Deletion is queued per copy, drained per location, and never outside a configured location. | A purge must remove every copy, and deleting cannot be undone. | {verified: ObjectArchiveReplicaTests.DeleteAndPurge_RemoveTheObjectsFromEveryReplica_AndNothingOutsideAConfiguredLocationAsync, ArchiveReplicaSqlTests.Purge_QueuesEveryReplicasCopy_ByTheCascadeFromTheLifecycleRowAsync} |
 | A location row is repointed to any configured location, primary or replica, and still only that one row changes. | Disaster recovery moves replicas as well as primaries; the rule of #2137 holds for each. | {verified: ObjectArchiveReplicaTests.AStreamRecordedOnlyOutsideTheConfiguredLocations_IsStillRefused_AndARepointToAReplicaMakesItReadableAsync} |
+| Only the instance holding the maintainer duty repairs, whether in the maintenance cycle or on a start command. | The repair is fleet-wide work on shared locations, owned by role assignment like every maintenance step, so two instances never copy onto the same location at once. Each copy also takes its stream's own exclusion, which writes, restores and deletes hold, so a copy never races the removal of the same object. | {verified: ObjectArchiveReplicaTests.BackfillCommand_OnAnInstanceWhoseTurnItIsNot_StartsTheReplica_AndLeavesTheRepairToTheMaintainerAsync, ObjectArchiveReplicaTests.Repair_AStreamBusyUnderItsLock_IsLeftForALaterRun_AndAReplaceThatDoesNotTakeIsUnavailableAsync} |
 | Pausing is kept in the database, and the command acts on every service whose archive has replicas. | An operator pauses a backfill for the fleet, not for one instance, and the pause must survive a restart. | {verified: ObjectArchiveReplicaTests.Pause_SkipsTheNamedReplica_AndStartResumesItAsync, ObjectArchiveReplicaTests.BackfillCommand_PausesAndStartsTheNamedReplica_AndAStartRepairsAtOnceAsync} |
 
 A copy is trusted until a read or the repair step finds it bad: the repair step re-copies what it finds missing or
