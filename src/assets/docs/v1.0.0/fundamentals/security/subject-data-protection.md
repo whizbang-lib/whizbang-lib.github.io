@@ -122,7 +122,7 @@ Some rules the analyzers hold you to:
   parameter; on a class it binds to the property. The generator reads the union of both, so a `[Protected]` member is
   never left unencrypted because its attribute landed on the parameter rather than the property.
 - **Every protected member has a subject.** A type with protected members needs a `[DataSubjectId]` member, on itself
-  or on a base type ([WHIZ133](#analyzers)).
+  or on a base type ([WHIZ149](#analyzers)).
 - **More than one subject is allowed.** A transfer between two parties carries two `[DataSubjectId]` members, and each
   protected member then names its subject with `Subject = nameof(...)` ([WHIZ146](../../operations/diagnostics/whiz146)).
   With a single subject, `Subject` is not needed.
@@ -500,12 +500,12 @@ subject, or as an identifier no destroy can reach never builds.
 
 | Id | Title | Raised when |
 |---|---|---|
-| WHIZ133 | Protected member has no data subject | A command or event has a `[Protected]` member and no `[DataSubjectId]` member, on itself or a base type |
 | [WHIZ144](../../operations/diagnostics/whiz144) | Data subject id is protected | A member is both `[DataSubjectId]` and `[Protected]` |
 | [WHIZ145](../../operations/diagnostics/whiz145) | Protected value used as an identifier or key | A `[Protected]` member is also a `[StreamId]` or a `[SupersedingKey]` |
 | [WHIZ146](../../operations/diagnostics/whiz146) | Protected member's subject is ambiguous | The type has more than one `[DataSubjectId]` and the member sets no `Subject`, or `Subject` names a member that is not a subject id |
 | [WHIZ147](../../operations/diagnostics/whiz147) | Protected member outside a command or event | `[Protected]` is declared on a type that is not a command or event |
 | [WHIZ148](../../operations/diagnostics/whiz148) | Data subject id has an unsupported type | A `[DataSubjectId]` member is not a `Guid`, a `Guid?` or a Whizbang id |
+| [WHIZ149](../../operations/diagnostics/whiz149) | Protected member has no data subject | A command or event has a `[Protected]` member and no `[DataSubjectId]` member, on itself or a base type |
 
 ## What is planned {#what-is-planned}
 
