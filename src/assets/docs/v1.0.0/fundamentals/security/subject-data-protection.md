@@ -1,0 +1,536 @@
+---
+title: "Subject Data Protection"
+pageType: concept
+audience: consumer
+status: current
+version: 1.0.0
+category: Security
+order: 12
+description: >-
+  Encrypt the members of commands and events that hold a subject's sensitive data under a key per (subject, data
+  class, purpose), held outside the service's database, and erase that data everywhere by destroying the key
+  (crypto-shredding for GDPR and similar obligations).
+tags: 'security, gdpr, crypto-shredding, data-protection, right-to-erasure, protected-data, subject-keys, aes-256-gcm, key-store'
+codeReferences:
+  - src/Whizbang.Core/Attributes/DataClass.cs
+  - src/Whizbang.Core/Attributes/DataSubjectAttribute.cs
+  - src/Whizbang.Core/Attributes/DataSubjectIdAttribute.cs
+  - src/Whizbang.Core/Attributes/ProtectedAttribute.cs
+  - src/Whizbang.Core/DataProtection/ISubjectKeyStore.cs
+  - src/Whizbang.Core/DataProtection/SubjectKeyRef.cs
+  - src/Whizbang.Core/DataProtection/SubjectKeySelector.cs
+  - src/Whizbang.Core/DataProtection/SubjectKey.cs
+  - src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs
+  - src/Whizbang.Core/DataProtection/SubjectKeyCache.cs
+  - src/Whizbang.Core/DataProtection/IFieldCipher.cs
+  - src/Whizbang.Core/DataProtection/AesGcmFieldCipher.cs
+  - src/Whizbang.Core/DataProtection/ProtectedFieldConverter.cs
+  - src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs
+  - src/Whizbang.Core/DataProtection/ProtectedTypes.cs
+  - src/Whizbang.Core/DataProtection/ProtectedDataException.cs
+  - src/Whizbang.Core/DataProtection/DataProtectionServiceCollectionExtensions.cs
+  - src/Whizbang.Core/DataProtection/SubjectKeyStoreStartupStep.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectKeyStore.cs
+  - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseOptions.cs
+  - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseServiceCollectionExtensions.cs
+  - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseStartupStep.cs
+  - src/Whizbang.Generators/ProtectedDataAnalyzer.cs
+testReferences:
+  - tests/Whizbang.Core.Tests/DataProtection/AesGcmFieldCipherTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/DataProtectionServiceCollectionExtensionsTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/GeneratedProtectionTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedFieldConverterTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedPayloadLeasesTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedTypesTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyCacheTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyDatabaseRegistrationTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyRefTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeySelectorTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreDefaultsTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreStartupStepTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/PostgresSubjectKeyStoreTests.cs
+  - tests/Whizbang.Generators.Tests/ProtectedDataAnalyzerTests.cs
+  - tests/Whizbang.Generators.Tests/ProtectedDataGeneratorTests.cs
+---
+
+# Subject Data Protection
+
+An event-sourced log is append-only, and a right to erasure asks you to forget a person. Deleting their events
+breaks replay and still does not erase them: the bytes live on in the write-ahead log, in replicas, in backups and in
+every broker copy of the message. Whizbang answers with **crypto-shredding**. Each member that holds a subject's
+sensitive data is encrypted under a key that belongs to that subject, the key is kept outside the database that holds
+the data, and erasing the subject means destroying the key. The ciphertext stays where it is, the events still replay,
+and the protected values can never be read again, wherever a copy of them went.
+
+A **subject** is any entity whose data you protect: a person, a company, an account. **Protected data** is any
+classification you choose; personal data under GDPR is the flagship case, not the only one.
+
+:::new
+This page describes the first slice of subject data protection: protected members of **commands and events**, the
+key store, the key cache and the separate-database key provider. What is still to come is listed under
+[What is planned](#what-is-planned).
+:::
+
+## The short version
+
+You do two things:
+
+1. **Declare** which members are protected and whose data they are, with attributes.
+2. **Register** a key store, with one call.
+
+Everything else belongs to the pipeline. The dispatcher resolves the keys a message needs before it serializes it, the
+event store and the perspective drain resolve them before they read it, the generated converters seal and open each
+member, and analyzers refuse a declaration that could leave a value unprotected. Application code never fetches,
+holds or passes a key, so there is no helper to forget.
+
+```csharp{title="Protected event and registration" description="Declare protected members on an event and register the separate-database key store; the pipeline does the rest." framework="NET10" category="Security" difficulty="BEGINNER" tags=["gdpr", "crypto-shred", "data-protection"] nugetPackages=["Whizbang.Core", "Whizbang.Data.Postgres"] tests=["ProtectedDataGeneratorTests", "SubjectKeyDatabaseRegistrationTests"]}
+using Whizbang.Core;
+using Whizbang.Core.Attributes;
+using Whizbang.Data.Postgres.DataProtection;
+
+namespace MyApp.Customers;
+
+public sealed record CustomerRegistered(
+    [DataSubjectId] Guid CustomerId,
+    [Protected(DataClass.PersonalData)] string FullName,
+    [Protected(DataClass.Financial)] string TaxId,
+    [Protected(DataClass.PersonalData, purpose: "Marketing")] string? AdInterests,
+    string CountryCode) : IEvent;
+
+// Program.cs
+builder.Services.AddWhizbangSubjectKeyDatabase();   // reads Whizbang:DataProtection:KeyDatabase
+```
+
+`CountryCode` is not protected and stays readable. `FullName` and `TaxId` are sealed under two different keys of the
+same customer, so the personal data can be erased while the financial record is kept for its retention period.
+`AdInterests` has a key of its own, so withdrawing marketing consent erases only that value.
+
+## Declaring protected data {#declaring-protected-data}
+
+Three attributes in `Whizbang.Core.Attributes` declare the contract. The source generator reads them at build time and
+emits the converters; nothing is discovered by reflection at run time.
+
+| Attribute | On | Meaning |
+|---|---|---|
+| `[DataSubjectId]` | a property, a field or a record's primary-constructor parameter | The member that identifies the subject the message's protected data belongs to. It is a `Guid`, a `Guid?` or a Whizbang id, and it always stays readable. |
+| `[Protected(dataClass, purpose: ...)]` | a property, a field or a record's primary-constructor parameter | A member whose value is encrypted under its subject's key for (subject, class, purpose). |
+| `[DataSubject]` | a class or struct | Marks a type as representing a subject. Informational in this release. |
+
+Some rules the analyzers hold you to:
+
+- **No `[property: ...]` specifier is needed.** On a positional record a bare attribute binds to the constructor
+  parameter; on a class it binds to the property. The generator reads the union of both, so a `[Protected]` member is
+  never left unencrypted because its attribute landed on the parameter rather than the property.
+- **Every protected member has a subject.** A type with protected members needs a `[DataSubjectId]` member, on itself
+  or on a base type ([WHIZ133](#analyzers)).
+- **More than one subject is allowed.** A transfer between two parties carries two `[DataSubjectId]` members, and each
+  protected member then names its subject with `Subject = nameof(...)` ([WHIZ146](../../operations/diagnostics/whiz146)).
+  With a single subject, `Subject` is not needed.
+- **A subject id is never protected** ([WHIZ144](../../operations/diagnostics/whiz144)), and **a protected value is
+  never an identifier**: not a `[StreamId]`, not a `[SupersedingKey]` ([WHIZ145](../../operations/diagnostics/whiz145)).
+  Identifiers are copied into columns and indexes that no key destroy can reach.
+- **In this release `[Protected]` applies to members of commands and events** ([WHIZ147](../../operations/diagnostics/whiz147)).
+  Protected members on perspective models are planned.
+
+```csharp{title="Two subjects on one event" description="Each protected member names the subject it belongs to with Subject = nameof(...)." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "data-protection", "WHIZ146"] tests=["ProtectedDataAnalyzerTests.TwoSubjects_AndAMemberNamingNone_OrNamingANonSubject_ReportWHIZ146Async"]}
+using Whizbang.Core;
+using Whizbang.Core.Attributes;
+
+namespace MyApp.Payments;
+
+public sealed record TransferSent(
+    [DataSubjectId] Guid PayerId,
+    [DataSubjectId] Guid PayeeId,
+    [Protected(DataClass.Financial, Subject = nameof(PayerId))] string PayerIban,
+    [Protected(DataClass.Financial, Subject = nameof(PayeeId))] string PayeeIban,
+    decimal Amount) : IEvent;
+```
+
+Erasing the payer destroys the payer's keys only: `PayerIban` reads back redacted, `PayeeIban` stays readable.
+
+### Purposes
+
+`purpose:` gives a member its own key **within** its class. Members with the same purpose share a key; members with no
+purpose share the class's default key. Purpose is a per-member parameter, so one event can spread its protected members
+over several purposes. Keep it a bounded label (a consent, a processing purpose, a retention basis), never a
+per-record value: each distinct purpose is a key per subject.
+
+## Data classes {#data-classes}
+
+`DataClass` is open. The built-in constants cover the common cases, and any non-empty string is a class:
+
+| Constant | Use |
+|---|---|
+| `DataClass.PersonalData` | Personal data about a natural person (the GDPR preset) |
+| `DataClass.Health` | Health data |
+| `DataClass.Financial` | Financial data, often retained under a different legal basis than personal data |
+| `DataClass.Other` | Anything else; pair it with a purpose to keep its buckets independently erasable |
+
+```csharp{title="A data class of your own" description="Any non-empty string constant is a data class." framework="NET10" category="Security" difficulty="BEGINNER" tags=["gdpr", "data-protection"] unverified="declaration illustration; open classes are verified by SubjectKeyRefTests"}
+namespace MyApp;
+
+public static class MyDataClasses {
+  public const string Biometric = "Biometric";
+}
+
+// [Protected(MyDataClasses.Biometric)] byte[] FingerprintTemplate
+```
+
+The class is part of the key's identity, not just a label. That is what lets you erase one class of a subject's data
+and keep another: destroy a customer's `PersonalData` on an erasure request while their `Financial` records stay
+readable for a tax retention obligation.
+
+## How it works {#how-it-works}
+
+```mermaid
+flowchart LR
+  A[Dispatch a message] --> B[ProtectedPayloadLeases:<br/>resolve and hold its keys]
+  B --> C[Serialize: each protected<br/>member sealed in an envelope]
+  C --> D[Outbox, transport,<br/>wh_event_store: ciphertext]
+  D --> E[Read or drain: leases<br/>resolve the keys again]
+  E --> F[Deserialize: envelopes opened,<br/>a destroyed key reads as default]
+```
+
+- **Write.** Before the dispatcher serializes a message, `ProtectedPayloadLeases` works out the (subject, class,
+  purpose) of every protected member (subjects from the message's `[DataSubjectId]` members, class and purpose from the
+  generated metadata) and acquires them from the key cache in one call, creating any key that does not exist yet. The
+  generated converter then seals each member in an [envelope](#the-field-envelope).
+- **Everywhere the message goes, it is ciphertext.** The outbox, `wh_event_store` and every transport copy hold the
+  envelope, never the plaintext, so a dead-letter queue or a broker's retention holds nothing a key destroy cannot
+  erase. Every service that reads the data resolves keys from the [same key store](#the-key-store).
+- **Read.** Before every event-store read and before the perspective drain deserializes an event, the leases resolve
+  the keys its envelopes need. Receptors and perspective `Apply` methods see plaintext, as they always have.
+- **Erasure locator.** The subject ids of a protected message are stamped into its metadata under `ds` and copied into
+  `wh_event_store.subject_ids` (a `uuid[]` column with a GIN index, added by migration 931). It is how the erasure
+  cascade will find a subject's streams; see [What is planned](#what-is-planned).
+
+### Reading after a key is destroyed
+
+A protected member whose key is gone reads back as **its type's default**: `null` for a reference or nullable type,
+`0` for an `int`. The event still materializes, other members are untouched, and members sealed under the subject's
+other keys still decrypt. A read never throws because a subject was erased.
+
+A value stored **before** its member was protected (plain JSON rather than an envelope) reads as written, so adding
+`[Protected]` to an existing event type does not break reading its history. Those earlier values are not encrypted by
+the change; only values written afterwards are.
+
+## The field envelope {#the-field-envelope}
+
+Each protected member is written as a JSON object in place of its value:
+
+```json{title="A protected member in the stored payload" description="The envelope that replaces a protected member's value." category="Security" difficulty="INTERMEDIATE" tags=["data-protection", "envelope"] tests=["ProtectedFieldConverterTests", "AesGcmFieldCipherTests"]}
+{
+  "CustomerId": "0193b0a2-7c41-7d3e-9a55-1f0c2e8b4d10",
+  "FullName": {
+    "dek": "0193b0a2-8e02-7b11-b4c9-62f1d0a7e3c5",
+    "ver": 1,
+    "alg": "A256GCM",
+    "nonce": "q3V0b1p8Zk1hQ2Rl",
+    "ct": "u5mY0Jb7...base64 ciphertext and tag..."
+  },
+  "CountryCode": "DE"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `dek` | The opaque, stable id of the data key the value was sealed under |
+| `ver` | The key's version |
+| `alg` | The algorithm, `A256GCM` (AES-256-GCM) for the built-in cipher |
+| `nonce` | The value's 96-bit nonce, base64 |
+| `ct` | The ciphertext followed by the 128-bit authentication tag, base64 |
+
+The built-in cipher is `AesGcmFieldCipher` behind `IFieldCipher`: AES-256-GCM with a fresh random nonce for every
+value. The key id, version and algorithm are bound as associated data, so an envelope cannot be opened as though a
+different key or algorithm had sealed it, and a tampered envelope fails to authenticate.
+
+The subject, class and purpose are **not** in the envelope. The envelope names only an opaque key id, so a key can be
+moved between stores, or the store's row identity changed, without rewriting a single stored value.
+
+## Subject keys {#subject-keys}
+
+A key belongs to one (subject, class, purpose), identified by `SubjectKeyRef`:
+
+```csharp{title="Key references" description="SubjectKeyRef identifies one key; a null or empty purpose is the class's default key." framework="NET10" category="Security" difficulty="BEGINNER" tags=["data-protection", "subject-keys"] tests=["SubjectKeyRefTests"]}
+using Whizbang.Core.Attributes;
+using Whizbang.Core.DataProtection;
+
+var defaultKey = new SubjectKeyRef(customerId, DataClass.PersonalData);              // the class's default key
+var marketingKey = new SubjectKeyRef(customerId, DataClass.PersonalData, "Marketing"); // its own key
+```
+
+- An empty purpose is read as none: the class's default key. The data class may not be empty.
+- **Keys are independent.** Each (subject, class, purpose) has its own randomly generated 256-bit key, never derived
+  from another key or a master secret, so destroying one never leaves it re-derivable from what remains.
+- A key (`SubjectKey`) carries its opaque id, its version and its key material. The envelope records the id and
+  version, never the subject.
+
+Erasure is a hierarchy: a purpose key, every key of a class (all its purposes), or every key of a subject.
+
+## The key store {#the-key-store}
+
+`ISubjectKeyStore` holds the keys, outside the database that holds the data they protect. One store is shared by every
+service that reads the data, which is what makes one destroy erase the data in every service and in every broker copy.
+
+Applications reach keys through the pipeline, never directly. The store is what you call to **erase** and to
+**report**:
+
+```csharp{title="Erasing through the key store" description="Preview a destroy with dryRun, then destroy; every destroy returns the keys it removed." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "erasure", "key-store"] tests=["SubjectKeyStoreDefaultsTests"]}
+using Whizbang.Core.Attributes;
+using Whizbang.Core.DataProtection;
+
+namespace MyApp.Privacy;
+
+public sealed class ErasureService(ISubjectKeyStore keys) {
+  // Withdrawn marketing consent: one purpose key.
+  public ValueTask<IReadOnlyList<SubjectKeyRef>> WithdrawMarketingAsync(Guid customerId, CancellationToken ct) =>
+    keys.DestroyPurposeAsync(customerId, DataClass.PersonalData, "Marketing", cancellationToken: ct);
+
+  // Erasure request that keeps financial records: every PersonalData key, all purposes.
+  public async Task<IReadOnlyList<SubjectKeyRef>> ErasePersonalDataAsync(Guid customerId, CancellationToken ct) {
+    var preview = await keys.DestroyAsync(customerId, DataClass.PersonalData, dryRun: true, ct);
+    // ... record or approve the preview ...
+    return await keys.DestroyAsync(customerId, DataClass.PersonalData, cancellationToken: ct);
+  }
+
+  // Full erasure: every key of the subject.
+  public ValueTask<IReadOnlyList<SubjectKeyRef>> ForgetAsync(Guid customerId, CancellationToken ct) =>
+    keys.DestroyAllAsync(customerId, cancellationToken: ct);
+}
+```
+
+| Operation | Does |
+|---|---|
+| `GetOrCreateAsync(ref)` | The key for one (subject, class, purpose), created on first use |
+| `TryGetAsync(ref)` | The key, or `null` once it is destroyed or if it was never created |
+| `DestroyPurposeAsync(subject, class, purpose, dryRun)` | Destroys one purpose key |
+| `DestroyAsync(subject, class, dryRun)` | Destroys every key of the subject's class, every purpose included |
+| `DestroyAllAsync(subject, dryRun)` | Destroys every key of the subject |
+
+Every destroy:
+
+- takes `dryRun`. With `dryRun: true` it returns exactly the keys a real destroy would remove and changes nothing;
+- returns the `SubjectKeyRef` set it removed, as the record of the erasure;
+- is idempotent: a key already gone is simply absent from the result.
+
+A destroy through the registered `ISubjectKeyStore` also drops the destroyed keys from this instance's
+[key cache](#the-key-cache) at once.
+
+### Bulk operations {#bulk-operations}
+
+A provider implements five bulk primitives; the single-key operations above are defined over them.
+
+| Operation | Does |
+|---|---|
+| `GetOrCreateManyAsync(refs)` | Every requested key, creating each one that does not exist |
+| `GetManyAsync(refs)` | The requested keys that exist; destroyed or never-created keys are absent |
+| `GetManyAsync(selector)` | Every key a selector matches |
+| `DescribeAsync(selector)` | The references of every key a selector matches, without key material: what is held about a subject |
+| `DestroyManyAsync(selector, dryRun)` | Destroys every key a selector matches and returns the keys removed |
+
+A `SubjectKeySelector` narrows on any combination of three axes. A `null` axis matches every value on it, and a `null`
+(or empty) entry in `Purposes` matches a class's default key:
+
+```csharp{title="Selectors" description="Narrow a bulk operation by subjects, classes and purposes." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["data-protection", "bulk", "key-store"] tests=["SubjectKeySelectorTests"]}
+using Whizbang.Core.Attributes;
+using Whizbang.Core.DataProtection;
+
+// What do we hold about this customer?
+var held = await keys.DescribeAsync(SubjectKeySelector.ForSubject(customerId), ct);
+
+// Offboard a batch of subjects' personal data, previewing first.
+var batch = new SubjectKeySelector {
+  Subjects = offboardedIds,
+  Classes = [DataClass.PersonalData],
+};
+var wouldRemove = await keys.DestroyManyAsync(batch, dryRun: true, ct);
+
+// Cease a processing purpose for everyone.
+var removed = await keys.DestroyManyAsync(new SubjectKeySelector { Purposes = ["Marketing"] }, cancellationToken: ct);
+```
+
+`ForSubject`, `ForClass(subject, class)` and `ForPurpose(subject, class, purpose)` build the common selectors. A
+destroy refuses a **fully open** selector (no axis constrained) with `ArgumentException`, so erasing every key is never
+an accident.
+
+## The key cache {#the-key-cache}
+
+`ISubjectKeyCache` (built in: `SubjectKeyCache`) holds unwrapped keys in process memory over the key store, so a key is
+fetched once per idle period rather than once per message. The pipeline uses it through leases:
+
+- `AcquireAsync(refs)` warms and holds the keys a read needs; a key that does not exist is absent from the lease.
+- `AcquireOrCreateAsync(refs)` does the same for a write, creating any key that does not exist yet.
+- `Revoke(refs)` drops keys at once, whatever holds them.
+
+The rules that make it correct:
+
+- **Expiry slides.** A hit re-fetches nothing and restarts the key's idle timer. A key leaves the cache once it has been
+  idle for the TTL (`Whizbang:DataProtection:KeyCache:Ttl`, default five minutes).
+- **A key held by a lease is never evicted for idleness.** The idle timer starts only when the last lease holding the
+  key is released, and holds are reference counted across concurrent work. A key in use stays resident as an
+  invariant, not because the TTL happens to be longer than the work.
+- **Revocation overrides every hold.** A lease looking up a revoked key finds nothing, so a value read after the
+  revocation is redacted rather than decrypted.
+
+A destroy through the registered `ISubjectKeyStore` revokes the destroyed keys in **this instance's** cache at once.
+Other instances and services drop them when their TTL passes, so the TTL bounds how long another process can still read
+a value it had already cached the key for. It is a staleness bound, not the erasure: the key is gone from the store, and
+no process can fetch it again. A durable `SubjectErased` broadcast that revokes the keys in every instance at once
+arrives with the erasure cascade; see [What is planned](#what-is-planned).
+
+## The key database {#the-key-database}
+
+The `Whizbang.Data.Postgres` package ships a key store that keeps keys in a **dedicated PostgreSQL database**, reached
+over its own connection. Keys never live in the database that holds the service's events and perspectives: a key next
+to its ciphertext would be in the same backups, replicas and write-ahead log, which is exactly what crypto-shredding has
+to escape.
+
+The keys live in `wh_subjects`, in the key database:
+
+| Column | Type | Meaning |
+|---|---|---|
+| `subject_id` | `uuid` | The subject |
+| `data_class` | `text` | The class |
+| `purpose` | `text`, default `''` | The purpose; `''` is the class's default key |
+| `dek_id` | `uuid`, unique | The key's opaque id, the one envelopes record |
+| `key_version` | `int` | The key's version |
+| `wrapped_key` | `bytea` | The data key, wrapped under the key encryption key |
+| `kek_id` | `text` | The id of the key encryption key that wrapped it |
+| `wrap_algorithm` | `text` | The wrap algorithm |
+| `created_at` | `timestamptz` | When the key was created |
+
+The primary key is `(subject_id, data_class, purpose)`.
+
+- **Every data key is wrapped.** The key database holds no usable key on its own: each data key is wrapped under a
+  key encryption key (KEK) through an `IMessageBodyKeyWrapper`, the same seam
+  [offloaded message bodies](../offloads/message-body-store) use, with the row's identity bound as associated data, so
+  a wrapped key copied onto another row fails to unwrap. Supply the KEK from a secret store as 32 bytes (the built-in
+  `LocalAesKeyWrapper`, AES-256-GCM), or set a wrapper whose KEK stays in a vault or key service.
+- **A destroy deletes the rows.** The destroyed keys are physically removed with `DELETE`. The key database's own
+  write-ahead log and backups still hold them until those age out, so **the key database's WAL and backup retention
+  bounds how long an erased key remains recoverable**. Keep that retention short and deliberate; it is the erasure
+  window for every protected value in every service that shares the store.
+- **It refuses the service's own database.** The `SubjectKeyDatabase` [startup step](../../operations/startup/startup-pipeline)
+  creates `wh_subjects` if it does not exist and, before the instance becomes ready, compares the key connection with
+  the service's own database. When both reach the same server (address, port and server start time) and the same
+  database name, it throws `SubjectKeyDatabaseRefusedException` and the instance never becomes ready. The weak
+  configuration cannot be reached by accident. The comparison is against the service database Whizbang's PostgreSQL
+  driver registers; a host that registers none is not compared.
+- **It refuses to build without its settings.** A missing connection string, or neither a KEK nor a key wrapper, fails
+  when the store is built.
+
+## Registration {#registration}
+
+One call registers the separate-database key store and everything the pipeline resolves keys through: the key cache,
+the `ISubjectKeyStore` you erase through, the field cipher, the payload leases, and the startup steps.
+
+```csharp{title="Registering the key database" description="Configuration only, or code that wins over configuration." framework="NET10" category="Security" difficulty="BEGINNER" tags=["data-protection", "registration", "key-store"] nugetPackages=["Whizbang.Data.Postgres"] tests=["SubjectKeyDatabaseRegistrationTests", "DataProtectionServiceCollectionExtensionsTests"]}
+using Whizbang.Core.Offloads;
+using Whizbang.Data.Postgres.DataProtection;
+
+// Everything from configuration (Whizbang:DataProtection:KeyDatabase).
+builder.Services.AddWhizbangSubjectKeyDatabase();
+
+// Or set options in code; code wins over configuration.
+builder.Services.AddWhizbangSubjectKeyDatabase(options => {
+  options.ConnectionString = builder.Configuration.GetConnectionString("subject-keys");
+  options.KeyWrapper = new LocalAesKeyWrapper("subject-keys-2026", keyEncryptionKeyFromSecretStore);
+});
+```
+
+`options.KeyWrapper` takes any `IMessageBodyKeyWrapper`, so a wrapper backed by a vault or a key service keeps the KEK
+out of the process entirely. When it is set it is used instead of `KeyEncryptionKey`.
+
+A provider package registers its store through `AddWhizbangSubjectKeyStore(sp => ...)` in `Whizbang.Core`; an
+application rarely calls it directly.
+
+**A service with protected types must register a key store.** The `SubjectKeyStore` startup step checks it: when the
+service's commands or events have `[Protected]` members and no `ISubjectKeyStore` is registered, the step fails start,
+naming the types, and the instance never becomes ready. A service with no protected types skips the step.
+
+## Configuration {#configuration}
+
+| Setting | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `Whizbang:DataProtection:KeyDatabase:ConnectionString` | `Whizbang__DataProtection__KeyDatabase__ConnectionString` | none (required) | The key database's connection string. Must not reach the service's own database. |
+| `Whizbang:DataProtection:KeyDatabase:Schema` | `Whizbang__DataProtection__KeyDatabase__Schema` | `public` | The schema `wh_subjects` lives in |
+| `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKey` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKey` | none | The KEK as 32 bytes in base64, from a secret store, never from source. Required unless `KeyWrapper` is set in code. |
+| `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKeyId` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKeyId` | `subject-keys-1` | The id recorded with every key wrapped under that KEK |
+| `Whizbang:DataProtection:KeyCache:Ttl` | `Whizbang__DataProtection__KeyCache__Ttl` | `00:05:00` | How long a key stays cached once no lease holds it, restarted by every hit |
+
+```json{title="appsettings.json" description="Key database and key cache settings." category="Security" difficulty="BEGINNER" tags=["data-protection", "configuration"] unverified="configuration shape; binding is verified by SubjectKeyDatabaseRegistrationTests"}
+{
+  "Whizbang": {
+    "DataProtection": {
+      "KeyDatabase": {
+        "ConnectionString": "Host=keys-db;Database=subject_keys;Username=svc_keys",
+        "Schema": "public",
+        "KeyEncryptionKeyId": "subject-keys-1"
+      },
+      "KeyCache": {
+        "Ttl": "00:05:00"
+      }
+    }
+  }
+}
+```
+
+Supply `KeyEncryptionKey` (and the connection string's password) from your secret store, for example as the
+environment variable `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKey`.
+
+## Failure modes {#failure-modes}
+
+Protection fails closed. Nothing ever falls back to writing plaintext.
+
+| Situation | Result |
+|---|---|
+| A protected member is serialized with no key lease (outside the pipeline, or with a lease that does not hold its key) | `ProtectedDataException`; nothing is written |
+| A protected message's subject id is not set | `ProtectedDataException` naming the type and member |
+| A protected payload is written or read in a service with no key store registered | `ProtectedDataException` naming the type |
+| A service with protected types starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails; the instance never becomes ready |
+| The key database is the service's own database | `SubjectKeyDatabaseRefusedException` from the `SubjectKeyDatabase` startup step; the instance never becomes ready |
+| The key database has no connection string, or no KEK and no key wrapper | Building the store fails |
+| A destroy is given a fully open selector | `ArgumentException`; nothing is destroyed |
+| A key is destroyed | Reads succeed; the member reads back as its type's default |
+
+## Analyzers {#analyzers}
+
+Every rule is an error from the start, so a declaration that would store a value under no subject, under the wrong
+subject, or as an identifier no destroy can reach never builds.
+
+| Id | Title | Raised when |
+|---|---|---|
+| WHIZ133 | Protected member has no data subject | A command or event has a `[Protected]` member and no `[DataSubjectId]` member, on itself or a base type |
+| [WHIZ144](../../operations/diagnostics/whiz144) | Data subject id is protected | A member is both `[DataSubjectId]` and `[Protected]` |
+| [WHIZ145](../../operations/diagnostics/whiz145) | Protected value used as an identifier or key | A `[Protected]` member is also a `[StreamId]` or a `[SupersedingKey]` |
+| [WHIZ146](../../operations/diagnostics/whiz146) | Protected member's subject is ambiguous | The type has more than one `[DataSubjectId]` and the member sets no `Subject`, or `Subject` names a member that is not a subject id |
+| [WHIZ147](../../operations/diagnostics/whiz147) | Protected member outside a command or event | `[Protected]` is declared on a type that is not a command or event |
+| [WHIZ148](../../operations/diagnostics/whiz148) | Data subject id has an unsupported type | A `[DataSubjectId]` member is not a `Guid`, a `Guid?` or a Whizbang id |
+
+## What is planned {#what-is-planned}
+
+The rest of the design is in the [subject data protection proposal](../../../proposals/subject-data-protection). Planned,
+not in this release:
+
+:::planned
+- **The central service key provider** (next): a Whizbang central service that hosts the shared key store, so services
+  call it rather than a key database, and hold no key backend credentials.
+- **Protected projections and the query guard**: per-member projection storage (ciphertext by default, plaintext where
+  you need to query), hashed indexes for equality lookups on protected members, and a lens query guard that refuses,
+  at build time and at query translation, any filter, sort, group or join the database cannot answer over ciphertext.
+- **The erasure cascade**: erase operations that destroy keys, broadcast a durable `SubjectErased` signal so every
+  instance drops the keys at once, find the subject's streams through `subject_ids`, and rebuild-redact or purge the
+  projections; and the meaning of `Disposition.CryptoShred`.
+- **Scheduled and retention erasure**, with telemetry.
+- **Key backends** behind the central service (Azure Key Vault, HashiCorp Vault, AWS KMS) and migration between them.
+- **Key rotation**: KEK re-wrap and data-key versioning.
+- **Pseudonymized key-store identity**, so a leaked copy of the key store alone does not reveal whose keys it holds.
+:::
+
+## Related
+
+- [Cryptography and post-quantum readiness](cryptography)
+- [Sealing offloaded message bodies](../offloads/message-body-store)
+- [Startup pipeline](../../operations/startup/startup-pipeline)
+- [Superseding events](../events/superseding-events)
+- [Subject data protection proposal](../../../proposals/subject-data-protection)
