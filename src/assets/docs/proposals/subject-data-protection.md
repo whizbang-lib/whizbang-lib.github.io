@@ -7,6 +7,48 @@ tags: gdpr, crypto-shredding, data-protection, right-to-erasure, subject-key, en
 
 # Subject-Scoped Data Protection (GDPR / Crypto-Shred)
 
+:::updated
+**Status (2026-12-06): the first slice has shipped.** Protected members of commands and events, the subject key store
+with dry-run and selector operations, the sliding key cache, the AES-256-GCM field envelope and the separate-database
+key provider are documented in [Subject Data Protection](../v1.0.0/fundamentals/security/subject-data-protection). The
+owner's decisions of 2026-12-05 and 2026-12-06, recorded in [Owner decisions](#owner-decisions-2026-12-05-and-06) below,
+override this proposal where the two differ; the original text is kept and annotated where it no longer holds.
+:::
+
+## Owner decisions (2026-12-05 and 06) {#owner-decisions-2026-12-05-and-06}
+
+1. **One shared key store across services, ciphertext on the wire too.** Protected members are encrypted before the
+   message is stored **or sent**, so the outbox, the event store and every transport copy (dead-letter queues, broker
+   retention) hold ciphertext. Every service resolves keys from the same store, so one destroy erases the data in every
+   service and every broker copy. Erasure is one destroy plus a durable `SubjectErased` broadcast; nothing per service
+   decides whether to erase. This supersedes the "encrypt in the event store only" framing below.
+2. **Keys never live in the service's own database.** The "default provider = the DB table" next to the ciphertext is
+   withdrawn. A separate-database provider is allowed: keys in a dedicated key database over its own connection, usable
+   directly by a deployment without the central service and reusable as one of the central service's backends. It
+   **refuses to start** when its connection reaches the same server and the same database name as the service's event
+   store or perspectives, so the weak configuration cannot be reached by accident. (Shipped in the first slice.)
+3. **The central service is a 1.0 prerequisite and the key store's first provider.** A minimal Whizbang central service
+   moves into 1.0 to host the shared key store; services call it and never hold key backend credentials. Other
+   `ISubjectKeyStore` providers (Azure Key Vault, HashiCorp Vault, AWS KMS) plug in behind it. The rest of the central
+   service stays post-1.0, and it stays optional: a deployment without it uses another provider or does not use
+   `[Protected]`.
+4. **Projection storage is per field, with a service default of ciphertext.** `[Protected(..., Storage =
+   Plaintext | Ciphertext)]` with a service-wide default (`Whizbang:DataProtection:DefaultProjectionStorage`, shipped
+   default `Ciphertext`: the easiest path is the safe one). Plaintext fields are queryable and erased by rebuild-redact;
+   ciphertext fields are erased by the key destroy alone. This reverses the "plaintext projections by default" choice
+   below.
+5. **Queries the database cannot answer are blocked, never silently wrong.** A filter, sort, group or join over a
+   ciphertext field is a build-time error (an analyzer over lens queries) and a runtime error in lens query
+   translation, never an empty or misordered result.
+6. **Hashed indexes for equality lookups.** `[Protected(..., Indexed = true)]` stores a keyed hash (HMAC) beside the
+   ciphertext, and an equality lookup on that field is rewritten to the hash comparison. Only equality: range, prefix,
+   sort and `LIKE` stay blocked. The hash key is per (class, purpose), held in the key store; the hash lives only in
+   projection rows, never in the event store, and the erasure cascade clears it.
+
+Two smaller changes from the text below also shipped with the first slice: every analyzer is an **error** from the
+start (the text says "warns"), and the field envelope records `{dek, ver, alg, nonce, ct}` only, with the key id,
+version and algorithm bound as associated data.
+
 An event-sourced log is **append-only and immutable** — which collides head-on with a legal *right to erasure*. You cannot honour "delete this person's data" by deleting the events: the log stops replaying, and the bytes survive anyway in WAL, PITR backups, and read replicas. The industry-universal answer is **crypto-shredding**: encrypt each subject's sensitive fields with a *subject-scoped key* (in this design, one per *(subject, data class)* — see below), keep the key *outside* the event store, and **destroy the key** to erase. The ciphertext stays in the log (replay still works structurally), but it can never be read again — the data is gone without ever mutating a single event.
 
 Whizbang generalizes this one step further, at the user's direction: the mechanism is not PII-specific. A **subject** is any protected entity (a person, a company, an organization, or a class not yet imagined); **protected data** is any sensitive classification (PII, health, financial, or a custom class you define). The feature is **subject-scoped cryptographic data protection**; GDPR / personal-data is its flagship preset. Crypto-shredding is the engine underneath.
@@ -134,7 +176,7 @@ public sealed record SubjectKeySelector {
 
 - The key identity is the **(subject, `DataClass`, purpose) composite** — with purpose optional (defaulting to none, so the everyday key is just `(subject, class)`). A **`wh_subjects`** table holds one row per triple — `(subject_id, data_class, purpose, key, created_at, erased_at)`, PK `(subject_id, data_class, purpose)` (purpose defaults to `''`). `key` is an **independent** data-encryption key (DEK); in production it is wrapped by a key-encryption-key in a KMS/Vault (envelope encryption).
 - **Why the composite:** it makes `DataClass` (and, when needed, the purpose) the *unit of erasure and retention*, not just an audit label. That lets you **erase one slice while retaining another under a different legal basis** — destroy a subject's `PersonalData` on an erasure request while keeping their `Financial` records for a 7-year tax/audit retention obligation (GDPR Art. 17(3)(b)); or, within `PersonalData`, drop a withdrawn marketing consent while retaining the rest. Each slice can also carry its own **retention schedule** and **key-management policy** (e.g. `Financial`/`Health` in an HSM-backed KMS, `PersonalData` in the DB-table default), and blast radius is isolated — a compromised key exposes only its slice.
-- **Default provider = the DB table**; pluggable to HashiCorp Vault, AWS KMS, or Azure Key Vault via `ISubjectKeyStore`. The docs will carry a "move the key store off the DB for production" runbook — a DB-table key store next to the ciphertext is convenient but weaker than a dedicated KMS.
+- *(Superseded by [decision 2](#owner-decisions-2026-12-05-and-06): keys never live in the service's own database; the shipped provider is a separate key database that refuses the service's own, and the central service is the first provider.)* **Default provider = the DB table**; pluggable to HashiCorp Vault, AWS KMS, or Azure Key Vault via `ISubjectKeyStore`. The docs will carry a "move the key store off the DB for production" runbook — a DB-table key store next to the ciphertext is convenient but weaker than a dedicated KMS.
 - **Erasure hierarchy — subject ⊃ class ⊃ purpose.** `DestroyPurposeAsync` (one purpose), `DestroyAsync` (a whole class = every purpose under it), `DestroyAllAsync` (the whole subject). All flip `erased_at` and wipe/tombstone the key material. Idempotent.
 - **Bulk operations aren't optional at scale — they're load-bearing.** A rebuild or a batch decrypt touches *many* subjects, and against a KMS a per-key round-trip is a latency-and-cost killer; erasure is likewise often bulk (a retention sweep over a class, ceasing a processing purpose org-wide, offboarding a batch of subjects). `GetManyAsync` / `DescribeAsync` / `DestroyManyAsync` take a **`SubjectKeySelector`** that narrows on any axis — *these subjects*, *…with these purposes*, *…in these classes*, or any mix — symmetric for reading and shredding, exactly as the single-key ops are. The DB-table provider turns a selector into set-based SQL (`WHERE subject_id = ANY(…) AND purpose = ANY(…)`); a KMS provider batches its API calls. Guards against an irreversible mistake: a **fully-open selector throws** (no accidental "erase everyone"), and **every destroy takes `dryRun: true`** — it returns the exact `SubjectKeyRef` set it *would* shred and changes nothing, so an operator (or an automated approval gate) always looks before an unrecoverable key-destroy. A real destroy returns that same set as its **audit record** of what was removed; `DescribeAsync` is the read-only inventory for reporting when no destroy is in flight. The higher-level erasure cascade (below) exposes **matching bulk entry points** — erase a batch of subjects, or a purpose across all subjects — which destroy keys by selector *and then* drive the rebuild/purge over every affected stream; its own dry-run previews **both** the keys and the streams that would be rebuilt/purged.
 
@@ -223,11 +265,13 @@ Erasure must locate every stream carrying a subject's data. Whizbang already pro
 
 > Every event carrying `[Protected]` data **tags its `[DataSubjectId]`(s)** into scope/metadata. Erasure then queries "which streams contain an event scoped to subject S?" and has its rebuild work-list. The [Type-Definition Fingerprint](type-definition-fingerprint)'s optional per-event body-hash facility is the finer-grained locator when a subject must be found by *content* rather than scope.
 
-An analyzer (band-mate of the ephemeral WHIZ1xx rules) **warns if a `[Protected]`-typed value is used as a stream-id or key** — PII must never be an identifier (identifiers are not erasable), a rule the industry states universally.
+An analyzer (band-mate of the ephemeral WHIZ1xx rules; shipped as the error WHIZ145) **warns if a `[Protected]`-typed value is used as a stream-id or key** — PII must never be an identifier (identifiers are not erasable), a rule the industry states universally.
 
 ## The erasure cascade — event-store-only encryption + rebuild-on-erasure
 
 The load-bearing decision (resolved): **encrypt in the event store only; keep projections in plaintext; rebuild affected streams on erasure.**
+
+> **Superseded (2026-12-05):** ciphertext also travels on the wire and through every service ([decision 1](#owner-decisions-2026-12-05-and-06)), and projection storage is chosen per field with a default of ciphertext ([decision 4](#owner-decisions-2026-12-05-and-06)). Rebuild-redact remains the erasure path for fields stored as plaintext.
 
 ```mermaid
 flowchart TD
@@ -289,6 +333,8 @@ Every moving part is a **DI-registered interface with a shipped default you can 
 - **secret sources** — the pepper and any KEK references come from an injectable secret provider (config / KMS).
 
 ### What ships in G1
+
+> **Superseded (2026-12-05):** there is no in-database default key store ([decision 2](#owner-decisions-2026-12-05-and-06)). The first slice ships a separate-database provider; the central service is the first provider ([decision 3](#owner-decisions-2026-12-05-and-06)); the identity mappers and the pseudonymized key-store identity are not yet scheduled.
 
 - **Core, zero external dependencies:** the abstractions, the **DB-table key store** (`wh_subjects`, DEKs envelope-wrapped by a KEK), the **AES-GCM cipher** (BCL, AES-NI), the **passthrough + HMAC-pepper identity mappers**, and the **in-memory cache** — batteries-included, works everywhere, no cloud account required.
 - **Opt-in companion packages (pull the cloud SDK only if you use them):** AWS KMS, Azure Key Vault, HashiCorp Vault key stores — kept out of core so the core library stays dependency-light and AOT-clean; a deployment adds the one it needs.
