@@ -197,6 +197,11 @@ provisioned with the transport's usual settings, and its subscription is marked 
 control inbox, not as a command inbox, so the [ownership drift check](#ownership-drift) never inspects it.
 {verified: CommandInboxNamingTests.ServiceControlTopicFor_IsTheServicesOwnLowercaseControlEntityAsync, CommandInboxNamingTests.ServiceControlTopicFor_ReplacesCharactersAnEntityNameCannotCarryAsync, NamespaceInboxStrategyTests.GetSubscriptions_AlwaysIncludesThisServicesOwnControlInboxAsync}
 
+The service name is normalized by `CommandInboxNaming.NormalizeServiceName`, the same function that builds addressed
+delivery's recipient property ([service names](../../messaging/addressed-delivery#service-names)), so a stamp and a
+subscription rule cannot disagree about a name.
+{verified: CommandInboxNamingTests.NormalizeServiceName_IsTheFormTheControlInboxAndTheRecipientPropertyShareAsync}
+
 Directed integrity traffic addressed to the service travels here: repair and redelivery requests,
 manifests, and the bundles that answer them. The service advertises this entity as its request and
 reply address (see [directed integrity traffic](../../resilience/stream-integrity#directed-integrity-traffic)).

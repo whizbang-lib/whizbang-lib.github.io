@@ -39,3 +39,9 @@ Whizbang:DataProtection:KeyDatabase:ConnectionString    # temporary: read by the
 Whizbang:DataProtection:KeyDatabase:KeyEncryptionKey    # temporary: read by the library from whizbang#2876; drop this entry once it merges
 Whizbang:DataProtection:KeyDatabase:KeyEncryptionKeyId  # temporary: read by the library from whizbang#2876; drop this entry once it merges
 Whizbang:DataProtection:KeyDatabase:Schema              # temporary: read by the library from whizbang#2876; drop this entry once it merges
+Whizbang:AddressedDelivery  # temporary until whizbang#2884 merges (#2847); drop once it does
+Whizbang:AddressedDelivery:Enabled  # temporary until whizbang#2884 merges (#2847); drop once it does
+Whizbang:AddressedDelivery:HandshakeTimeoutSeconds  # temporary until whizbang#2884 merges (#2847); drop once it does
+Whizbang:AddressedDelivery:ShrinkDwellMinutes  # temporary until whizbang#2884 merges (#2847); drop once it does
+Whizbang:AddressedDelivery:ChangeDebounceSeconds  # temporary until whizbang#2884 merges (#2847); drop once it does
+Whizbang:AddressedDelivery:MaxKeepSetBytes  # temporary until whizbang#2884 merges (#2847); drop once it does
