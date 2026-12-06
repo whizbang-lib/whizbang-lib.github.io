@@ -9,7 +9,7 @@ description: >-
   transaction, a byte-identical read in version order, a tombstone that refuses version reuse, and an exact restore.
   The Postgres-table store is built in; in production the driver's archive coordinator writes objects to Azure Blob
   Storage through an IArchiveObjectStore, so the storage provider never touches the database.
-tags: 'archive, run-stream, archive-store, stream-end-of-life, tombstone, origin-generation, wh_event_archive, azure-blob, brotli, wh_archive_manifest, read-through, restore-request, append-to-archived, perspective-rows, wh_event_archive_rows, archive-locations, wh_archive_locations, repoint, disaster-recovery, location-mismatch, normalized-location'
+tags: 'archive, run-stream, archive-store, stream-end-of-life, tombstone, origin-generation, wh_event_archive, azure-blob, brotli, wh_archive_manifest, read-through, restore-request, append-to-archived, perspective-rows, wh_event_archive_rows, archive-locations, wh_archive_locations, repoint, disaster-recovery, location-mismatch, normalized-location, archive-replicas, quorum, backfill, wh_archive_object_copies, redundancy'
 codeReferences:
   - src/Whizbang.Core/Archival/IArchiveStore.cs
   - src/Whizbang.Core/Archival/ArchiveBatch.cs
@@ -45,6 +45,13 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/353_ArchiveLocations.sql
   - src/Whizbang.Core/Archival/ArchiveLocationMismatchHandling.cs
   - src/Whizbang.Data.Postgres/Migrations/553_ArchiveLocationPinIsNormalized.sql
+  - src/Whizbang.Data.Postgres/Migrations/970_ArchiveReplicas.sql
+  - src/Whizbang.Core/Archival/ArchiveReplica.cs
+  - src/Whizbang.Core/Archival/IArchiveReplicaCoordinator.cs
+  - src/Whizbang.Core/Archival/ArchiveReplicaRepairStep.cs
+  - src/Whizbang.Core/Commands/System/ArchiveReplicaBackfillCommand.cs
+  - src/Whizbang.Data.Postgres/PostgresObjectArchiveStore.Replicas.cs
+  - src/Whizbang.Data.Postgres/ArchiveReplicaBackfillReceptor.cs
   - src/Whizbang.Data.Postgres/Migrations/271_ArchiveReadThroughAndAppendPolicy.sql
   - src/Whizbang.Core/Archival/ArchiveAwareEventStoreDecorator.cs
   - src/Whizbang.Core/Archival/ArchivedStreamAutoRestore.cs
@@ -1308,7 +1315,7 @@ sequenceDiagram
 | The same container and connection name at another account endpoint is another location. | Disaster recovery to a second account keeps the names; reading it without an acknowledgement would read whatever that account holds at the path. | {verified: AzureBlobArchiveStoreTests.Read_AtAnotherAccountEndpoint_ThrowsTheMismatch_UntilTheLocationRowIsUpdatedAsync} |
 | A record with no location at all is refused like a mismatch. | It cannot be shown to be in the configured location, and guessing is how the wrong objects get deleted. | {verified: AzureBlobArchiveStoreTests.Read_ARecordWithNoLocation_IsRefused_AndTouchesNoObjectAsync} |
 | A read, restore or delete only looks the configured location up; only a write creates it. | A database that never knew the configured location (a fresh copy) then has no row that could match, so every record is refused rather than one being created to fit. | {verified: ArchiveLocationSqlTests.LocationId_AdoptsItsContainersLegacyLocation_ThenFindsIt_AndALookupNeverCreatesOneAsync} |
-| A write of a stream whose earlier objects are recorded in another location is refused (operation `write`) before anything moves, under the stream's lock, and writes nothing. | A stream never spans two locations: a later restore or delete would otherwise find half its objects refused, and repointing one location could not make the stream whole. | {verified: AzureBlobArchiveStoreTests.Write_OfAStreamWhoseObjectsAreElsewhere_ThrowsTheMismatch_AndWritesNothing_UntilRepointedAsync} |
+| A write of a stream whose earlier objects are recorded only in locations that are not configured is refused (operation `write`) before anything moves, under the stream's lock, and writes nothing. | A stream's objects are always recorded in the configured locations: a later restore or delete would otherwise find half its objects refused, and repointing one location could not make the stream whole. With [replicas](#archive-replicas), every configured location counts, and an object is in place when any of them holds it. | {verified: AzureBlobArchiveStoreTests.Write_OfAStreamWhoseObjectsAreElsewhere_ThrowsTheMismatch_AndWritesNothing_UntilRepointedAsync} |
 | The deletion queue is drained only for the configured location; a row of any other location stays queued, untouched. | Deleting cannot be undone, so it is the operation that most needs the check; a row left queued costs nothing and drains once its location is repointed. | {verified: AzureBlobArchiveStoreTests.CopiedDatabase_CannotDeleteTheSourceEnvironmentsObjectsAsync} |
 | The exception names both locations and the record's location id. | The operator's next step is either to repoint that id or to fix the configuration, and the message holds what both need. | {verified: ArchiveLocationMismatchExceptionTests.TheLocationsConstructor_NamesTheStreamTheOperationBothLocationsAndTheRowAsync, ArchiveLocationMismatchExceptionTests.ARecordWithNoLocation_SaysSo_RatherThanNamingOneAsync} |
 
@@ -1514,6 +1521,154 @@ after its first archive write there, or after the location is repointed.
 that still sets the key is refused when the options are bound, with a message naming its replacement, rather than
 silently ignored. Remove the key: `VerifyLocation = true` is the default `LocationMismatch = Error`, and
 `VerifyLocation = false` is `LocationMismatch = Ignore`.
+
+## Archive replicas {#archive-replicas}
+
+{verified: ObjectArchiveReplicaTests.Write_PutsEveryObjectOnThePrimaryAndEveryRequiredReplica_RecordsEachCopy_AndLeavesOptionalOnesToRepairAsync, ArchiveReplicaContractTests.Replica_IsRequiredByDefault_AndNamesItsStoresLocationAsync}
+
+An archive can be written to several locations as **replicas** of each other (#2870): every archived object is copied
+to each one, and reads, restores, deletes and purges work across them. The archive's own store is the **primary**:
+reads try it first and it is always required. Each other location is an `ArchiveReplica`, **Required** (the default)
+or optional. The live rows went with the archive, so without a replica the archive's single location is the only copy
+of that history; storage-level replication (for example geo-redundant storage) covers one provider, checks no content,
+and cannot fill a location added later from the archive's own records.
+
+For Azure Blob Storage, list the replicas under
+[`Whizbang:Storage:AzureBlob:Archive:Replicas`](../storage/azure-blob#archive-replicas); nothing else is registered:
+the selection carries them, both Postgres drivers hand them to the coordinator and register the repair step and the
+backfill command. A provider that selects its store in code sets `ArchiveObjectStoreSelection.Replicas`. No replicas is
+one location, and behaves exactly as before.
+
+### The records {#replica-records}
+
+{verified: ArchiveReplicaSqlTests.OlderInstanceWrite_AManifestRowWithALocation_RecordsItsHomeCopy_VerifiedAsync, ArchiveReplicaSqlTests.Backfill_RecordsEveryExistingObjectsHomeCopy_FromItsArchiveTime_AndRunsOnceAsync}
+
+Migration 970 records each object's **copy** per location in `wh_archive_object_copies`: the object (its manifest
+row), the location, the path, the checksum it was checked against, and when it was copied and last verified. A copy
+whose `verified_at` is null failed a check and is re-copied by the repair step. The manifest row's own location is the
+object's **home**; a trigger records the home copy of every row written, so an instance of the previous release that
+writes manifest rows during a rolling deploy leaves records this release reads. Existing manifest rows became their home
+location's copies when the migration ran, verified at the time they were archived; no object moved.
+
+Each location row carries its replica state: `backfilling` (still being filled), `backfill_paused`, and when the state
+last changed.
+
+### The quorum {#the-quorum}
+
+{verified: ObjectArchiveReplicaTests.Write_ARequiredReplicaDown_KeepsTheStreamLive_AndARetryArchivesItEverywhereAsync, ObjectArchiveReplicaTests.Write_AnOptionalReplicaDown_ArchivesAnyway_AndRepairCatchesItUpOnceItIsBack_VerifyingTheChecksumAsync}
+
+A write puts each object on the primary and on every Required replica that is in sync, create-only and checked, before
+it records the manifest and the copies and commits. Only then are the live rows gone. A Required replica that is down
+fails the put, the transaction rolls back, and the stream stays live; the next archive pass retries it.
+
+```mermaid{caption="One archive write with a Required replica in sync, a Required replica still backfilling, and an optional replica." tests=["ObjectArchiveReplicaTests.Write_PutsEveryObjectOnThePrimaryAndEveryRequiredReplica_RecordsEachCopy_AndLeavesOptionalOnesToRepairAsync", "ObjectArchiveReplicaTests.Write_ABackfillingRequiredReplicaThatIsDown_DoesNotHoldTheArchiveUp_AndIsFilledLaterAsync"]}
+sequenceDiagram
+  participant C as Coordinator (one transaction)
+  participant P as Primary
+  participant R as Required, in sync
+  participant B as Required, backfilling
+  participant O as Optional
+  C->>C: lock the stream, move its events to staging
+  C->>P: put each object (must succeed)
+  C->>R: put each object (must succeed)
+  C->>B: put each object (when it can)
+  Note over O: not written: the repair step copies it
+  C->>C: record the manifest and each copy, commit
+  Note over C: the live rows are gone only now
+```
+
+| Location | During a write | Counted toward the quorum |
+|---|---|---|
+| Primary | Must take every object. | Always. |
+| Required, in sync | Must take every object; a failure rolls the archive back. | Yes. |
+| Required, backfilling | Takes new objects when it can; a failure is logged and left to the repair step. | No, until it is in sync. |
+| Optional | Not written; the repair step copies the objects afterwards. | No. |
+
+### Reading across replicas {#reading-across-replicas}
+
+{verified: ObjectArchiveReplicaTests.Read_AnObjectMissingFromThePrimary_FallsBackToAReplica_CountsIt_AndRepairPutsItBackAsync, ObjectArchiveReplicaTests.Restore_WithACorruptObjectOnThePrimary_RestoresFromAReplica_AndRemovesTheObjectsEverywhereAsync}
+
+A read, a restore and the position read-back try the primary first, then each replica in sync that holds a copy, in
+configured order. An object that is missing, or whose length and SHA-256 do not match its manifest row, is not decoded:
+the copy is marked (its `verified_at` cleared), the fallback is logged and counted on
+`whizbang.archive.replica.read_fallbacks`, and the next location is tried. When every location fails, the last failure
+is thrown, as it would be with one location. A replica still backfilling is never read from, and a copy that failed
+its check is tried last.
+
+### Repairing replicas {#repairing-replicas}
+
+{verified: ObjectArchiveReplicaTests.Repair_ACorruptCopy_IsReplacedFromAVerifiedOne_AndEveryCopyEndsIdenticalAsync, ObjectArchiveReplicaTests.Write_AnOptionalReplicaDown_ArchivesAnyway_AndRepairCatchesItUpOnceItIsBack_VerifyingTheChecksumAsync}
+
+The `archive-replica-repair` maintenance step runs once per maintenance cycle, under the maintainer duty. For each
+configured location that is not paused, it walks the manifest from where its last run stopped and, for every object
+the location has no verified copy of, reads a verified copy from another configured location, checks it, puts it, and
+records the copy, under the stream's lock and only while the object is still listed. An object already there with
+the same bytes is verified, not copied; one with other bytes failed its check and is deleted and put again with the
+bytes its name's hash names. An object no configured location holds a verified copy of is logged and tried again on a
+later run. A location that is down stops its walk until the next run.
+
+### Backfilling a replica added later {#backfilling-a-replica-added-later}
+
+{verified: ObjectArchiveReplicaTests.ReplicaAddedLater_IsBackfilledWithEveryEarlierObject_NotReadOrCountedUntilInSync_ThenIsAsync, ObjectArchiveReplicaTests.Backfill_IsRateLimited_AndResumesAfterARestart_WithNoObjectCopiedTwiceAsync, ArchiveReplicaSqlTests.FinishBackfill_OnlyOnceEveryObjectHasAVerifiedCopy_AndAfterAWriteHoldingTheLocationCommitsAsync}
+
+A replica the database has no records for is registered the first time the service writes, repairs or reports, and is
+marked **backfilling** when the archive already holds objects (in sync when it holds none). The repair step then fills
+it like any other location, within its budget:
+`RepairMaxObjectsPerRun` (default 100) and `RepairMaxBytesPerRun` (default 256 MiB) per run, across every location. Each
+copy is recorded as it lands, so a restart resumes with no object copied twice. A backfilling replica is never read from
+and never counted toward the quorum; new objects are put on it as soon as it is reachable. Once the walk ends with every
+object handled, `wh_finish_archive_replica_backfill` takes the location's row lock, which waits for every write that
+holds it, checks that every object has a verified copy there, and marks it **in sync**; the change is logged.
+
+Progress is visible three ways: the repair step's first run in a process logs each location's objects and bytes held
+and still to copy; the gauges `whizbang.archive.replica.objects_remaining`, `bytes_remaining`, `objects_done` and
+`bytes_done` report the same after every run, tagged `container` and `endpoint`; and
+`IArchiveReplicaCoordinator.ReplicaProgressAsync` returns it. To pause or start a backfill on demand, send
+`ArchiveReplicaBackfillCommand` (a control-plane system command): `Pause` or `Start`, for every location or the one its
+`Container` (and `Endpoint`) names. The paused state is kept in the database, so it holds on every instance and across
+restarts, and a start runs one repair at once.
+
+```json{
+title: "Pause, then start, the backfill of one replica"
+description: "A system command, broadcast to every service; a service whose archive has replicas acts on the one it names."
+category: "Operations"
+difficulty: "INTERMEDIATE"
+tags: ["archive", "replicas", "backfill", "system-command"]
+tests: ["ObjectArchiveReplicaTests.BackfillCommand_PausesAndStartsTheNamedReplica_AndAStartRepairsAtOnceAsync"]
+}
+{ "Action": "Pause", "Container": "whizbang-archive-cold-copy", "Endpoint": null }
+```
+
+### Deleting and purging across replicas {#deleting-across-replicas}
+
+{verified: ObjectArchiveReplicaTests.DeleteAndPurge_RemoveTheObjectsFromEveryReplica_AndNothingOutsideAConfiguredLocationAsync, ArchiveReplicaSqlTests.RemovingAnObject_QueuesItsDeletionInEveryLocationThatHoldsACopy_InTheSameTransactionAsync, ObjectArchiveReplicaTests.Sweep_RunsForEveryConfiguredLocation_ClaimingEachAsync}
+
+A restore, a delete and a purge remove the manifest rows; the copies go with them, and a trigger queues each copy's
+deletion in its own location, in the same transaction. The deletion queue is drained per location, through that
+location's store; a row of a location that is not configured stays queued, untouched. The location-mismatch check, the
+owner marker and the orphan sweep run for every configured location. Nothing is ever deleted outside a configured
+location.
+
+### Why it works this way {#why-replicas-work-this-way}
+
+| Choice | Reason | Verified |
+|---|---|---|
+| Live rows go only once the primary and every Required replica in sync hold a verified copy. | The archive deletes the only other copy of the history, so a location the service relies on must hold it first; a Required replica that is down keeps the stream live and archiving retries. | {verified: ObjectArchiveReplicaTests.Write_ARequiredReplicaDown_KeepsTheStreamLive_AndARetryArchivesItEverywhereAsync} |
+| An optional replica is never written during an archive; the repair step catches it up. | A slow or remote replica must never hold archiving up, and the repair step copies with the checksum checked. | {verified: ObjectArchiveReplicaTests.Write_AnOptionalReplicaDown_ArchivesAnyway_AndRepairCatchesItUpOnceItIsBack_VerifyingTheChecksumAsync} |
+| An object already on a Required replica with other bytes refuses the archive. | Create-only writes (#2367) never replace an object during an archive; the stream stays live rather than recording a copy that does not match. | {verified: ObjectArchiveReplicaTests.Write_ACorruptObjectAlreadyOnARequiredReplica_RefusesTheArchive_TheStreamStaysLiveAsync} |
+| A backfilling replica takes new objects when it can, is never counted toward the quorum and never read from. | It does not hold every object yet: counting it, or reading from it, would trust a location that is known to be incomplete. Writing new objects to it shortens its backfill. | {verified: ObjectArchiveReplicaTests.Write_ABackfillingRequiredReplicaThatIsDown_DoesNotHoldTheArchiveUp_AndIsFilledLaterAsync, ObjectArchiveReplicaTests.ReplicaAddedLater_IsBackfilledWithEveryEarlierObject_NotReadOrCountedUntilInSync_ThenIsAsync} |
+| A backfill is marked in sync under the location's row lock, after every write that holds the row commits. | A write that skipped the replica while it was backfilling could otherwise commit an object it lacks after the check said it held everything. | {verified: ArchiveReplicaSqlTests.FinishBackfill_OnlyOnceEveryObjectHasAVerifiedCopy_AndAfterAWriteHoldingTheLocationCommitsAsync} |
+| Reads fall back on a missing or corrupt copy, mark it, and throw only when every location fails. | Redundancy is only worth having when a read survives a lost copy; the mark is how the repair step learns of it. With one location the failure is thrown as before. | {verified: ObjectArchiveReplicaTests.Read_AnObjectMissingFromThePrimary_FallsBackToAReplica_CountsIt_AndRepairPutsItBackAsync, ObjectArchiveReplicaTests.Read_WithEveryCopyBad_ThrowsTheCorruption_AsASingleLocationDoesAsync} |
+| A copy that failed its check is deleted and put again: the one case an object name is written twice. | The name carries the content hash, so the bytes put are the ones the name always meant; leaving the bad copy would leave a replica that cannot serve the object. | {verified: ObjectArchiveReplicaTests.Repair_ACorruptCopy_IsReplacedFromAVerifiedOne_AndEveryCopyEndsIdenticalAsync} |
+| The repair step is budgeted in objects and bytes per run and records each copy as it lands. | A backfill of a large archive must not compete with live archiving and reads, and a restart must not repeat work. | {verified: ObjectArchiveReplicaTests.Backfill_IsRateLimited_AndResumesAfterARestart_WithNoObjectCopiedTwiceAsync} |
+| Each object's home copy is recorded by a trigger, not by the writer. | An instance of the previous release keeps writing manifest rows during a rolling deploy; the trigger records their copies for it. | {verified: ArchiveReplicaSqlTests.OlderInstanceWrite_AManifestRowWithALocation_RecordsItsHomeCopy_VerifiedAsync, ArchiveReplicaSqlTests.OlderInstanceWrite_ALocatorOnlyRow_RecordsItsHomeCopyAtItsContainersLegacyLocationAsync} |
+| A copy dropped while its object is still listed is never queued for deletion. | A merge of two locations drops the second copy of an object that is now one location's; deleting it would delete the live one. | {verified: ArchiveReplicaSqlTests.Merge_MovesEveryCopy_KeepsOneOfAnObjectHeldInBoth_QueuesNothing_AndTheSurvivorIsInSyncUnlessBothBackfillAsync} |
+| Deletion is queued per copy, drained per location, and never outside a configured location. | A purge must remove every copy, and deleting cannot be undone. | {verified: ObjectArchiveReplicaTests.DeleteAndPurge_RemoveTheObjectsFromEveryReplica_AndNothingOutsideAConfiguredLocationAsync, ArchiveReplicaSqlTests.Purge_QueuesEveryReplicasCopy_ByTheCascadeFromTheLifecycleRowAsync} |
+| A location row is repointed to any configured location, primary or replica, and still only that one row changes. | Disaster recovery moves replicas as well as primaries; the rule of #2137 holds for each. | {verified: ObjectArchiveReplicaTests.AStreamRecordedOnlyOutsideTheConfiguredLocations_IsStillRefused_AndARepointToAReplicaMakesItReadableAsync} |
+| Pausing is kept in the database, and the command acts on every service whose archive has replicas. | An operator pauses a backfill for the fleet, not for one instance, and the pause must survive a restart. | {verified: ObjectArchiveReplicaTests.Pause_SkipsTheNamedReplica_AndStartResumesItAsync, ObjectArchiveReplicaTests.BackfillCommand_PausesAndStartsTheNamedReplica_AndAStartRepairsAtOnceAsync} |
+
+A copy is trusted until a read or the repair step finds it bad: the repair step re-copies what it finds missing or
+failed, and does not re-read every recorded copy on a schedule.
 
 ## Related
 
