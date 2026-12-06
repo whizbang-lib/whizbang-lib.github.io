@@ -899,6 +899,11 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ141 | Warning | [Stream group has no announcing member with a row evictor](whiz141.md) |
 | WHIZ142 | Warning | [Bridge on a sole stream-group membership](whiz142.md) |
 | WHIZ143 | Error | [Fan-out of a collective event](whiz143.md) |
+| WHIZ144 | Error | [Data subject id is protected](whiz144.md) |
+| WHIZ145 | Error | [Protected value used as an identifier or key](whiz145.md) |
+| WHIZ146 | Error | [Protected member's subject is ambiguous](whiz146.md) |
+| WHIZ147 | Error | [Protected member outside a command or event](whiz147.md) |
+| WHIZ148 | Error | [Data subject id has an unsupported type](whiz148.md) |
 | WHIZ150 | Warning | [Minted composite constructed outside the mint](whiz150.md) |
 | WHIZ151 | Error | [Command type has more than one inbox receptor](whiz151.md) |
 | WHIZ160 | Warning | [Type Name Composed By Hand](whiz160.md) |
