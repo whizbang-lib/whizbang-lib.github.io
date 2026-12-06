@@ -63,7 +63,7 @@ changes its rules**, so nothing is delivered differently. A later release adds t
 service, which reads these stamps. The whole design, with every decision and the reason for it, is in the
 [addressed delivery proposal](../../proposals/addressed-delivery).
 
-```mermaid
+```mermaid{caption="The handshake: a new service says hello to every service, each answers it alone, and a keep set travels only to a service whose held hash is stale." tests=["AddressedDeliveryHandshakeTests.TwoServices_ExchangeTheirSets_AndARestartWithAnUnchangedSetMovesOnlyHelloAndReplyAsync","AddressedDeliveryHandshakeTests.Hello_WithAStaleHeldHash_IsAnsweredWithTheSet_AndAnUnknownSenderIsAskedForItsAsync","AddressedDeliveryWorkerTests.TwoServices_ShakeHandsOnTheirOwnTopic_AndEachAddressesWhatTheOtherKeepsAsync"]}
 sequenceDiagram
   participant N as New service (maintainer)
   participant T as whizbang.addressed-delivery
@@ -140,7 +140,8 @@ payload and ignores a message for another service
 {verified: AddressedDeliveryHandshakeTests.AMessageForAnotherService_ItsOwnEcho_AndANonOverlappingProtocol_AreIgnoredAsync}.
 No inbox rows and no receptors: a dedicated listener hands each message to the handshake. The listener obeys the instance's run
 permit: its subscription is paused while the permit is closed (a pause, a stand-down, a stop) and resumed when it
-reopens {verified: AddressedDeliveryWorkerTests.HostedLoop_TheSubscriptionObeysTheRunPermit_PausedWhileItIsClosed_AndResumedWhenItReopensAsync}.
+reopens {verified: AddressedDeliveryWorkerTests.HostedLoop_TheSubscriptionObeysTheRunPermit_PausedWhileItIsClosed_AndResumedWhenItReopensAsync},
+and a stop ends its loop wherever it is {verified: AddressedDeliveryWorkerTests.HostedLoop_AStopDuringAPass_EndsTheLoopAsync}.
 
 | Message | Sent by | To | Carries |
 |---------|---------|----|---------|
@@ -153,7 +154,8 @@ reopens {verified: AddressedDeliveryWorkerTests.HostedLoop_TheSubscriptionObeysT
 - **Start.** The instance that wins the service's maintainer role (the existing role election; every instance when role
   assignment does not manage that duty) says hello once its subscription is open, so no reply arrives before the
   subscription that receives it {verified: AddressedDeliveryWorkerTests.HelloOnAcquisition_WaitsForTheSubscription_ThenSaysHello_AndIsTheMaintainersAsync}
-  {verified: AddressedDeliveryHandshakeTests.Start_RecordsItsOwnSet_AndSaysHelloToEveryServiceAsync}.
+  {verified: AddressedDeliveryHandshakeTests.Start_RecordsItsOwnSet_AndSaysHelloToEveryServiceAsync}
+  {verified: AddressedDeliveryWorkerTests.Registration_SaysHelloAtStart_OnlyWhereNoRoleElectionManagesTheMaintainerAsync}.
 - **One reply per service**, addressed to the sender alone
   {verified: AddressedDeliveryWorkerTests.TwoServices_ShakeHandsOnTheirOwnTopic_AndEachAddressesWhatTheOtherKeepsAsync}.
 - **A set travels only when the hashes differ**
@@ -164,10 +166,10 @@ reopens {verified: AddressedDeliveryWorkerTests.HostedLoop_TheSubscriptionObeysT
   {verified: AddressedDeliveryHandshakeTests.TwoServices_ExchangeTheirSets_AndARestartWithAnUnchangedSetMovesOnlyHelloAndReplyAsync}.
 - **A service that is down** receives the hello from its subscription when it returns (handshake messages carry no time
   to live) and answers then.
-- **Mixed releases.** Each message carries the sender's protocol range; the receiver uses the highest version both
-  speak, and a range that does not overlap is counted and ignored
-  {verified: AddressedDeliveryHandshakeTests.Protocol_NegotiatesTheHighestCommonVersion_AndAMissingRangeReadsAsOneAsync}.
-  A release without addressed delivery never subscribes to the topic.
+- **A reply whose hash differs** from the one held, with no set attached, redoes the exchange with that service, at
+  most once per `HandshakeTimeoutSeconds`
+  {verified: AddressedDeliveryHandshakeTests.Here_WithAHashThatDiffersAndNoSet_RedoesTheExchange_OncePerTimeoutAsync}.
+- **Mixed releases** negotiate a protocol version, below.
 
 A handshake message needs `whizbang.messaging.relay` to publish, like any other message; it does not pass a Hold.
 
@@ -186,6 +188,8 @@ Each integrity checkpoint carries its sender's keep-set hash (`IntegrityCheckpoi
 A receiver whose directory holds a different hash for that service, or none, says hello to it alone, at most once per
 `HandshakeTimeoutSeconds` per peer {verified: AddressedDeliveryHandshakeTests.Checkpoint_WithAHashThisServiceDoesNotHold_RedoesTheExchangeAsync}
 {verified: IntegrityCheckpointReceptorTests.ACheckpointsKeepSetHash_IsShownToTheAddressedDeliveryDriftNet_EvenWhenGapDetectionIsOffAsync}.
+A redo the broker refuses is logged and the checkpoint goes on; a later checkpoint asks again
+{verified: AddressedDeliveryHandshakeTests.Checkpoint_ARedoThatCannotBeSent_IsLogged_AndTheCheckpointGoesOnAsync}.
 A lost message or a stalled subscription therefore heals with no traffic of its own. The field is additive and is not
 part of any integrity rule, so the rule-semantics version does not move.
 
@@ -376,10 +380,11 @@ counters do not move: a moving `hello` series is deploys, a moving `drift_detect
 | `AddressedDeliveryHandshake` | Warning | The keep set exceeded the cap; namespaces sent whole, set incomplete |
 | `AddressedDeliveryHandshake` | Warning | A service was retired; N of M services confirmed |
 | `AddressedDeliveryHandshake` | Warning | A service was retired at another service's request |
+| `AddressedDeliveryHandshake` | Warning | Redoing the exchange with a service failed; a later checkpoint asks again |
 | `AddressedDeliveryHandshake` | Warning | Reloading the directory after a peer instance's signal failed |
 | Service Bus transport | Information | A subscription for addressed messages admits what is addressed to it or broadcast, by two correlation rules |
-| Service Bus transport | Information | The rules cannot be written here (emulator, no management client); the subscription receives everything and the listener ignores what is not for it |
-| Service Bus transport | Warning | Applying the addressed rules failed; the subscription keeps its current rules |
+| Service Bus transport | Information | The rules cannot be written here (the emulator, no management client, or `AutoProvisionInfrastructure` off); the subscription receives everything and the listener ignores what is not for it |
+| Service Bus transport | Warning | Applying the addressed rules failed; the subscription keeps its current rules and the listener ignores what is not for it |
 
 ## Broker facts {#broker-facts}
 

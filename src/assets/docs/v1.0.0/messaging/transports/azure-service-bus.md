@@ -997,6 +997,16 @@ remove the type from the list (it is delivered and discarded at the receive boun
 handler once every instance runs without the exclusion.
 :::
 
+### Addressed subscriptions {#addressed-subscriptions}
+{verified: AzureServiceBusAddressedRulesTests.Subscribe_AnAddressedRecipient_GetsTheTwoCorrelationRules_BeforeTheMatchAllGoesAsync, AzureServiceBusAddressedRulesTests.Subscribe_RulesAlreadyInPlace_WritesNothingAsync, AzureServiceBusAddressedRulesTests.Subscribe_WithoutTheKey_OrWithoutTheManagementPlane_TouchesNoRuleAsync}
+
+A destination carrying `AddressedRecipient` metadata (the [addressed-delivery](../addressed-delivery#the-handshake)
+control topic, `whizbang.addressed-delivery`) gets two correlation rules: `addressed-to-self`
+(`whizbang.to.<service>` = true) and `addressed-broadcast` (`whizbang.broadcast` = true). Both are created before any
+other rule is removed, so the subscription is never without a rule, and once in place they are never rewritten. On the
+emulator, without an [admin client](#admin-client), or with `AutoProvisionInfrastructure = false`, the subscription
+keeps its match-all rule and the listener ignores what is not addressed to it.
+
 ---
 
 ## Usage Patterns

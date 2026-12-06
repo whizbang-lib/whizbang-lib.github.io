@@ -47,6 +47,13 @@ the next one will be written by someone who has not read this page. A guard at t
 covers them all, and a source-guard test fails when any code resolves an unguarded transport.
 {verified: TransportRegistrationSourceGuardTests.EveryTransportResolution_IsTheGuardedOne_SourceGuardAsync, OperatingModeTransportGuardTests.DirectPublishPaths_AllPassTheGuardAsync}
 
+The registered transport is the guard around the [addressed-delivery](../../messaging/addressed-delivery#what-a-publisher-stamps)
+stamping decorator, around the transport the factory builds, so every guarded publish is also stamped;
+`TransportDecorators.Innermost` unwraps both. A message the caller already addressed (it carries `whizbang.addressed`,
+as every addressed-delivery handshake message does) passes the stamping decorator unchanged. Addressed delivery has its
+own topic, `whizbang.addressed-delivery`, and is not part of the operating-mode control topic's exemption.
+{verified: AddressedStampingTransportTests.EveryRegisteredTransport_IsWrappedByTheStampingDecoratorAsync, AddressedStampingTransportTests.Publish_ADestinationAlreadyAddressed_IsLeftAsItIs_OnEveryPathAsync}
+
 ### The operating-mode control topic {#control-topic}
 
 The guard lets one thing through a messaging `Hold`: the operating-mode control topic, `whizbang.operating-mode`, on
