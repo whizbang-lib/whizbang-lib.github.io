@@ -15,6 +15,8 @@ codeReferences:
   - src/Whizbang.Core/Workers/TransportBatchCollector.cs
   - src/Whizbang.Core/Workers/TransportBatchGuard.cs
   - src/Whizbang.Core/Workers/TransportBatchOptions.cs
+  - src/Whizbang.Core/Workers/InboxStoreIsolation.cs
+  - src/Whizbang.Core/Transports/InProcessTransport.cs
   - src/Whizbang.Core/Resilience/SubscriptionResilienceOptions.cs
   - src/Whizbang.Core/Resilience/SubscriptionState.cs
   - src/Whizbang.Core/Resilience/SubscriptionStatusChangedEventArgs.cs
@@ -52,6 +54,11 @@ testReferences:
   - tests/Whizbang.Core.Tests/HealthChecks/SubscriptionHealthCheckTests.cs
   - tests/Whizbang.Core.Tests/Observability/ServiceInstanceProviderTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportBatchCollectorTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/TransportBatchCollectorFailureTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxStoreIsolationTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperInboxStoreRefusalTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxStoreRefusalSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportBatchGuardTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/BatcherShutdownTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerBodyOffloadTests.cs
@@ -305,13 +312,15 @@ Local dispatch is unaffected. Registering a transport, including `InProcessTrans
 
 ## Batch Collector {#batch-collector}
 
-Transports deliver received messages to the consumer in batches. A transport's batch subscription buffers each message it receives in a `TransportBatchCollector<T>` and hands the collected batch to the consumer's handler when the first of three triggers fires, configured by `TransportBatchOptions`:
+Transports deliver received messages to the consumer in batches. A transport's batch subscription buffers each message it receives in a `TransportBatchCollector<T>` and hands the collected batch to the consumer's handler when the first of three triggers fires. `TransportBatchOptions` configures the triggers, and how a batch whose flush failed is retried and reported:
 
-| Trigger | Option | Default | Flushes |
+| Setting | Option | Default | What it does |
 |---|---|---|---|
-| Batch size | `BatchSize` | 200 | At once, when that many messages are buffered |
-| Sliding window | `SlideMs` | 20 | A partial batch, once no message has arrived for that long |
-| Hard maximum | `MaxWaitMs` | 1000 | Whatever is buffered, that long after the first message of the batch, even while messages keep arriving |
+| Batch size | `BatchSize` | 200 | Flushes at once, when that many messages are buffered |
+| Sliding window | `SlideMs` | 20 | Flushes a partial batch, once no message has arrived for that long |
+| Hard maximum | `MaxWaitMs` | 1000 | Flushes whatever is buffered, that long after the first message of the batch, even while messages keep arriving |
+| Retry delay cap | `MaxRetryDelayMs` | 30000 | The longest wait before a batch whose flush failed is retried ([failed flushes back off](#failed-flushes-back-off)) |
+| Failure log interval | `FailureLogIntervalMs` | 60000 | How often the same flush failure is logged ([failed flushes back off](#failed-flushes-back-off)) |
 
 {verified: TransportBatchCollectorTests.Enqueue_FlushesImmediatelyWhenBatchSizeReachedAsync, TransportBatchCollectorTests.Enqueue_FlushesOnSlidingWindowTimeoutAsync, TransportBatchCollectorTests.Enqueue_SlidingWindowResetsOnNewMessageAsync, TransportBatchCollectorTests.Enqueue_FlushesOnHardMaxTimeoutAsync}
 
@@ -322,6 +331,40 @@ The windows run on the transport's `TimeProvider`, and a flush starts without th
 
 The `TransportConsumerWorker` also waits, in its `StopAsync`, for the [active body cleanups](../../fundamentals/offloads/message-body-store.md#active-cleanup) it started in the background, so they finish before the host disposes the service provider. See [Detached Work When the Host Stops](../../fundamentals/lifecycle/lifecycle-stages.md#host-stop).
 {verified: TransportConsumerWorkerBodyOffloadTests.BatchHandler_ActiveCleanupInFlight_WorkerStopWaitsForItBeforeTheContainerIsDisposedAsync}
+
+### Failed flushes back off {#failed-flushes-back-off}
+{verified: TransportBatchCollectorFailureTests.RepeatedFailures_BackOffExponentially_UpToTheCapAsync, TransportBatchCollectorFailureTests.ASuccessfulFlush_ResetsTheBackoffAsync, TransportBatchCollectorFailureTests.AnArrivalDuringTheBackoff_NeitherShortensTheRetryNorFlushesOnItsOwnAsync, TransportBatchCollectorFailureTests.ArrivalsWhileTheRetryRuns_AreFlushedAfterItSucceedsAsync}
+
+A batch whose flush fails (the handler throws) is kept, ahead of any message that arrived since, and retried. The
+first retry comes after `SlideMs`; each consecutive failure doubles the previous delay, up to `MaxRetryDelayMs`
+(default 30000, 30 seconds). With the defaults, a batch that keeps failing is retried after 20, 40, 80, 160 ms and so
+on, then every 30 seconds. A successful flush resets the delay. Messages that arrive while a retry is scheduled wait
+behind it: they neither shorten the delay nor start a flush of their own, and the retry hands them over with the kept
+batch, in arrival order. Messages that arrive while the retry is running are flushed after it succeeds, on the sliding
+window as usual.
+
+Each distinct failure, identified by its root exception type, SQLSTATE and message, is logged at Warning with the size
+of the batch, the delay before the retry and the count of consecutive failures. The same failure is logged the first
+time it happens and then at most once per `FailureLogIntervalMs` (default 60000, one minute), and that line carries the
+number of identical failures that were not logged in between. Every failure is counted on
+`whizbang.transport.inbox.batch.flush_failures`, tagged `error_type`
+([metrics](../../operations/observability/metrics#transport)). The root exception is the one in the chain that
+carries a SQLSTATE when any does, else the innermost.
+{verified: TransportBatchCollectorFailureTests.FailedFlush_LogsTheErrorTypeSqlStateMessageAndBatchSizeAsync, TransportBatchCollectorFailureTests.FailedFlush_WithoutASqlState_LogsTheInnermostFailureAsync, TransportBatchCollectorFailureTests.TheSameFailure_IsLoggedOncePerInterval_WithTheCountNotLoggedAsync, TransportBatchCollectorFailureTests.DistinctFailures_AreEachLoggedAsync, TransportBatchCollectorFailureTests.FailedFlush_IsCountedByErrorTypeAsync, TransportBatchCollectorFailureTests.ManyDistinctFailures_KeepABoundedRecordAsync}
+
+The collector reports only through the logger and metrics it was built with. `InProcessTransport` passes its own to
+every collector it builds, so construct it with a logger and `TransportMetrics` to get the report
+([constructors](transports.md#batch-clock)); one built without them still backs off, but says nothing. A failure while
+the collector is being disposed is not retried: it goes to the caller of `DisposeAsync`.
+{verified: TransportBatchCollectorFailureTests.InProcessTransport_HandlerThatKeepsFailing_IsLoggedAndBacksOffAsync, TransportBatchCollectorFailureTests.AFailureAtDispose_GoesToTheDisposer_AndIsNotLoggedAsARetryAsync}
+
+```csharp{title="An in-process transport that reports a failing batch" description="Constructs InProcessTransport with a logger and TransportMetrics so a batch handler that keeps failing is logged at Warning and counted, while its retry backs off." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["in-process-transport", "batch-collector", "backoff", "logging", "metrics"] tests=["TransportBatchCollectorFailureTests.InProcessTransport_HandlerThatKeepsFailing_IsLoggedAndBacksOffAsync"]}
+var transport = new InProcessTransport(
+    TimeProvider.System,
+    loggerFactory.CreateLogger<InProcessTransport>(),
+    transportMetrics);
+await transport.InitializeAsync();
+```
 
 ## Error Handling
 
@@ -509,6 +552,41 @@ offloaded body is still thrown for redelivery, since the body is usually there o
 later attempt.
 {verified: TransportConsumerWorkerUnstorableMessageTests.SerializationFails_MessageDeadLetteredWithBody_NeighborsStillStoredAsync, TransportConsumerWorkerUnstorableMessageTests.SerializationFails_LogsTheDeadLetterRecordAtErrorWithTypeAndCauseAsync, TransportConsumerWorkerUnstorableMessageTests.SerializationFails_PayloadNoContextKnows_DeadLetteredWithDescriptorAsync, TransportConsumerWorkerUnstorableMessageTests.OffloadedBodyUnreadable_DeadLetteredWithDownloadedBodyAsync, TransportConsumerWorkerUnstorableMessageTests.OffloadedBodyProviderUnknown_DeadLetteredWithClaimAsync, TransportConsumerWorkerUnstorableMessageTests.CustodyUnavailable_BatchFailsAfterStoringNeighborsAsync}
 
+### A message the store refuses {#a-message-the-store-refuses}
+{verified: TransportConsumerWorkerUnstorableMessageTests.StoreRefusesOneMessage_ItIsDeadLetteredAndTheRestStored_TheBatchSucceedsAsync, TransportConsumerWorkerUnstorableMessageTests.AStoredDelivery_IsStoredInOneCall_AsBeforeAsync, DapperInboxStoreRefusalTests.AMessageWhoseTypeNameIsTooLong_IsRefused_AndTheRestStoredAsync}
+
+Whizbang moves what it can into the inbox, or into its database dead-letter table, instead of failing a delivery back
+to the transport. The broker's own dead-letter queue is still tapped: the
+[transport dead-letter drain](../../operations/dead-letter-queue/transport-recovery) takes custody of whatever the
+broker parks there.
+
+A delivery is stored in one call, so a message the database refuses (a type name longer than its column, for example)
+used to fail every message delivered with it, and the broker redelivered all of them, every time. The delivery is
+still stored in that one call, with the same statement as before. Only when that call fails because of what a message
+holds is the delivery split in halves, and each half stored, until each refused message stands alone. A failure counts
+as being about a message when anywhere in its exception chain there is:
+
+- a database error whose SQLSTATE is in class 22 (data exception) or class 23 (integrity constraint violation),
+- a message refused before any SQL for an empty stream id (`EmptyStreamIdException`), or
+- a message that cannot be written as JSON (`JsonException`).
+
+{verified: InboxStoreIsolationTests.ADataOrIntegrityError_IsAMessageRefusalAsync, InboxStoreIsolationTests.AnEmptyStreamIdOrAnUnserializableMessage_IsAMessageRefusalAsync, InboxStoreIsolationTests.AnythingElse_IsNotAMessageRefusalAsync, InboxStoreRefusalSqlTests.AMessageWhoseTypeNameIsTooLong_FailsTheWholeCall_WithADataExceptionInTheChainAsync}
+
+The rest of the delivery is stored, in the delivery's order, and the delivery succeeds. Each refused message is given
+dead-letter custody in `wh_dead_letters` the same way as the [messages that cannot be stored](#unstorable-messages)
+above: with its body, reason `InboxStoreFailed`, and error text naming the root exception type, SQLSTATE and message.
+[Dead-letter recovery](../../operations/dead-letter-queue/recovery) stores it through the inbox again once the cause is
+fixed. One Warning per delivery says how many of its messages the store refused and why, and
+`whizbang.transport.inbox.messages_failed` counts them tagged `reason=InboxStoreFailed`. If custody cannot be given,
+the delivery fails after the rest is stored, as above.
+{verified: InboxStoreIsolationTests.OneRefusedMessage_IsIsolated_AndTheRestStoredInOrderAsync, InboxStoreIsolationTests.SeveralRefusedMessages_AreEachIsolatedAsync, InboxStoreIsolationTests.ASingleMessageDeliveryThatIsRefused_IsRefusedWithoutAnotherCallAsync, InboxStoreIsolationTests.TheObservationsOfEveryStoredPart_AreReturnedAsync, TransportConsumerWorkerUnstorableMessageTests.StoreRefusesOneMessage_WithPoisonDetection_ItIsDeadLetteredAndTheRestStoredAsync, TransportConsumerWorkerUnstorableMessageTests.StoreRefusesAMessageAndCustodyIsUnavailable_TheBatchFailsAfterStoringTheRestAsync}
+
+A failure that is not about a message (a deadlock, a lost connection, a timeout, a missing function, missing
+permissions, a cancellation) is never split, since it would refuse every message. It still fails the delivery, so the
+transport retries it ([failed batches](#failed-batches)). That holds while splitting too: a half stored before such a
+failure is a duplicate the store absorbs when the delivery comes again.
+{verified: InboxStoreIsolationTests.AStoredDelivery_IsOneCall_AndRefusesNothingAsync, InboxStoreIsolationTests.ATransientFailure_GoesBackToTheCaller_WithoutSplittingAsync, InboxStoreIsolationTests.AFailureNotCausedByAMessage_GoesBackToTheCaller_WithoutSplittingAsync, InboxStoreIsolationTests.ATransientFailureWhileSplitting_GoesBackToTheCallerAsync, InboxStoreIsolationTests.ACancellation_GoesBackToTheCallerAsync}
+
 ### Messages that cannot be read back {#unreadable-messages}
 
 The framework reads and writes a consumer's stored messages with the host's
@@ -543,15 +621,16 @@ shutdown, and the worker keeps running.
 |---|---|
 | Azure Service Bus, sessions | Each message is abandoned; at `MaxDeliveryAttempts` it is dead-lettered at the broker |
 | Azure Service Bus, no sessions | Each message in the batch is abandoned; at `MaxDeliveryAttempts` it is dead-lettered at the broker |
-| RabbitMQ | Each message is NACKed with requeue |
-| In-process | The batch is re-queued in memory and retried |
+| RabbitMQ | Each message is NACKed with requeue; one that has reached `MaxDeliveryAttempts` goes to the queue's dead-letter exchange instead ([RabbitMQ](rabbitmq.md#failed-batch-delivery-limit)) |
+| In-process | The batch is kept in memory and retried, with a backoff ([failed flushes back off](#failed-flushes-back-off)) |
 
 On Azure Service Bus a message that keeps failing therefore ends in the broker's
 dead-letter queue, from which the
 [transport dead-letter drain](../../operations/dead-letter-queue/transport-recovery)
-gives it durable custody. RabbitMQ has no delivery count of its own for a requeued
-message: give the queue a delivery limit (a quorum queue with `x-delivery-limit` and a
-dead-letter exchange), or a batch that always fails is redelivered indefinitely. A real host shutdown propagates as itself and is never wrapped.
+gives it durable custody. On RabbitMQ each message's deliveries are counted from its
+`x-delivery-count` header, which only a quorum queue sets; on a classic queue the count
+falls back to the redelivered flag and never passes 2, so use a quorum queue for the
+limit to bind (see [RabbitMQ](rabbitmq.md#failed-batch-delivery-limit)). A real host shutdown propagates as itself and is never wrapped.
 {verified: TransportBatchGuardTests.AStatementTimeoutFailsTheBatchAsATypedSignalNotACancellationAsync, TransportBatchGuardTests.AnOrdinaryFaultFailsTheBatchTooAsync, TransportBatchGuardTests.ACanceledBATCHTokenIsStillContainedWhileTheHostIsAliveAsync, TransportConsumerWorkerBatchFailureTests.InboxStoreTimesOut_TransportToldBatchFailed_WorkerStaysUpAndStoresTheRedeliveryAsync, AzureServiceBusTransportBatchPipelineTests.NonSessionBatch_HandlerReportsBatchFailed_AbandonsNeverCompletesAsync, AzureServiceBusTransportBatchPipelineTests.NonSessionBatch_HandlerFailsAtMaxDeliveryCount_DeadLettersNeverCompletesAsync, AzureServiceBusTransportBatchPipelineTests.SessionBatch_HandlerReportsBatchFailedFromACancellation_AbandonsNeverCompletesAsync, RabbitMQTransportBatchPathTests.SubscribeBatchAsync_HandlerReportsBatchFailedFromACancellation_NacksNeverAcksAsync}
 
 ## Pausing and the run permit {#run-permit}

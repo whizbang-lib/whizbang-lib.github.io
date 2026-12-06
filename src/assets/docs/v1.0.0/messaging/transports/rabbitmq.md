@@ -29,6 +29,7 @@ testReferences:
   - tests/Whizbang.Transports.RabbitMQ.Integration.Tests/RabbitMQConnectionRetryTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQBatchSubscribeTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQTransportBatchPathTests.cs
+  - tests/Whizbang.Transports.RabbitMQ.Component.Tests/BranchCoverage/RabbitMQTransportBatchFlushBranchTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQTransportFailurePathTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQReceiveStoresBeforeSettlingTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQSubscriptionTests.cs
@@ -963,6 +964,19 @@ flowchart TD
     class Main layer-command
     class DLX,DLQ,Other layer-event
 ```
+
+### A failed batch counts toward the limit {#failed-batch-delivery-limit}
+{verified: RabbitMQTransportBatchFlushBranchTests.Flush_HandlerThrows_AMessagePastItsDeliveryLimitIsDeadLettered_TheRestRequeuedAsync, RabbitMQTransportBatchFlushBranchTests.Flush_HandlerThrowsWithoutLogger_AMessagePastItsDeliveryLimitIsStillDeadLetteredAsync, RabbitMQTransportBatchFlushBranchTests.Flush_HandlerThrows_ARedeliveredMessageWithoutACountIsRequeuedAsync, RabbitMQTransportBatchFlushBranchTests.Flush_HandlerThrows_AnExhaustedMessageWithoutAnIdIsLoggedAsUnknownAsync}
+
+When a batch handler fails, each message in the batch is counted the way a single failing message is: its deliveries
+so far are read from the `x-delivery-count` header (set by a quorum queue), falling back to the redelivered flag (2 for
+a redelivered message, 1 for a first delivery) when the header is absent. A message below `MaxDeliveryAttempts` is
+NACKed with requeue for another delivery. A message that has reached it is NACKed without requeue, so RabbitMQ sends
+it to the queue's dead-letter exchange, and a Warning names it with its delivery count. Before, the batch path requeued
+every message of a failed batch with no limit, so a batch that always failed was redelivered forever.
+
+On a classic queue the fallback never counts past 2, so only a `MaxDeliveryAttempts` of 2 or less can be reached
+there; a quorum queue gives the limit its full effect.
 
 ### Upgrading from the fanout dead-letter exchange {#upgrading-dead-letter-exchange}
 

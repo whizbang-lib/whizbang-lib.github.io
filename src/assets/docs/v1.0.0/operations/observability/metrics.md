@@ -430,9 +430,10 @@ Instruments covering the inbox receive pipeline, outbox publish pipeline, transp
 | `whizbang.transport.inbox.messages_processed` | Counter\<long\> | Successfully processed |
 | `whizbang.transport.inbox.messages_deduplicated` | Counter\<long\> | Rejected as duplicates |
 | `whizbang.transport.inbox.messages_discarded` | Counter\<long\> | Stored and settled without processing on receive, tagged `reason` (`no_local_consumer`, `foreign_target`, `owned_echo`, `self_echo`, `unknown_event_type`) and `message_type`. See [skipped messages](../../messaging/transports/transport-consumer#skipped-messages) |
-| `whizbang.transport.inbox.messages_failed` | Counter\<long\> | Processing failures |
+| `whizbang.transport.inbox.messages_failed` | Counter\<long\> | Processing failures. The ones tagged `reason=InboxStoreFailed` count the messages the inbox store refused and the consumer dead-lettered, so the rest of their delivery was stored. See [a message the store refuses](../../messaging/transports/transport-consumer#a-message-the-store-refuses) |
 | `whizbang.transport.inbox.subscription_retries` | Counter\<long\> | Transport subscription retry attempts |
 | `whizbang.transport.inbox.batch.flushes` | Counter\<long\> | Total inbox batch flushes |
+| `whizbang.transport.inbox.batch.flush_failures` | Counter\<long\> | Transport batch flushes that failed and were kept for a backed-off retry, tagged `error_type` (the root exception type: the one carrying a SQLSTATE when there is one). See [failed flushes back off](../../messaging/transports/transport-consumer#failed-flushes-back-off) |
 | `whizbang.transport.inbox.batch.size` | Histogram\<double\> | Messages per inbox batch flush |
 | `whizbang.transport.inbox.concurrent_messages` | UpDownCounter\<int\> | Current concurrent message handlers |
 
