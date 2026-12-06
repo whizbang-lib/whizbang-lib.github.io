@@ -299,7 +299,7 @@ window.
 
 ### Each lane counts its own copy {#each-lane-counts-its-own-copy}
 
-{verified: MixedOriginSlotSqlTests.AKeyReceivedFromTwoOrigins_IsCountedInEachOriginsLaneAsync, MixedOriginSlotSqlTests.AKeyThisServiceWrites_AfterReceivingItFromAnOrigin_IsCountedInItsOwnLane_AsItsOwnAnswerAsync, MixedOriginSlotSqlTests.TheReaper_RemovesACopyOnlyForANewerOneOfItsOwnLane_AndNeitherLanesCountMovesAsync, MixedOriginSlotSqlTests.ACutThatRemovesALanesLastCopy_CarriesThatLanesCount_WhileTheOtherLanesNewerCopyStaysAsync, MixedOriginSlotSqlTests.ANewCopyAfterACutCarriedItsKey_IsNotCountedAgain_AndLaterCutsOfItMoveNothingAsync, MixedOriginSlotSqlTests.TheUpgrade_RecountsTheStreamsOfMixedLaneKeys_AndBumpsTheGenerationOnce_WhenThisServicesLaneIsAmongThemAsync, MixedOriginSlotSqlTests.TheUpgrade_OfReceivedLanesOnly_LeavesTheGenerationAloneAsync, MixedOriginSlotSqlTests.TheUpgrade_WithNoMixedLaneKey_RecountsNothingAsync, OriginPlaceCheckSqlTests.TheOrigin_AnswersTheKeysPlaceInItsOwnLane_ForEveryCopyItHoldsAsync, OriginPlaceCheckSqlTests.TheAsk_TakesUnconfirmedInheritedPlaces_OncePerInterval_OneOriginABatchAsync, OriginPlaceCheckSqlTests.AnAnsweredPlace_MovesTheCopyThere_RefoldsBothEpochs_AndIsConfirmedAsync, TwoServiceInheritedPlaceTests.ACopyAtAPlaceInheritedFromAnotherLane_IsBroughtToCleanByTheAuditAndRepairAsync}
+{verified: MixedOriginSlotSqlTests.AKeyReceivedFromTwoOrigins_IsCountedInEachOriginsLaneAsync, MixedOriginSlotSqlTests.AKeyThisServiceWrites_AfterReceivingItFromAnOrigin_IsCountedInItsOwnLane_AsItsOwnAnswerAsync, MixedOriginSlotSqlTests.TheReaper_RemovesACopyOnlyForANewerOneOfItsOwnLane_AndNeitherLanesCountMovesAsync, MixedOriginSlotSqlTests.ACutThatRemovesALanesLastCopy_CarriesThatLanesCount_WhileTheOtherLanesNewerCopyStaysAsync, MixedOriginSlotSqlTests.ANewCopyAfterACutCarriedItsKey_IsNotCountedAgain_AndLaterCutsOfItMoveNothingAsync, MixedOriginSlotSqlTests.TheUpgrade_RecountsTheStreamsOfMixedLaneKeys_AndBumpsTheGenerationOnce_WhenThisServicesLaneIsAmongThemAsync, MixedOriginSlotSqlTests.TheUpgrade_OfReceivedLanesOnly_LeavesTheGenerationAloneAsync, MixedOriginSlotSqlTests.TheUpgrade_WithNoMixedLaneKey_RecountsNothingAsync, OriginPlaceCheckSqlTests.TheOrigin_AnswersTheKeysPlaceInItsOwnLane_ForEveryCopyItHoldsAsync, OriginPlaceCheckSqlTests.TheAsk_TakesUnconfirmedInheritedPlaces_OncePerInterval_OneOriginABatchAsync, OriginPlaceCheckSqlTests.AnAnsweredPlace_MovesTheCopyThere_RefoldsBothEpochs_AndIsConfirmedAsync, TwoServiceInheritedPlaceTests.ACopyAtAPlaceInheritedFromAnotherLane_IsBroughtToCleanByTheAuditAndRepairAsync, TwoServiceInheritedPlaceTests.ANewerCopyCountedTwiceBeforeCarriedKeysWereRecorded_IsBroughtToCleanByTheAuditAsync}
 
 A superseding key's copies can come from more than one service: this service's own, and copies received from other
 origins. Each lane (this service's own, and one per origin) counts the key once, by that lane's oldest copy, at its
@@ -314,7 +314,10 @@ its own lane, so every lane here agrees with its origin. The rules above apply w
   any removed event.
 - **A carried key** (migration 961) is recorded per lane (`wh_carried_slots`): the record stands for the lane's oldest
   copy, so a newer copy of the lane arriving after the cut is not counted again, and a later cut of it carries nothing
-  more. Restoring the carried copy removes the record.
+  more. Restoring the carried copy removes the record. A newer copy counted before 961 (its key counted twice) is
+  recognized by the stream-level compare (migration 963): two equal slots cancel, so the bucket differs from the
+  origin's by exactly that slot's lanes while counting one event more; the key is then recorded carried and counted
+  once.
 - **The upgrade** (migration 960) recounts, once, the streams holding a key in more than one lane, and bumps the origin
   generation when this service's own lane moved, so its consumers re-verify.
 - **A place taken from the origin** (migration 962). A copy that inherited a place from another lane before rule
