@@ -1356,6 +1356,8 @@ Transport-level batch collection before the batch is stored in the inbox with on
 | `BatchSize` | `int` | `200` | `Whizbang__Transports__<transport>__Batch__BatchSize` | Messages collected before flushing immediately |
 | `SlideMs` | `int` | `20` | `Whizbang__Transports__<transport>__Batch__SlideMs` | Sliding window; resets on each enqueue |
 | `MaxWaitMs` | `int` | `1000` | `Whizbang__Transports__<transport>__Batch__MaxWaitMs` | Hard max wait regardless of arrivals |
+| `MaxRetryDelayMs` | `int` | `30000` | `Whizbang__Transports__<transport>__Batch__MaxRetryDelayMs` | Longest wait before a batch whose flush failed is retried; the delay starts at `SlideMs` and doubles per consecutive failure. See [failed flushes back off](../../messaging/transports/transport-consumer#failed-flushes-back-off) |
+| `FailureLogIntervalMs` | `int` | `60000` | `Whizbang__Transports__<transport>__Batch__FailureLogIntervalMs` | How often the same flush failure (exception type, SQLSTATE, message) is logged; the next line carries the count not logged |
 
 ### SlidingWindowBatcherOptions
 
