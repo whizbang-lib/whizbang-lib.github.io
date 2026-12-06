@@ -198,8 +198,14 @@ flowchart LR
 - **Everywhere the message goes, it is ciphertext.** The outbox, `wh_event_store` and every transport copy hold the
   envelope, never the plaintext, so a dead-letter queue or a broker's retention holds nothing a key destroy cannot
   erase. Every service that reads the data resolves keys from the [same key store](#the-key-store).
-- **Read.** Before every event-store read and before the perspective drain deserializes an event, the leases resolve
-  the keys its envelopes need. Receptors and perspective `Apply` methods see plaintext, as they always have.
+- **Read.** Every entry point that turns stored or received JSON into a message resolves the keys its envelopes need
+  first: both event stores' reads, the envelope serializer and the lifecycle deserializer that every receive path uses.
+  The perspective drain resolves the keys of a whole batch in one call before it reads the batch, so each event's read
+  finds its keys cached. Receptors and perspective `Apply` methods see plaintext, as they always have.
+- **The entry points are the pipeline's, not yours.** The serializers that run inside these entry points are
+  synchronous, so a key that is not cached is fetched before the call returns; the dispatcher and the drain resolve keys
+  ahead of time, so in practice it is a cache hit. A test in the library fails when a new serialize or deserialize site
+  appears that neither resolves keys nor says why it cannot carry a protected payload.
 - **Erasure locator.** The subject ids of a protected message are stamped into its metadata under `ds` and copied into
   `wh_event_store.subject_ids` (a `uuid[]` column with a GIN index, added by migration 931). It is how the erasure
   cascade will find a subject's streams; see [What is planned](#what-is-planned).
@@ -492,6 +498,17 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | The key database has no connection string, or no KEK and no key wrapper | Building the store fails |
 | A destroy is given a fully open selector | `ArgumentException`; nothing is destroyed |
 | A key is destroyed | Reads succeed; the member reads back as its type's default |
+
+### Limits in this release {#limits-in-this-release}
+
+These paths do not yet resolve keys. Each fails closed with `ProtectedDataException` rather than reading or writing
+plaintext, and each is planned:
+
+- A protected event carried inside a composite (fan-out) message, and refiling a fan-out child.
+- A protected event that is also `[Superseding]` and is received from another service: reading its key on receipt
+  deserializes the payload.
+- An archived stream restored from the archive keeps its events' `ds` metadata, but its restored rows have no
+  `subject_ids` until the erasure cascade's backfill.
 
 ## Analyzers {#analyzers}
 
