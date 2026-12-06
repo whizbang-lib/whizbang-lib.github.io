@@ -182,7 +182,7 @@ readable for a tax retention obligation.
 
 ## How it works {#how-it-works}
 
-```mermaid
+```mermaid{caption="A protected message from dispatch to read: its keys are resolved and held, each protected member is sealed before it leaves the process, every stored and sent copy is ciphertext, and a read resolves the keys again, with a destroyed key reading as the default." tests=["ProtectedEventsEndToEndTests.AProtectedEvent_IsStoredAndSentAsCiphertext_TaggedWithItsSubjects_AndAPerspectiveAppliesPlaintextAsync", "ProtectedEventsEndToEndTests.AfterAClassIsDestroyed_TheEventReadsWithThatClassRedacted_AndTheOtherIntactAsync", "ProtectedPayloadEntryPointTests.EnvelopeSerializer_SealsTheProtectedPayload_AndOpensItAgain_UnderItsLeasesAsync"]}
 flowchart LR
   A[Dispatch a message] --> B[ProtectedPayloadLeases:<br/>resolve and hold its keys]
   B --> C[Serialize: each protected<br/>member sealed in an envelope]
