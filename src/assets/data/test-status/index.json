@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "47687131180",
-    "sha": "0e0c40bcc070ac1e52640c91c80998248ba05129",
+    "runId": "47715388420",
+    "sha": "15431c223b4efe8bac8fdbfa90971cd4795502b9",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1770",
-    "completedAt": "2026-12-06T18:57:06.129Z"
+    "libraryVersion": "0.4522.0-alpha.1783",
+    "completedAt": "2026-12-06T23:29:04.368Z"
   },
   "total": {
-    "passed": 49880,
+    "passed": 49917,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6724,
+      "passed": 6745,
       "failed": 0,
       "skipped": 0
     },
@@ -33,12 +33,12 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1914,
+      "passed": 1915,
       "failed": 0,
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 13205,
+      "passed": 13206,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 26912,
+      "passed": 26926,
       "failed": 0,
       "skipped": 8
     }
@@ -168,7 +168,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5273,
+      "passed": 5290,
       "failed": 0,
       "skipped": 0
     },
@@ -204,19 +204,19 @@
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 3670,
+      "passed": 3684,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1914,
+      "passed": 1915,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 13203,
+      "passed": 13204,
       "failed": 0,
       "skipped": 0
     },
@@ -492,7 +492,7 @@
     },
     "Whizbang.Transports.RabbitMQ.Component.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Component.Tests.json",
-      "passed": 247,
+      "passed": 251,
       "failed": 0,
       "skipped": 0
     },
