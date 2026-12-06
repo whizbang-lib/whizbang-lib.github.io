@@ -904,6 +904,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ146 | Error | [Protected member's subject is ambiguous](whiz146.md) |
 | WHIZ147 | Error | [Protected member outside a command or event](whiz147.md) |
 | WHIZ148 | Error | [Data subject id has an unsupported type](whiz148.md) |
+| WHIZ149 | Error | [Protected member has no data subject](whiz149.md) |
 | WHIZ150 | Warning | [Minted composite constructed outside the mint](whiz150.md) |
 | WHIZ151 | Error | [Command type has more than one inbox receptor](whiz151.md) |
 | WHIZ160 | Warning | [Type Name Composed By Hand](whiz160.md) |
