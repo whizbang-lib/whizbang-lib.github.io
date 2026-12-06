@@ -8,7 +8,7 @@ description: >-
   Whizbang.Storage.AzureBlob is one package for message body offload and event archive objects in Azure Blob Storage.
   Reference it and name an account under Whizbang:Storage:AzureBlob: each feature whose section is set activates with
   no registration call, and the startup log says which provider each feature uses and why.
-tags: 'azure-blob, storage, offload, archive, turnkey, configuration, migration, Whizbang:Storage:AzureBlob'
+tags: 'azure-blob, storage, offload, archive, turnkey, configuration, migration, Whizbang:Storage:AzureBlob, archive-replicas, redundancy, backfill'
 codeReferences:
   - src/Whizbang.Storage.AzureBlob/AzureBlobStorageOptions.cs
   - src/Whizbang.Storage.AzureBlob/AzureBlobStorageConfiguration.cs
@@ -16,6 +16,7 @@ codeReferences:
   - src/Whizbang.Storage.AzureBlob/AzureBlobStorageTurnkey.cs
   - src/Whizbang.Storage.AzureBlob/AzureBlobArchiveObjectStore.cs
   - src/Whizbang.Storage.AzureBlob/AzureBlobArchiveOptions.cs
+  - src/Whizbang.Storage.AzureBlob/AzureBlobArchiveReplicaOptions.cs
   - src/Whizbang.Storage.AzureBlob/AzureBlobMessageBodyStore.cs
   - src/Whizbang.Storage.AzureBlob/AzureBlobOffloadOptions.cs
   - src/Whizbang.Offloads.AzureBlob/AzureBlobOffloadServiceCollectionExtensions.cs
@@ -30,6 +31,7 @@ testReferences:
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobStorageConfigurationTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobStorageTurnkeyTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobArchiveRegistrationTests.cs
+  - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobArchiveReplicaConfigurationTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobOffloadFromConfigurationTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobOffloadDIRegistrationTests.cs
   - tests/Whizbang.Core.Component.Tests/Configuration/StorageProviderTurnkeyTests.cs
@@ -119,6 +121,73 @@ With this section set, the body store it configures is the one bodies are offloa
 | `Whizbang:Storage:AzureBlob:Archive:MaxEventsPerChunk` | `int` | `10000` | The most events one object holds. |
 | `Whizbang:Storage:AzureBlob:Archive:LocationMismatch` | `ArchiveLocationMismatchHandling` | `Error` | What a record whose location is not the configured one does ([location mismatch handling](../events/archive-store#location-mismatch)). |
 | `Whizbang:Storage:AzureBlob:Archive:DeleteAfter` | `TimeSpan?` | `null` | The deletion delay for storage without soft delete ([a deletion delay](../../operations/deployment/restoring-an-environment-with-an-archive#a-deletion-delay)). |
+| `Whizbang:Storage:AzureBlob:Archive:Replicas` | list | empty | The other locations the archive is written to, as [replicas](#archive-replicas). Empty is one location, exactly as before. |
+| `Whizbang:Storage:AzureBlob:Archive:RepairMaxObjectsPerRun` | `int` | `100` | The most objects one run of the [replica repair step](../events/archive-store#repairing-replicas) copies. |
+| `Whizbang:Storage:AzureBlob:Archive:RepairMaxBytesPerRun` | `long` | `268435456` (256 MiB) | The most bytes one run of the repair step copies; a run always copies at least one object. |
+
+### Archive replicas {#archive-replicas}
+
+{verified: AzureBlobArchiveReplicaConfigurationTests.Replicas_AreBoundInOrder_EachAFullLocation_RequiredUnlessTheySayOtherwiseAsync, AzureBlobArchiveReplicaConfigurationTests.Replicas_ThatAreNotAnotherPlace_FailTheStart_NamingTheKeyAsync}
+
+Each entry of `Whizbang:Storage:AzureBlob:Archive:Replicas` is one more location every archived object is written to.
+The archive's own location is the primary: reads try it first and it is always required. How replicas are written,
+read, repaired and backfilled is on the archive store page, under
+[archive replicas](../events/archive-store#archive-replicas).
+
+```json{
+title: "An archive written to a second account and a third, optional, container"
+description: "The primary in the shared account; a required replica in another region's account; an optional replica the repair step catches up."
+category: "Configuration"
+difficulty: "INTERMEDIATE"
+tags: ["azure-blob", "configuration", "archive", "replicas"]
+tests: ["AzureBlobArchiveReplicaConfigurationTests.Replicas_AreBoundInOrder_EachAFullLocation_RequiredUnlessTheySayOtherwiseAsync"]
+}
+{
+  "Whizbang": {
+    "Storage": {
+      "AzureBlob": {
+        "ServiceUri": "https://primaryaccount.blob.core.windows.net",
+        "Archive": {
+          "ContainerName": "whizbang-archive",
+          "Replicas": [
+            {
+              "ServiceUri": "https://secondaccount.blob.core.windows.net",
+              "ConnectionName": "archive-second-region"
+            },
+            {
+              "ContainerName": "whizbang-archive-cold-copy",
+              "AccessTier": "Cold",
+              "Required": false
+            }
+          ],
+          "RepairMaxObjectsPerRun": 100,
+          "RepairMaxBytesPerRun": 268435456
+        }
+      }
+    }
+  }
+}
+```
+
+| Key (under `Archive:Replicas:<n>`) | Type | Default | Purpose |
+|---|---|---|---|
+| `ServiceUri` | `Uri?` | the archive's account | The replica account's endpoint, authenticated with the registered `TokenCredential`. |
+| `ConnectionString` | `string?` | the archive's account | The replica account's connection string. Redacted wherever settings are written out. |
+| `ContainerName` | `string?` | the archive's container | The replica's container; created on its first write. |
+| `ConnectionName` | `string?` | the archive's connection name | The logical connection name recorded with the replica's location. A value with `;` or `=` is refused. |
+| `Required` | `bool` | `true` | Whether the replica is part of the [quorum](../events/archive-store#the-quorum). `false` makes it optional: caught up by the repair step, never holding an archive up. |
+| `AccessTier` | `AccessTier?` | the archive's tier | `Hot`, `Cool` or `Cold`; `Archive` is refused, as for the archive. |
+
+Compression, chunk size, location-mismatch handling and the deletion delay are the archive's, for every replica. In
+code, add `AzureBlobArchiveReplicaOptions` to `AzureBlobArchiveOptions.Replicas`.
+
+| Choice | Reason | Verified |
+|---|---|---|
+| A replica is a full location: its own account, container and connection name, each defaulting to the archive's. | Redundancy across accounts or regions needs another account; a second container in the same account (the defaults) still guards against a deleted or damaged container. | {verified: AzureBlobArchiveReplicaConfigurationTests.Replicas_AreBoundInOrder_EachAFullLocation_RequiredUnlessTheySayOtherwiseAsync} |
+| A replica is Required unless it says `false`. | A replica a service names is one it relies on; making it optional is the decision that needs saying. | {verified: AzureBlobArchiveReplicaConfigurationTests.Replicas_ConfiguredInCode_AreSelectedLikeConfiguredOnesAsync, ArchiveReplicaContractTests.Replica_IsRequiredByDefault_AndNamesItsStoresLocationAsync} |
+| A replica that is the primary or another replica in [normalized form](../events/archive-store#normalized-locations) fails the start, naming the key. | Two entries for one place would count one copy twice toward the quorum. | {verified: AzureBlobArchiveReplicaConfigurationTests.Replicas_ThatAreNotAnotherPlace_FailTheStart_NamingTheKeyAsync, ArchiveReplicaContractTests.RefusalFor_EveryLocationIsAnotherPlace_WithAnEndpointAndALogicalNameAsync} |
+| The earlier `Whizbang:Archive:AzureBlob:Replicas` entries bind first and the new section's entry of the same number overrides them key by key. | The same rule as every other archive key: the new key wins, an unset one keeps the earlier value. | {verified: AzureBlobArchiveReplicaConfigurationTests.Replicas_BoundFromTheEarlierSectionAndTheNewOne_MergeByIndex_TheNewWinsAsync} |
+| No replicas configured is a single location with no change in behavior. | Replicas are opt-in; a service that sets none pays nothing for them. | {verified: AzureBlobArchiveReplicaConfigurationTests.Replicas_NoneConfigured_IsASingleLocation_AsBeforeAsync, ObjectArchiveReplicaTests.Coordinator_RefusesReplicasThatAreNotAnotherPlace_AndASingleLocationHasNoReplicaWorkAsync} |
 
 | Choice | Reason | Verified |
 |---|---|---|
@@ -215,13 +284,14 @@ builder.Services.AddWhizbang(options => options.AutoRegisterStorageProviders = f
 
 ## Startup report {#startup-report}
 
-{verified: StorageProviderTurnkeyTests.Report_NamesTheArchiveObjectStore_OrTheDriversStore_AndTheOffloadStore_EachWithWhyAsync, StorageProviderTurnkeyTests.Report_WarnsWhenConfigurationNamesAnAccount_ForAPackageThatIsNotLoaded_NamingItAsync, AzureBlobStorageStartupNoticesTests.TheStartupNotices_AreLoggedOnce_EachAsAWarningAsync}
+{verified: StorageProviderTurnkeyTests.Report_NamesTheArchiveObjectStore_OrTheDriversStore_AndTheOffloadStore_EachWithWhyAsync, StorageProviderTurnkeyTests.Report_NamesEachArchiveReplica_AndWhetherItIsRequiredAsync, StorageProviderTurnkeyTests.Report_WarnsWhenConfigurationNamesAnAccount_ForAPackageThatIsNotLoaded_NamingItAsync, AzureBlobStorageStartupNoticesTests.TheStartupNotices_AreLoggedOnce_EachAsAWarningAsync}
 
 At start the host logs which provider each storage feature uses, and why:
 
 | Log line | When |
 |---|---|
 | `Archive store: azure-blob, endpoint …, connection 'default', container 'whizbang-archive' (azure-blob, account from Whizbang:Storage:AzureBlob:ServiceUri)` | An archive object store is selected; the reason names the key that named the account. |
+| `Archive replica: azure-blob, endpoint …, connection '…', container '…' (required: True)` | Once per configured [archive replica](#archive-replicas), after the archive store line. Each replica's progress is logged by the repair step's first run. |
 | `Archive store: the database driver's built-in store (…)` | The driver has an archive store and no object store is selected. |
 | `Body offload store: provider 'azure-blob', AzureBlobMessageBodyStore (azure-blob, account from …)` | Body offload names a provider. |
 | `… names a storage account, but the package SoftwareExtravaganza.Whizbang.Storage.AzureBlob is not loaded, so the setting does nothing …` (warning) | Configuration names an account (any of the new or earlier account keys) and the package is not loaded. The warning names the key and the package, never the value. |
