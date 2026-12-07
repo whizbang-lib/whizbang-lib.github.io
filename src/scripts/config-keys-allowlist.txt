@@ -21,11 +21,6 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
 
-Whizbang:Transports:<transport>:BrokerFiltering  # temporary until whizbang#2855 merges (#2835); drop once it does
-Whizbang:Transports:AzureServiceBus:BrokerFiltering:Mode  # temporary until whizbang#2855 merges (#2835); drop once it does
-Whizbang:Transports:AzureServiceBus:BrokerFiltering:FailStartupWhenExclusionCannotApply  # temporary until whizbang#2855 merges (#2835); drop once it does
-Whizbang:Transports:RabbitMQ:BrokerFiltering:Mode  # temporary until whizbang#2855 merges (#2835); drop once it does
-Whizbang:Transports:RabbitMQ:BrokerFiltering:FailStartupWhenExclusionCannotApply  # temporary until whizbang#2855 merges (#2835); drop once it does
 Whizbang:Storage:AzureBlob:Archive:Replicas  # temporary until whizbang#2879 merges (#2870); drop once it does
 Whizbang:Storage:AzureBlob:Archive:RepairMaxObjectsPerRun  # temporary until whizbang#2879 merges (#2870); drop once it does
 Whizbang:Storage:AzureBlob:Archive:RepairMaxBytesPerRun  # temporary until whizbang#2879 merges (#2870); drop once it does
