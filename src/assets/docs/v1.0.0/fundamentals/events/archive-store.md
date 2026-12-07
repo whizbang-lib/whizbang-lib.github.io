@@ -770,6 +770,44 @@ To recover, find what archives the stream before its replay and stop it, restore
 request), then retry the held dead letters ([recovery](../../operations/dead-letter-queue/recovery)). See the
 [error reference](../../operations/diagnostics/error-reference#restore-loop-held-for-review).
 
+#### A restore starts the waiting append's recovery budget again {#a-restore-starts-the-recovery-budget-again}
+
+{verified: RestoredStreamAwaitingReplaySqlTests.ARestore_StartsTheRecoveryBudgetOfTheDeadLetterItMakesDue_AndItsAppendLandsAsync, RestoredStreamAwaitingReplaySqlTests.ARestoreThatStartsTheBudgetAgain_LeavesTheLoopGuardItsCount_AndAHeldAppendKeepsItsAttemptsAsync, RestoredStreamAwaitingReplaySqlTests.AWaitingAppendHeldBecauseItsBudgetWasSpentBeforeItsRestore_IsDueAgainOnTheNextCycle_AndLandsAsync, RestoredStreamAwaitingReplaySqlTests.OnlyAWaitingAppendHeldByABudgetSpentBeforeItsRestore_IsDueAgain_OnceAsync, RestoredStreamAwaitingReplaySqlTests.WithTheHostsRecoveryOptions_TheBudgetTheWorkerAppliesDecidesWhatIsHeldByTheBudgetAsync, RestoredStreamAwaitingReplaySqlTests.AWaitingAppendWhoseRestoreRequestRolledOff_IsStillRevived_FromItsStreamsRestoreAsync, RestoredStreamAwaitingReplaySqlTests.AWaitingAppendRestoredBeforeTheLedgerKeptTheRestoreTime_IsRevivedFromItsRestoreRequestAsync}
+
+The dead-letter retry budget belongs to the message: a new dead letter of the same message starts from the attempts its
+earlier copies spent. A restore is what a waiting append was waiting for, so the dead letter a restore makes due starts
+its `AwaitingRestore` budget (`AfterRestore`, 3 attempts by default) from zero, and the recovery worker tries it against
+the restored stream instead of holding it for review because of attempts spent while the stream was archived (#2860,
+migration 931).
+
+The loop guard keeps counting. It counts the times an append was refused again after a restore (the dead letter's
+`failure_count`), which the reset does not touch, so a stream restored `MaxRestoresForWaitingAppends` times for the same
+appends is still held for review. Each restore gives at most the budget's attempts, and the guard bounds the restores.
+
+**After an upgrade.** A dead letter an earlier version held for review because its budget was spent before its restore
+(its stream's request `Restored` and its stream `Active`, no operator disposition, attempts at or above the budget, not
+tried since the restore, and under the loop guard's limit) is made due again with a fresh budget by the restore step,
+once per restore, oldest first, up to 100 a cycle. A dead letter tried against the restored stream and held again, one
+held with budget to spare, an older copy of the same append, and one whose stream is not back stay held. When the stream
+was restored is read from the stream ledger (`restored_at`, written by every restore), so a restore request rolled off
+under the `Queues` retention does not stop it; for a restore made by an earlier version, which left no time on the
+ledger, the `Restored` request says when while it lasts.
+
+| Choice | Reason | Verified |
+|---|---|---|
+| The budget is reset when the restore makes the dead letter due, not counted as "attempts since the last restore". | The restore already updates that one row, so the reset costs nothing; counting since the restore would put the restore's time on every row and a read of it on the worker's exhaustion check. | {verified: RestoredStreamAwaitingReplaySqlTests.ARestore_StartsTheRecoveryBudgetOfTheDeadLetterItMakesDue_AndItsAppendLandsAsync, RestoredStreamAwaitingReplaySqlTests.ARestoreThatStartsTheBudgetAgain_LeavesTheLoopGuardItsCount_AndAHeldAppendKeepsItsAttemptsAsync} |
+
+#### An operator's hold is the operator's {#an-operators-hold-is-the-operators}
+
+{verified: RestoredStreamAwaitingReplaySqlTests.AWaitingAppendAnOperatorHeld_IsNeverRevived_AndOneTheWorkerHeldIsAsync, RestoredStreamAwaitingReplaySqlTests.ARestore_LeavesAWaitingAppendAnOperatorHeld_Held_AndTheOperatorsRetryLandsAsync, DeadLetterOperatorEndpointsTests.PostHold_MarksHoldForReviewAsync}
+
+The hold endpoint (`POST /whizbang/dlq/{id}/hold`, [operator API](../../operations/dead-letter-queue/operator-api)) records
+the hold as an operator's (`IDeadLetterRecoveryService.MarkHeldByOperatorAsync`), and nothing automatic makes such a dead
+letter due again: neither the revival above nor its stream's restore, which releases it from the request's hold and
+starts its budget but leaves it held for review. Retry it to replay it. A dead letter held for review does not keep its
+stream hot, so the stream may be archived again before the retry, which then queues its restore like any refused
+append.
+
 ### Run streams {#run-streams}
 
 {verified: RunStreamDeclarationsTests.ApplyRuns_DefaultsAppendToArchivedToAutoRestore_AndConfigurationStillWinsAsync, ArchivedRunStreamSqlTests.AWholeStreamTrigger_LeavesAnOpenRun_AndPicksItOnceItsClosedClaimExistsAsync, DapperArchivedRunStreamTests.ACompletionPublishedToAnArchivedRunStream_IsStoredInItAfterTheRestoreAndRedrive_WithNothingConfiguredAsync, RunStreamDeclarationsTests.Register_KeepsEveryDistinctPrefixOfAStreamType_OrderedByTypeThenPrefix_AndRefusesNullOrBlankAsync}
