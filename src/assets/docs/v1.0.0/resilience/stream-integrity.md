@@ -1700,6 +1700,12 @@ Why each choice:
 - **A hash per type, not one hash.** The receiver compares type by type, so it can name the types that differ instead
   of only saying that something does.
 
+**A checkpoint also carries the origin's addressed-delivery keep-set hash** (`IntegrityCheckpoint.DirectoryHash`; see
+[the drift net](../messaging/addressed-delivery#the-drift-net)). It is additive and not part of any integrity rule, so
+it moves no rule version; a receiver whose consumer directory holds a different hash for the origin redoes the
+addressed-delivery exchange with it. A checkpoint from a release without addressed delivery carries none.
+{verified: IntegrityCheckpointWorkerTests.RunCheckpointOnce_CarriesThisServicesKeepSetHash_AndNoneWithoutAddressedDeliveryAsync}
+
 ### The rules library and its version track {#the-rules-library}
 
 {verified: RuleSemanticsGoldenTests.TheRulesSemantics_MatchTheGoldenLineOfTheCurrentRulesVersionAsync, EligibilitySqlVersionTests.TheMigrationConstants_AreTheRulesLibrarysSourceAsync, EligibilitySqlVersionTests.TheEligibilityConstants_MatchTheGoldenHashOfTheirVersionAsync}

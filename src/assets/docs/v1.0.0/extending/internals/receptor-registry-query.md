@@ -94,6 +94,11 @@ IReadOnlyList<string> absorbed = ConsumedMessageTypes.AbsorbedNamespaces(service
 Predicate<string> keeps = ConsumedMessageTypes.Keeps(services);
 ```
 
+`IReceptorRegistry.GetRuntimeMessageTypes()` lists the types runtime receptors are registered for, and
+`RuntimeRegistrationsChanged` is raised on every registration and removal; the consumer directory includes them in
+what the service keeps ([runtime registrations](../../messaging/addressed-delivery#runtime-registrations)).
+{verified: RuntimeRegistrationEnumerationTests.GeneratedRegistry_ListsRuntimeRegisteredTypes_AndRaisesAChangePerRegistrationAsync}
+
 ### What it does not list {#what-the-consumer-registry-does-not-list}
 {verified: ConsumedMessageTypesTests.Keeps_ATypeARuntimeReceptorConsumesAsync, ConsumedMessageTypesTests.Keeps_WithNoRegistry_KeepsNothingAsync}
 

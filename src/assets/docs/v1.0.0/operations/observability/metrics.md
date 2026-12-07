@@ -164,6 +164,7 @@ Additional subsystem meters:
 | `Whizbang.Liveness` | `InstanceLivenessMetrics` | Heartbeat watchdog and slow beats, death announcements and retractions |
 | `Whizbang.Probes` | `ProbeCadenceMetrics` | Periodic probe ticks by worker and outcome (the idle footprint), suppressed duty attempts |
 | `Whizbang.OperatingMode` | `OperatingStateEngine`, `ExternalEffectGate`, `OperatingModeLocks` | The operating mode: transitions, restriction, held and denied capabilities, suppressed and substituted external effects, parked messages ([operating-mode](#operating-mode)) |
+| `Whizbang.AddressedDelivery` | `AddressedDeliveryMetrics` | Publish stamping by reason, the consumer directory's handshake, drift and retirements ([addressed-delivery](#addressed-delivery)) |
 
 ## Configuration {#configuration}
 
@@ -500,6 +501,25 @@ so `messages_deduplicated` counts duplicates only. A dashboard or alert that rea
 | `whizbang.transport.body_offload.bytes` | Histogram\<long\> (By) | Original serialized size that triggered an offload |
 | `whizbang.transport.body_claim.rehydrated.count` | Counter\<long\> | Claim envelopes rehydrated on receive; tagged by `message.type` + `message.namespace` |
 | `whizbang.transport.body_claim.rehydrated.bytes` | Histogram\<long\> (By) | Rehydrated body size downloaded from the body store |
+
+## Whizbang.AddressedDelivery {#addressed-delivery}
+
+Meter name: `Whizbang.AddressedDelivery` (`AddressedDeliveryMetrics.METER_NAME`). The consumer directory and publish
+stamping (#2847). Every counter series exists at zero, so a dashboard tells "none yet" from "not reporting".
+**Details:** [Addressed Delivery](../../messaging/addressed-delivery#metrics).
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.addressed.stamped` | ObservableCounter\<long\> | Messages stamped on publish; tagged `reason` = `addressed` (recipients from a settled directory), `cold`, `warming_up`, `framework`, `unknown_type` (each a broadcast) or `disabled` {verified: AddressedDeliveryMetricsTests.Stamped_HasASeriesPerReason_AndCountsEachStampAsync} |
+| `whizbang.addressed.handshake.sent` | ObservableCounter\<long\> | Handshake messages sent; tagged `kind` = `hello`, `here`, `keep_set`, `retired` or `retirement_applied` {verified: AddressedDeliveryMetricsTests.Handshake_HasASeriesPerKindAndOutcome_AndCountsDriftAsync} |
+| `whizbang.addressed.handshake.received` | ObservableCounter\<long\> | Handshake messages received; tagged `outcome` = `handled`, `own`, `not_addressed`, `incompatible` or `unreadable` |
+| `whizbang.addressed.drift_detected` | ObservableCounter\<long\> | Exchanges redone because an integrity checkpoint carried a keep-set hash this service does not hold |
+| `whizbang.addressed.entries_retired` | Counter\<long\> | Directory entries retired, here or at another service's request |
+| `whizbang.addressed.directory_entries` | ObservableGauge\<int\> | Services in this service's consumer directory {verified: AddressedDeliveryMetricsTests.DirectoryGauges_ReportTheEntriesAndWhetherItIsSettledAsync} |
+| `whizbang.addressed.directory_settled` | ObservableGauge\<int\> | `1` when publishes are addressed, `0` when they are broadcast |
+
+A dashboard reads `whizbang.addressed.stamped{reason!="addressed"}` as the share of publishes that would be
+over-delivered once subscriptions switch to Addressed mode.
 
 ## Whizbang.Perspectives {#perspectives}
 
