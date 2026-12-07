@@ -166,6 +166,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/924_ARecheckIsAnsweredForItsRowsStreams.sql
   - src/Whizbang.Data.Postgres/Migrations/995_AnAnswerFindingAnotherAnswersEventsIsHealed.sql
   - src/Whizbang.Data.Postgres/Migrations/996_AnAnswerNeverComparedIsAskedAgain.sql
+  - src/Whizbang.Data.Postgres/Migrations/997_AnAnsweredTypeLaneIsRechecked.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
   - tests/Whizbang.Observability.Tests/IntegrityTracingTests.cs
@@ -385,6 +386,8 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/IntegrityByEventCategoryTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerStoredByAnotherAnswerSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnsweredTypeLaneRecheckSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceRepairedTypeLaneTests.cs
 verifiedAgainstCommit: a64ba9a0
 verifiedDate: 2026-08-04
 ---
@@ -3437,14 +3440,68 @@ records hold the seal, so neither moved. The per-stream claim of the [idle re-ch
 a type lane, and [a proven surface](#a-proven-surface-heals-every-type-lane) needs the seal to reach them.
 
 So once per `LedgerRecheckAfterMinutes` the idle re-check also claims the type records repair gave up on
-(`wh_integrity_claim_type_lane_recheck_rearming`, migration 881; before it `wh_integrity_claim_type_lane_recheck`,
-migration 856) and asks the origin for each type's roll-up over its whole history. A matching (tenant, type) heals its
+(`wh_integrity_claim_type_lane_recheck_rearming`, migration 881, re-created by migration 997 to claim
+[answered type records](#an-answered-type-lane-is-rechecked-over-the-whole-history) too; before it
+`wh_integrity_claim_type_lane_recheck`, migration 856) and asks the origin for each type's roll-up over its whole history. A matching (tenant, type) heals its
 record by the existing whole-history heal, whatever the seal and the other types, so the seal can advance. The answer is
 a compare only: like every re-check answer, it never leads to a repair request. The claim reads the origin's type lanes
 once per re-check tick and writes only the rows it claims. A record whose roll-up still differs is not left given up:
 the claim re-arms it on a back-off, in the window it holds
 ([#2742](https://github.com/whizbang-lib/whizbang/issues/2742),
 [below](#a-repair-given-up-on-is-asked-again-on-a-back-off)).
+
+### An answered type lane is rechecked over the whole history {#an-answered-type-lane-is-rechecked-over-the-whole-history}
+{verified: IntegrityAnsweredTypeLaneRecheckSqlTests.ClaimTypeLaneRecheck_ATypeLaneACheckpointGapRepaired_IsClaimedOnceItsAnswerLandsAsync, IntegrityAnsweredTypeLaneRecheckSqlTests.ClaimTypeLaneRecheck_AnAnsweredTypeLane_IsReCheckedOncePerInterval_AndANewerAnswerAtOnceAsync, IntegrityAnsweredTypeLaneRecheckSqlTests.ClaimTypeLaneRecheck_ATypeLaneAwaitingAnAnswer_OrNeverAnswered_IsLeftAloneAsync, IntegrityAnsweredTypeLaneRecheckSqlTests.ClaimTypeLaneRecheck_APerStreamRowAnswered_IsNotATypeLaneAsync, TwoServiceRepairedTypeLaneTests.Recheck_ATypeLaneWhoseCheckpointGapWasRepaired_IsComparedOverTheWholeHistory_AndHealsAsync}
+
+A checkpoint gap that confirms opens its type's repair record (the type lane) through the repair grant and stamps the
+window it asks for as awaiting an answer. The checkpoint path then stops tracking the gap, because checkpoint windows
+are consecutive and that window is never counted again. When the redelivery brings the events, the answer stamps the
+record answered and nothing more. Before [#2905](https://github.com/whizbang-lib/whizbang/issues/2905) no path
+compared such a record again:
+
+- the per-stream claim of the [idle re-check](#idle-ledger-recheck) never claims a type lane;
+- the type-lane re-check claimed only records repair had [given up on](#a-type-lane-repair-gave-up-on-is-rechecked-over-the-whole-history);
+- the paced drain's type-lane branch needs a reported deficit, and the checkpoint path reports none;
+- the [answer-time heals](#an-answer-heals-a-gap-already-closed) need either no window or the window's digest, and the
+  checkpoint path records no window digest;
+- [a proven surface](#a-proven-surface-heals-every-type-lane) needs an uncapped window from the seal, which in practice
+  means a seal at the origin's head.
+
+An answer that brought nothing was marked and re-checked; the answer that worked was the one that stayed open. The
+record kept the unhealed, unknown-kind and oldest-unhealed gauges raised, and a later real gap of the same tenant and
+type inherited its spent attempts, because stamping a new window does not reset them. Once the budget was spent, repair
+of that tenant and type was refused and the record counted toward the [seal floor](#a-seal-repair-gave-up-on).
+
+Now the type-lane re-check also claims an answered type lane that is not awaiting another answer (migration 997):
+
+1. **At once**, when its answer is newer than its last re-check (`rechecked_at IS NULL OR rechecked_at < answered_at`).
+2. **Then at most once per `LedgerRecheckAfterMinutes`**, so an answer to the re-check that never comes is asked for
+   again on the interval, not on every tick.
+
+A type lane whose latest ask is still awaiting its answer, and one nothing has answered, are left alone, and a
+per-stream row is never claimed here. A claimed record is asked for its type's roll-up over the whole history, as a
+record repair gave up on is, and a matching (tenant, type) heals it by the existing whole-history heal, so the seal can
+advance. A record whose roll-up still differs stays open, and the drain and the audit handle it as before. Records
+already stuck at the upgrade are claimed on the first idle tick after it.
+
+```mermaid{caption="A type lane a checkpoint gap's repair answered is compared over the whole history by the next idle re-check, and healed when its roll-up matches." tests=["IntegrityAnsweredTypeLaneRecheckSqlTests.ClaimTypeLaneRecheck_ATypeLaneACheckpointGapRepaired_IsClaimedOnceItsAnswerLandsAsync", "TwoServiceRepairedTypeLaneTests.Recheck_ATypeLaneWhoseCheckpointGapWasRepaired_IsComparedOverTheWholeHistory_AndHealsAsync"]}
+flowchart TD
+  A[Checkpoint gap confirms] --> B[Type lane granted, window awaiting its answer]
+  B --> C[Redelivery stores the events, type lane stamped answered]
+  C --> D{Awaiting another answer?}
+  D -- yes --> W[Left alone until it lands]
+  D -- no --> E[Idle re-check claims it: answer newer than last re-check, or interval passed]
+  E --> F[Ask the origin for the type's roll-up over the whole history]
+  F --> G{Roll-up matches?}
+  G -- yes --> H[Type lane healed]
+  G -- no --> I[Stays open; drain and audit as before]
+```
+
+| Choice | Why |
+| --- | --- |
+| Claimed by the type-lane re-check | It already asks for the whole-history roll-up, the one comparison that can prove a type lane, and its answer already heals; no new request or heal is needed |
+| At once after an answer, then once per interval | A new answer is new information and is compared straight away; a re-check whose answer is lost is asked for again without asking on every tick |
+| A lane awaiting an answer is left alone | Its ask is still on its way, and comparing before it lands would only find the gap still open |
 
 ### A repair given up on is asked again on a back-off {#a-repair-given-up-on-is-asked-again-on-a-back-off}
 {verified: IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnExhaustedRowPastItsBackOff_IsReArmed_AndRepairAsksAgainAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnUnhealableRowPastItsBackOff_IsReArmed_AndCountedReopenedAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_ARowAtTheBudgetWithNoMark_IsReArmedAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_ARowReArmedBefore_WaitsTwiceAsLongPerReArm_UpToTheCapAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_LeavesARowStillBeingRepaired_ARowAwaitingItsAnswer_AndOneInItsBackOffAloneAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnAnsweredRowRepairGaveUpOn_IsReArmedFromTheAnsweredLaneAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AGivenUpRowOnAStreamArchivedHere_WhoseStoredDigestMatches_IsHealed_WindowOrNotAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_AnUnhealableRowOnAStreamArchivedHere_IsHealed_WithoutClosingItAgainAsync, IntegrityGivenUpRearmSqlTests.ClaimLedgerRecheck_OnlyAGivenUpRowOnAnArchivedStreamWithAnEqualStoredDigest_IsHealedAsync, IntegrityGivenUpRearmSqlTests.ClaimTypeLaneRecheck_AGivenUpTypeLanePastItsBackOff_IsReArmed_InTheWindowItHolds_AndGrantedAgainAsync, IntegrityGivenUpRearmSqlTests.ClaimTypeLaneRecheck_AGivenUpTypeLaneInItsBackOff_IsReCheckedButNotReArmedAsync, IntegrityGivenUpRearmSqlTests.Migration881_GivesEveryRowGivenUpBeforeTheFixOneFreshAttempt_OnceAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsReArmRowsRepairGaveUpOn_OnTheConfiguredBackOffAsync, StreamIntegrityOptionsValidatorTests.GivenUpRearm_DefaultsToAnHourDoublingToADayAsync, StreamIntegrityOptionsValidatorTests.Validate_AGivenUpRearmWaitBelowOneMinute_FailsNamingTheKeyAsync, StreamIntegrityOptionsValidatorTests.Validate_AGivenUpRearmCapBelowTheFirstWait_FailsNamingTheKeyAsync}
