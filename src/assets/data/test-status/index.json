@@ -1,19 +1,19 @@
 {
   "run": {
-    "runId": "47889059597",
-    "sha": "a9413aec35f01b55e29b389dd8e2b9fbdd1bac30",
+    "runId": "47896130711",
+    "sha": "059efbb27af7ea1be0c3d3feb5dc097b257daf0c",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1991",
-    "completedAt": "2026-12-07T18:30:46.222Z"
+    "libraryVersion": "0.4522.0-alpha.1998",
+    "completedAt": "2026-12-07T19:06:23.117Z"
   },
   "total": {
-    "passed": 50524,
+    "passed": 50534,
     "failed": 0,
     "skipped": 12
   },
   "suites": {
     "azureblob": {
-      "passed": 103,
+      "passed": 104,
       "failed": 0,
       "skipped": 0
     },
@@ -33,7 +33,7 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1979,
+      "passed": 1987,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 27257,
+      "passed": 27258,
       "failed": 0,
       "skipped": 8
     }
@@ -150,7 +150,7 @@
     },
     "Whizbang.Archive.AzureBlob.Integration.Tests": {
       "file": "Whizbang.Archive.AzureBlob.Integration.Tests.json",
-      "passed": 78,
+      "passed": 79,
       "failed": 0,
       "skipped": 0
     },
@@ -204,7 +204,7 @@
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2426,
+      "passed": 2427,
       "failed": 0,
       "skipped": 0
     },
@@ -216,7 +216,7 @@
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1979,
+      "passed": 1987,
       "failed": 0,
       "skipped": 0
     },
