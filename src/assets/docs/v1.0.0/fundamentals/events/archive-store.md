@@ -1647,6 +1647,11 @@ the same bytes is verified, not copied; one with other bytes failed its check an
 bytes its name's hash names. An object no configured location holds a verified copy of is logged and tried again on a
 later run. A location that is down stops its walk until the next run.
 
+Each run first checks every configured location's owner marker. A location whose container was emptied or replaced
+while the database kept its records, as a restore that empties a replica does, has its copies marked unverified, and a
+replica goes back to backfilling, so this walk copies every object back. See
+[an emptied location is refilled](../../operations/deployment/restoring-an-environment-with-an-archive#an-emptied-location-is-refilled).
+
 ### Backfilling a replica added later {#backfilling-a-replica-added-later}
 
 {verified: ObjectArchiveReplicaTests.ReplicaAddedLater_IsBackfilledWithEveryEarlierObject_NotReadOrCountedUntilInSync_ThenIsAsync, ObjectArchiveReplicaTests.Backfill_IsRateLimited_AndResumesAfterARestart_WithNoObjectCopiedTwiceAsync, ArchiveReplicaSqlTests.FinishBackfill_OnlyOnceEveryObjectHasAVerifiedCopy_AndAfterAWriteHoldingTheLocationCommitsAsync}
