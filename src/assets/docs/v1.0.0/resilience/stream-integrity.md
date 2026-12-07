@@ -4428,6 +4428,13 @@ already re-ship the type's events. The claim stamps the attempt exactly as the p
 type-lane deficit ends healed, exhausted or unhealable, on the same ladder as a per-stream row
 ([repair waits for its answer](#repair-waits-for-its-answer)).
 
+**An ask a checkpoint gap made.** A confirmed checkpoint gap opens its type lane without reporting a deficit, so its
+row reads neither deficit nor surplus. The type lane claims that row too once its answer's wait lapses with no answer,
+on the same attempt budget and backoff, until it is answered and then compared by the
+[idle re-check](#an-answered-type-lane-is-rechecked-over-the-whole-history), or its budget is spent and it is given up
+(migration 998, [#2907](https://github.com/whizbang-lib/whizbang/issues/2907)). A row a comparison found to be a
+surplus is still never asked for.
+
 **Windowed and windowless rows.** A row with a recorded window is asked again over that window. A row without one is
 asked over the whole history, as one step of a [walk](#a-whole-history-ask-walks-the-history), at most one such ask
 per origin at a time, and none while one of the origin's whole-history asks is still waiting for its answer, because
