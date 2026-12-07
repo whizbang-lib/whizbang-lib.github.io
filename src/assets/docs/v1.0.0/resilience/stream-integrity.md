@@ -6048,8 +6048,10 @@ The archive now keeps each archived event's position (migration 800):
   `whizbang.archive.position_index.unreadable` (meter `Whizbang.Archive.AzureBlob`), never marked indexed, and read
   again on the next pass, so it never holds back the objects after it. The step reads the objects a read can reach:
   those homed in a configured location, and those a configured location holds a copy of
-  ([archive replicas](../fundamentals/events/archive-store), #2893). It does nothing when the archive is the table
-  store, which keeps its events in the database already.
+  ([archive replicas](../fundamentals/events/archive-store), #2893), so an object kept only as a copy is read back
+  too. Each location is read through its own ordered index range, and the check for objects still waiting reads one
+  entry per configured location from a partial index (migration 993), so both stay cheap whatever the archive's size.
+  It does nothing when the archive is the table store, which keeps its events in the database already.
 
 **While the read-back runs, "unknown" waits (#2863).** Until the maintenance step has read back every object a read can
 reach (homed in a configured location or held there as a copy, #2893) that was written before the archive kept
