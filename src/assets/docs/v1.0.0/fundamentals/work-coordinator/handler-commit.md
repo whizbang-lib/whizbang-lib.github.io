@@ -15,12 +15,14 @@ codeReferences:
   - src/Whizbang.Core/Messaging/HandlerCommitRequest.cs
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Data.Postgres/Migrations/369_RepairAnswersAreAbsorbedCheaply.sql
+  - src/Whizbang.Data.Postgres/Migrations/994_AnInboxStorePinsItsStreamsAfterItsMessages.sql
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/BatchFlusherRetryTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/FailureFlushWorkerTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerControlPlaneDropLogTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveDoorbellCostSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CompositeCommitLockOrderSqlTests.cs
 ---
 
 # Handler commit
@@ -172,6 +174,55 @@ Category `Whizbang.Core.Workers.InboxHandlerWorker`.
 | 26 | Warning | A row's commit failed. Carries the message id, message type and error. |
 | 27 | Warning | Summary of the failures in one flush beyond the first five. Carries the count and the flush size. |
 | 28 | Warning | A failure result names no request in the flush. Carries the handler id and error. |
+
+## Lock order {#lock-order}
+{verified: CompositeCommitLockOrderSqlTests.ConcurrentCompositeCommits_WhoseChildrenShareStreamsInOppositeOrders_BothCommitWithoutADeadlockAsync}
+
+Two commits running at once can store rows on the same streams. Two repair answers that carry the same missing event
+commit as two composites, and each composite's children are stored by one `store_inbox_messages` call inside its
+`commit_handler_result`. Two transactions that lock shared rows in different orders deadlock, and Postgres aborts one
+with `40P01: deadlock detected`. So every inbox store takes its locks in one order:
+
+1. **Every message row first.** The messages are sorted by stream id and then message id, and each message's rows
+   (its deduplication entry, its inbox row and its state) are written in that order.
+2. **Then every stream pin.** The streams to pin in `wh_active_streams` are collected while the messages are written,
+   and pinned after the last one in a single `INSERT` sorted by stream id. `store_outbox_messages` has pinned its
+   streams this way since migration 216.
+
+Two stores that share messages and streams therefore always lock in the same sequence, whatever else each carries,
+and neither can hold a lock the other already waits for.
+
+Before migration 994 ([#2896](https://github.com/whizbang-lib/whizbang/issues/2896)) the inbox store pinned each
+stream at the first new message it stored on that stream, in the middle of the loop. When one answer also carried an
+earlier event of the stream that the other did not, its store took the pin before it reached the shared event, and
+the other store reached the shared event before it took the pin. Each then held what the other waited for:
+
+```mermaid{caption="Before migration 994 a stream's pin sat between message rows, so two stores sharing a message locked in opposite orders. Now every pin comes after every message row." tests=["CompositeCommitLockOrderSqlTests.ConcurrentCompositeCommits_WhoseChildrenShareStreamsInOppositeOrders_BothCommitWithoutADeadlockAsync"]}
+sequenceDiagram
+  participant A as Store A (events e1, e2 of stream S)
+  participant DB as Postgres
+  participant B as Store B (event e2 of stream S)
+  Note over A,B: Before 994: pin at the first new message on the stream
+  A->>DB: rows of e1, then pin S
+  B->>DB: rows of e2
+  A->>DB: rows of e2 (waits for B)
+  B->>DB: pin S (waits for A)
+  DB-->>B: 40P01 deadlock detected
+  Note over A,B: Since 994: all message rows, then all pins sorted by stream id
+  A->>DB: rows of e1, rows of e2
+  B->>DB: rows of e2 (waits for A)
+  A->>DB: pin S, commit
+  B->>DB: e2 already stored (a duplicate), nothing to pin, commit
+```
+
+The failed composite was retried with backoff, so nothing was lost, but this path carries every composite expansion
+and every batch a transport stores.
+
+| Choice | Why |
+| --- | --- |
+| Pins after every message row | A store cannot know which of its messages another store also carries; with no pin between two message rows, both kinds of lock are taken in sorted order, whichever messages each store holds |
+| One pin statement, sorted by stream id | Two stores pinning the same streams take them in one order, and the store runs one pin statement per call instead of one per stored message: the hot path gains no statement |
+| The same order as `store_outbox_messages` | One lock order for both stores, so a reader of either knows the other |
 
 ## NOTIFY emission
 
