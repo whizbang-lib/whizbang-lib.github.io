@@ -638,7 +638,7 @@ removes nothing more: an item stream already purged is not purged again and a tr
 
 The sweep publishes a closed run's trigger in the tenant of the run's closing event. A run whose stream was archived
 whole has no closing event in the hot store, so the scan reads the tenant the stream ledger keeps for the stream (the
-tenant of its first event; #2864, migration 932). The trigger's append to the archived stream is then refused and waits
+tenant of its first event; #2864, migration 972). The trigger's append to the archived stream is then refused and waits
 for the stream's restore ([`AppendToArchived` `AutoRestore`](../events/archive-store#restore-requests)), and the trigger
 recovered after the restore carries the same scope into its receptor.
 
