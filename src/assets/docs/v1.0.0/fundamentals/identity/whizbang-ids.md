@@ -109,6 +109,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/Validation/GuidOrderingInMemoryAppendTests.cs
   - tests/Whizbang.Core.Tests/Validation/FrameworkNonTimeOrderedIdsTests.cs
   - tests/Whizbang.Core.Tests/Validation/GuidOrderingSuppressionTests.cs
+  - tests/Whizbang.Core.Tests/Validation/GuidOrderingInboxStreamIdTests.cs
   - tests/Whizbang.Generators.Tests/GuidOrderingSuppressionRegistryGeneratorTests.cs
   - tests/Whizbang.Generators.Tests/NonTimeOrderedIdAnalyzerTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/GuidOrderingRefusalMatrixTests.cs
@@ -1675,6 +1676,8 @@ Stream ids that are never reported:
   {verified: GuidOrderingEntryPointValidationTests.ReportStreamId_AnIdTypeThatAcceptsAnyVersion_IsNeverReportedAsync, GuidOrderingEntryPointValidationTests.ReportStreamId_AStrictIdType_IsReportedAsync, GuidOrderingStreamIdByTypeTests.ReportStreamId_AVersionTheIdTypeLists_IsNeverReportedAsync, GuidOrderingStreamIdByTypeTests.ReportStreamId_AVersionTheIdTypeDoesNotList_IsRefusedAtErrorAsync, GuidOrderingStreamIdByTypeTests.ReportStreamId_AGrandfatheredValue_IsNeverReported_AndAnotherOfItsVersionIsAsync, GuidOrderingInMemoryAppendTests.Append_AStreamIdItsTypeLists_IsStoredAtError_AndOneItDoesNotIsRefusedAsync}.
 - A UUIDv7, and `Guid.Empty`, which is refused separately as a missing stream id
   {verified: GuidOrderingEntryPointValidationTests.ReportStreamId_V7AndEmpty_AreNeverReportedAsync}.
+- The inbox row of a composite, which is packaging and holds no events; each child's stream id is reported
+  ([a composite's own stream id is not reported](#a-composites-own-stream-id-is-not-reported)).
 
 Stream ids are reported at event store appends, on the dispatcher's outbox path, and at the inbox.
 
@@ -1697,6 +1700,34 @@ comes from the generated stream id extractors, so the same rules apply as everyw
 
 A service that raised stream ids to `Error` therefore now also refuses such messages at the inbox.
 
+### A composite's own stream id is not reported {#a-composites-own-stream-id-is-not-reported}
+{verified: GuidOrderingInboxStreamIdTests.ARepairAnswersBundle_OnTheSessionItsOriginDerives_IsNeverReportedAsync, GuidOrderingInboxStreamIdTests.ARowThatIsNotAComposite_IsReportedAsAnyStreamIdIsAsync, GuidOrderingInboxStreamIdTests.ARowThatIsNotAComposite_IsRefusedAtErrorAsync, GuidOrderingInboxStreamIdTests.ARowWithoutAStream_IsNotReportedAsync, GuidOrderingInboxStreamIdTests.ANullRow_ThrowsAsync, GuidOrderingInboxStreamIdTests.ARepairAnswersBundle_IsFlaggedACompositeByTheCatalogAsItIsReceivedAsync, EFCoreInboxStreamIdReportTests.ARepairAnswersBundle_OnTheSessionItsOriginDerives_IsStoredAndNeverReportedAsync, DapperInboxStreamIdReportTests.ARepairAnswersBundle_OnTheSessionItsOriginDerives_IsStoredAndNeverReportedAsync}
+
+A [composite](../messaging/composite-events.md) is transport packaging: the inbox expands it into its children before
+anything is stored, and its own stream id is only the lane it rides, never a stream that holds events. A repair
+answer's bundle (`RedeliveryComposite`), for example, rides the broker session its origin derives with
+`RedeliveryPump.AnswerSessionFor`, a name-based UUIDv5 (see
+[framework ids that are not time-ordered](#framework-ids-that-are-not-time-ordered)). Before
+[#2898](https://github.com/whizbang-lib/whizbang/issues/2898), every receiving service logged
+`InboxWrite saw stream id ... for ...RedeliveryComposite...: version 5, not UUIDv7` for it, a warning no consumer
+could act on, and at `StreamIdOrderingViolationSeverity = Error` it refused the bundle.
+
+So the inbox write of both drivers reports through one rule, `GuidOrderingValidator.ReportInboxStreamId`:
+
+- A row flagged `EventFlags.Composite` is never reported or refused, whatever the severity. The generated message
+  catalog sets that flag on every composite type as the row is received, so the rule needs no list of type names.
+- A row without a stream id is not reported.
+- Every other row is reported exactly as [above](#stream-id-versions).
+
+Each child's stream id is still reported where the fan-out writes the child, through the same method, so a child on a
+stream that is not UUIDv7 is logged, counted and, at `Error`, refused as before.
+
+| Choice | Why |
+| --- | --- |
+| Skip by the composite flag, not by type name | A flag the generated catalog sets covers every composite, the framework's and a consumer's alike, and a new composite type needs no entry anywhere |
+| The answer session stays UUIDv5 | It is derived so every page of one answer lands in one session; a UUIDv7 session would differ between an older and a newer release during a rolling deploy and split one answer across two sessions |
+| One method for both drivers | The EF Core and Dapper inbox writes cannot drift apart on which rows they report |
+
 ## Framework ids that are not time-ordered {#framework-ids-that-are-not-time-ordered}
 
 A few ids the framework mints are deliberately not UUIDv7: they are derived from a name or a hash so that the same input
@@ -1718,7 +1749,7 @@ identity). A raw hash's version is arbitrary and is listed as 0.
 | `AuditLedger.RecordIdFor` | 5 | NotAMessageId | The `EventAudited.Id` payload field, derived from the audited event so the same record derived again is the same record. The audit message's own message id is minted. |
 | `AuditLedger.StreamFor` | 5 | StreamId | The tenant's audit ledger stream; one stream per tenant. |
 | `SystemCommands.ChunkRequestId` | 5 | NotAMessageId | A payload request id of one chunk of a split rebuild request, derived so the same request splits the same way. |
-| `RedeliveryPump.AnswerSessionFor` | 5 | StreamId | The broker session and bundle stream of a stream-spanning repair answer; derived so every page agrees. |
+| `RedeliveryPump.AnswerSessionFor` | 5 | StreamId | The broker session and bundle stream of a stream-spanning repair answer; derived so every page agrees. The bundle is a composite, so the inbox never reports this id ([a composite's own stream id is not reported](#a-composites-own-stream-id-is-not-reported)). |
 | `CollectiveOrdering.StreamIdFor` | 8 | StreamId | The stream of a collective ordering key; one stream per key. |
 | `SagaItemStreams.Of` | 5 | StreamId | A saga item's stream, derived from the saga and the item. |
 | `NameBasedGuid.V5` | 5 | NotAMessageId | The name-based generator itself; every caller is listed by its own site. |
