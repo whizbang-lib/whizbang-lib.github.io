@@ -146,6 +146,7 @@ the id finds every occurrence.
 | WHIZ708 | Error | Code checked a capability that was never declared | Declare it with `AddOperatingCapability`, or fix the name |
 | WHIZ709 | Warning | A request tried to loosen past a source it does not own | Release the restriction through the source that imposed it |
 | WHIZ710 | Warning | `RebindEnvironment` is still set after it was used | Remove the setting |
+| WHIZ712 | Warning | A copy restored between two [`AutoRebindFrom`](environment-fence#auto-rebind) environments was not rebound, because it runs on its source's broker or the broker's marker cannot be read; it stays isolated | Give the copy its own broker namespace (or the right to read the marker), or rebind it with `RebindEnvironment` |
 
 Two build-time diagnostics keep the application hooks from being skipped silently:
 [WHIZ181](../diagnostics/whiz181) (a `[RequiresCapability]` receptor generated code cannot name) and
