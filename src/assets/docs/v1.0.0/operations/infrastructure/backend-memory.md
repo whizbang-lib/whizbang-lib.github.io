@@ -171,17 +171,19 @@ are small data sources of their own, each named in `application_name`, and resol
 |---|---|---|---|---|---|
 | Pooled hot path | the application's | `<key>`, usually through the pooler | what the work needs | `ConnectionPool:MaxPoolSize` (Npgsql's 100 unless set) client connections | every instance |
 | Signal lane | `whizbang-<instance>` | direct (`<key>-signal`, then `<key>-direct`) | 1 (the LISTEN connection) | `SignalSize` (3): a self-test's LISTEN and NOTIFY, a send | every instance |
-| Coordination lane | `whizbang-<instance>-coordination` | `<key>-direct`, then `<key>` | 0 | `CoordinationSize` (3) | every instance |
-| Probe lane | `whizbang-<instance>-probe` | `<key>-direct`, then `<key>` | 0 | `ProbeSize` (1): one wake-probe tick at a time | every instance |
-| Commit-order stamper | coordination lane | held while it stamps | 0 | 1 of the coordination lane | the `commit-stamper` role holder |
-| Maintenance lane | `whizbang-<instance>-maintenance-<n>` | direct (`<key>-maintenance`, then `<key>-direct`) | 0 to 2 | `MaintenanceSize` (2) | the maintainer-role holder only |
-| Heavy-work lease | `whizbang-heavy-<kind>` | the pooled path, renamed while held | 0 | 1 per piece of admitted heavy work | the instance running it |
+| Coordination lane | `whizbang-<instance>-coordination` | the pooled `<key>`, through the pooler | 0 | `CoordinationSize` (2) client connections | every instance |
+| Probe lane | `whizbang-<instance>-probe` | the pooled `<key>`, through the pooler | 0 | `ProbeSize` (1): one wake-probe tick at a time | every instance |
+| Stamper lane | `whizbang-<instance>-stamper` | direct, unpooled (`<key>-direct`) | 1 while it holds the role | 1 | the `commit-stamper` role holder only |
+| Maintenance lane | `whizbang-<instance>-maintenance-<n>` | direct, unpooled (`<key>-maintenance`, then `<key>-direct`) | 0 to 2 | `MaintenanceSize` (2) | the maintainer-role holder only |
+| Heavy-work lease | `whizbang-heavy-<kind>` | on the maintenance lane, the heavy slot's own connection renamed while held; elsewhere a connection of its own | 0 | 1 per piece of admitted heavy work | the instance running it |
 | Schema initialization | the application's | `<key>-init` only | 0 | 1 while it runs | at start, and the reconcile steps that need the owner role |
 
-At the defaults an instance holds at most `SignalSize + CoordinationSize + ProbeSize` = 3 + 3 + 1 = **7** direct
-connections, and the maintainer-role holder at most 7 + `MaintenanceSize` = **9**, plus the
-[pinned pool's](../configuration/configuration-reference#pinned-connection-pool) when it is enabled. At rest an instance
-holds one: the LISTEN connection. The [heavy-work lease](storage-maintenance#server-wide-admission-of-heavy-work) is
+At the defaults every instance holds **one direct connection at rest** (the LISTEN connection) and at most
+`SignalSize` = **3** at its peak. The `commit-stamper` role holder adds **one** (the stamper's), and the maintainer-role
+holder up to `MaintenanceSize` = **2**, plus the [pinned pool's](../configuration/configuration-reference#pinned-connection-pool)
+when it is enabled. The coordination stores and the wake probes keep no session, so they go through the pooler: up to
+`CoordinationSize + ProbeSize` = 3 client connections per instance, which cost the server nothing beyond the pooler's
+own pool. The [heavy-work lease](storage-maintenance#server-wide-admission-of-heavy-work) is
 counted across the whole server, so it is bounded by `Whizbang:HeavyWork:MaxConcurrent` (3) server-wide, not per
 instance.
 
@@ -241,13 +243,14 @@ really runs.
 The direct connections bypass the pooler, so each is a backend of its own for as long as it is open:
 
 ```text
-direct connections per pod      = SignalSize + CoordinationSize + ProbeSize          (at most 7 by default; 1 at rest)
-direct connections per service  ≈ pods × per pod + MaintenanceSize                    (the maintenance lane, on the role holder)
+direct connections per pod      = 1 at rest, SignalSize at peak                           (3 by default)
+direct connections per service  ≈ pods × per pod + 1 (the stamper) + MaintenanceSize      (on the role holders; 2 by default)
 ```
 
 Size `max_connections` for the peak, and expect the rest figure in steady state: about one backend per pod (its LISTEN
-connection), a few more for a moment during a self-test or a burst of coordination calls, and up to two more per
-service on the instance that holds the maintainer role while maintenance runs. Lower the lane sizes only within their
+connection), a couple more for a moment during a self-test, one per service for the commit-order stamper, and up to two
+more per service on the instance that holds the maintainer role while maintenance runs. The coordination stores and the
+wake probes are pooled client connections, counted in the pooler's pool for the database and user, not here. Lower the lane sizes only within their
 ranges ([connection lanes](../configuration/configuration-reference#connection-lanes)); a lane that is too small makes
 its callers wait, never borrow from another lane.
 
@@ -313,6 +316,7 @@ pooled path), not a reset.
 | The maintenance lane exists only on the maintainer-role holder. | Fleet-wide work runs on one instance per service; a lane on every instance would add direct connections on every pod for work only one runs. An instance that loses the role closes the lane's connections. | {verified: MaintenanceLaneScopeTests.OnAnInstanceWithoutTheTurn_TheScopeIsPlain_AndTheLaneLetsItsConnectionsGoAsync, MaintenanceLaneIntegrationTests.OnRoleLoss_IdleSlotsCloseAtOnce_BorrowedOnesOnReturn_AndTheNextTurnReopensAsync, RoleGatedWorkerLaneGuardTests.EveryRoleGatedWorker_OpensItsScopesOnTheMaintenanceLaneAsync} |
 | The pooled hot path stays reset-free behind a transaction pooler, and is not recycled. | The reset frees nothing and costs a statement per return (#2347); a recycled hot-path backend refills on its first call. The hot path's footprint is held by a budget instead. | {verified: PostgresTransactionPoolerTests.AConnectionMarkedAsBehindAPooler_StopsTheResetOnCloseAsync, BackendMemoryBudgetTests.AHotPathOnlyBackend_StaysInsideItsMemoryBudgetAsync} |
 | The integrity receptors every instance runs stay on the pooled path. | They handle messages on every instance as part of the hot path, not fleet-wide work on the role holder; moving them to a lane would give every pod more direct connections. The lane serves exactly the eight role-gated workers. | {verified: RoleGatedWorkerLaneGuardTests.TheRoleGatedWorkers_AreTheEightTheLaneServesAsync} |
+| The coordination stores and the wake probes go through the pooler; only the LISTEN connection, the stamper and the maintenance lane stay direct. | They keep no session, so a direct connection per instance would cost a backend on every pod for nothing; the stamper stays direct so no pooler queue delays the ordering of commits. A source guard keeps any session-level advisory lock off the pooled lanes. | {verified: ConnectionLaneRegistrationTests.TheLanes_AreSeparateDataSources_SizedNamedAndRoutedPerLaneAsync, SessionAdvisoryLockSourceGuardTests.OnlyTheTwoUnpooledSites_TakeASessionLevelAdvisoryLockAsync} |
 | With no credential-bearing maintenance string, there is no lane. | A slot must close a backend; borrowing the application's pooled data source would return the connection to its pool and keep the memory. | {verified: MaintenanceLaneIntegrationTests.WithNoCredentialBearingString_ThereIsNoLane_AndMaintenanceStaysOnThePooledPathAsync} |
 
 ## Related

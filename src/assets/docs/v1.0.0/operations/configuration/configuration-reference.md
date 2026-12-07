@@ -520,8 +520,8 @@ Whizbang resolves database connections through `ConnectionStrings:*` keys (envir
 
 | Key | Purpose |
 |-----|---------|
-| `ConnectionStrings:db` | The pooled (e.g. pgbouncer) connection: the application's queries and the work coordinator |
-| `ConnectionStrings:db-direct` | Preferred over `db` for connections that must bypass a transaction pooler: the [connection lanes](#connection-lanes) (the LISTEN connection and signal sends, the coordination stores and the commit-order stamper, the wake probes) and the [maintenance lane](#the-maintenance-lane). Falls back to `db` when absent |
+| `ConnectionStrings:db` | The pooled (e.g. pgbouncer) connection: the application's queries, the work coordinator, and the coordination and probe [lanes](#connection-lanes) |
+| `ConnectionStrings:db-direct` | Preferred over `db` for the connections that bypass a transaction pooler: the signal lane (the LISTEN connection and the signal sends), the commit-order stamper, and the [maintenance lane](#the-maintenance-lane). Falls back to `db` when absent |
 | `ConnectionStrings:db-signal` | Optional: the signal lane's own string (the LISTEN connection, its self-test and the signal sends), read before `db-direct`. See [connection roles](#connection-roles) |
 | `ConnectionStrings:db-maintenance` | Optional: the maintenance lane's own string, read before `db-direct`, such as a login user of its own. See [the maintenance lane](#the-maintenance-lane) |
 | `ConnectionStrings:db-init` | Optional direct, higher-privilege connection for schema work: startup migrations, and after startup the managed-object reconcile, the blue-green table swap and `ANALYZE`. See [Database roles](../infrastructure/migrations#database-roles) |
@@ -540,7 +540,7 @@ Each connection has its own command timeout, keyed by the connection's name exac
 | Connection | Used by | Timeout key | When the key is not set |
 |------------|---------|-------------|-------------------------|
 | `db` | Application queries | `Whizbang__Postgres__db__CommandTimeoutSeconds` | `ConnectionPool:CommandTimeout` (below), else the string's `Command Timeout`, else 30 s |
-| `db-direct` | The connection lanes (LISTEN/NOTIFY, coordination, commit-order stamper, probes) and the maintenance lane, when they resolve to it | `Whizbang__Postgres__db-direct__CommandTimeoutSeconds` | The string's `Command Timeout`, else 30 s |
+| `db-direct` | The signal lane (LISTEN/NOTIFY), the commit-order stamper and the maintenance lane, when they resolve to it | `Whizbang__Postgres__db-direct__CommandTimeoutSeconds` | The string's `Command Timeout`, else 30 s |
 | `db-init` | Schema initialization and migrations | `Whizbang__Postgres__db-init__CommandTimeoutSeconds` | The `db-init` string's `Command Timeout`, else 600 s: a table rewrite legitimately runs for minutes. Applies even without a `db-init` string |
 
 A named database follows the same pattern: `Whizbang__Postgres__reporting__CommandTimeoutSeconds`, `…__reporting-direct__…`, `…__reporting-init__…`. The key wins over a `Command Timeout` written in the string. {verified: PostgresCommandTimeoutsTests.Apply_TheKeyWinsOverTheStringAsync, NotificationDataSourceAutoDiscoveryTests.NotificationConnection_TakesItsConnectionsTimeoutKeyAsync, PinnedPoolRegistrationTests.Register_ConnectionStringName_TakesThatConnectionsTimeoutKeyAsync, EFCoreServiceRegistrationGeneratorCoverageTests.Generator_EachConnection_TakesItsOwnTimeoutKeyAsync}
@@ -567,7 +567,7 @@ A connection that goes through a transaction-mode pooler (for example the PgBoun
 Set it only for a connection that does go through the pooler: usually `db`, never `db-direct` (LISTEN/NOTIFY, the commit-order stamper and the pinned worker pool need a session of their own, so they must not go through a transaction pooler) and never `db-init`. Auto-prepare stays off, as it is by default: prepared statements do not survive a transaction pooler that swaps the server session underneath them. The EF Core driver applies the key to both pools its registration builds. {verified: EFCoreServiceRegistrationGeneratorCoverageTests.Generator_EachPool_HonorsItsTransactionPoolerKeyAsync} The Dapper driver uses the connection string it is given as it is, so a Dapper service behind a transaction pooler writes `No Reset On Close=true` into that string.
 
 #### Connection roles {#connection-roles}
-{verified: WhizbangConnectionStringsTests.EachRole_ResolvesAtEachStepOfTheOrderAsync, WhizbangConnectionStringsTests.EachRole_HasItsSuffixDirectStepAndSessionNeedAsync, WhizbangConnectionStringsTests.ASessionRoleBehindAPooler_WarnsOnceAsync, ConnectionLaneRegistrationTests.OnlyTheSignalLane_ReadsTheSignalSuffixAsync, ConnectionLaneRegistrationTests.TheMaintenanceLane_ResolvesTheMaintenanceRole_AndNeedsACredentialAsync, ConnectionLaneRegistrationTests.ACoordinationLaneOnAPoolerEntry_WarnsOnceAsync}
+{verified: WhizbangConnectionStringsTests.EachRole_ResolvesAtEachStepOfTheOrderAsync, WhizbangConnectionStringsTests.EachRole_HasItsSuffixDirectStepAndSessionNeedAsync, WhizbangConnectionStringsTests.ASessionRoleBehindAPooler_WarnsOnceAsync, ConnectionLaneRegistrationTests.OnlyTheSignalLane_ReadsTheSignalSuffixAsync, ConnectionLaneRegistrationTests.TheMaintenanceLane_ResolvesTheMaintenanceRole_AndNeedsACredentialAsync, ConnectionLaneRegistrationTests.ThePooledLanesOnAPoolerEntry_DoNotWarn_AndSkipTheSessionReset_WhileTheSignalLaneWarnsAsync}
 
 Every connection the framework opens has a **role**, and every role resolves its connection string through one resolver (`WhizbangConnectionStrings`), in one order. The role decides only which of the optional steps apply.
 
@@ -583,19 +583,28 @@ Every connection the framework opens has a **role**, and every role resolves its
 |---|---|---|---|---|
 | Pooled | The DbContext's data source: the hot path | none | no | no |
 | Signal | The [signal lane](#connection-lanes): the LISTEN connection, its self-test, the signal sends | `-signal` | yes | yes |
-| Coordination | The [coordination lane](#connection-lanes): the coordination stores and the commit-order stamper | none | yes | yes |
-| Probe | The [probe lane](#connection-lanes): the wake probes | none | yes | no |
+| Coordination | The [coordination lane](#connection-lanes): the coordination stores | none | no: the pooled `<key>` | no |
+| Probe | The [probe lane](#connection-lanes): the wake probes | none | no: the pooled `<key>` | no |
+| Stamper | The [stamper lane](#connection-lanes): the commit-order stamper's held connection | none | yes, for its latency | no |
 | Maintenance | The [maintenance lane](#the-maintenance-lane) | `-maintenance` | yes | yes |
 | Init | Schema initialization, the managed-object reconcile, the blue-green swap, `ANALYZE` | `-init` | no | yes |
 | Pinned | The [pinned pool](#pinned-connection-pool) | none | yes | yes |
 | ReadOnly | Read-only queries that may go to a replica | `-readonly` | no | no |
+
+The coordination stores and the wake probes keep no session (only transaction-scoped advisory locks and
+transaction-local settings), so they go **through the pooler**: they resolve the pooled `<key>` and never `<key>-direct`.
+A source guard fails the build if any framework code but the LISTEN connection and the managed-schema reconciler takes a
+session-level advisory lock, so nothing can quietly come to depend on a session the pooler does not keep. The stamper
+keeps no session either, but reads `<key>-direct` first: each stamp is on the ordering hot path, and a pooler's queue in
+front of it would delay every commit's visibility.
+{verified: SessionAdvisoryLockSourceGuardTests.OnlyTheTwoUnpooledSites_TakeASessionLevelAdvisoryLockAsync, SessionAdvisoryLockSourceGuardTests.TheInstanceAliveLock_IsClaimedOnlyByTheSignalLanesListenConnectionAsync}
 
 Two roles keep what they did before the resolver, so a configuration that works today resolves exactly as before:
 
 - **Schema initialization takes a connection of its own only from `<key>-init`** (or its explicit option). Without one it runs on the application's own connection; it never reads `-direct`, which would move a deployment that configures one.
 - **The pinned pool runs only on what it is given**: `ConnectionStringName`, then the inline `ConnectionString`. With neither, it stays off.
 
-**A session role behind a transaction pooler is reported once.** A role that needs a session (signal, coordination, maintenance, init, pinned) and resolves to an entry marked `Whizbang:Postgres:<name>:TransactionPooler=true` logs one Warning per role at startup, naming the key to set:
+**A session role behind a transaction pooler is reported once.** A role that needs a session (signal, maintenance, init, pinned) and resolves to an entry marked `Whizbang:Postgres:<name>:TransactionPooler=true` logs one Warning per role at startup, naming the key to set:
 
 ```text
 The {Role} connection resolves to ConnectionStrings:{Name}, which Whizbang:Postgres:{Name}:TransactionPooler=true marks as behind a transaction-mode pooler. This role needs a server session (LISTEN, a held connection, an advisory lock or a schema change), which such a pooler does not keep. Point ConnectionStrings:{Key}{Suffix} or ConnectionStrings:{Key}-direct at the server directly
@@ -641,31 +650,36 @@ The generated DbContext registration reads a root-level `ConnectionPool` section
 These apply to the pooled `db` connection only; `db-direct` and `db-init` carry their own values in their strings.
 
 ### Whizbang:ConnectionLanes → ConnectionLaneOptions {#connection-lanes}
-{verified: ConnectionLaneOptionsTests.TheDefaults_AreSmallAndBoundedAsync, ConnectionLaneOptionsTests.EachSize_BindsFromItsKeyAsync, ConnectionLaneOptionsTests.ASizeOutsideItsRange_IsRefusedNamingItsKeyAsync, ConnectionLaneOptionsTests.TheEdgesOfEachRange_AreAcceptedAsync, ConnectionLaneRegistrationTests.TheThreeLanes_AreSeparateDataSources_SizedAndNamedPerLaneAsync, ConnectionLaneIntegrationTests.EachLane_ShowsItsApplicationNameInPgStatActivityAsync}
+{verified: ConnectionLaneOptionsTests.TheDefaults_AreSmallAndBoundedAsync, ConnectionLaneOptionsTests.EachSize_BindsFromItsKeyAsync, ConnectionLaneOptionsTests.ASizeOutsideItsRange_IsRefusedNamingItsKeyAsync, ConnectionLaneOptionsTests.TheEdgesOfEachRange_AreAcceptedAsync, ConnectionLaneRegistrationTests.TheLanes_AreSeparateDataSources_SizedNamedAndRoutedPerLaneAsync, ConnectionLaneIntegrationTests.EachLane_ShowsItsApplicationNameInPgStatActivityAsync}
 
-An instance's direct connections are small **lanes**, each its own data source with its own size and its own `application_name`, so no lane can take another's connections. They replace the single notification pool of eight that the LISTEN connection, the coordination stores, the stamper and the probes used to share. **Configure:** bound automatically from `Whizbang:ConnectionLanes` by both Postgres drivers. **Details:** [Backend memory and connection sizing](../infrastructure/backend-memory#what-an-instance-holds).
+An instance's framework connections outside the hot path are small **lanes**, each its own data source with its own size and its own `application_name`, so no lane can take another's connections. They replace the single notification pool of eight direct connections that the LISTEN connection, the coordination stores, the stamper and the probes used to share. Only the lanes that need a session or a short path stay direct; the rest go through the pooler. **Configure:** bound automatically from `Whizbang:ConnectionLanes` by both Postgres drivers. **Details:** [Backend memory and connection sizing](../infrastructure/backend-memory#what-an-instance-holds).
 
 | Lane | `application_name` | Role ([resolution](#connection-roles)) | What uses it |
 |---|---|---|---|
-| Signal | `whizbang-<instance>` | Signal: `<key>-signal`, `<key>-direct`, `<key>` | The LISTEN connection, its self-test and the signal NOTIFY sends. Reserved |
-| Coordination | `whizbang-<instance>-coordination` | Coordination: `<key>-direct`, `<key>` | The coordination stores (role election, schedules, partition assignment, operating state) and the commit-order stamper's held connection |
-| Probe | `whizbang-<instance>-probe` | Probe: `<key>-direct`, `<key>` | The database wake probes, one tick at a time |
-| Maintenance | `whizbang-<instance>-maintenance-<n>` | Maintenance: `<key>-maintenance`, `<key>-direct`, `<key>` | On the maintainer-role holder only: see [the maintenance lane](#the-maintenance-lane) |
+| Signal | `whizbang-<instance>` | direct. Signal: `<key>-signal`, `<key>-direct`, `<key>` | Every instance: the LISTEN connection, its self-test and the signal NOTIFY sends. Reserved |
+| Coordination | `whizbang-<instance>-coordination` | pooled. Coordination: `<key>` | Every instance: the coordination stores (role election, schedules, partition assignment, operating state, the signal tail and retention, the lifecycle monitor) |
+| Probe | `whizbang-<instance>-probe` | pooled. Probe: `<key>` | Every instance: the database wake probes, one tick at a time |
+| Stamper | `whizbang-<instance>-stamper` | direct, unpooled. Stamper: `<key>-direct`, `<key>` | The `commit-stamper` role holder only: the commit-order stamper's one held connection, for its tenure |
+| Maintenance | `whizbang-<instance>-maintenance-<n>` | direct, unpooled. Maintenance: `<key>-maintenance`, `<key>-direct`, `<key>` | The maintainer-role holder only: see [the maintenance lane](#the-maintenance-lane) |
 
 | Key | Type | Default | Range | Environment variable | Purpose |
 |-----|------|---------|-------|----------------------|---------|
 | `SignalSize` | `int` | `3` | 2 to 16 | `Whizbang__ConnectionLanes__SignalSize` | The signal lane: the held LISTEN connection, plus a forced self-test's own LISTEN and NOTIFY connections, so a self-test never waits behind a send |
-| `CoordinationSize` | `int` | `3` | 2 to 16 | `Whizbang__ConnectionLanes__CoordinationSize` | The coordination lane: the stamper's held connection while it stamps, plus two for the stores, each of which holds a connection for one short statement or transaction |
-| `ProbeSize` | `int` | `1` | 1 to 16 | `Whizbang__ConnectionLanes__ProbeSize` | The probe lane: the wake probes run one tick at a time |
+| `CoordinationSize` | `int` | `2` | 1 to 16 | `Whizbang__ConnectionLanes__CoordinationSize` | The coordination lane, in client connections to the pooled `<key>`: each store holds a connection for one short statement or transaction, so two let one store's transaction run beside another's statement |
+| `ProbeSize` | `int` | `1` | 1 to 16 | `Whizbang__ConnectionLanes__ProbeSize` | The probe lane, in client connections to the pooled `<key>`: the wake probes run one tick at a time |
 | `MaintenanceSize` | `int` | `2` | 1 to 8 | `Whizbang__ConnectionLanes__MaintenanceSize` | The maintenance lane's slots, on the maintainer-role holder only. See [the maintenance lane](#the-maintenance-lane) |
 | `RecycleAfterHeavyCycle` | `bool` | `true` | | `Whizbang__ConnectionLanes__RecycleAfterHeavyCycle` | Close a heavy maintenance slot's connection after every heavy cycle |
 | `MaxLifetimeSeconds` | `int` | `600` | 0 or more; `0` for no cap | `Whizbang__ConnectionLanes__MaxLifetimeSeconds` | The longest a maintenance slot keeps one connection |
 
-A value outside its range fails host start with an error naming the key, such as `Whizbang:ConnectionLanes:SignalSize must be between 2 and 16; it is 1.` A value that does not parse keeps the default. At the defaults an instance holds at most 3 + 3 + 1 = **7** direct connections, and the maintainer-role holder at most **9**, plus the pinned pool's when it is enabled; at rest it holds one, the LISTEN connection.
+The stamper lane is always one connection and has no setting. A value outside its range fails host start with an error naming the key, such as `Whizbang:ConnectionLanes:SignalSize must be between 2 and 16; it is 1.` A value that does not parse keeps the default.
 
-**The signal lane is reserved.** Only the LISTEN connection, its self-test and the signal sends take it, and a source guard fails the build when anything else does, so a busy coordination store or probe never makes a LISTEN reconnect wait. It is never borrowed, queued behind other work or recycled. Its application name stays exactly `whizbang-<instance>`, because the claim and the live-instance check match a live instance by that name. Its reconnects follow their own policy (`Whizbang:Database:ListenReconnect*`, [below](#whizbangdatabase-whizbangnotificationoptions)) with full jitter, and it never waits on the instance's [database-unavailable state](#databaseavailabilityoptions). {verified: SignalLaneGuardTests.OnlyTheSignalComponents_TakeTheSignalLaneAsync, SignalLaneGuardTests.TheListenConnection_NeverReadsTheDatabaseUnavailableStateAsync, ConnectionLaneIntegrationTests.WithTheOtherLanesSaturated_ASignalSendAndADoorbellReachTheListenConnectionAsync, ConnectionLaneIntegrationTests.AListenReconnect_NeverConsultsTheDatabaseUnavailableStateAsync}
+At the defaults every instance holds **one direct connection at rest** (the LISTEN connection) and at most `SignalSize` = **3** at its peak (a self-test's LISTEN and NOTIFY beside it). The `commit-stamper` role holder adds **one**, and the maintainer-role holder up to `MaintenanceSize` = **2**, plus the pinned pool's when it is enabled. The coordination and probe lanes hold up to `CoordinationSize + ProbeSize` = **3** client connections to the pooler, which the pooler multiplexes onto its own pool. A pooled lane whose entry is marked `Whizbang:Postgres:<name>:TransactionPooler=true` skips the session reset on close, as the pooled path does ([transaction-mode poolers](#transaction-mode-poolers)). See [what an instance holds](../infrastructure/backend-memory#what-an-instance-holds).
 
-**With no credential-bearing string**, a lane takes the first credential-bearing `ConnectionStrings` entry, and with none it borrows the application's own data source, as the single pool did (a service that builds its data source in code, with a token provider, keeps working). {verified: ConnectionLaneRegistrationTests.WithNoCredential_EveryLaneBorrowsTheApplicationsDataSourceAsync, ConnectionLaneRegistrationTests.AnExplicitNotificationDataSourceString_BuildsEveryLaneAsync}
+**A string given in code** (`AddWhizbangNotificationDataSource`) is a direct string: the direct lanes take it first, and the pooled lanes take it only when no `<key>` is configured. {verified: ConnectionLaneRegistrationTests.AnExplicitNotificationDataSourceString_BuildsTheDirectLanes_AndThePooledOnesWithoutAPooledKeyAsync, ConnectionLaneRegistrationTests.WithOnlyADirectEntry_ThePooledLanesRunOnItAsync}
+
+**The signal lane is reserved.** Only the LISTEN connection, its self-test and the signal sends take it, and a source guard fails the build when anything else does, so a busy coordination store or probe never makes a LISTEN reconnect wait, and a pooler that queues the pooled lanes never delays a doorbell. It is never borrowed, queued behind other work or recycled. Its application name stays exactly `whizbang-<instance>`, because the claim and the live-instance check match a live instance by that name. Its reconnects follow their own policy (`Whizbang:Database:ListenReconnect*`, [below](#whizbangdatabase-whizbangnotificationoptions)) with full jitter, and it never waits on the instance's [database-unavailable state](#databaseavailabilityoptions). {verified: SignalLaneGuardTests.OnlyTheSignalComponents_TakeTheSignalLaneAsync, SignalLaneGuardTests.TheListenConnection_NeverReadsTheDatabaseUnavailableStateAsync, ConnectionLaneIntegrationTests.WithTheOtherLanesSaturated_ASignalSendAndADoorbellReachTheListenConnectionAsync, ConnectionLaneIntegrationTests.AListenReconnect_NeverConsultsTheDatabaseUnavailableStateAsync}
+
+**With no credential-bearing string**, a lane takes the first credential-bearing `ConnectionStrings` entry, and with none it borrows the application's own data source, as the single pool did (a service that builds its data source in code, with a token provider, keeps working). {verified: ConnectionLaneRegistrationTests.WithNoCredential_EveryLaneBorrowsTheApplicationsDataSourceAsync}
 
 #### The maintenance lane {#the-maintenance-lane}
 {verified: MaintenanceLaneTests.AHeavyStep_TakesAHeavySlot_AndALightLoop_TakesTheReservedSlotAsync, MaintenanceLaneTests.WithEveryHeavySlotHeld_AndAHeavyStepWaiting_ALightLoopIsServedAtOnceAsync, MaintenanceLaneTests.WithOneSlot_LightAndHeavyShareItAsync, MaintenanceLaneTests.ALongWait_IsLoggedOnce_AndAWaitPastTheBound_FailsNamingTheLaneAsync, MaintenanceLaneIntegrationTests.EveryMaintenanceStep_AndTheRoleGatedWorkersCoordinator_OpenNothingOutsideTheLaneAsync, MaintenanceLaneIntegrationTests.AHeavyStepHoldingTheHeavySlot_DoesNotDelayACheckpointOnTheLightSlotAsync, MaintenanceLaneIntegrationTests.OnRoleLoss_IdleSlotsCloseAtOnce_BorrowedOnesOnReturn_AndTheNextTurnReopensAsync, RoleGatedWorkerLaneGuardTests.EveryRoleGatedWorker_OpensItsScopesOnTheMaintenanceLaneAsync}
@@ -676,6 +690,7 @@ The maintenance pass, every [maintenance step](../../fundamentals/workers/mainte
 - **Slot 1 is reserved for the light loops**: the checkpoint publish, the integrity delivery drain and the repair drain. A heavy step never takes it, so a light loop never queues behind one; a light loop may borrow a free heavy slot when its own is busy. With `MaintenanceSize = 1`, light and heavy work share the slot.
 - **A heavy slot's connection is closed after each heavy cycle** (`RecycleAfterHeavyCycle`), and every slot's at `MaxLifetimeSeconds`, so the backend exits and its memory is freed ([recycling a lane connection](../infrastructure/backend-memory#recycling-a-lane-connection)).
 - **Only the role holder has one.** An instance without the maintainer's turn runs (and skips) on the pooled path, and an instance that loses the role, or is paused, closes the lane's connections: idle ones at once, borrowed ones when they are returned.
+- **A step that runs beside work already on its slot** (a singleton store a step reaches, the heavy-work admission) opens a clone of the slot's connection for as long as it runs, named for the slot, so it stays on the lane. The heavy-work lease on the lane is the heavy slot's own connection, renamed `whizbang-heavy-<kind>` while the work holds it and given back its slot name after.
 - **Waiting for a slot** is first come, first served, cancellable, logged once at Warning after 60 seconds, and fails after 10 minutes with a `TimeoutException` the worker logs as a failed tick and retries on its next one ([error reference](../diagnostics/error-reference#maintenance-lane-slot-wait)).
 - **No credential-bearing string, no lane.** A slot must hold an unpooled connection with its own credentials. When no credential-bearing string resolves for the maintenance role, the work stays on the pooled path, as before, and startup says so once at Information.
 - **What stays on the pooled path:** the integrity receptors every instance runs (manifests, checkpoints, redelivery requests), which handle messages on every instance rather than fleet-wide work, and a step's schema-initialization connection (`<key>-init`), a different credential that DDL and `ANALYZE` need.

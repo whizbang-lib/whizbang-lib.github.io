@@ -1273,7 +1273,8 @@ names), the other connections whose names start with `whizbang-heavy-`, and ever
 only while fewer than `MaxConcurrent` other heavy connections exist and the backends are below `MaxBackendShare` of
 `max_connections`; it then holds the named connection until it is done, so it is counted for as long as it runs. On the
 [maintenance lane](../configuration/configuration-reference#the-maintenance-lane) the lease renames the slot's own
-connection instead of opening another, and restores the slot's name when it is released.
+connection (the one the work runs on) instead of opening another, and restores the slot's name when it is released;
+off the lane the lease opens a connection of its own and closes it on release.
 
 Services that share a server count each other this way without any table, lock or channel in common (advisory locks
 and tables are per database). A connection names itself first and counts second, so two that ask at the same moment

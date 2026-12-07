@@ -78,7 +78,7 @@ Each pod opens **exactly one** direct LISTEN connection (bypasses pgbouncer) and
            └──────────────────────────────────────────────────┘
 ```
 
-**LISTEN connections per pod: 1.** Every channel (work signals, the commit-order stamper's wake, role releases, partition assignments, multi-stream runs, app signals) shares that single direct conn. The other direct connections an instance can open (a self-test's or a send's, the coordination stores and the stamper, the wake probes, and on the maintainer the maintenance lane) are short-lived and bounded per lane: at most 7 per instance at the defaults, 1 at rest. See [what an instance holds](../../operations/infrastructure/backend-memory#what-an-instance-holds).
+**LISTEN connections per pod: 1.** Every channel (work signals, the commit-order stamper's wake, role releases, partition assignments, multi-stream runs, app signals) shares that single direct conn. The other direct connections are few and bounded: a self-test's or a send's for a moment (at most 3 on the signal lane at the defaults), the commit-order stamper's on its role holder, and the maintenance lane's on the maintainer. The coordination stores and the wake probes go through pgbouncer like everything else. See [what an instance holds](../../operations/infrastructure/backend-memory#what-an-instance-holds).
 
 ### Only the signal bus listens {#only-the-bus-listens}
 
@@ -482,8 +482,9 @@ For a local Aspire setup, there's no pgbouncer; the pooled connection is direct 
 For 50 pods × 11 services (illustrative numbers; scale to your own deployment):
 
 - **LISTEN connections**: 50 × 11 = 550, one per pod per service, regardless of how many signals ride it.
-- **Direct connections at peak**: up to 7 per pod at the default lane sizes, plus the maintenance lane's 2 on each
-  service's maintainer-role holder. In steady state the count stays near the LISTEN figure.
+- **Direct connections at peak**: up to 3 per pod (the signal lane) at the default sizes, plus per service the
+  stamper's 1 and the maintenance lane's 2 on their role holders. In steady state the count stays near the LISTEN
+  figure.
 - **Pooled connections**: many client positions (pods × `Maximum Pool Size`) share each database's pgbouncer pool, so
   the server sees only the pool size per database and user.
 

@@ -719,7 +719,7 @@ The startup work record could not be reached; heavy startup work waits {Wait} an
 ## Connections and shared-server load
 
 ### A session role resolves to a transaction pooler {#session-role-behind-a-transaction-pooler}
-{verified: WhizbangConnectionStringsTests.ASessionRoleBehindAPooler_WarnsOnceAsync, WhizbangConnectionStringsTests.ARoleThatNeedsNoSession_DoesNotWarnBehindAPoolerAsync, ConnectionLaneRegistrationTests.ACoordinationLaneOnAPoolerEntry_WarnsOnceAsync}
+{verified: WhizbangConnectionStringsTests.ASessionRoleBehindAPooler_WarnsOnceAsync, WhizbangConnectionStringsTests.ARoleThatNeedsNoSession_DoesNotWarnBehindAPoolerAsync, ConnectionLaneRegistrationTests.ThePooledLanesOnAPoolerEntry_DoNotWarn_AndSkipTheSessionReset_WhileTheSignalLaneWarnsAsync}
 
 ```text
 The {Role} connection resolves to ConnectionStrings:{Name}, which Whizbang:Postgres:{Name}:TransactionPooler=true marks as behind a transaction-mode pooler. This role needs a server session (LISTEN, a held connection, an advisory lock or a schema change), which such a pooler does not keep. Point ConnectionStrings:{Key}{Suffix} or ConnectionStrings:{Key}-direct at the server directly
@@ -727,7 +727,7 @@ The {Role} connection resolves to ConnectionStrings:{Name}, which Whizbang:Postg
 
 **Source**: `WhizbangConnectionStrings`, at Warning, once per host configuration and role.
 
-**Trigger**: A role that needs a server session (Signal, Coordination, Maintenance, Init or Pinned) resolved, through the [one resolution order](../configuration/configuration-reference#connection-roles), to a `ConnectionStrings` entry that `Whizbang:Postgres:<name>:TransactionPooler=true` marks as behind a transaction-mode pooler. Usually no `-direct` (or role-suffixed) string is configured, so the role fell through to the pooled `<key>`.
+**Trigger**: A role that needs a server session (Signal, Maintenance, Init or Pinned) resolved, through the [one resolution order](../configuration/configuration-reference#connection-roles), to a `ConnectionStrings` entry that `Whizbang:Postgres:<name>:TransactionPooler=true` marks as behind a transaction-mode pooler. Usually no `-direct` (or role-suffixed) string is configured, so the role fell through to the pooled `<key>`.
 
 **What happens next**: The connection is used as resolved. Through a transaction pooler a LISTEN loses its registration, a held connection's session state does not survive, and schema work can land on another backend, so the role misbehaves rather than fails.
 
@@ -794,14 +794,14 @@ Heavy maintenance step {Step} put off on pass {Pass} after the start, so a fleet
 {verified: HeavyWorkAdmissionTests.ALeaseWhoseConnectionWasLost_IsStillReleased_AndTheFailureLoggedAsync}
 
 ```text
-Resetting the name of the connection that held heavy work {Kind} failed; the connection is closed
+Resetting the name of the connection that held heavy work {Kind} failed; a connection the admission opened is closed, a maintenance lane slot's keeps the name until the slot recycles it
 ```
 
 **Source**: The server-wide admission of heavy work, at Warning, with the failure attached.
 
 **Trigger**: Releasing a heavy-work lease runs `RESET application_name` before the connection goes back to its pool, and that statement failed, usually because the connection was lost.
 
-**What happens next**: The connection is closed all the same, and its name goes with its backend, so no pooled connection keeps a `whizbang-heavy-` name it is not using.
+**What happens next**: A connection the admission opened is closed all the same, and its name goes with its backend. A maintenance lane slot's connection belongs to its slot, so it keeps the name until the slot recycles it (after the heavy cycle, or at its lifetime cap), and is counted as heavy work until then.
 
 **Fix**: Nothing; look at why the connection was lost if it repeats.
 
