@@ -126,7 +126,7 @@ Whizbang follows the standard .NET configuration model ([Microsoft: Configuratio
 
 | Mechanism | What it means | Applies to |
 |-----------|---------------|------------|
-| **Bound automatically** | `AddWhizbang()` / the database driver registration reads these configuration sections with hand-rolled, AOT-safe binders. Setting a key in `appsettings.json` or as an environment variable just works. | **69 sections**: `Whizbang` itself, `Whizbang:Core`, `Whizbang:Tracing`, `Whizbang:SchemaInitialization`, `Whizbang:WorkCoordinator`, every `Whizbang:Workers:*` worker, `Whizbang:StreamIntegrity`, `Whizbang:DeadLetterRecovery`, `Whizbang:DeadLetterLogging`, `Whizbang:DatabaseFailureEscalation`, `Whizbang:Redelivery`, `Whizbang:Perspectives:*`, `Whizbang:Temporal`, `Whizbang:Tags` and the rest listed in the [Quick Map](#quick-map); plus `Whizbang:AspNet:*` with ASP.NET hosting, `Whizbang:Sagas` with sagas, `Whizbang:Scope` and `Whizbang:StartupStatusGraph` with GraphQL, `Whizbang:Database*` with the Postgres driver, `Whizbang:Transports:AzureServiceBus` / `Whizbang:Transports:RabbitMQ` with those transports, the [per-instance sections](#per-instance-sections) keyed by breaker, transport, database and tag, and `Whizbang:ServiceName`, `Whizbang:ShowBanner`, `ConnectionStrings:*`, `ConnectionPool:*` |
+| **Bound automatically** | `AddWhizbang()` / the database driver registration reads these configuration sections with hand-rolled, AOT-safe binders. Setting a key in `appsettings.json` or as an environment variable just works. | **72 sections**: `Whizbang` itself, `Whizbang:Core`, `Whizbang:Tracing`, `Whizbang:SchemaInitialization`, `Whizbang:WorkCoordinator`, every `Whizbang:Workers:*` worker, `Whizbang:StreamIntegrity`, `Whizbang:DeadLetterRecovery`, `Whizbang:DeadLetterLogging`, `Whizbang:DatabaseFailureEscalation`, `Whizbang:DatabaseAvailability`, `Whizbang:HeavyWork`, `Whizbang:ConnectionLanes`, `Whizbang:Redelivery`, `Whizbang:Perspectives:*`, `Whizbang:Temporal`, `Whizbang:Tags` and the rest listed in the [Quick Map](#quick-map); plus `Whizbang:AspNet:*` with ASP.NET hosting, `Whizbang:Sagas` with sagas, `Whizbang:Scope` and `Whizbang:StartupStatusGraph` with GraphQL, `Whizbang:Database*` with the Postgres driver, `Whizbang:Transports:AzureServiceBus` / `Whizbang:Transports:RabbitMQ` with those transports, the [per-instance sections](#per-instance-sections) keyed by breaker, transport, database and tag, and `Whizbang:ServiceName`, `Whizbang:ShowBanner`, `ConnectionStrings:*`, `ConnectionPool:*` |
 | **Bound with a referenced package** | A package that activates itself (a turnkey package) reads its section when `AddWhizbang()` runs; with the package referenced, setting a key just works, and without it the key does nothing (the startup log warns, naming the package). | `Whizbang:Storage:AzureBlob` (with its `Offloads` and `Archive` sections) and the earlier `Whizbang:Offloads:AzureBlob:<name>` and `Whizbang:Archive:AzureBlob`, via `Whizbang.Storage.AzureBlob` ([details](#azure-blob-storage)) |
 | **Code-configured** | The options class is configured through an `Action<TOptions>` lambda (or `services.Configure<TOptions>(...)`). The library never reads a configuration section for it — **a configuration key for one of these does nothing unless your service binds it**. Every table below carries an environment-variable column; these read `— *code-only*`, so a blank is always deliberate rather than an omission (see [the binding recipe](#code-configured-options-the-binding-recipe)). | The classes with no configuration section in the [Quick Map](#quick-map): `ServiceRegistrationOptions`, `PerStreamSerializerOptions`, `WhizbangGraphQLOptions`, and the keys a bound class marks *code-only* |
 
@@ -243,6 +243,9 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:Startup:AllowLossyRollback`, `Whizbang:Startup:Platform:AllowLossyRollback`, `Whizbang:Startup:Application:AllowLossyRollback` | none (read once, by the Assess verdict) | Automatic (both Postgres drivers); see [Lossy rollback](#lossy-rollback) |
 | `ConnectionStrings:*` | — (strings, naming conventions below) | Automatic |
 | `ConnectionPool:*` | — (generated DbContext registration) | Automatic |
+| `Whizbang:ConnectionLanes` | `ConnectionLaneOptions` | Automatic (both Postgres drivers); see [Connection lanes](#connection-lanes) |
+| `Whizbang:DatabaseAvailability` | `DatabaseAvailabilityOptions` | Automatic; see [DatabaseAvailabilityOptions](#databaseavailabilityoptions) |
+| `Whizbang:HeavyWork` | `HeavyWorkOptions` | Automatic (both Postgres drivers); see [HeavyWorkOptions](#heavyworkoptions) |
 | `Whizbang:BodyOffload` | `MessageBodyOffloadOptions` (every key) | Automatic (`AddWhizbangBodyOffload()`, which every provider helper calls) |
 | `Whizbang:BodyOffload:Cipher` | the built-in body cipher (`AesGcmEnvelopeCipher`) | With body offload from configuration (`Whizbang.Storage.AzureBlob`, or `AddWhizbangBodyCipherFromConfiguration`) |
 | `Whizbang:Storage:AzureBlob` | `AzureBlobStorageOptions` (the account) | With `Whizbang.Storage.AzureBlob` referenced; see [Azure Blob Storage](#azure-blob-storage) |
@@ -518,8 +521,11 @@ Whizbang resolves database connections through `ConnectionStrings:*` keys (envir
 | Key | Purpose |
 |-----|---------|
 | `ConnectionStrings:db` | The pooled (e.g. pgbouncer) connection: the application's queries and the work coordinator |
-| `ConnectionStrings:db-direct` | Preferred over `db` for connections that must bypass a transaction pooler: LISTEN/NOTIFY listeners, the commit-order stamper, and the pinned worker pool. Falls back to `db` when absent |
+| `ConnectionStrings:db-direct` | Preferred over `db` for connections that must bypass a transaction pooler: the [connection lanes](#connection-lanes) (the LISTEN connection and signal sends, the coordination stores and the commit-order stamper, the wake probes) and the [maintenance lane](#the-maintenance-lane). Falls back to `db` when absent |
+| `ConnectionStrings:db-signal` | Optional: the signal lane's own string (the LISTEN connection, its self-test and the signal sends), read before `db-direct`. See [connection roles](#connection-roles) |
+| `ConnectionStrings:db-maintenance` | Optional: the maintenance lane's own string, read before `db-direct`, such as a login user of its own. See [the maintenance lane](#the-maintenance-lane) |
 | `ConnectionStrings:db-init` | Optional direct, higher-privilege connection for schema work: startup migrations, and after startup the managed-object reconcile, the blue-green table swap and `ANALYZE`. See [Database roles](../infrastructure/migrations#database-roles) |
+| `ConnectionStrings:db-readonly` | Optional: the string the read-only role resolves to first. See [connection roles](#connection-roles) |
 
 Contexts in one service that share a database share `db`. Only a second, separate database needs a name of its own: `[WhizbangDbContext(ConnectionStringName = "reporting")]` or `WithEFCore<ReportingDbContext>("reporting")`, which then reads `reporting`, `reporting-direct` and `reporting-init`.
 
@@ -534,7 +540,7 @@ Each connection has its own command timeout, keyed by the connection's name exac
 | Connection | Used by | Timeout key | When the key is not set |
 |------------|---------|-------------|-------------------------|
 | `db` | Application queries | `Whizbang__Postgres__db__CommandTimeoutSeconds` | `ConnectionPool:CommandTimeout` (below), else the string's `Command Timeout`, else 30 s |
-| `db-direct` | LISTEN/NOTIFY, commit-order stamper, pinned worker pool | `Whizbang__Postgres__db-direct__CommandTimeoutSeconds` | The string's `Command Timeout`, else 30 s |
+| `db-direct` | The connection lanes (LISTEN/NOTIFY, coordination, commit-order stamper, probes) and the maintenance lane, when they resolve to it | `Whizbang__Postgres__db-direct__CommandTimeoutSeconds` | The string's `Command Timeout`, else 30 s |
 | `db-init` | Schema initialization and migrations | `Whizbang__Postgres__db-init__CommandTimeoutSeconds` | The `db-init` string's `Command Timeout`, else 600 s: a table rewrite legitimately runs for minutes. Applies even without a `db-init` string |
 
 A named database follows the same pattern: `Whizbang__Postgres__reporting__CommandTimeoutSeconds`, `…__reporting-direct__…`, `…__reporting-init__…`. The key wins over a `Command Timeout` written in the string. {verified: PostgresCommandTimeoutsTests.Apply_TheKeyWinsOverTheStringAsync, NotificationDataSourceAutoDiscoveryTests.NotificationConnection_TakesItsConnectionsTimeoutKeyAsync, PinnedPoolRegistrationTests.Register_ConnectionStringName_TakesThatConnectionsTimeoutKeyAsync, EFCoreServiceRegistrationGeneratorCoverageTests.Generator_EachConnection_TakesItsOwnTimeoutKeyAsync}
@@ -560,6 +566,67 @@ A connection that goes through a transaction-mode pooler (for example the PgBoun
 
 Set it only for a connection that does go through the pooler: usually `db`, never `db-direct` (LISTEN/NOTIFY, the commit-order stamper and the pinned worker pool need a session of their own, so they must not go through a transaction pooler) and never `db-init`. Auto-prepare stays off, as it is by default: prepared statements do not survive a transaction pooler that swaps the server session underneath them. The EF Core driver applies the key to both pools its registration builds. {verified: EFCoreServiceRegistrationGeneratorCoverageTests.Generator_EachPool_HonorsItsTransactionPoolerKeyAsync} The Dapper driver uses the connection string it is given as it is, so a Dapper service behind a transaction pooler writes `No Reset On Close=true` into that string.
 
+#### Connection roles {#connection-roles}
+{verified: WhizbangConnectionStringsTests.EachRole_ResolvesAtEachStepOfTheOrderAsync, WhizbangConnectionStringsTests.EachRole_HasItsSuffixDirectStepAndSessionNeedAsync, WhizbangConnectionStringsTests.ASessionRoleBehindAPooler_WarnsOnceAsync, ConnectionLaneRegistrationTests.OnlyTheSignalLane_ReadsTheSignalSuffixAsync, ConnectionLaneRegistrationTests.TheMaintenanceLane_ResolvesTheMaintenanceRole_AndNeedsACredentialAsync, ConnectionLaneRegistrationTests.ACoordinationLaneOnAPoolerEntry_WarnsOnceAsync}
+
+Every connection the framework opens has a **role**, and every role resolves its connection string through one resolver (`WhizbangConnectionStrings`), in one order. The role decides only which of the optional steps apply.
+
+1. **The role's explicit option**, such as `Whizbang:Workers:PinnedPool:ConnectionStringName` or the string given to `AddWhizbangNotificationDataSource`. It always wins.
+2. **The role's own suffix**: `ConnectionStrings:<key>-signal`, `<key>-maintenance`, `<key>-init` or `<key>-readonly`.
+3. **`<key>-direct`**, for a role that must bypass a transaction pooler.
+4. **`<key>`**, the database's own string (usually the pooled one).
+5. **The DbContext's own string**, the last resort.
+
+`<key>` is the database's connection string name, `db` unless the `DbContext` names another. A key present with a blank value is skipped.
+
+| Role | Used by | Own suffix | Reads `-direct` | Needs a session |
+|---|---|---|---|---|
+| Pooled | The DbContext's data source: the hot path | none | no | no |
+| Signal | The [signal lane](#connection-lanes): the LISTEN connection, its self-test, the signal sends | `-signal` | yes | yes |
+| Coordination | The [coordination lane](#connection-lanes): the coordination stores and the commit-order stamper | none | yes | yes |
+| Probe | The [probe lane](#connection-lanes): the wake probes | none | yes | no |
+| Maintenance | The [maintenance lane](#the-maintenance-lane) | `-maintenance` | yes | yes |
+| Init | Schema initialization, the managed-object reconcile, the blue-green swap, `ANALYZE` | `-init` | no | yes |
+| Pinned | The [pinned pool](#pinned-connection-pool) | none | yes | yes |
+| ReadOnly | Read-only queries that may go to a replica | `-readonly` | no | no |
+
+Two roles keep what they did before the resolver, so a configuration that works today resolves exactly as before:
+
+- **Schema initialization takes a connection of its own only from `<key>-init`** (or its explicit option). Without one it runs on the application's own connection; it never reads `-direct`, which would move a deployment that configures one.
+- **The pinned pool runs only on what it is given**: `ConnectionStringName`, then the inline `ConnectionString`. With neither, it stays off.
+
+**A session role behind a transaction pooler is reported once.** A role that needs a session (signal, coordination, maintenance, init, pinned) and resolves to an entry marked `Whizbang:Postgres:<name>:TransactionPooler=true` logs one Warning per role at startup, naming the key to set:
+
+```text
+The {Role} connection resolves to ConnectionStrings:{Name}, which Whizbang:Postgres:{Name}:TransactionPooler=true marks as behind a transaction-mode pooler. This role needs a server session (LISTEN, a held connection, an advisory lock or a schema change), which such a pooler does not keep. Point ConnectionStrings:{Key}{Suffix} or ConnectionStrings:{Key}-direct at the server directly
+```
+
+See the [error reference](../diagnostics/error-reference#session-role-behind-a-transaction-pooler) for what to do.
+
+**Pointing a role somewhere of its own.** Because every role reads its own suffix before the shared ones, an operator can move one role without touching the others: `ConnectionStrings:db-signal` at a pooler alias that keeps sessions, or `ConnectionStrings:db-maintenance` at a login user of its own (so the server's per-user limits and `pg_stat_activity` tell maintenance apart). Each entry also takes its own `Whizbang:Postgres:<name>:CommandTimeoutSeconds` and `TransactionPooler`, keyed by the entry's name.
+
+```json{
+title: "Per-role connection strings"
+description: "The pooled string goes through the pooler, the lanes bypass it, and the maintenance lane logs in as a user of its own."
+category: "Configuration"
+difficulty: "INTERMEDIATE"
+tags: ["connection-strings", "connection-roles", "pgbouncer", "maintenance-lane"]
+tests: ["WhizbangConnectionStringsTests.EachRole_ResolvesAtEachStepOfTheOrderAsync", "ConnectionLaneRegistrationTests.TheMaintenanceLane_ResolvesTheMaintenanceRole_AndNeedsACredentialAsync"]
+}
+{
+  "ConnectionStrings": {
+    "db":             "Host=pooler;Port=6432;Database=orders;Username=orders_app;...",
+    "db-direct":      "Host=primary;Port=5432;Database=orders;Username=orders_app;...",
+    "db-maintenance": "Host=primary;Port=5432;Database=orders;Username=orders_maint;..."
+  },
+  "Whizbang": {
+    "Postgres": {
+      "db": { "TransactionPooler": true }
+    }
+  }
+}
+```
+
 ### ConnectionPool (root section)
 
 The generated DbContext registration reads a root-level `ConnectionPool` section (environment form `ConnectionPool__<Key>`) and applies the values to the Npgsql connection string:
@@ -572,6 +639,48 @@ The generated DbContext registration reads a root-level `ConnectionPool` section
 | `ConnectionPool:CommandTimeout` | `int` (seconds) | `ConnectionPool__CommandTimeout` | Npgsql `Command Timeout` |
 
 These apply to the pooled `db` connection only; `db-direct` and `db-init` carry their own values in their strings.
+
+### Whizbang:ConnectionLanes → ConnectionLaneOptions {#connection-lanes}
+{verified: ConnectionLaneOptionsTests.TheDefaults_AreSmallAndBoundedAsync, ConnectionLaneOptionsTests.EachSize_BindsFromItsKeyAsync, ConnectionLaneOptionsTests.ASizeOutsideItsRange_IsRefusedNamingItsKeyAsync, ConnectionLaneOptionsTests.TheEdgesOfEachRange_AreAcceptedAsync, ConnectionLaneRegistrationTests.TheThreeLanes_AreSeparateDataSources_SizedAndNamedPerLaneAsync, ConnectionLaneIntegrationTests.EachLane_ShowsItsApplicationNameInPgStatActivityAsync}
+
+An instance's direct connections are small **lanes**, each its own data source with its own size and its own `application_name`, so no lane can take another's connections. They replace the single notification pool of eight that the LISTEN connection, the coordination stores, the stamper and the probes used to share. **Configure:** bound automatically from `Whizbang:ConnectionLanes` by both Postgres drivers. **Details:** [Backend memory and connection sizing](../infrastructure/backend-memory#what-an-instance-holds).
+
+| Lane | `application_name` | Role ([resolution](#connection-roles)) | What uses it |
+|---|---|---|---|
+| Signal | `whizbang-<instance>` | Signal: `<key>-signal`, `<key>-direct`, `<key>` | The LISTEN connection, its self-test and the signal NOTIFY sends. Reserved |
+| Coordination | `whizbang-<instance>-coordination` | Coordination: `<key>-direct`, `<key>` | The coordination stores (role election, schedules, partition assignment, operating state) and the commit-order stamper's held connection |
+| Probe | `whizbang-<instance>-probe` | Probe: `<key>-direct`, `<key>` | The database wake probes, one tick at a time |
+| Maintenance | `whizbang-<instance>-maintenance-<n>` | Maintenance: `<key>-maintenance`, `<key>-direct`, `<key>` | On the maintainer-role holder only: see [the maintenance lane](#the-maintenance-lane) |
+
+| Key | Type | Default | Range | Environment variable | Purpose |
+|-----|------|---------|-------|----------------------|---------|
+| `SignalSize` | `int` | `3` | 2 to 16 | `Whizbang__ConnectionLanes__SignalSize` | The signal lane: the held LISTEN connection, plus a forced self-test's own LISTEN and NOTIFY connections, so a self-test never waits behind a send |
+| `CoordinationSize` | `int` | `3` | 2 to 16 | `Whizbang__ConnectionLanes__CoordinationSize` | The coordination lane: the stamper's held connection while it stamps, plus two for the stores, each of which holds a connection for one short statement or transaction |
+| `ProbeSize` | `int` | `1` | 1 to 16 | `Whizbang__ConnectionLanes__ProbeSize` | The probe lane: the wake probes run one tick at a time |
+| `MaintenanceSize` | `int` | `2` | 1 to 8 | `Whizbang__ConnectionLanes__MaintenanceSize` | The maintenance lane's slots, on the maintainer-role holder only. See [the maintenance lane](#the-maintenance-lane) |
+| `RecycleAfterHeavyCycle` | `bool` | `true` | | `Whizbang__ConnectionLanes__RecycleAfterHeavyCycle` | Close a heavy maintenance slot's connection after every heavy cycle |
+| `MaxLifetimeSeconds` | `int` | `600` | 0 or more; `0` for no cap | `Whizbang__ConnectionLanes__MaxLifetimeSeconds` | The longest a maintenance slot keeps one connection |
+
+A value outside its range fails host start with an error naming the key, such as `Whizbang:ConnectionLanes:SignalSize must be between 2 and 16; it is 1.` A value that does not parse keeps the default. At the defaults an instance holds at most 3 + 3 + 1 = **7** direct connections, and the maintainer-role holder at most **9**, plus the pinned pool's when it is enabled; at rest it holds one, the LISTEN connection.
+
+**The signal lane is reserved.** Only the LISTEN connection, its self-test and the signal sends take it, and a source guard fails the build when anything else does, so a busy coordination store or probe never makes a LISTEN reconnect wait. It is never borrowed, queued behind other work or recycled. Its application name stays exactly `whizbang-<instance>`, because the claim and the live-instance check match a live instance by that name. Its reconnects follow their own policy (`Whizbang:Database:ListenReconnect*`, [below](#whizbangdatabase-whizbangnotificationoptions)) with full jitter, and it never waits on the instance's [database-unavailable state](#databaseavailabilityoptions). {verified: SignalLaneGuardTests.OnlyTheSignalComponents_TakeTheSignalLaneAsync, SignalLaneGuardTests.TheListenConnection_NeverReadsTheDatabaseUnavailableStateAsync, ConnectionLaneIntegrationTests.WithTheOtherLanesSaturated_ASignalSendAndADoorbellReachTheListenConnectionAsync, ConnectionLaneIntegrationTests.AListenReconnect_NeverConsultsTheDatabaseUnavailableStateAsync}
+
+**With no credential-bearing string**, a lane takes the first credential-bearing `ConnectionStrings` entry, and with none it borrows the application's own data source, as the single pool did (a service that builds its data source in code, with a token provider, keeps working). {verified: ConnectionLaneRegistrationTests.WithNoCredential_EveryLaneBorrowsTheApplicationsDataSourceAsync, ConnectionLaneRegistrationTests.AnExplicitNotificationDataSourceString_BuildsEveryLaneAsync}
+
+#### The maintenance lane {#the-maintenance-lane}
+{verified: MaintenanceLaneTests.AHeavyStep_TakesAHeavySlot_AndALightLoop_TakesTheReservedSlotAsync, MaintenanceLaneTests.WithEveryHeavySlotHeld_AndAHeavyStepWaiting_ALightLoopIsServedAtOnceAsync, MaintenanceLaneTests.WithOneSlot_LightAndHeavyShareItAsync, MaintenanceLaneTests.ALongWait_IsLoggedOnce_AndAWaitPastTheBound_FailsNamingTheLaneAsync, MaintenanceLaneIntegrationTests.EveryMaintenanceStep_AndTheRoleGatedWorkersCoordinator_OpenNothingOutsideTheLaneAsync, MaintenanceLaneIntegrationTests.AHeavyStepHoldingTheHeavySlot_DoesNotDelayACheckpointOnTheLightSlotAsync, MaintenanceLaneIntegrationTests.OnRoleLoss_IdleSlotsCloseAtOnce_BorrowedOnesOnReturn_AndTheNextTurnReopensAsync, RoleGatedWorkerLaneGuardTests.EveryRoleGatedWorker_OpensItsScopesOnTheMaintenanceLaneAsync}
+
+The maintenance pass, every [maintenance step](../../fundamentals/workers/maintenance-steps) and the eight role-gated workers (the integrity audit, checkpoint, delivery and ledger re-check workers, the maintenance worker, the origin re-attribution worker, the repair drain and the subscription backfill) run on a lane of their own, **on the instance that holds the maintainer role**. They used to run on the pooled connections the hot path uses, and left about 12.7 MB of compiled functions and plans in every pooled backend that served them ([backend memory](../infrastructure/backend-memory#what-a-backend-costs)).
+
+- **`MaintenanceSize` unpooled slots** (default 2), named `whizbang-<instance>-maintenance-<n>`. Nothing is opened until a cycle needs its slot.
+- **Slot 1 is reserved for the light loops**: the checkpoint publish, the integrity delivery drain and the repair drain. A heavy step never takes it, so a light loop never queues behind one; a light loop may borrow a free heavy slot when its own is busy. With `MaintenanceSize = 1`, light and heavy work share the slot.
+- **A heavy slot's connection is closed after each heavy cycle** (`RecycleAfterHeavyCycle`), and every slot's at `MaxLifetimeSeconds`, so the backend exits and its memory is freed ([recycling a lane connection](../infrastructure/backend-memory#recycling-a-lane-connection)).
+- **Only the role holder has one.** An instance without the maintainer's turn runs (and skips) on the pooled path, and an instance that loses the role, or is paused, closes the lane's connections: idle ones at once, borrowed ones when they are returned.
+- **Waiting for a slot** is first come, first served, cancellable, logged once at Warning after 60 seconds, and fails after 10 minutes with a `TimeoutException` the worker logs as a failed tick and retries on its next one ([error reference](../diagnostics/error-reference#maintenance-lane-slot-wait)).
+- **No credential-bearing string, no lane.** A slot must hold an unpooled connection with its own credentials. When no credential-bearing string resolves for the maintenance role, the work stays on the pooled path, as before, and startup says so once at Information.
+- **What stays on the pooled path:** the integrity receptors every instance runs (manifests, checkpoints, redelivery requests), which handle messages on every instance rather than fleet-wide work, and a step's schema-initialization connection (`<key>-init`), a different credential that DDL and `ANALYZE` need.
+
+Why the lane is maintainer-only, why a reset is not used instead of a recycle, and why the hot path stays reset-free are covered, each with the test that holds it, in [Backend memory: design choices](../infrastructure/backend-memory#design-choices).
 
 ## Per-Instance Sections
 
@@ -917,7 +1026,8 @@ How the schema initializer runs at startup. **Configure:** bound automatically f
 |----------|------|---------|--------------------|---------|
 | `NonBlockingSchemaInit` | `bool` | `true` | `Whizbang__SchemaInitialization__NonBlockingSchemaInit` | Initialize in the background; liveness answers while the ready gate stays closed (fail-closed) |
 | `MigrationTimeout` | `TimeSpan?` | `null` (none) | `Whizbang__SchemaInitialization__MigrationTimeout` | Hard ceiling per initialization attempt (non-blocking mode only) |
-| `InitRetryDelay` | `TimeSpan` | `00:00:30` | `Whizbang__SchemaInitialization__InitRetryDelay` | Delay between background init attempts after a failure; never gives up |
+| `InitRetryDelay` | `TimeSpan` | `00:00:30` | `Whizbang__SchemaInitialization__InitRetryDelay` | The bound of the first wait between init attempts after a failure; never gives up. Each wait is a full-jitter draw under a bound that doubles from this to `InitRetryMaxDelay`, at least the [refusal floor](#databaseavailabilityoptions) after a refused connection. `00:00:00` retries at once. Not negative |
+| `InitRetryMaxDelay` | `TimeSpan` | `00:05:00` | `Whizbang__SchemaInitialization__InitRetryMaxDelay` | The largest bound a run of failed init attempts reaches (#2915). At least `InitRetryDelay`; a value below it fails host start naming the key. See [retries after a failure](../../data/turnkey-initialization#retries-after-a-failure) |
 | `DispatchMaxWait` | `TimeSpan` | `00:05:00` | `Whizbang__SchemaInitialization__DispatchMaxWait` | How long a dispatch made before the migration completes waits for it, then fails with `WhizbangNotReadyException`; `00:00:00` refuses at once, `Timeout.InfiniteTimeSpan` waits without a limit. See [Dispatch waits for the migration](../workers/database-readiness#dispatch-waits-for-the-migration) |
 
 ### EventStoreMetadataOptions {#event-store-metadata-options}
@@ -957,6 +1067,7 @@ Startup reconciliation of ephemeral-event settings drift. **Configure:** bound a
 | `PointerPrune.Enabled` | `bool?` | unset (database: `false`) | `Whizbang__Ephemeral__PointerPrune__Enabled` | Turn on the prune of ancient ephemeral pointers. Publishes `ephemeral_deep_maintenance_enabled` |
 | `PointerPrune.RetentionDays` | `int?` | unset (database: `90`) | `Whizbang__Ephemeral__PointerPrune__RetentionDays` | Days a reaped pointer is kept before it may be pruned; never shorter than the deduplication window. Publishes `ephemeral_pointer_retention_days` |
 | `PointerPrune.IntervalDays` | `int?` | unset (database: `30`) | `Whizbang__Ephemeral__PointerPrune__IntervalDays` | Days between prunes. Publishes `ephemeral_pointer_prune_interval_days` |
+| `ReapScanBatchSize` | `int?` | unset (database: `10000`) | `Whizbang__Ephemeral__ReapScanBatchSize` | The most ephemeral pointers each reap scan reads in one call, from a cursor of its own. At least 1 when set. Publishes `ephemeral_reap_scan_batch_size`. See [the reap scans read in batches](../../fundamentals/events/ephemeral-events#the-reap-scans-read-in-batches) |
 | `SystemEvents.Ttl` | `TimeSpan` | `14.00:00:00` | `Whizbang__Ephemeral__SystemEvents__Ttl` | How long the framework's rewind and rebuild events are kept after they are written: the TTL stamped on a new one and the per-type reaper grace that ages out reclassified history. Must be greater than zero and fit in whole seconds of an int; rejected at host start otherwise. The default was `30.00:00:00` before #2585. See [Framework system events](../../fundamentals/events/ephemeral-events#framework-system-events) {verified: SystemEventRetentionTests.SystemEventsTtl_BindsFromConfigurationAsync, SystemEventRetentionTests.Validator_RejectsATtlBeyondWholeSecondsInAnInt_AndAcceptsOneSecondAsync} |
 | `BlockerReport.Enabled` | `bool` | `true` | `Whizbang__Ephemeral__BlockerReport__Enabled` | Record, log and gauge which durable event types keep each ephemeral type's history Sourced. Off: nothing recorded, logged or gauged. See [What holds ephemeral history back](../../fundamentals/events/ephemeral-events#what-holds-ephemeral-history-back) {verified: EphemeralBlockerOptionsTests.BlockerReport_AndReleaseBlockers_BindFromConfigurationAsync, EphemeralBlockerReportSqlTests.Report_Off_RecordsNothing_LogsNothing_AndTheReclassifyIsUnchangedAsync} |
 | `ReleaseBlockers` | `Dictionary<string, List<string>>` | empty | `Whizbang__Ephemeral__ReleaseBlockers__<EphemeralType>__0` | Per ephemeral type, the durable types to reclassify with it in its own streams only. Empty: no durable event changes. See [Releasing a blocking type](../../fundamentals/events/ephemeral-events#releasing-a-blocking-type) {verified: EphemeralBlockerOptionsTests.BlockerReport_AndReleaseBlockers_BindFromConfigurationAsync, EphemeralBlockerReportSqlTests.NoRelease_NoDurableEventChangesAsync} |
@@ -1061,13 +1172,17 @@ How often the [`Whizbang.TableStatistics` meter](../observability/metrics#table-
 | `CollectionInterval` | `TimeSpan` | `00:05:00` | `Whizbang__TableStatistics__CollectionInterval` | How often each instance reads the tables' sizes, rows, bloat, unused indexes and queue depths into the gauges. Each reading is one catalog statement for every table, so it costs the same whatever the tables hold. Greater than zero. See [How the values are refreshed](../observability/metrics#table-statistics-refresh) |
 | `CollectionJitter` | `double` | `0.2` | `Whizbang__TableStatistics__CollectionJitter` | The most each wait between readings is lengthened at random, as a fraction of `CollectionInterval`, so a fleet started together spreads its readings. 0 gives a fixed interval; values outside 0 to 1 are held to that range. See [How the values are refreshed](../observability/metrics#table-statistics-refresh) |
 | `MaxTrackedTables` | `int` | `500` | `Whizbang__TableStatistics__MaxTrackedTables` | The most tables reported by name. Past it, the smallest tables are summed under `table_name="other"`, so totals stay right. At least 1 |
-| `EventTypeSampleInterval` | `TimeSpan` | `00:15:00` | `Whizbang__TableStatistics__EventTypeSampleInterval` | How often one instance samples the event store by event type. `00:00:00` turns the sample off; negative is refused. See [Bytes per event type](../observability/metrics#event-type-bytes) |
-| `EventTypeSamplePercent` | `double` | `1` | `Whizbang__TableStatistics__EventTypeSamplePercent` | The share of the event body table's pages one sample reads, greater than 0 and at most 100. Cost and accuracy for rare types both grow with it |
+| `EventTypeSampleInterval` | `TimeSpan` | `01:00:00` (was `00:15:00`; see the upgrade note below) | `Whizbang__TableStatistics__EventTypeSampleInterval` | How often one instance samples the event store by event type, in windows phased per database ([when the readings run](../observability/metrics#when-the-readings-run)). `00:00:00` turns the sample off; negative is refused. See [Bytes per event type](../observability/metrics#event-type-bytes) |
+| `EventTypeSamplePercent` | `double` | `1` | `Whizbang__TableStatistics__EventTypeSamplePercent` | The share of the event body table's pages one sample reads, greater than 0 and at most 100. Cost and accuracy for rare types both grow with it. A large table is read at the smaller share `EventTypeSampleMaxRows` gives |
+| `EventTypeSampleMaxRows` | `int` | `5000` | `Whizbang__TableStatistics__EventTypeSampleMaxRows` | About the most rows of each table one sample reads: each table is sampled at the smaller of `EventTypeSamplePercent` and the share that reads this many rows by the catalog's row estimate, so a sample costs the same however large the store grows. At least 1. See [how the sample is taken](../observability/metrics#event-type-bytes-sample) |
 | `MaxEventTypes` | `int` | `50` | `Whizbang__TableStatistics__MaxEventTypes` | The most event types reported by name, the largest by bytes; the rest are summed under `event_type="other"`. At least 1 |
-| `PendingReclamationSampleInterval` | `TimeSpan` | `00:05:00` | `Whizbang__TableStatistics__PendingReclamationSampleInterval` | How often one instance reads how much storage cleanup has left to do into the maintenance meter. `00:00:00` turns the reading off; negative is refused. See [What cleanup has left to do](../observability/metrics#pending-reclamation) |
+| `PendingReclamationSampleInterval` | `TimeSpan` | `00:30:00` (was `00:05:00`; see the upgrade note below) | `Whizbang__TableStatistics__PendingReclamationSampleInterval` | How often one instance reads how much storage cleanup has left to do into the maintenance meter, in windows phased per database ([when the readings run](../observability/metrics#when-the-readings-run)). `00:00:00` turns the reading off; negative is refused. See [What cleanup has left to do](../observability/metrics#pending-reclamation) |
 | `PendingReclamationCountCap` | `int` | `10000` | `Whizbang__TableStatistics__PendingReclamationCountCap` | The most rows one cleanup task's pending count reads; a count that reaches it is reported as at least that many (`capped="true"`), so a reading costs the same however large the backlog is. At least 1 |
+| `SampleJitter` | `double` | `0.25` | `Whizbang__TableStatistics__SampleJitter` | How far into its window the event-type sample and the pending-reclamation reading start, at most, as a share of their interval, drawn at random for each run. From 0 to 0.5, so a run never leaves the window it claims. See [when the readings run](../observability/metrics#when-the-readings-run) |
 
-A value outside these ranges fails host start with an error naming the key. {verified: TableStatisticsRegistrationTests.AValueNoReadingCouldHonor_IsRefusedNamingItsKeyAsync, TableStatisticsRegistrationTests.TheEventTypeSample_BindsFromTheTableStatisticsSectionAsync, TableStatisticsRegistrationTests.WithoutConfiguration_OnePercentEveryFifteenMinutes_FiftyTypesAsync, TableStatisticsRegistrationTests.AZeroInterval_IsAcceptedAsTheWayToTurnTheSampleOffAsync, TableStatisticsRegistrationTests.TheCollectionInterval_BindsFromTheTableStatisticsSectionAsync, TableStatisticsRegistrationTests.WithoutConfiguration_TheTablesAreReadEveryFiveMinutes_SpreadByAFifthAsync, TableStatisticsRegistrationTests.ThePendingReclamationReading_BindsFromTheTableStatisticsSectionAsync, TableStatisticsRegistrationTests.WithoutConfiguration_PendingReclamationIsReadEveryFiveMinutes_CountingUpToTenThousandAsync}
+A value outside these ranges fails host start with an error naming the key. {verified: TableStatisticsRegistrationTests.AValueNoReadingCouldHonor_IsRefusedNamingItsKeyAsync, TableStatisticsRegistrationTests.TheEventTypeSample_BindsFromTheTableStatisticsSectionAsync, TableStatisticsRegistrationTests.WithoutConfiguration_OnePercentEveryHour_FiftyTypes_FiveThousandRowsAsync, TableStatisticsRegistrationTests.AZeroInterval_IsAcceptedAsTheWayToTurnTheSampleOffAsync, TableStatisticsRegistrationTests.TheCollectionInterval_BindsFromTheTableStatisticsSectionAsync, TableStatisticsRegistrationTests.WithoutConfiguration_TheTablesAreReadEveryFiveMinutes_SpreadByAFifthAsync, TableStatisticsRegistrationTests.ThePendingReclamationReading_BindsFromTheTableStatisticsSectionAsync, TableStatisticsRegistrationTests.WithoutConfiguration_PendingReclamationIsReadEveryThirtyMinutes_CountingUpToTenThousandAsync, TableStatisticsRegistrationTests.TheSampleJitter_BindsFromTheTableStatisticsSection_AndIsAQuarterByDefaultAsync, EventTypeSampleSharesTests.TheShare_ReadsAboutTheCap_AndNeverMoreThanAskedAsync}
+
+**Upgrade (#2912).** The event-type sample now runs every hour (it was every 15 minutes) and the pending-reclamation reading every 30 minutes (it was every 5). Their gauges refresh less often; a dashboard or alert that expected the old cadence should allow for it, or set `EventTypeSampleInterval` to `00:15:00` and `PendingReclamationSampleInterval` to `00:05:00` to keep it. Each reading now also reads a bounded number of rows, so the old cadence costs less than it did.
 
 {verified: TableStatisticsRegistrationTests.MaxTrackedTables_BindsFromTheTableStatisticsSectionAsync, TableStatisticsRegistrationTests.WithoutConfiguration_TheCapIsFiveHundredAsync, PostgresTableStatisticsProviderTests.GetTableStorageAsync_PastTheCap_SumsTheSmallestUnderOtherAsync, PostgresTableStatisticsProviderTests.Constructor_RefusesACapBelowOneAsync, DapperTableStatisticsDatabaseTests.TheConfiguredCap_FoldsTheSmallestTablesUnderOtherAsync}
 
@@ -1191,6 +1306,18 @@ Completion retry with exponential backoff. **Configure:** via the owning worker'
 | `BackoffMultiplier` | `double` | `2.0` | `Whizbang__Workers__Perspective__RetryOptions__BackoffMultiplier` | `baseTimeout * multiplier^retryCount` |
 | `MaxBackoffSeconds` | `int` | `60` | `Whizbang__Workers__Perspective__RetryOptions__MaxBackoffSeconds` | Cap on retry timeout; keep low — failing messages block streams |
 
+
+### DatabaseAvailabilityOptions
+
+The instance's one shared answer to "is the database taking connections?", which the wake probes, the startup permits, schema initialization and the worker loops report to and wait on, so an instance backs off as one when the server goes away or refuses connections. **Configure:** bound automatically from `Whizbang:DatabaseAvailability`, validated when first read. **Details:** [When the database is unavailable](../../fundamentals/workers/transient-database-failures#database-unavailable). {verified: DatabaseAvailabilityTests.Options_DefaultsAreOneSecondOneMinuteAndFiveSecondsAsync, DatabaseAvailabilityTests.Validator_RefusesValuesNoBackoffCouldHonor_NamingTheKeyAsync, DatabaseAvailabilityWiringTests.TheDefaults_RegisterOneSharedStatePerInstanceAsync, DatabaseAvailabilityWiringTests.TheOptions_BindFromConfiguration_AndAreValidatedAsync}
+
+| Key | Type | Default | Environment variable | Purpose |
+|-----|------|---------|----------------------|---------|
+| `InitialBackoff` | `TimeSpan` | `00:00:01` | `Whizbang__DatabaseAvailability__InitialBackoff` | The bound of the first wait once the database is found unavailable. Greater than zero |
+| `MaxBackoff` | `TimeSpan` | `00:01:00` | `Whizbang__DatabaseAvailability__MaxBackoff` | The largest bound a run of unavailability reaches; the bound doubles from `InitialBackoff` up to this. At least `InitialBackoff` |
+| `RefusalFloor` | `TimeSpan` | `00:00:05` | `Whizbang__DatabaseAvailability__RefusalFloor` | The shortest wait after the server refused the connection outright: too many connections (SQLSTATE `53300`) or not accepting connections yet (`57P03`). Also the floor every worker loop, the LISTEN reconnect, the startup connection retry and the schema-initialization retry wait after such a refusal. Not negative |
+
+A value outside these ranges fails the first read with an error naming the key, such as `Whizbang:DatabaseAvailability:MaxBackoff must be at least InitialBackoff; it is 00:00:00.5.`
 
 ### DatabaseFailureEscalationOptions {#database-failure-escalation}
 
@@ -1624,6 +1751,7 @@ Operator rung of the row-retention override ladder. **Configure:** bound automat
 | `MaintainOnReassignment` | `bool` | `true` | `Whizbang__Workers__Maintenance__MaintainOnReassignment` | Whether an instance that takes the maintainer duty over from another instance vacuums the work tables, as a first assignment always does ([details](../startup/capabilities-and-duties#vacuum-on-acquiring-the-maintainer-duty)) |
 | `SkipAcquisitionVacuumWithin` | `TimeSpan` | `00:10:00` | `Whizbang__Workers__Maintenance__SkipAcquisitionVacuumWithin` | A work table the database records as vacuumed (by any instance, or by autovacuum) within this long is not vacuumed again when an instance acquires the maintainer duty, so quick hand-offs vacuum once; `00:00:00` vacuums on every acquisition ([details](../startup/capabilities-and-duties#vacuum-on-acquiring-the-maintainer-duty)) {verified: WorkTableVacuumOnAcquisitionTests.SkipAcquisitionVacuumWithin_DefaultsToTenMinutesAsync, MaintainerAcquisitionVacuumTests.RepeatedQuickHandOffs_VacuumOnce_BecauseTheTablesWereJustVacuumedAsync} |
 | `IntervalMinutes` | `int` | `10` | `Whizbang__Workers__Maintenance__IntervalMinutes` | Minutes between maintenance runs |
+| `FirstPassJitter` | `double` | `0.5` | `Whizbang__Workers__Maintenance__FirstPassJitter` | The most the first pass after a start waits, as a share of `IntervalMinutes`, drawn at random per start; `0` runs it at once. From 0 to 1; anything else fails host start naming the key. See [the first pass after a start](../../fundamentals/workers/maintenance-steps#the-first-pass-after-a-start) |
 | `StuckRowSentinelEnabled` | `bool` | `true` | `Whizbang__Workers__Maintenance__StuckRowSentinelEnabled` | Emit a Warning per stuck outbox/inbox row once per cycle |
 | `StuckRowSentinelMaxAttempts` | `int` | `10` | `Whizbang__Workers__Maintenance__StuckRowSentinelMaxAttempts` | Stuck = `attempts > this` and unprocessed |
 | `StuckRowSentinelLimit` | `int` | `50` | `Whizbang__Workers__Maintenance__StuckRowSentinelLimit` | Cap on reported stuck rows per cycle |
@@ -1659,6 +1787,21 @@ Operator rung of the row-retention override ladder. **Configure:** bound automat
 | `Partitioning.Enabled` | `bool` | `false` | `Whizbang__Workers__Maintenance__Partitioning__Enabled` | Convert the framework's time-ordered tables (`wh_log`, `wh_signals`, `wh_lifecycle_completions`) to time partitions and keep them: create ahead, drop past the window ([partitioned ledgers](../infrastructure/partitioned-ledgers#enabling-it)). Publishes `partition_maintenance_enabled` |
 | `Partitioning.CreateAhead` | `int` | `3` | `Whizbang__Workers__Maintenance__Partitioning__CreateAhead` | Partition intervals past the current one each cycle makes sure exist; at least `1` |
 | `Partitioning.Strategy` | `PartitionManagementStrategy` | `Auto` | `Whizbang__Workers__Maintenance__Partitioning__Strategy` | Who creates partitions: `Auto` (pg_partman where it is already Ready, otherwise the built-in manager; never installs pg_partman), `BuiltIn`, or `PgPartman` (requires the extension, so start fails without it). Expired partitions are always dropped by the built-in manager ([pg_partman](../infrastructure/partitioned-ledgers#pg-partman)) {verified: PartitionManagementStrategyTests.Resolve_EachCellAsync, PartitionManagementStrategyTests.TheSetting_DefaultsToAuto_AndBindsFromConfigurationAsync} |
+
+### HeavyWorkOptions
+
+The server-wide admission of heavy maintenance and integrity work (table rewrites, the misattributed-origin correction's re-walk, the coverage audit's walk of the store, the ephemeral reap scans), and how long heavy steps are put off after a start. **Configure:** bound automatically from `Whizbang:HeavyWork` by both Postgres drivers, validated at host start. **Details:** [Server-wide admission of heavy work](../infrastructure/storage-maintenance#server-wide-admission-of-heavy-work), [Heavy work after a start](../infrastructure/storage-maintenance#heavy-work-after-a-start). {verified: HeavyWorkOptionsTests.WithoutConfiguration_ThreeAtOnce_UnderFourFifthsOfTheConnections_WaitingUpToAMinuteAsync, HeavyWorkOptionsTests.EverySetting_BindsFromTheHeavyWorkSectionAsync, HeavyWorkOptionsTests.ASettingNoAdmissionCouldHonor_IsRefusedNamingItsKeyAsync}
+
+| Key | Type | Default | Range | Environment variable | Purpose |
+|-----|------|---------|-------|----------------------|---------|
+| `Enabled` | `bool` | `true` | | `Whizbang__HeavyWork__Enabled` | Heavy work waits for admission. `false` runs it at once, as before the admission |
+| `MaxConcurrent` | `int` | `3` | at least 1 | `Whizbang__HeavyWork__MaxConcurrent` | The most pieces of heavy work running at once on the database server, across every database and service on it |
+| `MaxBackendShare` | `double` | `0.8` | above 0, at most 1 | `Whizbang__HeavyWork__MaxBackendShare` | The share of the server's `max_connections` its backends may already use for heavy work to be admitted |
+| `RetryDelay` | `TimeSpan` | `00:00:15` | above zero | `Whizbang__HeavyWork__RetryDelay` | How long refused work waits before asking again, on average; each wait is drawn from half to one and a half times this |
+| `MaxWait` | `TimeSpan` | `00:01:00` | not negative; `00:00:00` asks once | `Whizbang__HeavyWork__MaxWait` | How long refused work keeps asking before it is deferred to its next cycle |
+| `StartupDeferralPasses` | `int` | `3` | not negative | `Whizbang__HeavyWork__StartupDeferralPasses` | After a start, heavy maintenance steps first run on a pass drawn from 2 to 1 + this (pass 2, 3 or 4 by default); `0` runs them from the first pass |
+
+A value outside its range fails host start with an error naming the key, such as `Whizbang:HeavyWork:MaxConcurrent must be at least 1; it is 0.`
 
 ### MetadataHistoryConversionOptions {#metadata-history-conversion-options}
 
