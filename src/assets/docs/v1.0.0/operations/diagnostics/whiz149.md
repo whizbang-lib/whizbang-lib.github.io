@@ -5,7 +5,7 @@ version: 1.0.0
 category: Diagnostics
 severity: Error
 description: >-
-  Error diagnostic when a command or event has a [Protected] member but no [DataSubjectId] member, on itself or a base
+  Error diagnostic when a command, event or perspective model has a [Protected] member but no [DataSubjectId] member, on itself or a base
   type, so there is no subject to hold the member's key.
 tags:
   - diagnostics
@@ -29,7 +29,7 @@ testReferences:
 ## Description
 
 Every protected value belongs to a subject: it is sealed under that subject's key, and erasing the subject destroys the
-key. A command or event with a `[Protected]` member therefore needs a `[DataSubjectId]` member that says whose data it
+key. A command, an event or a perspective model with a `[Protected]` member therefore needs a `[DataSubjectId]` member that says whose data it
 is, declared on the type itself or on a base type. Without one there is no key to seal the value under; the build
 refuses the declaration rather than let every write of the message fail at run time.
 
