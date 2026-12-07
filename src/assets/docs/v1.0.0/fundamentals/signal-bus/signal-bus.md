@@ -114,6 +114,61 @@ public interface IPollSignalSource<TSignal> : ISignalSource where TSignal : ISig
 
 This makes the bus **trivially testable**: unit tests inject the **in-memory transport** — no Postgres, no `LISTEN`/`NOTIFY`, fully deterministic — and drive signals directly, asserting subscriber reactions through the hooks and **completion signals** (never `Task.Delay`/timing). Integration tests swap in the Postgres transport to exercise the real `wh_work_i_<id>` / `wh_committed` / `wh_app_<topic>` channels.
 
+### A pull source and a failing database {#pull-sources-and-a-failing-database}
+{verified: PollSignalSourceFailureBackoffTests.ATimerTickWhileOneIsRunning_IsSkippedNotStackedAsync, PollSignalSourceFailureBackoffTests.AFailedTick_GrowsTheIntervalAndARunOfFailuresKeepsGrowingItToTheCeilingAsync, PollSignalSourceFailureBackoffTests.AFailedTick_NeverPollsFasterThanTheBaseIntervalAsync, PollSignalSourceFailureBackoffTests.AFailureAskingForALongerFloor_WaitsAtLeastThatAsync, PollSignalSourceFailureBackoffTests.ATickThatSucceedsAfterFailures_RestoresTheBaseAndReportsRecoveryAsync}
+
+A pull source runs a detection query, so it opens a database connection on every tick. When the database goes down,
+a source that kept its cadence turned every instance into a stream of connection attempts against a server that was
+restarting. Three rules keep a pull source from doing that.
+
+#### One tick at a time {#one-tick-at-a-time}
+
+A timer tick that arrives while the previous tick is still running is **skipped, not queued**: a detection that stalls
+(a connection attempt to a server that is not answering) never stacks a second attempt behind it, so a source holds at
+most one connection attempt at any moment. Each skip is counted in `SkippedOverlappingTicks`; a count that keeps
+growing says detection takes longer than the interval.
+
+#### A failed tick backs off {#a-failed-tick-backs-off}
+
+A tick that throws stretches the interval with [full jitter](../workers/transient-database-failures#jittered-backoff):
+each wait is drawn between the base interval and a bound that doubles from it, up to one minute (an interval longer than
+a minute is its own ceiling). A failing source therefore never polls **faster** than it did before it failed, and a
+fleet of sources failing together spreads its retries. A refused connection (SQLSTATE `53300` or `57P03`) waits at
+least the five-second refusal floor, and a database-backed source also waits out what is left of the instance's
+[shared unavailable window](../workers/transient-database-failures#database-unavailable). The first tick that succeeds
+returns to the base cadence (or the [idle backoff](../work-coordinator/claim-loop#the-store-backed-pull-sources-back-off-too)
+it was on) and starts the next run of failures from the first bound.
+
+#### When a wake probe tightens {#when-a-wake-probe-tightens}
+{verified: PgWorkAvailablePollSourceDatabaseDownTests.NotifyDown_WhileTheInstanceFindsTheDatabaseUnavailable_DoesNotTightenAsync, PgWorkAvailablePollSourceDatabaseDownTests.NotifyDown_AfterTheProbesOwnTickFailed_DoesNotTightenAsync, PgWorkAvailablePollSourceDatabaseDownTests.NotifyDown_WhileTheDatabaseAnswers_StillTightensAsync, PgWorkAvailablePollSourceDatabaseDownTests.WhileTheSharedWindowIsOpen_AProbeSendsNothingAsync, PgWorkAvailablePollSourceDatabaseDownTests.ARecoveredProbe_TightensIfNotifyIsStillDownAsync, PgWorkAvailablePollSourceDatabaseDownTests.ARecoveredProbe_StaysRelaxedWhileTheInstanceStillFindsTheDatabaseUnavailableAsync}
+
+The store-backed wake probes (one per work category) poll faster, every 500 ms, while NOTIFY is down, so work that no
+doorbell announces is still found quickly. But NOTIFY going down most often means the database went down, and
+tightening then is exactly the connection storm the rules above prevent. So a wake probe tightens **only while the
+database answers and LISTEN does not**:
+
+| The probe's last tick | The instance's shared state | NOTIFY | Cadence |
+|---|---|---|---|
+| answered | available | up | relaxed (the backstop interval) |
+| answered | available | down | **tight** (500 ms) |
+| failed | any | any | backing off, as above |
+| any | unavailable | any | no tick sends anything until the window passes; never tight |
+
+A probe that fails reports it to the shared state; the first tick that answers reports the database available and, if
+NOTIFY is still down, tightens. The probes run on the instance's [probe lane](../../operations/configuration/configuration-reference#connection-lanes),
+one connection named `whizbang-<instance>-probe`, and never touch the LISTEN connection or its lane.
+
+```mermaid{caption="A wake probe's cadence: tight only while the database answers and LISTEN does not; a failed tick or an unavailable database sends it to a jittered backoff instead of a tighter poll." tests=["PgWorkAvailablePollSourceDatabaseDownTests.NotifyDown_WhileTheDatabaseAnswers_StillTightensAsync","PgWorkAvailablePollSourceDatabaseDownTests.NotifyDown_WhileTheInstanceFindsTheDatabaseUnavailable_DoesNotTightenAsync","PgWorkAvailablePollSourceDatabaseDownTests.ARecoveredProbe_TightensIfNotifyIsStillDownAsync","PollSignalSourceFailureBackoffTests.AFailedTick_GrowsTheIntervalAndARunOfFailuresKeepsGrowingItToTheCeilingAsync"]}
+stateDiagram-v2
+    Relaxed --> Tight: NOTIFY down, database answers
+    Tight --> Relaxed: NOTIFY back
+    Relaxed --> BackingOff: tick failed
+    Tight --> BackingOff: tick failed
+    BackingOff --> Tight: tick answers, NOTIFY still down
+    BackingOff --> Relaxed: tick answers, NOTIFY up
+    BackingOff --> BackingOff: tick failed (bound doubles, up to 1 min)
+```
+
 ### Delivery classes (hybrid reliability)
 
 Most signals are **best-effort** (doorbell + reconciliation). A small set — e.g. *instance-died* triggering orphan takeover — are **must-not-miss** and additionally write to a **durable signal log** (`wh_signals`) that instances tail with a cursor. Each signal type declares its delivery class:
