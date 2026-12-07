@@ -164,6 +164,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/908_ReceivedEventsArchivedToAnObjectStoreWithoutAPositionArePlaced.sql
   - src/Whizbang.Data.Postgres/Migrations/910_AnEventTheOriginNeverStoredIsResolved.sql
   - src/Whizbang.Data.Postgres/Migrations/924_ARecheckIsAnsweredForItsRowsStreams.sql
+  - src/Whizbang.Data.Postgres/Migrations/995_AnAnswerFindingAnotherAnswersEventsIsHealed.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
   - tests/Whizbang.Observability.Tests/IntegrityTracingTests.cs
@@ -382,6 +383,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.UnknownResolution.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/IntegrityByEventCategoryTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerStoredByAnotherAnswerSqlTests.cs
 verifiedAgainstCommit: a64ba9a0
 verifiedDate: 2026-08-04
 ---
@@ -3670,6 +3672,9 @@ marked, so a redelivery nobody asked this ledger for leaves nothing behind. The 
 repair cannot change are an event stored under another origin or another stream; compare the stream on
 both sides. A bucket is also marked when the store refused to restore one of its events because the stream's
 earlier history was truncated here ([events deduplication remembers but the store lost](#remembered-but-missing)).
+An answer that finds its events present only because another answer, or delivery, stored them after the deficit was
+recorded is not such a bucket: it heals the row instead
+([an answer heals a gap another answer filled](#an-answer-heals-a-gap-another-answer-filled)).
 
 The checkpoint path keys its ledger rows by type and window rather than by stream, and its
 [repair policy](#the-repair-decision-pipeline-as-wired) already stops a window whose count stopped
@@ -3970,6 +3975,66 @@ flowchart TD
   F -- yes --> G[Mark unhealable]
   F -- no --> H[Answered; stays repairable]
 ```
+
+### An answer heals a gap another answer filled {#an-answer-heals-a-gap-another-answer-filled}
+{verified: IntegrityAnswerStoredByAnotherAnswerSqlTests.RecordBundleAnswer_ASecondAnswerFindingTheEventsTheFirstStored_HealsTheBucket_AndMarksNothingAsync, IntegrityAnswerStoredByAnotherAnswerSqlTests.RecordBundleAnswer_TwoAnswersCommittedConcurrently_HealTheBucket_AndNeitherMarksItAsync, IntegrityAnswerStoredByAnotherAnswerSqlTests.RecordBundleAnswer_EventsReceivedBeforeTheDeficitWasRecorded_StillMarkTheBucketUnchangedAsync, IntegrityAnswerStoredByAnotherAnswerSqlTests.MarkUnhealableBatch_ABucketWhoseEventAnAnswerStoredAfterTheDeficit_IsNotMarkedAsync, IntegrityAnswerStoredByAnotherAnswerSqlTests.MarkUnhealableBatch_ABucketWhoseEventsAllPredateTheDeficit_IsMarkedAsync}
+
+Two answers can carry the same missing events: a deficit asked for twice, or a commit that failed (for example on the
+deadlock the inbox store's [lock order](../fundamentals/work-coordinator/handler-commit#lock-order) now prevents) and
+was retried while another answer landed. The first answer stores the events. The second finds every one of them
+present, and before [#2897](https://github.com/whizbang-lib/whizbang/issues/2897) it was judged to have changed
+nothing: the bucket was [marked](#unhealable-buckets) as one repair cannot change, stopped being requested, and a
+Warning said `Repair cannot change ...` although repair had just filled it. The fold of
+[an answer heals a gap already closed](#an-answer-heals-a-gap-already-closed) does not catch every such bucket: a row
+whose window joins several comparisons has no digest to fold, a row whose origin digest is unknown has nothing to
+fold against, and a fold can differ from the digest the row recorded although the gap is filled.
+
+**The evidence is when the events arrived.** The ledger row records when a comparison first found the deficit
+(`wh_integrity_ledger.first_seen_at`), and deduplication records when this service first received each event
+(`wh_message_deduplication.first_seen_at`). An event of the bucket first received at or after the row was recorded
+shows that the gap was being filled after the comparison found it, so an answer that finds that event present is
+proof that the repair worked (`_wh_integrity_filled_since_recorded`, migration 995).
+
+- **At commit.** A per-stream row whose bucket the bundle carried whole, with every event already present, is removed
+  as healed when one of the bundle's events arrived at or after the row was recorded
+  (`wh_integrity_record_bundle_answer_with_heals`). It is listed in `IntegrityBundleAnswer.Healed`, logged once at
+  Information (`A redelivery from origin ... found ... already complete here ...`), and a row that was still open
+  counts once on `ledger_buckets_closed` with `how=healed`, exactly as a fold heal does.
+- **At the reconcile.** The reconcile's mark (`wh_integrity_mark_unhealable_covered_batch`) leaves such a row unmarked.
+
+**What still marks.** A bucket whose events were all received before its row was recorded is a true "cannot change":
+those events were already here when the comparison counted the bucket short, so the answer brought nothing, and the
+row is marked and the Warning logged as before. An event with no deduplication entry (one this service wrote itself,
+or one whose entry retention removed) counts as received before. A type lane keeps its own rules, since it covers
+every stream of the type and an event arriving on one stream says nothing about the rest. The mark used only for an
+origin that predates [#2143](https://github.com/whizbang-lib/whizbang/issues/2143), which has no answered window,
+names no events and keeps its rule.
+
+```mermaid{caption="An answer that finds every event of a bucket present heals the row when the stored digest equals the origin's, or when one of its events arrived after the deficit was recorded; only otherwise is the bucket marked." tests=["IntegrityAnswerStoredByAnotherAnswerSqlTests.RecordBundleAnswer_ASecondAnswerFindingTheEventsTheFirstStored_HealsTheBucket_AndMarksNothingAsync", "IntegrityAnswerStoredByAnotherAnswerSqlTests.RecordBundleAnswer_EventsReceivedBeforeTheDeficitWasRecorded_StillMarkTheBucketUnchangedAsync"]}
+flowchart TD
+  A[Bundle carried the bucket whole, every event present] --> B{Fold equals the origin digest?}
+  B -- yes --> H[Healed: Information, one close]
+  B -- no, or nothing to fold --> C{Per-stream row, and an event first received at or after the row was recorded?}
+  C -- yes --> H
+  C -- no --> D{Answer covered the deficit?}
+  D -- yes --> M[Marked: repair cannot change, Warning]
+  D -- no --> R[Answered; stays repairable]
+```
+
+**Upgrading.** A bucket marked this way before the upgrade is healed by the next answer that carries it, or re-checked
+on [its back-off](#a-repair-given-up-on-is-asked-again-on-a-back-off) as before. Every caller keeps its name and
+result, so a release still running during a rolling deploy reaches the new rule through its existing calls.
+
+**Cost.** Only an answer that carried a bucket whole with every event present reaches the check, and only for the rows
+of those buckets: one primary-key probe of the event store and one of deduplication per event. This is integrity
+traffic, never the hot path.
+
+| Choice | Why |
+| --- | --- |
+| Arrival time, not another fold | A fold needs a digest that describes exactly the row's range; a row whose window joins several comparisons has none, and arrival time needs none |
+| At or after the row was recorded | An event already here when the comparison counted the bucket short was part of what it counted, so it cannot be the repair; one that came later can only have been delivered or redelivered since |
+| An event with no deduplication entry counts as before | With no arrival time there is no evidence of a repair, so the rule falls back to the mark rather than guessing |
+| Per-stream rows only | A type lane spans every stream of its type; one stream filled says nothing about the others, which the type lane's own heals judge |
 
 ### A whole-type answer that brings nothing stops the asking {#a-whole-type-answer-that-brings-nothing-stops-the-asking}
 {verified: IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatStoredNothing_CoveringTheTypeLanesRequest_MarksTheTypeLaneAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatStoredSomething_LeavesTheTypeLaneRepairableAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerNarrowerThanTheTypeLanesRequest_LeavesItRepairableAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatDoesNotSayItsWindow_LeavesTheTypeLaneRepairableAsync}
@@ -4514,6 +4579,10 @@ unhealable for the repair that worked. The commit-time view travels with the def
 uses it instead of its own reading. A reconcile recorded by a version without the commit-time answer
 judges by presence as before. If recording the answer fails, a Warning says so, the buckets wait out
 their answer timeout, and the reconcile judges the bundle without the commit's view.
+
+The commit-time view cannot tell a bundle's events from the same events another answer stored a moment
+earlier: both read as present at commit. Such a bucket is judged by when its events arrived, and healed
+rather than marked ([an answer heals a gap another answer filled](#an-answer-heals-a-gap-another-answer-filled)).
 
 #### Recording or reconciling an answer creates no temporary table {#per-bundle-work-table}
 
