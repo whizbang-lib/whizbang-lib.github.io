@@ -207,7 +207,7 @@ flowchart LR
   ahead of time, so in practice it is a cache hit. A test in the library fails when a new serialize or deserialize site
   appears that neither resolves keys nor says why it cannot carry a protected payload.
 - **Erasure locator.** The subject ids of a protected message are stamped into its metadata under `ds` and copied into
-  `wh_event_store.subject_ids` (a `uuid[]` column with a GIN index, added by migration 931). It is how the erasure
+  `wh_event_store.subject_ids` (a `uuid[]` column with a GIN index, added by migration 932). It is how the erasure
   cascade will find a subject's streams; see [What is planned](#what-is-planned).
 
 ### Reading after a key is destroyed
