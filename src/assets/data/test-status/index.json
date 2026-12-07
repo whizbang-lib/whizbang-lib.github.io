@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "47723798186",
-    "sha": "0f0ea58c5c14f8933c5c7a36b56e59c5290c9bbf",
+    "runId": "47727268886",
+    "sha": "cfc89d7d62982a4b68225995e6e2d062062d0155",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1835",
-    "completedAt": "2026-12-07T00:50:37.493Z"
+    "libraryVersion": "0.4522.0-alpha.1854",
+    "completedAt": "2026-12-07T01:20:05.965Z"
   },
   "total": {
-    "passed": 50093,
+    "passed": 50215,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6772,
+      "passed": 6773,
       "failed": 0,
       "skipped": 0
     },
@@ -33,12 +33,12 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1916,
+      "passed": 1927,
       "failed": 0,
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 13214,
+      "passed": 13218,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 27063,
+      "passed": 27169,
       "failed": 0,
       "skipped": 8
     }
@@ -168,7 +168,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5310,
+      "passed": 5311,
       "failed": 0,
       "skipped": 0
     },
@@ -180,7 +180,7 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4320,
+      "passed": 4413,
       "failed": 0,
       "skipped": 0
     },
@@ -210,13 +210,13 @@
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1916,
+      "passed": 1927,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 13212,
+      "passed": 13216,
       "failed": 0,
       "skipped": 0
     },
@@ -264,7 +264,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4755,
+      "passed": 4768,
       "failed": 0,
       "skipped": 0
     },
