@@ -30,6 +30,7 @@ codeReferences:
   - src/Whizbang.Core/DataProtection/ProtectedDataException.cs
   - src/Whizbang.Core/DataProtection/DataProtectionServiceCollectionExtensions.cs
   - src/Whizbang.Core/DataProtection/SubjectKeyStoreStartupStep.cs
+  - src/Whizbang.Core/Messaging/IAuthorRegistry.cs
   - src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectKeyStore.cs
   - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseOptions.cs
   - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseServiceCollectionExtensions.cs
@@ -48,6 +49,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/DataProtection/SubjectKeySelectorTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreDefaultsTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreStartupStepTests.cs
+  - tests/Whizbang.Core.Unit.DataProtection.Tests/ProtectedTypeStartupCheckTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/PostgresSubjectKeyStoreTests.cs
   - tests/Whizbang.Generators.Tests/ProtectedDataAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/ProtectedDataGeneratorTests.cs
@@ -451,11 +453,25 @@ A provider package registers its store through `AddWhizbangSubjectKeyStore(sp =>
 application rarely calls it directly.
 
 **A service that handles protected data must register a key store.** The `SubjectKeyStore` startup step checks it:
-when an event the service's perspectives read has `[Protected]` members and no `ISubjectKeyStore` is registered, the
-step fails start, naming the types, and the instance never becomes ready. The check covers the events this service
-reads, not every protected type loaded in the process, so services hosted together each answer for their own reads. A
-protected message written or received without a key store is refused one by one (`ProtectedDataException`), never
-stored or read in plaintext.
+when a message type with `[Protected]` members is one the service handles and no `ISubjectKeyStore` is registered, the
+step fails start, naming each type and how the service handles it, and the instance never becomes ready. A type counts
+when the service:
+
+- **reads it** in a perspective;
+- **consumes it**: an inbox or lifecycle receptor, a perspective, the composite fan-out or the collective sink accepts
+  it (the consumer registry, `IConsumerRegistry`);
+- **writes it**: a receptor returns it, alone or inside a tuple, an array, a collection, a `Routed<T>` or a nullable
+  value (the author registry, `IAuthorRegistry`).
+
+```text{title="The startup failure" description="Each protected type the service handles, with how it handles it." category="Security" difficulty="BEGINNER" tags=["data-protection", "startup"] tests=["ProtectedTypeStartupCheckTests.AReceptorConsumingOrWritingAProtectedEvent_WithNoKeyStore_FailsStartAsync", "SubjectKeyStoreStartupStepTests.AProtectedTypeReadConsumedAndWritten_IsNamedOnce_WithEveryRoleAsync"]}
+MyApp.PatientAdmitted (consumed), MyApp.InvoiceIssued (written) have protected members, but no subject key store is
+registered. ...
+```
+
+The check covers this service's own types, never every protected type loaded in the process, so services hosted
+together each answer for their own. A write the registries cannot see, such as a message built and dispatched at
+runtime, is still refused one by one: a protected message written or received without a key store throws
+`ProtectedDataException` and is never stored or read in plaintext.
 
 ## Configuration {#configuration}
 
@@ -496,7 +512,7 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | A protected member is serialized with no key lease (outside the pipeline, or with a lease that does not hold its key) | `ProtectedDataException`; nothing is written |
 | A protected message's subject id is not set | `ProtectedDataException` naming the type and member |
 | A protected payload is written or read in a service with no key store registered | `ProtectedDataException` naming the type |
-| A service whose perspectives read protected events starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails; the instance never becomes ready |
+| A service that reads, consumes or writes a protected type starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails, naming each type; the instance never becomes ready |
 | The key database is the service's own database | `SubjectKeyDatabaseRefusedException` from the `SubjectKeyDatabase` startup step; the instance never becomes ready |
 | The key database has no connection string, or no KEK and no key wrapper | Building the store fails |
 | A destroy is given a fully open selector | `ArgumentException`; nothing is destroyed |
