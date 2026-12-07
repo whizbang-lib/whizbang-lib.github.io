@@ -336,6 +336,26 @@ A body that stays (held by a hook, kept to its TTL, or waiting on a snapshot) ho
 the cycle reads what lies above it, which is the set it has to examine again anyway.
 {verified: EphemeralReapScanFloorSqlTests.Scans_ACycleAfterTheFirst_ReadOnlyThePointersAboveTheFloorAsync, EphemeralReapScanFloorSqlTests.Floor_StopsAtTheOldestPointerWithABody_AndNeverPassesItAsync, EphemeralReapScanFloorSqlTests.Floor_WithNoBodyLeft_RestsOnTheNewestPointerItWalkedPastAsync, EphemeralReapScanFloorSqlTests.Floor_NeverWalksPointersInsideTheMarginAsync, EphemeralReapScanFloorSqlTests.Floor_AfterTheRescanInterval_StartsFromTheBeginningAgainAsync}
 
+### The reap scans read in batches {#the-reap-scans-read-in-batches}
+
+The floor bounds the scans from below only, and the daily full rescan sends it back to the beginning, so on those
+cycles a scan still read every ephemeral pointer: minutes of reading and hundreds of megabytes of temporary files. Each
+of the two scans (the bodies about to be reaped, and the pairs owed a snapshot first) now reads **at most a batch of
+pointers a call**, in the order of the reap index (`created_at`, then `event_id`), from a cursor of its own
+(`wh_ephemeral_reap_scan_cursors`, migration 1008). The cursor moves to the last pointer the batch read, and once a
+batch reads less than its size the lap has reached the end and the next call starts from the floor again.
+
+| Setting | What it does | Default |
+|---|---|---|
+| `wh_settings.ephemeral_reap_scan_batch_size` | The most pointers one scan call reads | 10000 |
+| `Whizbang:Ephemeral:ReapScanBatchSize` | Publishes the setting above from configuration; unset leaves the stored value alone; at least 1 | unset |
+
+The reap still deletes only the bodies a cycle read for its hooks ([the reap deletes only what the hook
+saw](#reap-deletes-what-the-hook-saw)), so a backlog drains a batch a cycle. Both scans are also
+[heavy work](../../operations/infrastructure/storage-maintenance#server-wide-admission-of-heavy-work), admitted across
+the whole database server: on a busy server a scan is deferred, reads nothing, and the reap deletes nothing that cycle.
+{verified: EphemeralReapScanBatchSqlTests.TheDestructionScan_ReadsAtMostItsBatchOfPointers_AndContinuesFromItsCursorAsync, EphemeralReapScanBatchSqlTests.TheSnapshotScan_ReadsAtMostItsBatchOfPointers_AndContinuesFromItsOwnCursorAsync, EphemeralReapScanBatchSqlTests.AScanWithNoBatchSetting_ReadsTenThousandAsync, MaintenanceWorkerHeavyReapTests.ADeferredDestructionRead_ReadsNothing_AndTheReapDeletesNothingAsync}
+
 ### A purged row covers its history {#a-purged-row-covers-its-history}
 
 When a perspective purges its row (`ApplyResult.Purge()`, for example when a session ends), the
