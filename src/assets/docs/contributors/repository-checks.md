@@ -4,7 +4,7 @@ pageType: reference
 audience: [contributor]
 status: current
 order: 5
-description: The build errors this repository raises on its own code and tests (WHIZ600 to WHIZ612), what each one protects, and how a new diagnostic gets its ID from the one registry of every WHIZ ID
+description: The build errors this repository raises on its own code and tests (WHIZ600 to WHIZ613), what each one protects, and how a new diagnostic gets its ID from the one registry of every WHIZ ID
 tags: contributing, analyzers, diagnostics, testing, sharding, ci
 ---
 
@@ -28,6 +28,7 @@ Every build diagnostic in this repository has one ID form, `WHIZ` and three digi
 | [WHIZ609](../v1.0.0/operations/diagnostics/whiz609.md) | `Whizbang.TestAnalyzers` | A test class with an `[After(Test)]` hook that is also disposable, so TUnit tears it down twice. |
 | [WHIZ610](../v1.0.0/operations/diagnostics/whiz610.md) | `Whizbang.RepoAnalyzers` | Library code reads a type's name for a log call at `Information` or below, or for an activity's name, before the log level or a listener is checked. |
 | [WHIZ612](../v1.0.0/operations/diagnostics/whiz612.md) | `Whizbang.RepoAnalyzers` | Library code races a wait in `Task.WhenAny` or `Task.WaitAny` by hand instead of on a `WakeSet`, so the loser stays registered wherever it waits. Replaces WHIZ611 (retired). |
+| [WHIZ613](../v1.0.0/operations/diagnostics/whiz613.md) | `Whizbang.RepoAnalyzers` | Code anywhere in the repository waits on `PeriodicTimer.WaitForNextTickAsync` and drops the answer, so a disposed timer never ends the loop. |
 
 WHIZ600 to WHIZ604 were `WHZ0001` to `WHZ0005` until they moved into the single ID form. A suppression or severity setting that names an old ID no longer applies.
 
