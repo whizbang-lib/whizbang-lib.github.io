@@ -494,6 +494,13 @@ as `HandlerBatchResult.Fenced`, not as a failure, so it is neither retried nor d
 report alike.
 {verified: CoordinatorOwnershipNoticesTests.AFencedWrite_IsCountedByKind_AndLoggedAsync, CoordinatorOwnershipNoticesTests.AFencedPerspectiveCompletion_IsCountedAsync, CoordinatorOwnershipNoticesTests.AFencedFlush_IsCountedAsync, CoordinatorOwnershipNoticesTests.AHandlerCommitUnderAStaleEpoch_IsReportedFenced_NotFailedAsync, DapperOwnershipNoticesTests.AFencedWrite_IsCountedByKind_AndAFencedHandlerCommitIsNotAFailureAsync}
 
+**A fenced write on the drain path is not an error.** When a perspective drains a partition whose ownership moved on
+after its work was claimed, the fenced write is logged once at Information (the current owner applies the work) rather
+than as the Warning `Error processing perspective`. Earlier releases also reported it as an unobserved task exception,
+usually in a burst at shutdown; that report is gone
+([#2878](https://github.com/whizbang-lib/whizbang/issues/2878)).
+{verified: PerspectiveWorkerDeepPathDrainTests.DrainMode_FencedWrite_IsSaidAtInformation_NotAsAnErrorAsync, WakeSetTests.ATaskThatFails_WakesTheSet_AndLeavesNoUnobservedTaskExceptionAsync}
+
 **A write holds its epoch until it commits.** A check made before a write leaves a gap: a flip that commits between
 the check and the write (the deadline takeover of a stuck owner, the one case fencing is for) would let the stale write
 land. So in map mode a write holds its partition's ownership row **`FOR KEY SHARE` at the claimed epoch, inside the
