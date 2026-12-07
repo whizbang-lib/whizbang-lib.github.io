@@ -165,6 +165,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/910_AnEventTheOriginNeverStoredIsResolved.sql
   - src/Whizbang.Data.Postgres/Migrations/924_ARecheckIsAnsweredForItsRowsStreams.sql
   - src/Whizbang.Data.Postgres/Migrations/995_AnAnswerFindingAnotherAnswersEventsIsHealed.sql
+  - src/Whizbang.Data.Postgres/Migrations/996_AnAnswerNeverComparedIsAskedAgain.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
   - tests/Whizbang.Observability.Tests/IntegrityTracingTests.cs
@@ -2766,6 +2767,7 @@ services.Configure<StreamIntegrityOptions>(o => {
   o.LedgerRecheckIntervalSeconds = 60;
   o.LedgerRecheckRowsPerTick = 500;
   o.LedgerRecheckAfterMinutes = 120;         // twice the settle window
+  o.LedgerRecheckAnswerWaitMinutes = 10;     // an answered row whose re-check answer was never compared is asked again
 
   // The maintainer's integrity delivery drain (see "Integrity work runs on the maintainer")
   o.IntegrityDeliveryIntervalSeconds = 15;   // how often the drain runs
@@ -2958,7 +2960,7 @@ with many of them could fill the backlog and defer real deficits.
 :::
 
 ### Idle ledger re-check {#idle-ledger-recheck}
-{verified: LedgerRecheckWorkerTests.RecheckTick_AStaleRow_IsAskedForAgainAsAStreamLevelRecheck_NeverARepairAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsTheStalestRows_BoundedPerTick_OlderThanTheThresholdAsync, LedgerRecheckWorkerTests.RecheckTick_RowsThatShareAWindow_AreAskedInOneRequest_OthersInTheirOwnAsync, LedgerRecheckWorkerTests.RecheckTick_WhileTheServiceIsBusy_ClaimsAndSendsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_ARowWithNoWindow_IsAskedForAWholeHistoryRecomputeAsync, LedgerRecheckWorkerTests.RecheckTick_DisabledOrAuditOff_DoesNothingAsync, LedgerRecheckWorkerTests.RecheckTick_WithNoOriginWhoseAddressIsKnown_ClaimsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_NothingStale_SendsNothingAsync, LedgerRecheckWorkerTests.ExecuteAsync_ATickThatFails_IsLogged_AndTheNextTickRunsAsync, LedgerRecheckWorkerTests.TheWorker_IsRegisteredWithTheIntegrityWorkersAsync, StreamIntegrityOptionsValidatorTests.LedgerRecheck_DefaultsAreOn_EveryMinute_FiveHundredRows_TwoHoursAsync, StreamIntegrityOptionsValidatorTests.Validate_ALedgerRecheckBoundBelowOne_FailsNamingTheKeyAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsReArmRowsRepairGaveUpOn_OnTheConfiguredBackOffAsync}
+{verified: LedgerRecheckWorkerTests.RecheckTick_AStaleRow_IsAskedForAgainAsAStreamLevelRecheck_NeverARepairAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsTheStalestRows_BoundedPerTick_OlderThanTheThresholdAsync, LedgerRecheckWorkerTests.RecheckTick_RowsThatShareAWindow_AreAskedInOneRequest_OthersInTheirOwnAsync, LedgerRecheckWorkerTests.RecheckTick_WhileTheServiceIsBusy_ClaimsAndSendsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_ARowWithNoWindow_IsAskedForAWholeHistoryRecomputeAsync, LedgerRecheckWorkerTests.RecheckTick_DisabledOrAuditOff_DoesNothingAsync, LedgerRecheckWorkerTests.RecheckTick_WithNoOriginWhoseAddressIsKnown_ClaimsNothingAsync, LedgerRecheckWorkerTests.RecheckTick_NothingStale_SendsNothingAsync, LedgerRecheckWorkerTests.ExecuteAsync_ATickThatFails_IsLogged_AndTheNextTickRunsAsync, LedgerRecheckWorkerTests.TheWorker_IsRegisteredWithTheIntegrityWorkersAsync, StreamIntegrityOptionsValidatorTests.LedgerRecheck_DefaultsAreOn_EveryMinute_FiveHundredRows_TwoHoursAsync, StreamIntegrityOptionsValidatorTests.Validate_ALedgerRecheckBoundBelowOne_FailsNamingTheKeyAsync, LedgerRecheckWorkerTests.RecheckTick_ClaimsReArmRowsRepairGaveUpOn_OnTheConfiguredBackOffAsync, LedgerRecheckWorkerTests.RecheckTick_AnAskWhoseAnswerIsNeverCompared_IsAskedAgainOnceTheAnswerWaitHasPassedAsync, LedgerRecheckWorkerTests.RecheckTick_ByDefault_AsksAgainAfterTenMinutesAsync}
 
 A ledger row clears only when a comparison sees its bucket again, and the routine audit compares a bucket at most once
 a day. After an upgrade that changes the compare rule, rows written under the old rule otherwise wait for that daily
@@ -2975,10 +2977,12 @@ address: like every integrity request, a re-check is directed or not sent.
 **What one tick does.**
 
 1. It claims up to `LedgerRecheckRowsPerTick` rows (default 500) (`wh_integrity_claim_ledger_recheck_rearming`,
-   migration 881; before it `wh_integrity_claim_ledger_recheck`, migration 348, re-created by migration 375 to claim
-   [rows with no window](#recheck-rows-with-no-window) too, and by migration 404).
+   migration 881, re-created by migration 996; before it `wh_integrity_claim_ledger_recheck`, migration 348, re-created
+   by migration 375 to claim [rows with no window](#recheck-rows-with-no-window) too, and by migration 404).
    [Answered rows come first](#answered-rows-are-rechecked-first): a row whose repair was answered and that has not
-   been re-checked since, whatever its report's age, oldest answer first. The rest of the bound is filled with rows
+   been re-checked since, whatever its report's age, oldest answer first, and a row asked about since its answer whose
+   [answer was never compared](#an-answer-never-compared-is-asked-again) once `LedgerRecheckAnswerWaitMinutes`
+   (default 10) has passed since that ask. The rest of the bound is filled with rows
    whose last report is older than `LedgerRecheckAfterMinutes` (default 120), oldest report first. A claimed row that
    repair gave up on is healed by its stored digest or re-armed on a back-off by the claim itself:
    see [a repair given up on is asked again on a back-off](#a-repair-given-up-on-is-asked-again-on-a-back-off).
@@ -3001,7 +3005,7 @@ When no row is that old, the claim returns nothing and the tick sends nothing: t
 
 #### Answered rows are re-checked first {#answered-rows-are-rechecked-first}
 
-{verified: IntegrityAnsweredRecheckSqlTests.Claim_ARecentlyReportedRowWhoseRepairWasAnswered_IsClaimedBeforeOlderStaleRowsAsync, IntegrityAnsweredRecheckSqlTests.Claim_ARowReCheckedBeforeItsAnswer_IsClaimedAgainOnTheNextPassAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowReCheckedSinceItsAnswer_WaitsLikeAnyOtherRowAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnsweredRows_ComeOldestAnswerFirst_AndOnlyForTheOriginsAskedAsync, IntegrityAnsweredRecheckSqlTests.Claim_TheAnsweredLane_UsesThePartialIndex_OnAWideLedgerAsync}
+{verified: IntegrityAnsweredRecheckSqlTests.Claim_ARecentlyReportedRowWhoseRepairWasAnswered_IsClaimedBeforeOlderStaleRowsAsync, IntegrityAnsweredRecheckSqlTests.Claim_ARowReCheckedBeforeItsAnswer_IsClaimedAgainOnTheNextPassAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowReCheckedSinceItsAnswer_WaitsLikeAnyOtherRowAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnsweredRows_ComeOldestAnswerFirst_AndOnlyForTheOriginsAskedAsync, IntegrityAnsweredRecheckSqlTests.Claim_TheAnsweredLane_UsesItsIndex_OnAWideLedgerAsync}
 
 A repair answer stores the redelivered events and stamps the row answered (`answered_at`), but the bucket clears only
 when it is compared again. Before migration 392 the re-check walked rows oldest report first, and only rows whose report
@@ -3012,14 +3016,72 @@ state `answered` for hours after the repair landed (#2259).
 The claim now reads an **answered lane** first: every per-stream row of an origin that can be asked, whose repair was
 answered and that has not been re-checked since that answer (`rechecked_at IS NULL OR rechecked_at < answered_at`). It
 is claimed whatever its report's age, oldest answer first. The rest of the bound is filled from the stale rows exactly
-as before.
+as before. Since migration 996 the lane also takes a row whose answer was asked about but never compared; see
+[an answer never compared is asked again](#an-answer-never-compared-is-asked-again).
 
 | Choice | Why |
 | --- | --- |
 | The answered lane ignores the report's age | An answer is new information about the bucket; the threshold exists to avoid repeating a comparison that has nothing new to see |
 | A claimed answered row is stamped `rechecked_at = GREATEST(now, answered_at)` | An answer stamped by a clock ahead of this one cannot keep the row in the lane forever |
-| Once re-checked after its answer, a row waits like any other | The comparison removes it, reports it again (which clears `answered_at`), or the threshold passes; a row is never asked twice for one answer |
-| A partial index, `idx_integrity_ledger_answered_unrechecked`, covers exactly the lane | The lane is read on every tick; the index lets it reach its rows without walking the origin's whole ledger. A row enters it when an answer stamps it and leaves when the re-check claims it |
+| Once asked about after its answer, a row waits for that ask's answer | The comparison removes it, moves its window, or reports it again (which clears `answered_at`); a row is asked again for the same answer only when that ask's answer was [never compared](#an-answer-never-compared-is-asked-again), after `LedgerRecheckAnswerWaitMinutes` |
+| A partial index, `idx_integrity_ledger_answered`, covers the lane | The lane is read on every tick; the index lets it reach its rows without walking the origin's whole ledger. A row enters it when an answer stamps it and leaves when its answer is cleared or the row is removed. Migration 996 replaced 404's `idx_integrity_ledger_answered_unrechecked`, which held only the rows not asked about since their answer |
+
+#### An answer never compared is asked again {#an-answer-never-compared-is-asked-again}
+{verified: IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowReCheckedSinceItsAnswer_WaitsLikeAnyOtherRowAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowAskedSinceItsAnswer_WaitsTheAnswerWait_ThenIsAskedAgainWithNoComparisonInBetweenAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowWhoseReAskIsAnswered_IsHealed_AndNotClaimedAgainAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowAComparisonJudged_IsNotAskedAgainAfterTheAnswerWaitAsync, IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowOlderThanTheThreshold_IsLeftToTheStaleLaneAsync, IntegrityAnsweredRecheckSqlTests.Claim_WithoutAnAnswerWait_AsAnOlderReleaseCallsIt_AnAnsweredRowAskedSinceItsAnswer_IsNotAskedAgainAsync, IntegrityAnsweredRecheckSqlTests.Claim_TheAnsweredLane_UsesItsIndex_OnAWideLedgerAsync, LedgerRecheckWorkerTests.RecheckTick_AnAskWhoseAnswerIsNeverCompared_IsAskedAgainOnceTheAnswerWaitHasPassedAsync, LedgerRecheckWorkerTests.RecheckTick_ByDefault_AsksAgainAfterTenMinutesAsync, WorkCoordinatorDefaultsTests.IntegrityClaimLedgerRecheckAsync_WithAnAnswerWait_WithoutProviderSupport_ClaimsAsTheOlderOverloadDoesAsync, StreamIntegrityOptionsValidatorTests.Validate_ALedgerRecheckBoundBelowOne_FailsNamingTheKeyAsync}
+
+The claim stamps `rechecked_at` when it **sends** the ask, and that takes the row out of the answered lane. A compared
+answer always settles the row: it removes it, moves its window, or reports it again, which clears `answered_at`
+(`wh_integrity_report_outcome`). But an answer can also never be compared:
+
+- the consumer's compare gate declines it;
+- the [pair guard](#the-pair-guard) refuses a mixed-version answer during a rolling deploy;
+- the generation guard drops it;
+- the origin stays silent;
+- either service restarts between the ask and the answer.
+
+Before [#2903](https://github.com/whizbang-lib/whizbang/issues/2903) nothing returned such a row to the lane. It waited
+`LedgerRecheckAfterMinutes` (120) for the stale lane, every lost answer repeated the wait, and a row the repair had
+already healed counted as an open deficit the whole time.
+
+So a row that is still answered after an ask is one whose answer was never judged, and the answered lane takes it
+again (migration 996) when:
+
+1. its last ask (`rechecked_at`) is at or before now minus `LedgerRecheckAnswerWaitMinutes` (default 10), and
+2. its answer (`answered_at`) is younger than `LedgerRecheckAfterMinutes`.
+
+A re-asked row is stamped with the clock, so it waits the answer wait again before a third ask. A row whose answer is
+older than the threshold is left to the stale lane, which re-checks it as it re-checks every row, and the stale lane
+leaves out every row the answered lane takes, so the two lanes never claim the same row.
+
+```mermaid{caption="An answered row is asked again after the answer wait while its answer has not been compared and is younger than the threshold." tests=["IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowAskedSinceItsAnswer_WaitsTheAnswerWait_ThenIsAskedAgainWithNoComparisonInBetweenAsync", "IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowAComparisonJudged_IsNotAskedAgainAfterTheAnswerWaitAsync", "IntegrityAnsweredRecheckSqlTests.Claim_AnAnsweredRowOlderThanTheThreshold_IsLeftToTheStaleLaneAsync"]}
+flowchart TD
+  A[Repair answer stores the events and stamps answered_at] --> B[Re-check claims the row and asks: rechecked_at = now]
+  B --> C{Answer compared?}
+  C -- yes --> D[Row removed, window moved, or reported again: answered_at cleared]
+  C -- no --> E{Last ask older than LedgerRecheckAnswerWaitMinutes?}
+  E -- not yet --> E
+  E -- yes --> F{Answer younger than LedgerRecheckAfterMinutes?}
+  F -- yes --> B
+  F -- no --> G[Stale lane re-checks it with every other row]
+```
+
+**Rolling deploys.** The claim takes one more parameter, `p_answer_wait_before TIMESTAMPTZ DEFAULT NULL`, at the end of
+its existing signature, so there is still one overload: a release that predates it calls the claim with its seven
+arguments and claims exactly as before. `IWorkCoordinator` has a new overload of `IntegrityClaimLedgerRecheckAsync`
+that takes the answer wait; a driver that does not implement it claims as its older overload does.
+
+**Cost.** The lane reads the origin's answered rows through the partial index `idx_integrity_ledger_answered`
+(origin, answer time), which replaces 404's `idx_integrity_ledger_answered_unrechecked`. A row leaves the index when its
+answer is cleared or the row is removed, and leaves the lane when its answer grows older than the threshold. The index is built
+inline, because the ledger holds one row per divergent bucket.
+
+| Choice | Why |
+| --- | --- |
+| A short wait of its own, not the threshold | The threshold exists so a comparison is not repeated when nothing is new; an answer that was never compared is still new, so only the time an answer normally takes to arrive needs to pass |
+| Ten minutes by default | Well above the time an ask is normally answered and compared, and a twelfth of the threshold, so a healed row stops counting as open within minutes of a lost answer instead of within hours |
+| Only while the answer is younger than the threshold | After that the stale lane re-checks the row anyway, so a lost answer costs at most what any row costs |
+| `answered_at` still set after an ask means "not judged" | Every judged answer clears it, deletes the row or moves its window, so no new column is needed to tell the cases apart |
+| A defaulted trailing parameter, not a new function | One overload keeps an older release's call working during a rolling deploy, with no second claim to keep in step |
 
 #### A re-check counts what the answer stored {#recheck-counts-what-the-answer-stored}
 
@@ -3041,7 +3103,8 @@ second look.
 attempt is spent, no backoff moves and no pending answer is set, so a re-check cannot push a real deficit toward
 exhaustion. A row is claimed again only once its stamp, like its last report, is older than the threshold, so a row a
 re-check finds still divergent is reported again and waits the threshold before its next re-check instead of being
-asked every tick. `last_touched` could not serve, because every report, drain claim and pending mark moves it. Rows
+asked every tick. The one exception is an answered row whose ask was never compared, which is asked again after
+`LedgerRecheckAnswerWaitMinutes` ([an answer never compared is asked again](#an-answer-never-compared-is-asked-again)). `last_touched` could not serve, because every report, drain claim and pending mark moves it. Rows
 with a stamped window and rows with none are claimed alike, never the synthetic type lane (a type-level match
 [heals that row](#a-matching-type-heals-its-type-lane) instead), and concurrent claimers skip each other's locked
 rows. The stale lane needs no index: the ledger is bounded by `MaxRepairDrainBacklog` and the report caps, and the
@@ -3097,9 +3160,11 @@ the re-check compares it like any other no-window row.
 | `LedgerRecheckIntervalSeconds` | `60` | Each tick asks the idle gate first, so a short interval reacts to a quiet spell quickly at no cost while busy |
 | `LedgerRecheckRowsPerTick` | `500` | Up to 30,000 rows an hour at the default interval, which clears an upgrade's worth of stale rows within a few idle hours without turning one tick into a burst of answers |
 | `LedgerRecheckAfterMinutes` | `120` | Twice the default `AuditSettleWindowMinutes`: a row reported within the last two hours was compared recently and settled history has not moved under it since, so re-checking it would only repeat that answer |
+| `LedgerRecheckAnswerWaitMinutes` | `10` | How long an answered row's re-check ask waits for its answer to be compared before the row is asked again; see [an answer never compared is asked again](#an-answer-never-compared-is-asked-again) |
 
 Each is bound from `Whizbang:StreamIntegrity`, and a bound below 1 fails at host start naming the key: below one second
-the loop spins, below one row nothing is re-checked, and below one minute a row just reported is asked again.
+the loop spins, below one row nothing is re-checked, below one minute a row just reported is asked again, and an
+answer wait below one minute asks an answered row again on every tick.
 
 **Watching it.** `whizbang.stream_integrity.ledger_rows_rechecked` counts the rows claimed and asked again, and
 `ledger_rows_recheck_cleared` the rows a re-check answer removed, both tagged by `origin`. After an upgrade both rise
