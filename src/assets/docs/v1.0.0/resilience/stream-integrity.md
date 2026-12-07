@@ -2293,7 +2293,7 @@ That is the row's stored sequence (the commit sequence for this service's own ev
 a received one), except for a superseding row that inherited its key's place from a deleted copy (`supersede_slot_at`):
 the windows count it at that place. Where copies are ordered by stored version rather than by the origin's sequence,
 the inherited place can be higher than the row's own sequence. The cut gate, and the record that names which seal holds
-a cut, compare the higher of the two positions (migration 947, #2865), so a row is never cut while the window it is
+a cut, compare the higher of the two positions (migration 981, #2865), so a row is never cut while the window it is
 counted in is unproven. The epoch refold triggers already touched both positions.
 
 #### A cut waits for a received event's position {#a-cut-waits-for-a-received-events-position}
@@ -2411,7 +2411,7 @@ advance and holds no cut ([a seal nothing audits](#a-seal-nothing-audits)). Once
 origin for `Whizbang:StreamIntegrity:UnauditedOriginRetentionDays` (default 30; its last checkpoint, or its seal's last
 move when no checkpoint was recorded), the maintenance cycle forgets it: its seal row, drill cursors, pending checkpoint
 gaps, [narrowing pin](#a-pinned-seal-is-not-narrowed-again) and known-origin row are removed
-(`wh_integrity_forget_unaudited_origins`, migrations 939 and 948, #2866), and one Information line names each origin
+(`wh_integrity_forget_unaudited_origins`, migrations 977 and 982, #2866), and one Information line names each origin
 forgotten. The forgetting runs before the unaudited-seal report, so the report warns only about what is left. An origin
 this service audits is never forgotten, however long it is silent. An origin that returns starts fresh: its next
 checkpoint makes it known again and its audit verifies from the beginning. 0 or less never forgets.
@@ -2559,7 +2559,7 @@ instance's part treats it the same way. No eligibility or fingerprint computatio
 {verified: IntegrityManifestReceptorTests.ManifestReceptor_NarrowingThatStopsAtTheSeal_PinsIt_WithThisServicesFoldOfThePositionAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWindowStoppedAtAPinThatStillHolds_IsNotNarrowedAgainAsync, IntegrityManifestReceptorTests.ManifestReceptor_APinWhosePositionMovedOrAgedOut_AsksThatPositionAloneAsync, IntegrityManifestReceptorTests.ManifestReceptor_APinAtAnotherSeal_IsIgnored_AndTheWindowIsHalvedAsync, IntegrityManifestReceptorTests.ManifestReceptor_APinWhoseFoldCannotBeRead_IsAskedAgain_AndNoneIsKeptWithoutOneAsync, IntegrityManifestReceptorTests.ManifestReceptor_WithNoMaximumSkip_APinNeverHolds_AndThePositionIsAskedEveryAuditAsync, SealPinSqlTests.APin_IsKeptPerOrigin_TheLaterReplacingTheEarlierAsync, IntegrityExclusionAgreementTests.AMarkSettledAtThePinnedPosition_LetsTheNextAuditSealPastIt_WithoutWaitingForThePinToAgeAsync}
 
 When narrowing stops, the first unproven position is the seal itself. The consumer keeps a narrowing pin per origin
-(`wh_integrity_seal_narrowing_pins`, migration 948; a different thing from the pins that the
+(`wh_integrity_seal_narrowing_pins`, migration 982; a different thing from the pins that the
 [seal repair gave up on](#a-seal-repair-gave-up-on) report, `wh_integrity_seal_pins()`, names): the seal, its own fold of that one position (both digest lanes and
 the count), and what its [integrity exclusions](integrity-exclusions) remove there or leave pending. The origin's settled
 history below its head does not change without a new generation, which lowers the seal, so only this side can change
@@ -3184,7 +3184,7 @@ sequenceDiagram
 
 The integrity ledger keeps one row per bucket: an origin, a tenant, an event type and a stream. A windowed audit
 compares the origin's history one window at a time, so the same bucket can be short in several windows. The row's
-window is the union of every window it was found short in, not the last one (#2861, migrations 933 and 942):
+window is the union of every window it was found short in, not the last one (#2861, migrations 973 and 978):
 
 | Audit window | Bucket compared | Row's window after the stamp |
 |---|---|---|
@@ -3226,7 +3226,7 @@ forgets its undecided keys as before; the next audit decides them again.
 {verified: IntegrityLedgerWindowUnionSqlTests.Report_AlternatingWindowsOfABucketShortInTwo_NeitherResetTheLadderNorReportAgain_AndAWindowsOwnChangeDoesAsync, IntegrityLedgerWindowUnionSqlTests.RecordBundleAnswer_AnAnswerCoveringOneWindow_MarksThatWindow_AndTheRowWhenTheOtherIsProvenAsync, IntegrityLedgerWindowUnionSqlTests.RecordBundleAnswer_OneWindowHealsWhileTheOtherIsMarked_InOneAnswerAsync, IntegrityLedgerWindowUnionSqlTests.ClaimLedgerRecheck_ReArmingAGivenUpRow_ClearsEveryWindowsMarkAsync, IntegrityLedgerWindowUnionSqlTests.Correction_ReArmsWindowedRowsMarkedUnhealable_AndClearsWindowedNamedEvents_OnceAsync}
 
 Each window a row joins keeps the digests its comparison reported (the origin's and this service's) and its own
-given-up mark (migrations 943 and 944):
+given-up mark (migrations 979 and 980):
 
 - **The report.** A report whose digests are the state the row holds for one of its windows is that window unchanged:
   it neither [resets the repair ladder](#what-resets-the-repair-ladder) nor reports the bucket again inside the
@@ -3242,7 +3242,7 @@ given-up mark (migrations 943 and 944):
   every window's mark.
 
 **After an upgrade.** Rows an earlier release marked unhealable on one window's evidence are asked again, once (migration
-935), and rows it removed while a gap was open are found again by the next audit (the seal never advanced past a window
+975), and rows it removed while a gap was open are found again by the next audit (the seal never advanced past a window
 that did not compare clean).
 
 ### A matching type heals its type lane {#a-matching-type-heals-its-type-lane}
@@ -3954,7 +3954,7 @@ found, so a bundle with nothing to heal takes the single lock it took before.
 When one comparison compared a row's whole window, the row keeps the origin's digest of that window. Before an answer
 that brought nothing marks such a row, this service folds the bucket again over the window, with the comparison's own
 rule and no settle wait, and removes the row as healed when the fold equals the origin's digest: the gap closed through
-ordinary delivery before the answer came (migration 934). A row whose window
+ordinary delivery before the answer came (migration 974). A row whose window
 [joins several comparisons](#a-row-covers-every-window-it-diverged-in) has no single digest, so no fold can prove it; an
 answer that covers all of it and brings nothing marks it.
 
@@ -5894,7 +5894,7 @@ sequenceDiagram
 integrity [eligibility rule](#one-eligibility-rule) counts: not ephemeral, not delivered at most once, not excluded from
 integrity, and not of an exempt type (the [audit records](#audit-records-not-digested)). The position of any other event
 decides nothing, so it is never asked about, and the unknown answers recorded for such events before this change are
-forgotten by migration 936.
+forgotten by migration 976.
 
 **A batch reads past what it does not ask about.** Each request carries up to `BatchSize` events. To fill it, a batch
 reads up to `MaxRowsReadPerBatch` held rows (default 2,000) in the walk's order, skipping rows answered unknown within
@@ -6924,7 +6924,7 @@ A composite's own derived children carry the first hop of the service that sent 
 their first hop counts as it is.
 
 **Upgrading.** The release that brings this rule sends the correction walk back to the start of the store, once
-(migrations 950 and 952). In its usual idle-gated batches the walk returns every event the earlier rule moved to the
+(migrations 983 and 985). In its usual idle-gated batches the walk returns every event the earlier rule moved to the
 namespace's owner although its first hop named its writer. Leaving the owner forgets the owner's *unknown* answer, so the
 [position fill](#filling-missing-origin-positions) asks the writer, which answers with the position. Walking again
 changes nothing.
