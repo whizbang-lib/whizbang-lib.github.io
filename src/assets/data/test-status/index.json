@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "47715388420",
-    "sha": "15431c223b4efe8bac8fdbfa90971cd4795502b9",
+    "runId": "47718399986",
+    "sha": "a79f14abe2ac681c8bea2fcf6c5947c82e1b4e45",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1783",
-    "completedAt": "2026-12-06T23:29:04.368Z"
+    "libraryVersion": "0.4522.0-alpha.1826",
+    "completedAt": "2026-12-06T23:59:36.924Z"
   },
   "total": {
-    "passed": 49917,
+    "passed": 50043,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6745,
+      "passed": 6770,
       "failed": 0,
       "skipped": 0
     },
@@ -33,17 +33,17 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1915,
+      "passed": 1916,
       "failed": 0,
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 13206,
+      "passed": 13214,
       "failed": 0,
       "skipped": 0
     },
     "rabbitmq": {
-      "passed": 151,
+      "passed": 152,
       "failed": 0,
       "skipped": 0
     },
@@ -53,12 +53,12 @@
       "skipped": 0
     },
     "servicebus-whizbang": {
-      "passed": 110,
+      "passed": 112,
       "failed": 0,
       "skipped": 1
     },
     "unit": {
-      "passed": 26926,
+      "passed": 27015,
       "failed": 0,
       "skipped": 8
     }
@@ -168,7 +168,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5290,
+      "passed": 5310,
       "failed": 0,
       "skipped": 0
     },
@@ -180,19 +180,19 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4318,
+      "passed": 4320,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Dispatcher.Tests": {
       "file": "Whizbang.Core.Unit.Dispatcher.Tests.json",
-      "passed": 2993,
+      "passed": 2996,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 3992,
+      "passed": 4068,
       "failed": 0,
       "skipped": 0
     },
@@ -204,19 +204,19 @@
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 3684,
+      "passed": 3685,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1915,
+      "passed": 1916,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 13204,
+      "passed": 13212,
       "failed": 0,
       "skipped": 0
     },
@@ -270,7 +270,7 @@
     },
     "Whizbang.Hosting.AspNet.Component.Tests": {
       "file": "Whizbang.Hosting.AspNet.Component.Tests.json",
-      "passed": 72,
+      "passed": 75,
       "failed": 0,
       "skipped": 0
     },
@@ -426,19 +426,19 @@
     },
     "Whizbang.Transports.AzureServiceBus.Component.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Component.Tests.json",
-      "passed": 202,
+      "passed": 203,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.AzureServiceBus.Integration.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Integration.Tests.json",
-      "passed": 110,
+      "passed": 112,
       "failed": 0,
       "skipped": 1
     },
     "Whizbang.Transports.AzureServiceBus.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Tests.json",
-      "passed": 691,
+      "passed": 698,
       "failed": 0,
       "skipped": 0
     },
@@ -492,13 +492,13 @@
     },
     "Whizbang.Transports.RabbitMQ.Component.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Component.Tests.json",
-      "passed": 251,
+      "passed": 252,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.RabbitMQ.Integration.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Integration.Tests.json",
-      "passed": 88,
+      "passed": 89,
       "failed": 0,
       "skipped": 0
     },
