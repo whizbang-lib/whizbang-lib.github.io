@@ -6046,17 +6046,20 @@ The archive now keeps each archived event's position (migration 800):
   (#2708). Each object is checked like any read: the positions of the events written here are recorded, and the object
   is marked indexed so it is read once. An object it cannot read (storage lost or altered it) is logged, counted on
   `whizbang.archive.position_index.unreadable` (meter `Whizbang.Archive.AzureBlob`), never marked indexed, and read
-  again on the next pass, so it never holds back the objects after it. The step reads only objects of the configured
-  location, and does nothing when the archive is the table store, which keeps its events in the database already.
+  again on the next pass, so it never holds back the objects after it. The step reads the objects a read can reach:
+  those homed in a configured location, and those a configured location holds a copy of
+  ([archive replicas](../fundamentals/events/archive-store), #2893). It does nothing when the archive is the table
+  store, which keeps its events in the database already.
 
-**While the read-back runs, "unknown" waits (#2863).** Until the maintenance step has read back every object of the
-configured location that was written before the archive kept positions, the origin cannot tell an event it archived into
+**While the read-back runs, "unknown" waits (#2863).** Until the maintenance step has read back every object a read can
+reach (homed in a configured location or held there as a copy, #2893) that was written before the archive kept
+positions, the origin cannot tell an event it archived into
 such an object from one it never wrote. While any such object is left, it answers an event it finds nowhere as *not
 placed yet* (the asker asks again on its next lap) instead of *unknown*, which the asker would record, count toward
 [resolving the event](#an-event-the-origin-never-stored-is-resolved) and ask again only after `UnknownRecheckAfter`. Once
 the read-back is done, an event held nowhere is unknown as before.
 
-{verified: ArchivedEventPositionsTests.PositionsOf_WhileObjectsAwaitTheirPositions_AnEventNotFoundIsNotPlacedYet_NotUnknownAsync, ArchivedEventPositionsTests.PositionsOf_WhileObjectsAwaitTheirPositions_ALegacyChildIdIsStillPlaced_AndOnlyAnEventFoundNowhereWaitsAsync}
+{verified: ArchivedEventPositionsTests.PositionsOf_WhileObjectsAwaitTheirPositions_AnEventNotFoundIsNotPlacedYet_NotUnknownAsync, ArchivedEventPositionsTests.PositionsOf_WhileObjectsAwaitTheirPositions_ALegacyChildIdIsStillPlaced_AndOnlyAnEventFoundNowhereWaitsAsync, ObjectArchiveReplicaTests.PositionsOf_AnObjectHomedInAReplica_AwaitingItsReadBack_IsNotPlacedYet_NotUnknownAsync, ObjectArchiveReplicaTests.PositionReadBack_AnObjectHeldOnlyAsACopyInTheConfiguredLocation_IsAwaited_AndReadBackAsync}
 
 | Cost | |
 | --- | --- |
