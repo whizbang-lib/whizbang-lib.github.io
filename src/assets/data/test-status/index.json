@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "47718399986",
-    "sha": "a79f14abe2ac681c8bea2fcf6c5947c82e1b4e45",
+    "runId": "47723798186",
+    "sha": "0f0ea58c5c14f8933c5c7a36b56e59c5290c9bbf",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.1826",
-    "completedAt": "2026-12-06T23:59:36.924Z"
+    "libraryVersion": "0.4522.0-alpha.1835",
+    "completedAt": "2026-12-07T00:50:37.493Z"
   },
   "total": {
-    "passed": 50043,
+    "passed": 50093,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6770,
+      "passed": 6772,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 27015,
+      "passed": 27063,
       "failed": 0,
       "skipped": 8
     }
@@ -204,7 +204,7 @@
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 3685,
+      "passed": 3716,
       "failed": 0,
       "skipped": 0
     },
@@ -426,7 +426,7 @@
     },
     "Whizbang.Transports.AzureServiceBus.Component.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Component.Tests.json",
-      "passed": 203,
+      "passed": 205,
       "failed": 0,
       "skipped": 0
     },
@@ -438,7 +438,7 @@
     },
     "Whizbang.Transports.AzureServiceBus.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Tests.json",
-      "passed": 698,
+      "passed": 710,
       "failed": 0,
       "skipped": 0
     },
@@ -504,7 +504,7 @@
     },
     "Whizbang.Transports.RabbitMQ.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Tests.json",
-      "passed": 174,
+      "passed": 179,
       "failed": 0,
       "skipped": 0
     },
