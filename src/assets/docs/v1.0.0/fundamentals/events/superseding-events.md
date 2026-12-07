@@ -303,7 +303,7 @@ window.
 
 A superseding key's copies can come from more than one service: this service's own, and copies received from other
 origins. Each lane (this service's own, and one per origin) counts the key once, by that lane's oldest copy, at its
-position, whatever the other lanes hold (rule semantics 4, #2865, migration 959). That is what each origin answers for
+position, whatever the other lanes hold (rule semantics 4, #2865, migration 987). That is what each origin answers for
 its own lane, so every lane here agrees with its origin. The rules above apply within a lane:
 
 - **An inherited place** passes only to a copy of the same lane: when a lane's anchor is removed and a newer copy of
@@ -312,18 +312,19 @@ its own lane, so every lane here agrees with its origin. The rules above apply w
   newer copy of another lane supersedes it for reading: reaping is local timing and never moves a digest.
 - **A cut** (truncate, archive, purge) that removes a lane's last copy of a key carries that lane's count, as it carries
   any removed event.
-- **A carried key** (migration 961) is recorded per lane (`wh_carried_slots`): the record stands for the lane's oldest
-  copy, so a newer copy of the lane arriving after the cut is not counted again, and a later cut of it carries nothing
-  more. Restoring the carried copy removes the record. A newer copy counted before 961 (its key counted twice) is
-  recognized by the stream-level compare (migration 963): two equal slots cancel, so the bucket differs from the
-  origin's by exactly that slot's lanes while counting one event more; the key is then recorded carried and counted
-  once, the stream's digests are healed and the copy's sealed epoch is refolded, so the bucket matches its origin's with
-  nothing reported or repaired. One Information line per stream says so (`stream ... counted a superseding key of ...
-  twice, its carried copy and a newer one; the key is now recorded carried and counted once`). A difference of any
-  other shape is left to the audit's usual taxonomy.
-- **The upgrade** (migration 960) recounts, once, the streams holding a key in more than one lane, and bumps the origin
+- **A carried key** (migration 989; migration 992 keeps the rule in both emit chains alongside the subjects of a
+  [protected event](../security/subject-data-protection#how-it-works)) is recorded per lane (`wh_carried_slots`): the
+  record stands for the lane's oldest copy, so a newer copy of the lane arriving after the cut is not counted again, and
+  a later cut of it carries nothing more. Restoring the carried copy removes the record. A newer copy counted before 989
+  (its key counted twice) is recognized by the stream-level compare (migration 991): two equal slots cancel, so the
+  bucket differs from the origin's by exactly that slot's lanes while counting one event more; the key is then recorded
+  carried and counted once, the stream's digests are healed and the copy's sealed epoch is refolded, so the bucket
+  matches its origin's with nothing reported or repaired. One Information line per stream says so (`stream ... counted a
+  superseding key of ... twice, its carried copy and a newer one; the key is now recorded carried and counted once`). A
+  difference of any other shape is left to the audit's usual taxonomy.
+- **The upgrade** (migration 988) recounts, once, the streams holding a key in more than one lane, and bumps the origin
   generation when this service's own lane moved, so its consumers re-verify.
-- **A place taken from the origin** (migration 962). A copy that inherited a place from another lane before rule
+- **A place taken from the origin** (migration 990). A copy that inherited a place from another lane before rule
   semantics 4 sits at a position its origin never counts the key at, and nothing in the store tells it from a place
   inherited within the lane. The origin-position exchange carries the answer: an origin answers, for a superseding event
   it holds, where it counts the key in its own lane (`OriginPosition.SlotPlace`); the maintenance cycle's

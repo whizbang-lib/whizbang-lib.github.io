@@ -778,7 +778,7 @@ The dead-letter retry budget belongs to the message: a new dead letter of the sa
 earlier copies spent. A restore is what a waiting append was waiting for, so the dead letter a restore makes due starts
 its `AwaitingRestore` budget (`AfterRestore`, 3 attempts by default) from zero, and the recovery worker tries it against
 the restored stream instead of holding it for review because of attempts spent while the stream was archived (#2860,
-migration 931).
+migration 971).
 
 The loop guard keeps counting. It counts the times an append was refused again after a restore (the dead letter's
 `failure_count`), which the reset does not touch, so a stream restored `MaxRestoresForWaitingAppends` times for the same
