@@ -9,12 +9,14 @@ description: >-
   discards by, the handled-message list routing builds subscriptions from, and the
   consumer registry, the one answer to what a service consumes, read by stream
   integrity, the subscription-expansion backfill, the orphan-inbox janitor and the
-  receive path's event classification.
+  receive path's event classification, and the author registry, the answer to what
+  its receptors write.
 tags: >-
-  receptor-registry, consumer-registry, consumed-types, receive-boundary,
+  receptor-registry, consumer-registry, author-registry, consumed-types, written-types, receive-boundary,
   source-generators, stream-integrity, message-catalog, extensibility
 codeReferences:
   - src/Whizbang.Core/Messaging/IConsumerRegistry.cs
+  - src/Whizbang.Core/Messaging/IAuthorRegistry.cs
   - src/Whizbang.Core/Messaging/ConsumedMessageInfo.cs
   - src/Whizbang.Core/Messaging/ConsumedMessageTypes.cs
   - src/Whizbang.Core/Messaging/IReceptorRegistryQuery.cs
@@ -26,11 +28,14 @@ codeReferences:
   - src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs
   - src/Whizbang.Core/Workers/ReceiveConsumerGate.cs
   - src/Whizbang.Generators/ReceptorRegistryQueryGenerator.cs
+  - src/Whizbang.Generators/ReceptorResponseShape.cs
   - src/Whizbang.Generators/EventNamespaceRegistryGenerator.cs
   - src/Whizbang.Generators/MessageTypeCatalogGenerator.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ConsumedMessageTypesTests.cs
   - tests/Whizbang.Core.Tests/Generated/WhizbangReceptorRegistryQueryConsumedMessagesTests.cs
+  - tests/Whizbang.Core.Tests/Generated/WhizbangReceptorRegistryQueryWrittenMessagesTests.cs
+  - tests/Whizbang.Generators.Tests/ReceptorRegistryQueryGeneratorTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/WhizbangReceptorRegistryQueryAdapterTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedInboxMessageBuilderClassificationTests.cs
   - tests/Whizbang.Generators.Tests/ReceptorRegistryQueryGeneratorConsumedMessagesTests.cs
@@ -48,16 +53,18 @@ the generator emits a `ReceptorRegistryContribution` and registers it at module 
 `WhizbangReceptorRegistryQuery` aggregates every contribution in the process. No reflection is involved, so it works
 under AOT, and every reader sees the same data.
 
-It is read through two interfaces, both implemented by one instance (`WhizbangReceptorRegistryQueryAdapter`), which
-`AddWhizbang()` registers for both:
+It is read through three interfaces, all implemented by one instance (`WhizbangReceptorRegistryQueryAdapter`), which
+`AddWhizbang()` registers for each:
 
 | Interface | Question | Readers |
 |---|---|---|
 | `IReceptorRegistryQuery` | Which lifecycle stages have receptors for a type, and which types this service handles (`GetHandledMessages`, with contract namespace and kind) | The inbox dispatch worker's lifecycle gate; routing, which builds inbox subscriptions and the topology manifest from the handled list |
 | `IConsumerRegistry` | Does anything here consume a type (`HasAnyConsumer`), and which types does it consume (`GetConsumedMessages`, `GetConsumedEventTypes`) | The receive boundary's keep-or-discard gate; stream integrity; the subscription-expansion backfill; the orphan-inbox janitor; the receive path's event classification |
+| `IAuthorRegistry` | Which message types this service's receptors write (`GetWrittenMessageTypes`) | The subject key store startup check |
 
-`IReceptorRegistryQuery` extends `IConsumerRegistry`. A test or custom implementation that only answers the
-predicates still compiles: every list member has a default that returns an empty list.
+`IReceptorRegistryQuery` extends `IConsumerRegistry` and `IAuthorRegistry`. A test or custom implementation that only
+answers the predicates still compiles: every list member has a default, an empty list, or `null` (unknown) for the
+written set.
 
 ## What a service consumes {#what-a-service-consumes}
 {verified: WhizbangReceptorRegistryQueryConsumedMessagesTests.ThisAssemblysGeneratedRegistration_EnumeratesExactlyWhatHasAnyConsumerAcceptsAsync, ReceptorRegistryQueryGeneratorConsumedMessagesTests.Generator_EnumeratesExactlyTheAnyConsumerSet_SoTheListAndThePredicateAgreeAsync, ConsumedMessageTypesTests.EventTypeNames_AreTheConsumedEvents_DeduplicatedInOrdinalOrder_WithoutCommandsAsync}
@@ -132,6 +139,29 @@ kinds as the consumer registry, including synchronous receptors, notification ta
 consumed event's namespace is subscribed. A test checks the agreement in one direction only: every consumed event's
 namespace must be subscribed. The namespace registry may subscribe more (it is not derived from the consumer
 registry), but never less, because an event whose namespace has no subscription is never delivered.
+
+## What a service writes {#what-a-service-writes}
+{verified: WhizbangReceptorRegistryQueryWrittenMessagesTests.TwoAssemblies_WrittenMessageTypes_AreTheUnion_DeduplicatedAndSortedAsync, WhizbangReceptorRegistryQueryWrittenMessagesTests.AContributionThatPredatesTheList_MakesTheAnswerUnknownAsync, ReceptorRegistryQueryGeneratorTests.Generator_WrittenMessageTypes_UnwrapEveryCascadedShapeAsync}
+
+`IAuthorRegistry` answers "what does this service write". `GetWrittenMessageTypes` lists, in the same
+assembly-qualified wire form, every command and event a receptor here returns, unwrapped the way the cascade unwraps a
+response:
+
+- a tuple's elements, nested tuples included;
+- an array's or a collection's elements;
+- the value a `Routed<T>` or a nullable value holds.
+
+A void receptor writes nothing, and an abstract type or an interface names no concrete message, so neither is listed.
+The generator emits the list into each assembly's contribution with the same response walk the ephemeral laundering
+analyzer (WHIZ132) uses, so the two cannot disagree about what a response cascades. It is scoped like the consumed set:
+a scoped host lists only its own service's writes.
+
+`null` means unknown, never "writes nothing": no contribution is registered, or one was built by an older generator
+and carries no list. A reader checks what it can know and keeps a per-message check for the rest. A message built and
+dispatched at runtime is not in the list either.
+
+The subject key store startup check is the first reader: a service that writes a protected type and registers no key
+store fails start (see [subject data protection](../../fundamentals/security/subject-data-protection#registration)).
 
 ## Classifying a received message {#classifying-a-received-message}
 {verified: ReceivedInboxMessageBuilderClassificationTests.WithNoPerspectives_AConsumedEvent_IsAnEventAsync, ReceivedInboxMessageBuilderClassificationTests.WithAPerspective_AReceptorOnlyEvent_IsAnEventAsync, ReceivedInboxMessageBuilderClassificationTests.AnUnconsumedTypeTheCatalogDeclaresAnEvent_IsAnEvent_EvenAsJsonAsync, ReceivedInboxMessageBuilderClassificationTests.AnUnconsumedPlainMessage_IsNotAnEventAsync, ReceivedInboxMessageBuilderClassificationTests.ATypeKnownByAFormerName_IsClassifiedByItsCatalogEntryAsync}
