@@ -297,6 +297,58 @@ What it gives up: once the open window has passed, a service that holds an older
 is not found by the digest. A whole key lost still is, and continuity checkpoints cover every copy's arrival inside the
 window.
 
+### Each lane counts its own copy {#each-lane-counts-its-own-copy}
+
+{verified: MixedOriginSlotSqlTests.AKeyReceivedFromTwoOrigins_IsCountedInEachOriginsLaneAsync, MixedOriginSlotSqlTests.AKeyThisServiceWrites_AfterReceivingItFromAnOrigin_IsCountedInItsOwnLane_AsItsOwnAnswerAsync, MixedOriginSlotSqlTests.TheReaper_RemovesACopyOnlyForANewerOneOfItsOwnLane_AndNeitherLanesCountMovesAsync, MixedOriginSlotSqlTests.ACutThatRemovesALanesLastCopy_CarriesThatLanesCount_WhileTheOtherLanesNewerCopyStaysAsync, MixedOriginSlotSqlTests.ANewCopyAfterACutCarriedItsKey_IsNotCountedAgain_AndLaterCutsOfItMoveNothingAsync, MixedOriginSlotSqlTests.TheUpgrade_RecountsTheStreamsOfMixedLaneKeys_AndBumpsTheGenerationOnce_WhenThisServicesLaneIsAmongThemAsync, MixedOriginSlotSqlTests.TheUpgrade_OfReceivedLanesOnly_LeavesTheGenerationAloneAsync, MixedOriginSlotSqlTests.TheUpgrade_WithNoMixedLaneKey_RecountsNothingAsync, OriginPlaceCheckSqlTests.TheOrigin_AnswersTheKeysPlaceInItsOwnLane_ForEveryCopyItHoldsAsync, OriginPlaceCheckSqlTests.TheAsk_TakesUnconfirmedInheritedPlaces_OncePerInterval_OneOriginABatchAsync, OriginPlaceCheckSqlTests.AnAnsweredPlace_MovesTheCopyThere_RefoldsBothEpochs_AndIsConfirmedAsync, TwoServiceInheritedPlaceTests.ACopyAtAPlaceInheritedFromAnotherLane_IsBroughtToCleanByTheAuditAndRepairAsync, TwoServiceInheritedPlaceTests.ANewerCopyCountedTwiceBeforeCarriedKeysWereRecorded_IsBroughtToCleanByTheAuditAsync, DoubleCountedSlotSqlTests.AKeyCountedTwice_IsRecognizedByTheOriginsDifference_AndCountedOnceAsync, DoubleCountedSlotSqlTests.ADifferenceOfAnyOtherShape_TouchesNothingAsync, DoubleCountedSlotSqlTests.TheCoordinator_AsksTheStore_AndSaysWhetherItRecognizedTheKeyAsync, IntegrityManifestReceptorTests.ManifestReceptor_OneEventAboveTheOrigin_IsOfferedAsAKeyCountedTwice_AndReportedOnlyWhenItIsNotAsync}
+
+A superseding key's copies can come from more than one service: this service's own, and copies received from other
+origins. Each lane (this service's own, and one per origin) counts the key once, by that lane's oldest copy, at its
+position, whatever the other lanes hold (rule semantics 4, #2865, migration 959). That is what each origin answers for
+its own lane, so every lane here agrees with its origin. The rules above apply within a lane:
+
+- **An inherited place** passes only to a copy of the same lane: when a lane's anchor is removed and a newer copy of
+  that lane stays, the newer copy is counted at the anchor's place.
+- **The reaper** removes a copy only when a newer copy of its own lane stays. A lane's last copy is kept, even when a
+  newer copy of another lane supersedes it for reading: reaping is local timing and never moves a digest.
+- **A cut** (truncate, archive, purge) that removes a lane's last copy of a key carries that lane's count, as it carries
+  any removed event.
+- **A carried key** (migration 961) is recorded per lane (`wh_carried_slots`): the record stands for the lane's oldest
+  copy, so a newer copy of the lane arriving after the cut is not counted again, and a later cut of it carries nothing
+  more. Restoring the carried copy removes the record. A newer copy counted before 961 (its key counted twice) is
+  recognized by the stream-level compare (migration 963): two equal slots cancel, so the bucket differs from the
+  origin's by exactly that slot's lanes while counting one event more; the key is then recorded carried and counted
+  once, the stream's digests are healed and the copy's sealed epoch is refolded, so the bucket matches its origin's with
+  nothing reported or repaired. One Information line per stream says so (`stream ... counted a superseding key of ...
+  twice, its carried copy and a newer one; the key is now recorded carried and counted once`). A difference of any
+  other shape is left to the audit's usual taxonomy.
+- **The upgrade** (migration 960) recounts, once, the streams holding a key in more than one lane, and bumps the origin
+  generation when this service's own lane moved, so its consumers re-verify.
+- **A place taken from the origin** (migration 962). A copy that inherited a place from another lane before rule
+  semantics 4 sits at a position its origin never counts the key at, and nothing in the store tells it from a place
+  inherited within the lane. The origin-position exchange carries the answer: an origin answers, for a superseding event
+  it holds, where it counts the key in its own lane (`OriginPosition.SlotPlace`); the maintenance cycle's
+  [position fill](../../resilience/stream-integrity#filling-missing-origin-positions) asks for every copy counted at an
+  inherited place its origin has not confirmed (once per `OriginPositionFill:UnknownRecheckAfter`, default 1 day), and
+  moves a copy counted elsewhere to the origin's place, refolding the sealed epochs of both places. The audit then finds
+  the pair clean. An origin on an older release answers no place; nothing moves until it upgrades.
+
+```mermaid{caption="A key held in two lanes is counted once in each, by that lane's oldest copy; the reaper and the inherited place stay inside a lane." tests=["MixedOriginSlotSqlTests.AKeyReceivedFromTwoOrigins_IsCountedInEachOriginsLaneAsync", "MixedOriginSlotSqlTests.TheReaper_RemovesACopyOnlyForANewerOneOfItsOwnLane_AndNeitherLanesCountMovesAsync"]}
+flowchart LR
+  subgraph LA["Origin A's lane"]
+    A1["copy 1 (oldest): counts the key"] --> A2["copy 3: reaped only for a newer A copy"]
+  end
+  subgraph LB["Origin B's lane"]
+    B1["copy 2 (oldest): counts the key"]
+  end
+  A1 -.->|"never inherits from"| B1
+  class A1,B1 layer-core
+  class A2 layer-read
+```
+
+Changing what a key counts in each lane changes what every digest of a mixed-lane stream means, so the integrity
+rule semantics moved to version 4 and the older versions were dropped
+([rule semantics 4 and the version floor](../../resilience/stream-integrity#rule-semantics-4-and-the-version-floor)).
+
 ## Across services {#across-services}
 
 A service that receives a superseding event stores it with the same flag and key its producer used: the flag comes from

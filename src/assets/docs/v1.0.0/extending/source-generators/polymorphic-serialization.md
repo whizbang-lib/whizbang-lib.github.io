@@ -170,7 +170,7 @@ internal sealed record PolymorphicTypeInfo(
 - **BaseTypeName**: Fully qualified name used in generated code
 - **BaseSimpleName**: Short name used for generated method naming
 - **DerivedTypes**: All concrete (non-abstract) derived types that should be serializable
-- **UniqueIdentifier**: Computed property for C# identifiers (e.g., `MyApp_Events_BaseEvent`)
+- **GetUniqueIdentifier()**: Builds the C# identifier (e.g., `MyApp_Events_BaseEvent`)
 
 Both records use value equality (critical for incremental generator caching) and are computed transiently during code generation.
 
@@ -204,7 +204,7 @@ private JsonTypeInfo<global::MyApp.BaseEvent> CreatePolymorphic_MyApp_BaseEvent(
 }
 ```
 
-The method name comes from `PolymorphicTypeInfo.UniqueIdentifier` (`CreatePolymorphic_` + fully qualified name with `.` replaced by `_`), and each derived-type discriminator string is the type's **simple name** (`_extractSimpleName`).
+The method name comes from `PolymorphicTypeInfo.GetUniqueIdentifier()` (`CreatePolymorphic_` + fully qualified name with `.` replaced by `_`), and each derived-type discriminator string is the type's **simple name** (`_extractSimpleName`).
 
 ---
 
