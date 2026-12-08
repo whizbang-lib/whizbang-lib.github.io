@@ -1,12 +1,12 @@
 ---
-title: 'WHIZ147: Protected member outside a command or event'
+title: 'WHIZ147: Protected member outside a command, event or perspective model'
 pageType: troubleshooting
 version: 1.0.0
 category: Diagnostics
 severity: Error
 description: >-
-  Error diagnostic when [Protected] is declared on a type that is not a command or an event. In this release only
-  message members are encrypted, so the value would be stored in plaintext.
+  Error diagnostic when [Protected] is declared on a type that is not a command, an event or a perspective model. The
+  pipeline protects members of those only, so the value would be stored in plaintext.
 tags:
   - diagnostics
   - data-protection
@@ -21,32 +21,33 @@ testReferences:
   - tests/Whizbang.Generators.Tests/ProtectedDataAnalyzerTests.cs
 ---
 
-# WHIZ147: Protected member outside a command or event
+# WHIZ147: Protected member outside a command, event or perspective model
 
 **Severity**: Error
 **Category**: Data protection (`Whizbang.DataProtection`)
 
 ## Description
 
-In this release the pipeline encrypts the protected members of **commands and events** (types that implement
-`ICommand` or `IEvent`). A `[Protected]` attribute anywhere else, on a perspective model, a DTO or a nested value type,
-would not be acted on: the value would be stored in plaintext while the code reads as if it were protected. The build
-refuses it instead.
+The pipeline protects the members of **commands and events** (types that implement `ICommand` or `IEvent`) and of
+**perspective models** (the model a perspective in the same compilation names, wherever the model is declared; see
+[Protected projections](../../fundamentals/security/subject-data-protection#protected-projections)). A `[Protected]`
+attribute anywhere else, on a DTO, an options class or a nested value type, would not be acted on: the value would be
+stored in plaintext while the code reads as if it were protected. The build refuses it instead.
 
-Protected members on perspective models, with per-member projection storage and a lens query guard, are planned; see
-[What is planned](../../fundamentals/security/subject-data-protection#what-is-planned).
+Because a perspective model is recognized from the perspectives that name it, the analyzer decides a type that is not a
+command or an event once the whole compilation is analyzed: the error appears in a full build rather than as you type.
 
 {verified: ProtectedDataAnalyzerTests.AProtectedMemberOutsideACommandOrEvent_ReportsWHIZ147Async}
 
 ## Diagnostic Message
 
 ```text
-'{Member}' is [Protected] on '{Type}', which is not a command or an event. Protected members are encrypted on commands and events: move the value onto the message, or mark the message's member that holds it.
+'{Member}' is [Protected] on '{Type}', which is not a command, an event or a perspective model. Protected members are encrypted on those: move the value onto one, or mark the member that holds it there.
 ```
 
 ## How to Fix
 
-Declare the protected value on the command or event that carries it. A read model that applies the event receives the decrypted value in its `Apply` method, as before.
+Declare the protected value on the command or event that carries it, or on the perspective model that stores it. A read model that applies the event receives the decrypted value in its `Apply` method, as before.
 
 ### Before (causes WHIZ147)
 
@@ -74,3 +75,4 @@ erasure cannot reach it or keys it under the wrong subject.
 
 - [Subject data protection](../../fundamentals/security/subject-data-protection#analyzers)
 - [Declaring protected data](../../fundamentals/security/subject-data-protection#declaring-protected-data)
+- [Protected projections](../../fundamentals/security/subject-data-protection#protected-projections)

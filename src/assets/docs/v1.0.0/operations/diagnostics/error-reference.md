@@ -1162,11 +1162,13 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ144 | Error | [Data subject id is protected](whiz144.md) |
 | WHIZ145 | Error | [Protected value used as an identifier or key](whiz145.md) |
 | WHIZ146 | Error | [Protected member's subject is ambiguous](whiz146.md) |
-| WHIZ147 | Error | [Protected member outside a command or event](whiz147.md) |
+| WHIZ147 | Error | [Protected member outside a command, event or perspective model](whiz147.md) |
 | WHIZ148 | Error | [Data subject id has an unsupported type](whiz148.md) |
 | WHIZ149 | Error | [Protected member has no data subject](whiz149.md) |
 | WHIZ150 | Warning | [Minted composite constructed outside the mint](whiz150.md) |
 | WHIZ151 | Error | [Command type has more than one inbox receptor](whiz151.md) |
+| WHIZ152 | Error | [Query over a protected member the database cannot answer](whiz152.md) |
+| WHIZ153 | Error | [Protected model member cannot be stored sealed](whiz153.md) |
 | WHIZ160 | Warning | [Type Name Composed By Hand](whiz160.md) |
 | WHIZ161 | Warning | [Type Name Dissected By Hand](whiz161.md) |
 | WHIZ162 | Warning | [Type Names Compared Without The Matching Helper](whiz162.md) |
