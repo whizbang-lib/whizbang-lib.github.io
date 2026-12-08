@@ -134,6 +134,15 @@ private static global::System.Guid? TryExtractAsGuid(global::MyApp.Events.OrderC
 }
 ```
 
+The per-type extractors live in private nested classes (`EventExtractors1`, `CommandExtractors1`,
+`CompositeExtractors1` and so on) of at most 512 message types each, cut in most-derived-first order. The public methods
+ask each class in turn, and a class answers "known" as well as the value, so a type it knows never falls through to a
+base type's extractor in a later class. A .NET type holds at most 65,535 methods and the extractors add about three per
+message type, so one class would stop compiling at roughly 21,700 message types
+([#2859](https://github.com/whizbang-lib/whizbang/issues/2859)). The per-type `Extract(...)` and
+`ExtractFromCommand(...)` overloads are therefore no longer callable from outside the class; call `Resolve`,
+`TryResolveAsGuid` or `SetStreamId` instead.
+
 String and other property types are supported via `Guid.TryParse` on the value's string form; null or whitespace keys return `null` from `TryResolveAsGuid` (and throw from `Resolve`).
 
 ### 4. Multi-Assembly Registration

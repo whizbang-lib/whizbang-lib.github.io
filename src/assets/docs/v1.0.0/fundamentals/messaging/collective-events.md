@@ -975,8 +975,14 @@ public ICollectiveSpec<OrderModel> Activate(ActivationCollectiveEvent e) =>
 
 How the comparison is made, and why:
 
-- **A document member is compared as a number**, `(data->>'X')::numeric`. `->>` is text,
-  and text orders `'10'` before `'9'`.
+- **A document member is compared through the same cast its `[Indexed]` index is built over**,
+  so the index answers the filter: `((data->>'Rank')::integer)`, `((data->>'Reference')::uuid)`,
+  `((data->>'Flag')::boolean)`, and the value is bound as the scalar that cast produces. `->>`
+  alone is text, and text orders `'10'` before `'9'`. A string member stays text
+  (`data->>'Title'`), and an ordering on a member with no index cast (an unsigned long) reads
+  `::numeric`. Before [#2823](https://github.com/whizbang-lib/whizbang/issues/2823) every number
+  was read as `::numeric`, which no index matched, and a `bool`, `decimal` or temporal equality
+  could find no rows at all.
 - **A temporal member is compared as its stored microsecond count** (the
   [stored form](../perspectives/jsonb-containment.md) of every date, time and duration), so
   the event's value is bound as the same count and the comparison is exact to the
