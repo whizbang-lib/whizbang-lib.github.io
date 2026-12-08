@@ -720,6 +720,9 @@ lifecycle — there is no composite awareness downstream.
 scope the dispatcher's outbox seam opens. When no collector is open, outbox
 writes go through normally — zero behavior change off the collecting path.
 
+
+A write made by work a pre-fanout receptor started, after the hook returned, is not part of the atomic expansion commit: it goes through the outbox ([work that outlives the receptor](../receptors/command-refusal#work-that-outlives-the-receptor)).
+
 ## Fan-out control
 
 Fan-out is zero-config by default, with a declarative knob on the composite and

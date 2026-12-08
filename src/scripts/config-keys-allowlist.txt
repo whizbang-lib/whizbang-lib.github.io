@@ -22,3 +22,4 @@ Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
 
 Whizbang:StreamIntegrity:MaxRepairDrainAdmissionsPerComparison  # temporary until whizbang#2951 merges: the repair drain admission cap per comparison (#2931)
+Whizbang:Guardrails:HeldWritesWarningThreshold  # temporary until the held-writes bundle (#2782) merges: drop once it is in the baseline

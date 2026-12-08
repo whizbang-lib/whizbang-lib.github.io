@@ -322,6 +322,17 @@ Instruments covering the full dispatch path - from `SendAsync` entry through rec
 | `whizbang.dispatcher.cascade.event_count` | Histogram\<int\> | Events extracted per cascade |
 | `whizbang.dispatcher.send_many.batch_size` | Histogram\<int\> | Messages per SendMany call |
 
+### Held writes {#held-writes}
+
+A receptor handling holds its outbox writes until its body returns
+([Command Refusal](../../fundamentals/receptors/command-refusal#long-work-holds-its-writes)).
+
+| Metric Name | Type | Unit | Tags | Description |
+|-------------|------|------|------|-------------|
+| `whizbang.dispatcher.held_writes.duration` | Histogram | ms | `receptor`, `message_type` | How long a handling held its writes before releasing them. Recorded once per handling that held at least one write; a refusal records nothing. |
+| `whizbang.dispatcher.held_writes.long_holds` | Counter | | `receptor`, `message_type` | Handlings that held past `Whizbang:Guardrails:HeldWritesWarningThreshold`; each also logged a warning. Alert on its rate. |
+| `whizbang.dispatcher.writes_after_release` | Counter | | `holder` | Writes made by work a receptor started after its handling released its writes ([work that outlives the receptor](../../fundamentals/receptors/command-refusal#work-that-outlives-the-receptor)). Each is written through, never dropped. |
+
 ## Whizbang.Lifecycle {#lifecycle}
 
 Meter name: `Whizbang.Lifecycle`
