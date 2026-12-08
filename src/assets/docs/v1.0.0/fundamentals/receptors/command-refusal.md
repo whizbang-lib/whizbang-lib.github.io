@@ -193,19 +193,20 @@ leave some items sent and retry them again ([#2781](https://github.com/whizbang-
 
 ## Reading what the receptor wrote {#reading-what-the-receptor-wrote}
 
-Because a handling's writes are held until it returns, a row the receptor creates does not exist inside the receptor.
-Reading it back there can never succeed, so Whizbang fails at once instead of letting the read find nothing or a poll
-run out its timeout:
+Because a handling's writes are held until it returns, a row the receptor creates does not exist inside the receptor:
+reads report what is committed.
 
-- a perspective sync wait (`WaitForStreamAsync`, `WaitAsync`, `[AwaitPerspectiveSync]`) for an event the receptor is
-  still holding throws `InvalidOperationException`;
-- a lens read by id (`GetByIdAsync`, on any scope and on multi-model lenses) that finds no row, when the open handling
-  holds a write on that stream, throws `InvalidOperationException` naming the receptor and the held message
-  ([#2783](https://github.com/whizbang-lib/whizbang/issues/2783)).
+- **A lens read by id** (`GetByIdAsync`, on any scope and on multi-model lenses) of a row whose creating write the
+  handling still holds returns `null`, exactly as for a row that does not exist. That is what an existence check needs:
+  a receptor that initializes a read model on the first event for its stream ("does it exist yet? if not, create it")
+  works inside a handling. A read that finds its row reads the committed state.
+- **A perspective sync wait** (`WaitForStreamAsync`, `WaitAsync`, `[AwaitPerspectiveSync]`) for an event the receptor is
+  still holding throws `InvalidOperationException` at once: the wait can never succeed before the receptor returns.
 
-A lens read that finds its row (the receptor updating a row that already exists reads the committed state) and a read
-of a stream nothing holds behave as before. Read the row after the receptor returns (at `PostAllPerspectivesInline`, or
-in the caller), or use the state the receptor computed.
+To read back what the receptor itself wrote, read it after the receptor returns (at `PostAllPerspectivesInline`, or in
+the caller), or use the state the receptor computed. An earlier alpha made the lens read throw as well
+([#2783](https://github.com/whizbang-lib/whizbang/issues/2783)); that broke existence checks and is reverted
+([#2963](https://github.com/whizbang-lib/whizbang/issues/2963)).
 
 ## Work that outlives the receptor {#work-that-outlives-the-receptor}
 
