@@ -30,7 +30,11 @@ codeReferences:
   - src/Whizbang.Data.Postgres/ArchiveRestoreRequestStep.cs
   - src/Whizbang.Data.Postgres/Migrations/895_AnOpenRunIsNotEndedAndItsRefusedWritesRestore.sql
   - src/Whizbang.Data.Postgres/Migrations/900_ARestoredStreamWaitsForItsReplay.sql
+  - src/Whizbang.Data.Postgres/Migrations/1038_AMessageWhoseIdIsNotTimeOrderedIsNotRecovered.sql
+  - src/Whizbang.Data.Postgres/UnrecoverableMessageIdNotices.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PreTimeOrderedOccurrenceRecoveryTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/UnrecoverableMessageIdNoticesTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/DeadLetterRecoveryWorkerTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DeadLetterRecoveryPolicyTests.cs
@@ -126,6 +130,31 @@ captured before migration 241 kept no priority and re-enters as background, as r
 It also kept no envelope type: it re-enters under the envelope type its message type names, and an outbox
 message whose event is in the event store re-enters as that event, with its flags and scope.
 {verified: RecoveredWorkReentrySqlTests.ARecoveredOutboxMessage_IsStoredInTheShapeItWasStoredInAsync, RecoveredWorkReentrySqlTests.AnOutboxEventRefusedBeforeItWasAppended_IsAppendedWhenRecovered_WithItsScopeAndFlagsAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveWorkRow_IsStoredInTheShapeTheEventStoreChainStoresItInAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveEvent_BehindItsCursor_FlagsTheCursorForRewindAsync, RecoveredWorkReentrySqlTests.ARecoveredOutboxMessage_DeadLetteredAgain_IsHeldForReview_NamingTheNewDeadLetterAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveWorkRow_DeadLetteredAgain_IsHeldForReview_NamingTheNewDeadLetterAsync, RecoveredWorkReentrySqlTests.ARecoveredPerspectiveEvent_NoLongerInTheEventStore_IsHeldForReview_AndNotReEnteredAsync, RecoveredWorkReentrySqlTests.ARecovery_OfAnOutboxMessageStillInTheOutbox_LeavesItsDeadLetterDueAsync, RecoveredWorkReentrySqlTests.ASecondRecovery_OfAnOutboxDeadLetterAlreadyRecovering_StoresNothingAsync, RecoveredOutboxDeadLetterPublishTests.ARecoveredOutboxEvent_IsPublishedAsTheEventItWasStoredAs_AndReadsRecoveredOncePublishedAsync, RecoveredOutboxDeadLetterPublishTests.AnOutboxDeadLetterCapturedBeforeItKeptTheEnvelopeType_IsPublishedUnderTheNameItsStoreWritesAsync, RecoveredPerspectiveDeadLetterApplyTests.ARecoveredPerspectiveWorkRow_IsApplied_AndReadsRecoveredOnceAppliedAsync}
+
+### A message whose id is not a UUIDv7 is settled {#a-message-whose-id-is-not-a-uuidv7-is-settled}
+
+{verified: PreTimeOrderedOccurrenceRecoveryTests.AnOccurrenceDeadLetteredWithAnIdThatIsNotAUuidV7_IsSettled_NotReEntered_AndStaysSettledAsync, PreTimeOrderedOccurrenceRecoveryTests.AnOccurrenceDeadLetteredWithAUuidV7Id_IsReEnteredAsBeforeAsync, PreTimeOrderedOccurrenceRecoveryTests.TheRecoveryService_LogsOneLine_NamingTheDeadLetterAndTheIdAsync, UnrecoverableMessageIdNoticesTests.Observe_TheNotice_WritesOneWarningNamingBothIdsAsync}
+
+Dispatch refuses a message whose id is not a UUIDv7. The only outbox messages with such ids are schedule occurrences
+claimed before every occurrence id became a UUIDv7 ([#2599](https://github.com/whizbang-lib/whizbang/issues/2599)):
+the outbox dead-lettered such an occurrence on its first attempt, and each recovery re-entered it under the same id
+and failed the same way, adding a new dead letter each time
+([#2949](https://github.com/whizbang-lib/whizbang/issues/2949)).
+
+Since migration 1038, `wh_recover_dead_letter` settles an outbox dead letter whose message id is not a UUIDv7 as
+**PermanentlyFailed** instead of re-entering it. Its `operator_notes` give the reason, and the recovery service logs
+one Warning naming the dead letter and the message id (`Dead letter {DeadLetterId} is settled PermanentlyFailed, not
+recovered: its message id {MessageId} is not a UUIDv7 ...`), raised from the function as the notice
+`whizbang.dead_letter_unrecoverable_id`. The schedule's next fire carries its own UUIDv7 and is delivered as usual.
+Every other dead letter, a UUIDv7 one included, is recovered as before.
+
+**Why settle rather than re-enter under a new UUIDv7.** An occurrence id of that era encodes no time, so a derived id's
+timestamp would be invented, and its deduplication would hold only while every recovery derived the same one. The
+occurrence was never deliverable on this release line, and nothing on it can dispatch the message, so settling is exact.
+
+**Rolling deploys.** An instance on an earlier release re-enters such a dead letter, and the drain dead-letters it
+again, as before; the first recovery on this release settles the newest one, and every release's recovery leaves
+PermanentlyFailed alone.
 
 ### A refusal for the restore updates its dead letter {#awaiting-restore-updates-in-place}
 

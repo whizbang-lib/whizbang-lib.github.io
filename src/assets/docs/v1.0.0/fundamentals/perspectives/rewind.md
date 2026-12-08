@@ -27,6 +27,9 @@ codeReferences:
   - src/Whizbang.Core/Archival/ArchiveAwareEventStoreDecorator.cs
   - src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs
   - src/Whizbang.Core/Perspectives/CollectiveReplayStart.cs
+  - src/Whizbang.Core/Perspectives/FollowsCursorOrder.cs
+  - src/Whizbang.Data.Postgres/Migrations/1052_AnEventAfterTheCursorInItsOriginsOrderIsAppliedWithoutARewind.sql
+  - src/Whizbang.Data.Postgres/Migrations/1053_AReceivedEventIsJudgedAgainstAppliedEventsWithNeitherPositionNorVersion.sql
   - src/Whizbang.Core/Archival/IArchivedStreamExtents.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Core/Workers/StartupRewindSet.cs
@@ -50,6 +53,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/916_AFlaggedRewindIsCarriedWithoutQueuedWork.sql
   - src/Whizbang.Data.Postgres/Migrations/917_AReadModelOutOfReplayOrderIsRewoundOnce.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.FollowsOriginOrder.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/FollowsCursorOrderTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveReplayReadsAfterStartTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRewindOptionsTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveSnapshotAndRewindTests.cs
@@ -800,6 +806,74 @@ sequence is available. None of them selects what a rewind reads or where a curso
 
 The [repeat guard](#a-repeated-rewind-is-settled) stays as a backstop.
 
+### After the cursor in its origin's order {#after-the-cursor-in-its-origins-order}
+
+{verified: CursorOriginMarksSqlTests.TheFollowsRule_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync, CursorOriginMarksSqlTests.TheFollowsRule_IsFalse_ForALocalEvent_AndForAnAppliedEventAsync, CursorOriginMarksSqlTests.TheDrainFetch_NamesTheCursorsSequence_ForARowBelowItThatFollowsItInItsOriginsOrder_AndNoneOtherwiseAsync, PerspectiveRewindLoopTests.AnEventAfterTheCursorByOriginPosition_StoredWithALowerLocalSequence_IsAppliedWithoutARewindAsync, PerspectiveRewindLoopTests.AnEventBeforeTheCursorByOriginPosition_StoredWithALowerLocalSequence_IsRewoundAsync}
+
+A received stream's order is its events' origin positions ([receive order](../event-store/version-ordering#receive-order)):
+a replay deals each origin's events into the places that origin holds, in the origin's order. Four checks judged a
+pending event by a **local** key instead: the worker's inversion detector by local commit sequence, the immediate
+completion's straggler test and the batched completion's gate by stream version, and the runner's idempotency check by
+the row's recorded commit sequence. An event the consumer stored before another, but that its origin placed after it,
+was then rewound for when it waited while the other was applied, although applying it live is applying it in order
+([#2933](https://github.com/whizbang-lib/whizbang/issues/2933)).
+
+Each check now asks the receive chain's own rule, read from the cursor's [origin marks](#origin-marks)
+(`_wh_follows_origin_marks`, migration 1052). A pending event below the cursor **follows** it when:
+
+- **the cursor's event is of the pending event's origin**, and
+- **the pending event comes after every applied event of that origin** by the marks: strict (an applied event never
+  follows itself) and sound (true only where the marks prove it; a pending event without a position is judged to follow
+  only when nothing applied of its origin carries a position or a version).
+
+| Check | What it does with an event that follows |
+|---|---|
+| The drain fetch (`get_stream_events_with_origin_order`) | Returns the commit sequence of the cursor's event on the row (`FollowsCursorAt`), in the statement it already runs; null otherwise. |
+| The worker's inversion detector | Applies the row live, trusting the verdict only when it names the commit sequence its own cached cursor holds. |
+| The immediate completion (`complete_perspective_cursor_work`) | Does not count the row as a straggler. |
+| The batched completion (`update_perspective_cursors`) | Does not hold the cursor before the row. |
+| The runner's idempotency filter | Applies the event, neither dropping it as applied nor rewinding for it, only when the verdict names the commit sequence its row records; the row's checkpoint never records less, so every event at or below it still reads as applied. |
+
+**Why the cursor's event must be of the row's origin.** A replay keeps local events, and the interleaving of different
+origins, where they were stored. A row stored below a local event, or below another origin's, that the run applied
+comes before it in every replay, so it stays a straggler. With the cursor's event of the row's origin, the row,
+following every applied event of that origin, is dealt into a place after it. An event **before** the cursor in its
+origin's order carries no verdict and is rewound for, as before.
+
+```mermaid{caption="A pending row below the cursor by local commit sequence is applied live only when the cursor's event is of the row's origin and the row follows every applied event of that origin; otherwise it is a straggler and the perspective rewinds." tests=["CursorOriginMarksSqlTests.AnInstantCompletion_APendingRowBelowTheCursorThatFollowsItInItsOriginsOrder_IsNoStragglerAsync", "CursorOriginMarksSqlTests.AnInstantCompletion_APendingRowBelowACursorOnAnotherOrigin_IsAStragglerAsync", "CursorOriginMarksSqlTests.AnInstantCompletion_APendingRowBeforeAnAppliedEventOfItsOrigin_IsAStragglerAsync"]}
+flowchart TD
+    R["Pending row below the cursor<br/>by local commit sequence"] --> O{"Cursor's event of<br/>the row's origin?"}
+    O -->|No| S["Straggler: rewind"]
+    O -->|Yes| F{"Row follows every applied<br/>event of that origin (marks)?"}
+    F -->|No| S
+    F -->|Yes| A["Apply live: no rewind"]
+```
+
+**What it costs.** The fetch reads the row's origin columns from the event-store row it already reads, and the cursor's
+event from the cursor row it already joins. The completions write three more columns in the cursor write they already
+make (`at_event_id`, `at_origin`, `at_commit_sequence`: the cursor's event as the completion that placed it read it),
+read from the event-store rows they already read. No statement, read or write is added. The fetch trusts those columns
+only while `at_event_id` is the cursor's `last_event_id`, so a writer that moves the cursor without them makes the fetch
+judge nothing.
+{verified: CursorOriginMarksSqlTests.ABatchedCompletion_APendingRowThatFollowsTheReportedEventInItsOriginsOrder_DoesNotHoldTheCursorAsync, CursorOriginMarksSqlTests.ABatchedCompletion_APendingRowBeforeAnAppliedEventOfItsOrigin_HoldsTheCursorBeforeItAsync, CursorOriginMarksSqlTests.ABatchedCompletion_APendingRowBelowAnEventOfAnotherOrigin_HoldsTheCursorBeforeItAsync, CursorInversionDetectorTests.AnEventTheFetchFoundAfterTheCursor_IsNoInversion_OnlyAgainstTheSameCursorAsync, RunnerBaseFollowsCursorTests.AnEventAfterTheRowInTheStreamsOrder_StoredBelowIt_IsApplied_AndTheRowKeepsItsSequenceAsync, RunnerBaseFollowsCursorTests.AVerdictJudgedAgainstAnotherPosition_IsNotTrusted_AndTheStreamIsRewoundAsync, RunnerBaseFollowsCursorTests.ABatchWithALaterEventToo_RecordsTheLaterEventsSequenceAsync, PerspectiveIdempotencyFilterTests.FindRewindAnchor_TheRowsOwnEventBelowTheSequenceItRecords_IsNoAnchorAsync}
+
+**A received event is judged against applied events with neither position nor version** (migration 1053,
+[#2945](https://github.com/whizbang-lib/whizbang/issues/2945)). The receive chain judged an arriving event that carries
+both an origin position and an origin version against the applied positions, versions and positioned ids of its origin,
+but not against applied events that carry neither. The replay places such an event by id, so after the arrival when its
+id sorts above it, and the arrival was applied live out of its origin's order. The chain now also declares the rewind
+when an applied event of the origin, at or below the cursor, carries neither a position nor a version and has an id
+above the arrival's. The walk that confirms it is a range probe of the stream, run only when the cursor's
+unpositioned-id mark is above the arrival's id, so the chain stays exact where every event carries a version. The
+completions' rule above is not used here: it is sound but reads the unpositioned-id mark as placing by id even when that
+event carries a version, so where every event is versioned it would declare rewinds the replay does not need.
+{verified: ReceiveOriginVersionSqlTests.APositionedVersionedEvent_ArrivingAfterUnpositionedUnversionedOnesWithHigherIds_DeclaresWhatTheReplayNeedsAsync, ReceiveOriginVersionSqlTests.TheMarks_DeclareWhenTheReplayNeedsIt_WithVersionsAsync, CursorOriginMarksSqlTests.TheMarks_DeclareExactlyWhenTheReplayNeedsIt_AndAs898sWalkDoesAsync}
+
+**Rolling deploys.** An older instance keeps the earlier fetch (`get_stream_events_with_cursor_generation`, unchanged)
+and judges by its local keys, so it rewinds where a newer one applies: the rewind is correct, only not needed. The
+completion functions and the receive chain keep their signatures, so the database holds one definition of each for every
+instance.
+
 ### Collective events in a rewind {#collective-events}
 
 {verified: CollectiveReplayRunnerTests.ARewindWithoutASnapshot_FoldsTheCollectivesFromTheStreamsStart_WithoutMovingTheCheckpointAsync, CollectiveReplayRunnerTests.ARewindFromASnapshot_FoldsTheCollectivesCommittedAfterTheSnapshotsEventAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshot_FoldsTheCollectivesCommittedAfterItAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshot_DoesNotFoldAgainACollectiveCommittedBeforeItAsync, CollectiveReplayRunnerTests.ARewindsCatchUpPasses_FoldEachCollectiveOnce_AndNeverAnchorTheReadOnOneAsync}
@@ -822,6 +896,14 @@ snapshot was taken folds once, whichever side of the snapshot's event it committ
 migration 275 records no mark and keeps the snapshot-event rule. See
 [snapshots of a row with collectives](snapshots#collectives) (#1963).
 {verified: CollectiveReplayRunnerTests.ARewindFromASnapshotThatRecordsItsCollectives_StartsFromItsMarkAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshotThatRecordsItsCollectives_FoldsACollectiveCommittedBeforeItsEvent_ThatWasInFlightAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshotThatRecordsItsCollectives_DoesNotFoldAgainACollectiveCommittedAfterItsEvent_ThatItHoldsAsync}
+
+**A rewind reads only the collectives after its start** ([#2936](https://github.com/whizbang-lib/whizbang/issues/2936)).
+Rewinding one row used to read back every collective stream of the tenant, one stream at a time, and only then drop
+the collectives committed before the rewind's start: hundreds of reads and thousands of events per rewind. The replay
+now reads the positions first and reads back only the collective streams holding a collective the replay
+folds from its start, together, through the event store's batched read where the store offers one. The folded result
+is unchanged.
+{verified: CollectiveReplayReadsAfterStartTests.AReplayStartingAfterNineOfTenCollectives_ReadsOnlyTheOneAfterItAsync, CollectiveReplayReadsAfterStartTests.AReplayFromTheStart_ReadsTheTenantsCollectiveStreams_InAtMostThreeStoreReadsAsync}
 
 ### Fan-out events in a rewind {#fan-out-events}
 
@@ -1090,7 +1172,12 @@ Rewind logs are split across **two logger categories** so their levels can be tu
 | Warning | 58 | `Perspective rewind failed for {PerspectiveName} stream {StreamId}, trigger event {TriggerEventId}. Its rows are failed and retried with backoff, and dead-lettered once their failures pass MaxPerspectiveEventAttempts.` See [Error Handling](#error-handling). |
 | Warning | 43 | `Failed to acquire stream lock for rewind on {PerspectiveName} stream {StreamId}, deferring` |
 | Information | 93 | `Cursor for stream {StreamId} / perspective {PerspectiveName} is flagged for a rewind (trigger {TriggerEventId}) and its {RowCount} queued row(s) hold no event it applies: rewinding from the stored trigger`. See [A flagged rewind with nothing to apply](#a-flagged-rewind-with-nothing-to-apply) |
+| Warning | (none) | `Cursor for stream {StreamId} / perspective {PerspectiveName} is flagged for a rewind (trigger {TriggerEventId}); triggering rewind instead of applying its {PendingCount} pending event(s) live`: a writer flagged the cursor, so nothing was compared |
+| Warning | (none) | `Inversion diagnostics: stream={StreamId} perspective={PerspectiveName} anchor={AnchorEventId} cursorEventId={CachedCursor} pendingSeq={PendingSeq} cursorSeq={CursorSeq} ...`: written for a detected inversion only |
 | Warning | 94 | A queued row leased `LeasedWithoutFailureWarningAttempts` times with no failure. See [rows leased without a failure](../../operations/workers/perspective-worker#rows-leased-without-a-failure) |
+
+A flagged rewind and a detected inversion are told apart in the logs ([#2934](https://github.com/whizbang-lib/whizbang/issues/2934)). The worker used to write its `Inversion diagnostics` line, with a pending and a cursor sequence, for every rewind of a drain pair, including one a writer had flagged, where nothing was compared and the "pending" sequence was only the trigger's own. A flagged rewind now logs only the flag and its trigger.
+{verified: PerspectiveRewindLoopTests.AFlaggedRewind_IsLoggedAsFlagged_NotAsAnInversionWithSequenceNumbersAsync}
 
 > The EventId 53 `{ReplaySource}` token resolves to `"snapshot store available"` or `"no snapshot store"` — it reflects whether a snapshot store is configured, **not** whether this rewind actually restored from a snapshot (see [Snapshot-usage caveat](#snapshot-usage-caveat)). The *actual* snapshot-vs-full decision is on the runner's own Warning lines described under [Snapshot selection](#snapshot-selection).
 

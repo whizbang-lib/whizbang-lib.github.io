@@ -305,6 +305,47 @@ sequenceDiagram
 
 **Ambient transactions.** When a store runs inside an ambient transaction (an EF Core `Database.CurrentTransaction` is open, for example a handler commit writing through the same DbContext), the queued rows commit with that transaction and would not be visible to a ring issued before it. The drivers skip the ring in that case rather than ring nothing, and **the next hot call on the connection rings them** along with its own. Latency inside that window is bounded by the next hot call or the claim poll; nothing is lost.
 
+### A call rings only when it queued a doorbell {#rings-only-when-queued}
+
+{verified: DoorbellRingOnlyWhenQueuedTests.HotPathCallsThatQueueNoDoorbell_RingNothingAsync, DoorbellRingOnlyWhenQueuedTests.AHotPathCallThatQueuesADoorbell_RingsItAsync, DoorbellRingOnlyWhenQueuedTests.ATransactionThatQueuesDoorbells_RaisesTheNoticeOnceAsync, DoorbellRingOnlyWhenQueuedTests.ADoorbellQueuedInsideACallersTransaction_IsRungByTheNextCallsAsync, DoorbellRingOnlyWhenQueuedTests.AnInboxStore_InsideItsCallersTransactionOrNot_RingsNothingAsync, LivenessRuleReadersSqlTests.ADeadLetterThatQueuesDoorbells_RaisesTheNoticeAsync}
+
+The driver could not tell whether a hot call queued anything, so it ran `ring_doorbells()` after every completion,
+flush, handler commit, claim and store: on an idle fleet about 600 ring calls a minute, each a round trip and a
+transaction that found the queue empty ([#2937](https://github.com/whizbang-lib/whizbang/issues/2937)).
+
+Since migration 1050 the first doorbell a transaction queues (through `_queue_doorbell`, or the dead-letter-ready
+trigger) raises the notice `whizbang.doorbell_queued=true`, once per transaction, recorded in a transaction-local
+setting. A notice travels in the call's own response, so the driver learns it without a statement of its own:
+`DoorbellRinger.Watch(connection)` wraps the hot call, and `RingIfQueuedAsync` rings only when the notice arrived. A
+call that queued nothing sends nothing.
+
+- **No doorbell is left behind.** Every caller that queued one rings it, so skipping a call that queued nothing loses
+  nothing. A doorbell left by a driver that died between its commit and its ring waits for the next ring from any
+  instance, with the claim poll beneath it, as before.
+- **Inside a caller's own transaction**, a ring would find nothing committed, so a doorbell queued there is owed: for up
+  to 30 seconds every watched call in the process rings after it, whether or not that call queued one, as every call
+  did before 1050. A transaction still open after that leaves its doorbell to the next call that queues one, or to the
+  claim poll.
+- **Cost.** One transaction-local setting read per queued doorbell, and one setting write and one notice per
+  transaction that queues any. No statement, row or round trip is added; the ring round trip is removed from every call
+  that queued nothing.
+
+:::warning
+The notice is raised at the `NOTICE` level. A host that sets `client_min_messages` above `notice` on the framework's
+connections hides it, and its doorbells then wait for the claim poll. Leave `client_min_messages` at `notice` or lower.
+:::
+
+**Rolling deploys.** An older driver ignores the notice and rings after every call, as before. A newer driver on a
+database before migration 1050 sees no notice and rings nothing after its calls; the migration runs before any worker
+claims work, and the claim poll is the safety net beneath every ring.
+
+**The work-available poll sources use the instance's lane** ([#2938](https://github.com/whizbang-lib/whizbang/issues/2938)).
+The outbox, inbox, perspective and schedule poll sources, which poll for work when no doorbell arrives, used to open
+every poll's connection from the direct connection string, in an unnamed pool that Npgsql pruned when idle and opened
+again, so an idle service logged in again every few minutes. They poll on the instance's registered notification data
+source (its probe lane), and a test of the turnkey registration holds them to it.
+{verified: PgWorkAvailablePollSourceDataSourceTests.TheTurnkeyOutboxPollSource_PollsOnTheRegisteredNotificationDataSourceAsync}
+
 ### One ringer at a time
 
 {verified: DoorbellsRingAfterCommitSqlTests.RingDoorbells_WhileAnotherRingerHasTheTurn_ReturnsAtOnceAndLeavesTheQueueToItAsync, DoorbellsRingAfterCommitSqlTests.RingDoorbells_TheHolderRingsWhatABusyRingerLeft_OnItsNextPassAsync, DoorbellsRingAfterCommitSqlTests.RingDoorbells_OnAnEmptyQueue_DoesNotTakeTheTurnAsync, DoorbellsRingAfterCommitSqlTests.RingDoorbells_InsideATransactionThatHasWritten_DoesNotTakeTheTurnAsync, DoorbellRingerTests.RingAsync_MoreQueuedThanOneBatch_KeepsRingingUntilTheQueueIsEmptyAsync}
