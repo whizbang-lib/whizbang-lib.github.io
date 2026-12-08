@@ -30,5 +30,3 @@ Whizbang:TableStatistics:EventTypeSampleMaxRows   # temporary until whizbang#294
 Whizbang:TableStatistics:SampleJitter             # temporary until whizbang#2941 merges: the readings' jitter inside their window (#2911)
 Whizbang:Workers:Maintenance:FirstPassJitter      # temporary until whizbang#2941 merges: the first maintenance pass's wait after a start (#2911)
 Whizbang:Database:PartitionAssigner:HandoverBackstop  # temporary until whizbang#2941 merges: the handover worker's backstop (#2925)
-Whizbang:DataProtection:DefaultProjectionStorage  # TEMPORARY: read by whizbang#2942 (#2918); remove once it merges
-Whizbang:DataProtection:KeyFetchTimeout           # TEMPORARY: read by whizbang#2942 (#2918); remove once it merges
