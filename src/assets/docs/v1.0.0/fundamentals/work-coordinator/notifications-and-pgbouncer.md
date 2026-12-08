@@ -42,7 +42,7 @@ PostgreSQL's `LISTEN` registration is **session-scoped**: a session declares "I 
 
 ## Solution: one shared direct connection per pod
 
-Each pod opens **exactly one** direct connection (bypasses pgbouncer) and multiplexes every per-channel subscription onto it. Everything else — claim, commit, flush, heartbeat — goes through pgbouncer normally.
+Each pod opens **exactly one** direct LISTEN connection (bypasses pgbouncer) and multiplexes every per-channel subscription onto it. The claim, commit, flush and heartbeat go through pgbouncer normally. The LISTEN connection lives on the instance's reserved **signal lane**, one of the small [connection lanes](../../operations/configuration/configuration-reference#connection-lanes) an instance's direct connections are drawn from.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -78,7 +78,7 @@ Each pod opens **exactly one** direct connection (bypasses pgbouncer) and multip
            └──────────────────────────────────────────────────┘
 ```
 
-**Total bypass-pool connections per pod: 1.** Every channel (work signals, the commit-order stamper's wake, role releases, partition assignments, multi-stream runs, app signals) shares that single direct conn.
+**LISTEN connections per pod: 1.** Every channel (work signals, the commit-order stamper's wake, role releases, partition assignments, multi-stream runs, app signals) shares that single direct conn. The other direct connections are few and bounded: a self-test's or a send's for a moment (at most 3 on the signal lane at the defaults), the commit-order stamper's on its role holder, and the maintenance lane's on the maintainer. The coordination stores and the wake probes go through pgbouncer like everything else. See [what an instance holds](../../operations/infrastructure/backend-memory#what-an-instance-holds).
 
 ### Only the signal bus listens {#only-the-bus-listens}
 
@@ -373,14 +373,14 @@ Bound from the `Whizbang:Database` section in `IConfiguration`:
 | Option | Default | Description |
 |---|---|---|
 | `SignalingMode` | `Auto` | `Auto` falls back to polling if no connection string; `ListenNotify` throws at startup if missing (fail-fast); `Polling` forces polling-only. |
-| `ConnectionStringKey` | (unset) | `IConfiguration` key whose value is the pooled connection string. Resolver looks up `{Key}-direct` first, then `{Key}` as fallback. |
+| `ConnectionStringKey` | (unset) | `IConfiguration` key whose value is the pooled connection string. The signal lane looks up `{Key}-signal` first, then `{Key}-direct`, then `{Key}` ([connection roles](../../operations/configuration/configuration-reference#connection-roles)). |
 | `DirectConnectionString` | (unset) | Explicit direct connection string. Bypasses key-based lookup. |
 | `DisableNotifications` | `false` | Killswitch — legacy synonym for `SignalingMode.Polling`. |
 | `SelfTestTimeout` | `2 s` | Probe round-trip timeout. |
 | `PeriodicReprobeInterval` | `5 min` | Re-probe cadence while unavailable. |
 | `FailuresBeforeFallback` | `5` | Consecutive reconnect failures before reconnect backoff stretches to `PeriodicReprobeInterval`. |
 | `ListenKeepaliveInterval` | `30 s` | Cadence of `SELECT 1` keepalive on the listener connection. |
-| `ListenReconnectInitialDelay` | `1 s` | First reconnect attempt delay after a disconnect. |
+| `ListenReconnectInitialDelay` | `1 s` | The bound of the first reconnect wait after a disconnect. Each wait is a [full-jitter](../workers/transient-database-failures#jittered-backoff) draw under the backoff, at least 5 s after a refused connection. |
 | `ListenReconnectMaxDelay` | `30 s` | Cap on reconnect backoff. |
 | `ListenReconnectBackoffMultiplier` | `2.0` | Exponential growth factor for reconnect backoff. |
 
@@ -479,13 +479,18 @@ For a local Aspire setup, there's no pgbouncer; the pooled connection is direct 
 
 ## Sizing math
 
-For 50 pods × 11 services in production (illustrative numbers — scale to your own deployment):
+For 50 pods × 11 services (illustrative numbers; scale to your own deployment):
 
-- **Direct connections to postgres (slice 33+)**: 50 × 11 = 550 (one shared LISTEN per pod per service, regardless of how many signals ride it: work signals, commit-order stamping, coordination signals, app signals).
-- **Pre-slice-33 baseline**: 50 × 11 × 3 = 1 650 (three listeners per pod). Slice 33 cuts the direct-conn budget by ~67%.
-- **Pooled connections to pgbouncer**: 50 × 11 × `Maximum Pool Size` (50 default) = 27 500 client positions, oversubscribed onto ~25–50 pgbouncer backend connections per service DB = ~275–550 backend pool connections total.
-- **Total backend connections per service DB**: ~30–55 backend pool + 50 direct = ~80–105.
-- `max_connections = 1000+` per service DB is plenty.
+- **LISTEN connections**: 50 × 11 = 550, one per pod per service, regardless of how many signals ride it.
+- **Direct connections at peak**: up to 3 per pod (the signal lane) at the default sizes, plus per service the
+  stamper's 1 and the maintenance lane's 2 on their role holders. In steady state the count stays near the LISTEN
+  figure.
+- **Pooled connections**: many client positions (pods × `Maximum Pool Size`) share each database's pgbouncer pool, so
+  the server sees only the pool size per database and user.
+
+`max_connections` is a memory question before it is a count: each backend keeps about 20 to 28 MB of cached plans,
+compiled functions and catalog entries. Size it, the pool sizes and the direct budget with
+[Backend memory and connection sizing](../../operations/infrastructure/backend-memory#sizing-a-shared-server).
 
 ## Related
 
