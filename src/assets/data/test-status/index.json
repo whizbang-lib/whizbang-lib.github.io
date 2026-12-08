@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "48011217248",
-    "sha": "3479d705a01f48b67212ec7d8933b80cc4adc0f3",
+    "runId": "48017852972",
+    "sha": "2c31ef7e663342d5baef4b7575be06cef15d285e",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2034",
-    "completedAt": "2026-12-08T07:42:03.670Z"
+    "libraryVersion": "0.4522.0-alpha.2100",
+    "completedAt": "2026-12-08T08:26:40.297Z"
   },
   "total": {
-    "passed": 50643,
+    "passed": 51069,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6780,
+      "passed": 6847,
       "failed": 0,
       "skipped": 0
     },
@@ -33,7 +33,7 @@
       "skipped": 3
     },
     "postgres-dapper": {
-      "passed": 1993,
+      "passed": 2014,
       "failed": 0,
       "skipped": 0
     },
@@ -43,7 +43,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 13420,
+      "passed": 13562,
       "failed": 0,
       "skipped": 0
     },
@@ -63,7 +63,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 27322,
+      "passed": 27518,
       "failed": 0,
       "skipped": 8
     }
@@ -173,7 +173,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5318,
+      "passed": 5385,
       "failed": 0,
       "skipped": 0
     },
@@ -185,7 +185,7 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4502,
+      "passed": 4581,
       "failed": 0,
       "skipped": 0
     },
@@ -215,19 +215,19 @@
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 3716,
+      "passed": 3824,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 1993,
+      "passed": 2014,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 13414,
+      "passed": 13556,
       "failed": 0,
       "skipped": 0
     },
@@ -281,7 +281,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4787,
+      "passed": 4794,
       "failed": 0,
       "skipped": 0
     },
@@ -365,7 +365,7 @@
     },
     "Whizbang.Partitioning.Tests": {
       "file": "Whizbang.Partitioning.Tests.json",
-      "passed": 117,
+      "passed": 119,
       "failed": 0,
       "skipped": 0
     },
