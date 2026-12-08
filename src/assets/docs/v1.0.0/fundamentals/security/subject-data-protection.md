@@ -369,14 +369,23 @@ joining on it, and anything but equality on an indexed one. Projecting it (`Sele
 
 An **asynchronous** lens query (`ToListAsync`, `FirstOrDefaultAsync`, `GetByIdAsync`) reads its rows, collects the key
 each sealed value names, fetches the missing keys in one asynchronous call, and only then materializes the models, so it
-never holds a thread waiting for the key store. The perspective drain resolves the keys of the subjects a batch's events
-name before it applies the batch, so no model it loads, applies, snapshots or saves waits either.
+never holds a thread waiting for the key store. The perspective drain resolves the keys of the subjects a batch's
+protected events name before it applies the batch, so no model of those subjects that it loads, applies, snapshots or
+saves waits either.
 
 :::warning
 **Known limitation: synchronous queries wait.** A synchronous lens query (`ToList`, `First`) cannot await. When a row
 names a key that is not cached, the read waits for the key store on the calling thread, at most
 `Whizbang:DataProtection:KeyFetchTimeout` (default 10 seconds), and then fails with `ProtectedDataException`. Use the
 asynchronous query methods over a protected model.
+:::
+
+:::warning
+**Known limitation: a subject no protected event names waits on its first write.** The drain learns a batch's subjects
+from its protected events (their `[DataSubjectId]`). A protected model whose subject only unprotected events carry has
+its keys created when it is first saved, and that save waits for the key store on the drain's thread, once per key and
+at most `Whizbang:DataProtection:KeyFetchTimeout`. An event that carries a subject's personal data into a protected
+model should itself be protected, or the event store holds that data in plaintext; protecting it also removes the wait.
 :::
 
 
