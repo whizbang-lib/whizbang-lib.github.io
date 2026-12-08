@@ -228,6 +228,14 @@ holder reads `Healthy`. Each instance's own assignment is reported by the separa
 [`assignment` component](../operations/startup/startup-status#instance-assignments).
 {verified: RoleAssignmentHealthSourceTests.AStalledSoleHolder_IsDegraded_StalledWithNoPeerToTakeOverAsync, RoleAssignmentHealthSourceTests.AHealthySoleHolder_IsOperationalAsync}
 
+**One read per observe interval** ([#2935](https://github.com/whizbang-lib/whizbang/issues/2935)). The component used to
+read every role's assignment from the database on every probe, so frequent liveness and readiness probes made the role
+status read one of the largest statements on an idle fleet. A successful read now answers the probes of one observe
+interval (`Whizbang:Database:InstanceAssignment:ObserveInterval`, default 30 seconds), measured on the host's
+`TimeProvider`; a failed read is not kept, so the next probe reads again. One status read also reads the instance
+tombstones once instead of once per role (migration 1051), with the same answers.
+{verified: RoleAssignmentHealthProbeReadsTests.ThreeProbesInsideOneObserveInterval_ReadTheRoleStatusAtMostOnceAsync, RoleAssignmentHealthProbeReadsTests.AProbeAfterTheObserveInterval_ReadsAgain_AndReportsTheNewReadAsync, RoleAssignmentHealthProbeReadsTests.AFailedRead_IsNotKept_TheNextProbeReadsAgainAsync, RoleAssignmentHealthProbeReadsTests.TheDefaultInterval_IsTheAssignmentMonitorsObserveIntervalAsync, RoleAssignmentRegistrationTests.TheRegisteredRolesHealthComponent_KeepsARead_ForTheConfiguredObserveInterval_OnTheHostsClockAsync}
+
 ## A slow or blocked source {#slow-sources}
 
 The probe always answers. Each source is asked on its own thread-pool thread and given
