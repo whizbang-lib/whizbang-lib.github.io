@@ -1081,6 +1081,7 @@ Guardrails for the "exactly once per receptor per message" contract. **Configure
 |----------|------|---------|----------------------|---------|
 | `ReceptorInvocationTracking` | `ReceptorInvocationTracking` | `TrackAndEnforce` | `Whizbang__Guardrails__ReceptorInvocationTracking` | Whether invocations are recorded and duplicates blocked |
 | `OnDoubleFire` | `DoubleFireBehavior` | `Warn` | `Whizbang__Guardrails__OnDoubleFire` | On duplicate under enforcement: log + skip, or throw |
+| `HeldWritesWarningThreshold` | `TimeSpan` | `00:00:05` | `Whizbang__Guardrails__HeldWritesWarningThreshold` | How long a receptor handling may hold its outbox writes before a warning is logged at release; zero or less turns the warning off ([command refusal](../../fundamentals/receptors/command-refusal#long-work-holds-its-writes)) |
 | `PersistInvocations` | `InvocationPersistence` | `Envelope` | `Whizbang__Guardrails__PersistInvocations` | Where records persist (`Envelope` = zero DB writes) |
 | `EnableChaosHooks` | `bool` | `false` | `Whizbang__Guardrails__EnableChaosHooks` | Framework workers call `IChaosInjector` at named checkpoints |
 
