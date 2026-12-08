@@ -141,6 +141,30 @@ Every other `to_regclass` and `::regclass` site in the library, generated SQL an
 #2038 and kept for one of the reasons above. The per-site verdicts are in
 [`ai-docs/catalog-existence-checks.md`](https://github.com/whizbang-lib/whizbang/blob/develop/ai-docs/catalog-existence-checks.md). No migration changed.
 
+## Numbering and order {#numbering-and-order}
+{verified: MigrationFileOrderTests.AFourDigitNumber_SortsAfterEveryThreeDigitNumberAsync, MigrationFileOrderTests.NamesSharingANumber_KeepTheirNameOrderAsync, MigrationFileOrderTests.ANumberWrittenWithMoreLeadingZeros_IsTheSameNumberAsync, MigrationFileOrderTests.EveryShippedMigration_KeepsThePositionItAlreadyHadAsync, MigrationFileOrderParityTests.BothDrivers_OrderEveryPairOfNamesTheSameWayAsync, MigrationOrderSourceGuardTests.EveryListOfMigrations_IsOrderedByTheOneRuleAsync, MigrationOrderSourceGuardTests.NothingReadsAMigrationNumberAsThreeDigitsAsync, MigrationOrderSourceGuardTests.NoMigrationNameIsComparedOrSortedAsTextAsync}
+
+Migrations run **in the order of the number their file name starts with, then by the whole file name**. A number past
+999 simply has four digits: `1006_APendingCountReadsAtMostItsCap.sql` runs after `993_...`, and `1016_...` after
+`1008_...`.
+
+- **Below 1000, keep the number zero-padded to three digits** (`045_`, not `45_`). A number written with more leading
+  zeros is the same number, so it would collide.
+- **Keep each number unique.** A few early numbers are shared (`040`, `042`, `044`); those keep their file-name order,
+  as they always ran. Do not add more.
+- **Never renumber** a shipped migration.
+- **A reverse script stays beside its forward script**: `1007_X.down.sql` orders with `1007_X.sql`.
+
+Ordering was lexicographic on the whole file name until four-digit numbers arrived, which would have put `1006_`
+between `099_` and `100_`. Every shipped three-digit number is zero-padded, so for them the two orders are the same and
+no database sees a shipped migration move; a test holds every shipped file to the position it already had.
+
+There is **one rule**, in two copies: `MigrationFileOrder` orders migrations at run time, and the EF Core generator,
+which runs as an analyzer and cannot reference the runtime assembly, uses `MigrationResourceOrder`. A parity test
+fails when the two disagree on any pair of names, and a source guard fails when anything lists migrations in another
+order, compares migration names as text, or reads a number as exactly three digits (match it as `(\d{3,})_`, never
+`(\d{3})_` or the first three characters).
+
 ## Shipped migrations, new migrations and run-time functions
 
 A migration that has shipped is not edited; a change goes in the next-numbered file. The rule above is therefore

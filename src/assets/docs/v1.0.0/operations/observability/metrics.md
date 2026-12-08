@@ -948,7 +948,7 @@ and reads through the index that serves the predicate:
 | `purge_instance_evictions` | eviction tombstones past `instance_eviction_retention_hours` | `idx_instance_evictions_evicted_at` |
 | `prune_collective_ordering_heads` | ordering heads idle past `collective_ordering_head_retention_days` | `idx_collective_ordering_heads_updated_at` |
 | `purge_idle_routes` | routes not taken for `route_idle_days` | `idx_routes_last_seen` |
-| `prune_ancient_ephemeral_pointers` | ephemeral pointers the opt-in [pointer prune](../../fundamentals/events/ephemeral-events#pruning-ancient-pointers) would remove once due (past the horizon, body reaped, no pending work, not the newest of their stream); reported only while the prune is enabled | `idx_event_store_ephemeral_reap` |
+| `prune_ancient_ephemeral_pointers` | ephemeral pointers the opt-in [pointer prune](../../fundamentals/events/ephemeral-events#pruning-ancient-pointers) would remove (past the horizon, body reaped, no pending work, not the newest of their stream); reported only while the prune is enabled and due. It reads at most the cap plus one pointers past the horizon and reports what those held, so a capped count is a lower bound (migration 1006, #2912) | `idx_event_store_ephemeral_reap` |
 | `convert_metadata_history` | event rows the [historical metadata conversion](../../data/event-store#history-conversion-remaining) has yet to read past its cursor; `0` once complete, nothing while it is skipped | the `wh_event_body` key |
 | `convert_audit_record_bodies` | audit records the [audit body conversion](../../fundamentals/events/system-events#audit-body-conversion) has yet to read, from its walk's stored progress; `0` once complete, nothing before it starts | none needed: read from `wh_type_history_walks` |
 
@@ -960,14 +960,14 @@ metadata leave the ephemeral index unbounded, because pointers whose bodies were
 trims. A missing series therefore means "not measured", never zero. Under `debug_mode`, the tasks that skip under it
 (`purge_completed_perspective_events`, `purge_idle_routes`, `prune_ancient_ephemeral_pointers`,
 `convert_metadata_history`) report nothing, because they would remove nothing.
-{verified: EphemeralPointerPruneSqlTests.Pending_CountsWhatThePruneWouldRemove_OnlyWhileItIsEnabledAsync, MetadataHistoryConversionSqlTests.Remaining_CountsTheRowsPastTheCursor_AndReachesZeroAsync, AuditBodyConversionSqlTests.Step_ConvertsInBoundedBatches_Resumes_AndReportsWhatIsLeftAsync}
+{verified: EphemeralPointerPruneSqlTests.Pending_CountsWhatThePruneWouldRemove_OnlyWhileItIsEnabledAsync, EphemeralPointerPruneSqlTests.Pending_ReadsAtMostTheCapPlusOnePointers_AndSaysAtLeastWhatItFoundAsync, EphemeralPointerPruneSqlTests.Pending_IsReadOnlyWhileThePruneIsDueAsync, MetadataHistoryConversionSqlTests.Remaining_CountsTheRowsPastTheCursor_AndReachesZeroAsync, AuditBodyConversionSqlTests.Step_ConvertsInBoundedBatches_Resumes_AndReportsWhatIsLeftAsync}
 
 **Why it is shaped this way.**
 
 | choice | why |
 |--------|-----|
-| A bounded count per task: at most `PendingReclamationCountCap` rows read (default 10000), with `capped=true` when the count reaches it. | A reading costs the same however large the backlog is; an unbounded count on a schedule would make the meter the heaviest statement on the database exactly when cleanup is behind. The count reads one row past the cap, so exactly the cap is still reported as exact. |
-| Read by `PendingReclamationSampler` every `PendingReclamationSampleInterval` (default 5 minutes), never inside the maintenance cycle. | The cycle's statements hold locks the completion path needs; counting there would lengthen the very sweep the reading is about. |
+| A bounded count per task: at most `PendingReclamationCountCap` rows read, not returned (default 10000), with `capped=true` when the count reaches it. | A reading costs the same however large the backlog is; an unbounded count on a schedule would make the meter the heaviest statement on the database exactly when cleanup is behind. The count reads one row past the cap, so exactly the cap is still reported as exact. |
+| Read by `PendingReclamationSampler` every `PendingReclamationSampleInterval` (default 30 minutes; it was 5), in [windows phased per database](#when-the-readings-run), never inside the maintenance cycle. | The cycle's statements hold locks the completion path needs; counting there would lengthen the very sweep the reading is about. |
 | One instance per window, as the event-type sample: the instance that claims the window in `wh_unique_emission_claims` reports, every other instance clears its reading. | The backlog is the service's, not the instance's, so a sum across instances counts it once; `max()` by `task` reads the same value. |
 | Tasks without a supporting index report nothing. | A sampled guess reads as a measurement, and a dashboard cannot tell the two apart. |
 
@@ -1098,6 +1098,38 @@ service runs.
 SELECT stats_reset FROM pg_stat_database WHERE datname = current_database();
 ```
 
+### When the readings run {#when-the-readings-run}
+{verified: SampleWindowsTests.TheSameDatabase_NamesTheSameWindows_OnEveryInstanceAsync, SampleWindowsTests.DatabasesOnOneServer_SpreadAcrossTheIntervalAsync, SampleWindowsTests.TheHash_IsStableAcrossProcessesAsync, SampleWindowsTests.TheNextRun_IsTheNextWindow_StartedAtTheDrawnShareOfItsJitteredHeadAsync, SampleWindowsTests.TheJitter_IsBounded_SoARunNeverLeavesItsWindowAsync, SampleWindowsTests.ATimerThatFiredEarly_NeverRunsTheSameWindowAgainAsync, PendingReclamationSamplerTests.AStart_WaitsForTheDatabasesNextWindow_NotTheIntervalsMultipleAsync, PendingReclamationSamplerTests.TheJitter_DelaysTheRunInsideItsWindow_AndTheClaimIsStillTheWindowAsync}
+
+The [event-type sample](#event-type-bytes) and the [pending-reclamation reading](#pending-reclamation) are fleet-wide
+readings: one instance of a database takes each window. Their windows used to start on multiples of the interval, so on
+a server shared by many databases every database read at the same instant, and a start read at once. Now:
+
+- **Each database's windows are shifted by a phase** read from a stable hash of its name. Every instance of one
+  database names the same windows, so one instance still claims each, while the databases on a server spread across the
+  interval.
+- **Each run starts at a random point in the head of its window**, at most `Whizbang:TableStatistics:SampleJitter` of
+  the interval in (default 0.25, from 0 to 0.5), so the instances of one database spread too, and a run never leaves the
+  window it claims.
+- **A start waits for its database's next window**, instead of reading at once.
+
+```mermaid{caption="Three databases on one server, one interval: each database's windows start at its own phase, so their readings no longer land together, and each run starts inside the jittered head of its window." tests=["SampleWindowsTests.DatabasesOnOneServer_SpreadAcrossTheIntervalAsync","SampleWindowsTests.TheNextRun_IsTheNextWindow_StartedAtTheDrawnShareOfItsJitteredHeadAsync"]}
+gantt
+    dateFormat HH:mm
+    axisFormat %H:%M
+    section orders
+    window (jittered head)   :a1, 00:07, 8m
+    section billing
+    window (jittered head)   :b1, 00:21, 8m
+    section catalog
+    window (jittered head)   :c1, 00:44, 8m
+```
+
+A database whose name cannot be read is phased as an unnamed database, and that is logged once at Warning; the reading
+still runs. The first maintenance pass after a start is spread the same way
+([the first pass after a start](../../fundamentals/workers/maintenance-steps#the-first-pass-after-a-start)).
+{verified: PendingReclamationSamplerTests.ADatabaseNameThatCannotBeRead_IsLogged_AndTheReadingStillRunsAsync, EventTypeBytesSamplerTests.ADatabaseNameThatCannotBeRead_IsLogged_AndTheSampleStillRunsAsync}
+
 ### Bytes per event type {#event-type-bytes}
 
 The table sizes say how large the event store is; these say which event types the bytes belong to, and where each event's bytes sit. That is the reading behind the storage decisions an operator makes per type: exclude it from audit, mark it ephemeral, or slim its metadata.
@@ -1151,9 +1183,9 @@ sum by (part) (max by (database, event_type, part) (whizbang_event_store_estimat
 
 #### How the sample is taken {#event-type-bytes-sample}
 
-- **A sample, not a scan.** `EventTypeBytesSampler` reads `EventTypeSamplePercent` of the pages (`TABLESAMPLE SYSTEM`, default 1%) every `EventTypeSampleInterval` (default 15 minutes), so the cost is a small fraction of each table, never all of it. The body table, the event store and the outbox are each sampled on their own at the same share, in one statement, and each part's total is that part's sampled bytes divided by the share; a type rare enough to miss the sample is not reported in that window. {verified: TableStatisticsMetricsEventTypeTests.Extrapolate_ScalesTheSampledBytesByTheShareReadAsync}
+- **A sample, not a scan.** `EventTypeBytesSampler` reads a share of the pages (`TABLESAMPLE SYSTEM`) every `EventTypeSampleInterval` (default one hour; it was 15 minutes), so the cost is a small fraction of each table, never all of it. Each table's share is the smaller of `EventTypeSamplePercent` (default 1%) and the share that reads about `EventTypeSampleMaxRows` rows (default 5000) by the catalog's row estimate, so a sample costs the same however large the store grows. {verified: EventTypeSampleSharesTests.TheShare_ReadsAboutTheCap_AndNeverMoreThanAskedAsync, EventTypeSampleSharesTests.TheShares_AreReadFromTheCatalogsEstimate_PerTableAsync, EventTypeSampleSharesTests.AFullShare_StillReportsTheStoredBytesExactlyAsync} The body table, the event store and the outbox are each sampled on their own at their own share, in one statement, and each part's total is that part's sampled bytes divided by the share; a type rare enough to miss the sample is not reported in that window. {verified: TableStatisticsMetricsEventTypeTests.Extrapolate_ScalesTheSampledBytesByTheShareReadAsync}
 - **Deterministic in tests.** The provider's tests sample 100% of the pages, which reads every row, so the expected values are the stored totals exactly and no random seed is involved. {verified: PostgresTableStatisticsProviderTests.SampleEventTypeBytesAsync_AtAFullSample_ReportsEachTypesBytesAsync, PostgresTableStatisticsProviderTests.SampleEventTypeBytesAsync_AtAFullSample_ReportsThePointerRowsAndTheOutboxMetadataAsPartsAsync}
-- **One instance per window.** The window starts on a multiple of the interval, so every instance names it the same way; the instance that claims it in `wh_unique_emission_claims` samples, and every other instance clears its reading. One instance reports at a time, so a sum across instances does not count the store twice; `max()` by `event_type` and `part` reads the same value. {verified: EventTypeBytesSamplerTests.TheInstanceThatTakesTheWindow_ReportsItsSample_UnderTheWindowsClaimAsync, EventTypeBytesSamplerTests.AnInstanceThatDoesNotTakeTheNextWindow_ClearsItsReadingAsync, PostgresTableStatisticsProviderTests.SampleEventTypeBytesAsync_ASecondClaimOfTheWindow_ReadsNothingAsync}
+- **One instance per window.** The windows are [phased per database](#when-the-readings-run), so every instance of one database names them the same way; the instance that claims it in `wh_unique_emission_claims` samples, and every other instance clears its reading. One instance reports at a time, so a sum across instances does not count the store twice; `max()` by `event_type` and `part` reads the same value. {verified: EventTypeBytesSamplerTests.TheInstanceThatTakesTheWindow_ReportsItsSample_UnderTheWindowsClaimAsync, EventTypeBytesSamplerTests.AnInstanceThatDoesNotTakeTheNextWindow_ClearsItsReadingAsync, PostgresTableStatisticsProviderTests.SampleEventTypeBytesAsync_ASecondClaimOfTheWindow_ReadsNothingAsync}
 - **Type names.** `event_type` is the stored wire form (`Namespace.Type, Assembly`), with any assembly version removed, so one type written by producers of different versions is one series. {verified: PostgresTableStatisticsProviderTests.SampleEventTypeBytesAsync_AtAFullSample_ReportsEachTypesBytesAsync}
 - **Cardinality.** The largest `MaxEventTypes` types by bytes, every part counted (default 50), are reported by name; the rest are summed under `event_type="other"`, part by part, so every total stays right. At most 4 x (N + 1) series of each gauge. {verified: PostgresTableStatisticsProviderTests.SampleEventTypeBytesAsync_PastTheCap_SumsTheSmallestUnderOtherAsync}
 - **Failures and shutdown.** A failed sample is logged as a warning and costs that window only. An interval of `00:00:00` turns the sampler off. {verified: EventTypeBytesSamplerTests.AFailedSample_IsLogged_AndTheNextWindowIsStillSampledAsync, EventTypeBytesSamplerTests.AZeroInterval_NeverAsksTheProviderAsync}
@@ -1366,6 +1398,7 @@ To find the code that mints non-v7 ids in an existing application, set `Whizbang
 |-------|-------------|------|-------------|
 | `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate (`inbox` \| `outbox`). The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.orphan_sweep.refused` | Counter\<long\> | Orphan sweeps that deleted nothing because the container could not be proven this database's; tagged by reason (foreign_marker/marker_unclaimable/unknown_location). See [one database per container](../deployment/restoring-an-environment-with-an-archive#one-database-per-container) |
+| `Whizbang.Archive.AzureBlob` | `whizbang.archive.location.copies_reset` | Counter\<long\> | Object copies marked unverified because their location's container lost its owner marker while the database recorded them, as a restore that empties a container does; the repair step copies them back. Tagged by container and endpoint. See [an emptied location is refilled](../deployment/restoring-an-environment-with-an-archive#an-emptied-location-is-refilled) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.position_index.unreadable` | Counter\<long\> | Archived objects the event-position read-back could not read or check, each logged, left unindexed and read again on a later pass; untagged. See [events archived to an object store keep their position](../../resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.position_index.remaining` | ObservableGauge\<long\> (`{object}`) | Archived objects of the configured location still to read back for their events' positions or for the received events a cut carried without one, as the last maintenance cycle measured them; reports nothing until the first cycle, falls to zero once caught up; untagged. See [events archived to an object store without a position are placed](../../resilience/stream-integrity#events-archived-to-an-object-store-without-a-position-are-placed) |
 | `Whizbang.Postgres.Notifications` | `whizbang.postgres.notifications.signals_received` | Counter\<long\> | NOTIFY signals delivered to subscribers; tagged by category (outbox/inbox/perspective/unknown) |

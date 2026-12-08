@@ -38,7 +38,7 @@ construction. The fence depends only on facts the copy cannot inherit: where it 
 
 | Part | Where it comes from |
 |---|---|
-| Database host and database name | The connection string the service uses now |
+| Database host and database name | The database the service connects to now, read on the direct connection the stamper lane resolves (`<key>-direct`, then `<key>`), never through a pooler |
 | Broker namespace | The transport's fully qualified namespace (Azure Service Bus) or host and virtual host (RabbitMQ) |
 | Environment id | `Whizbang:EnvironmentId`: a name the deployment sets, such as the name of the environment |
 | Binding id | A random id generated when the database is first bound |
@@ -51,6 +51,12 @@ The identity is stored twice:
   Azure Service Bus a topic, `whizbang-environment.<service>`, whose user metadata names the binding, using the Manage
   right auto-provisioning already needs; on RabbitMQ a durable queue, `whizbang.environment.<service>`, holding one
   persistent message whose body is the binding id.
+
+The database's place is read on a direct connection on purpose. The coordination stores moved to the pooled `<key>`
+([connection lanes](../configuration/configuration-reference#connection-lanes)), and a pooler's host and database alias
+are not the database's place: read through it, a binding recorded before the move would look like a restored copy and
+refuse the start. The stamper lane resolves the string the coordination stores used before, so a binding recorded
+earlier still matches. {verified: CoordinationThroughPoolerTests.TheCoordinationStoresAndProbes_WorkThroughATransactionModePoolerAsync}
 
 The database half compares the database host and name, and the environment id when one was recorded. The broker half is
 the marker: the broker namespace is recorded with the binding, but whether a broker belongs to this database is decided

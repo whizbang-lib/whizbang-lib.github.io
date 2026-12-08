@@ -169,8 +169,9 @@ a busy database committed: over a hundred a second, a third of the server's CPU 
 A pull source now stretches its own cadence while it keeps finding nothing: three empty ticks at the
 base interval, then the interval doubles per empty tick up to a ceiling of one minute. A tick that
 finds work returns it to the base interval and restarts the count, and so does the push transport
-flipping (unavailable tightens the cadence to 500 ms; available relaxes it), because that reschedule
-sets a new base.
+flipping (unavailable tightens the cadence to 500 ms, but only while the database itself answers; available relaxes
+it), because that reschedule sets a new base. A tick that fails backs off instead, one tick at a time
+([a pull source and a failing database](../signal-bus/signal-bus#pull-sources-and-a-failing-database)).
 
 ```
 empty tick #1..#3 → 5 s     (base; lulls between bursts cost nothing)
@@ -815,17 +816,56 @@ What a claim offers, stores, stamps and refuses is unchanged. On a copy of a bus
 three new events went from 9.8 ms to 7.9 ms median (planning from 5.8 ms to 3.9 ms). A claim whose instance holds a
 row in every lane runs every walk, so the worst case is unchanged.
 
-**Why `force_custom_plan` stays.** A generic plan is chosen once and kept, and the queue tables swing between empty
-and deep. A session that settles on plans while the tables are empty keeps plans that scan them whole once they fill,
+**Why `force_custom_plan` stays for the acquisitions.** A generic plan is chosen once and kept, and the queue tables
+swing between empty and deep. A session that settles on plans while the tables are empty keeps plans that scan them whole once they fill,
 which is the stall [the plans follow the tables](#the-outbox-and-perspective-acquisitions-are-bounded-the-same-way)
 describes. Custom plans cost planning time on every execution, and that is the cost this section reduces by running
-fewer statements, not by risking the plans again.
+fewer statements, not by risking the plans again. The poll's probes, whose plans do not depend on how full the
+tables are, now keep theirs ([planning](#planning)).
 
-**Why plan caching is not the lever.** On a connection the driver resets between uses, `DISCARD ALL` drops every
+**Why plan caching was not the lever then.** On a connection the driver resets between uses, `DISCARD ALL` drops every
 cached plan, so a generic plan would be rebuilt on the next call anyway: relaxing `plan_cache_mode` would save nothing
 there and would bring back the empty-table plans. The reset stays because it is what releases session advisory locks
 and drops temporary tables when a connection returns to the pool, and work that relied on neither leaking would be
 exposed by removing it. So the lever left is the number of statements a claim executes.
+
+## Planning {#planning}
+{verified: ClaimPlanCacheTests.TheProbes_KeepTheirPlans_AndEverythingElsePlansPerCallAsync, ClaimPlanCacheTests.ASteadyPoll_PlansItsProbesOnce_AndReadsNoBacklogAsync, ClaimPlanCacheTests.TheAcquisitionGuard_OpensForAnUnownedRow_AndForALeaseThatRanOut_AndOnlyThenAsync}
+
+`claim_work` runs under `plan_cache_mode = force_custom_plan`, so every statement of every poll was planned again, on
+every instance, several times a second. Measured on PostgreSQL 17 over 20,000 rows per queue held by a live peer (a
+poll that finds nothing to take): 4.2 to 4.9 ms a poll, about 3 ms of it planning. Since
+[the statistics follow the tables](#the-statistics-follow-the-tables-too) (migration 207), an analyze of a queue table
+replaces every kept plan of that table, so a kept plan no longer outlives an empty table, and part of the poll can keep
+its plans again. Not all of it: with every statement left to the plan cache, the acquisitions and the re-offer walks
+ran 40 to 50 percent slower on their kept plans.
+
+So migration 1016 moves only the poll's **probes** into helpers declared with `plan_cache_mode = auto`, which keep
+their plans between polls:
+
+| Helper | What it answers |
+|---|---|
+| `_wh_claim_has_work` | Whether any queue holds pending work (three probes, no parameter) |
+| `_wh_claim_idle_oldest` | The age of the oldest idle-band row the instance may take |
+| `_wh_claim_rank` | The instance's rank among the live instances eligible for work |
+| `_wh_claim_acquisition_open` | The outbox and perspective acquisition guards: an unowned pending row, or a held lease that ran out |
+
+The expired-lease guard changed shape to keep a good plan: it reads the earliest held lease from the lease-expiry index
+and compares it with the poll's time, instead of `EXISTS (... lease_expiry < now)`, whose kept plan could not know how
+many leases had expired, chose a sequential scan and read every held row on every poll. Everything else (the
+acquisitions, the re-offer walks, the inbox guards, the owner's renewal of its own expired inbox leases) stays in
+`claim_work` and is planned per call, as before.
+
+| Poll | Median before | Median after | p95 before | p95 after |
+|---|---|---|---|---|
+| Nothing to take, 20,000 held rows per queue | 4.86 ms | 2.91 ms | 7.58 ms | 4.52 ms |
+| Acquiring from an unowned backlog | 81.0 ms | 78.3 ms | 143 ms | 124 ms |
+
+The kept plans live in each backend that runs the poll, which is part of what a backend costs
+([backend memory](../../operations/infrastructure/backend-memory#what-a-backend-costs)). A pooled connection that the
+driver resets with `DISCARD ALL` rebuilds them on its next use; a connection behind a transaction-mode pooler, with
+[`TransactionPooler=true`](../../operations/configuration/configuration-reference#transaction-mode-poolers), is not
+reset and keeps them. Nothing to configure.
 
 ## Outbox streams move in runs
 {verified: OutboxStreamRunSqlTests.ClaimWork_OneLongStream_DrainsInRunsNotRowsAsync, OutboxStreamRunSqlTests.ProcessOutboxFailures_MidRun_ReleasesTheRestOfTheRunToBeRetriedInOrderAsync, ClaimWorkerAcquisitionBoundsTests.FullOutboxAcquisition_ClaimsAgainWithoutSpacingAsync, OutboxDrainWorkerStreamRunTests.ALongStream_IsContinuedFromItsCursorWithoutAClaimCycleAsync}
