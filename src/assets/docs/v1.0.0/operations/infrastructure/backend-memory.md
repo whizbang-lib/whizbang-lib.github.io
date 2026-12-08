@@ -263,8 +263,11 @@ opening one costs the pooler a login (and a managed pooler an authentication loo
 `PooledIdleLifetimeSeconds` (30 minutes) and keep `PooledMinPoolSize` (1) open, so a periodic job does not log in again
 each time ([transaction-mode poolers](../configuration/configuration-reference#transaction-mode-poolers)).
 
-**A multi-schema service needs the pooler to keep `search_path`**: `track_extra_parameters = search_path` (PgBouncer
-1.20 and later), or the role's default `search_path` set on the server, because the pooled lanes' SQL is unqualified.
+**A service in the `public` schema sends no `search_path`**, so any transaction-mode PgBouncer accepts its pooled lanes
+(#2947). **A service in a named schema needs the pooler to carry it**, because the pooled lanes' SQL is unqualified:
+`track_extra_parameters = search_path` (or PgBouncer 1.26 and later), or `ignore_startup_parameters` including
+`search_path` together with the role's default set on the server (`ALTER ROLE ... SET search_path`). See
+[connection lanes](../configuration/configuration-reference#connection-lanes).
 
 ### A managed pooler's max_connections is a ceiling, not a budget {#pooler-ceiling-not-budget}
 
