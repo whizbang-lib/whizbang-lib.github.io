@@ -203,8 +203,17 @@ id of one origin is compared with an id of another to decide which came first.
 so a skipped version is normal at a receiver; detecting a missing event would need the producer to state the previous
 version it sent, which is a separate feature.
 
+**A repaired event carries its version too** ([#2932](https://github.com/whizbang-lib/whizbang/issues/2932)). An
+event an origin redelivers for an [integrity repair](../../resilience/stream-integrity#redelivery-ships-only-what-the-origin-wrote)
+travels in a redelivery bundle, which now carries the version each child was appended at in its stream
+(`RedeliveryComposite.InnerStreamVersions`), so the receiver stores it with its origin stream version, exactly as the
+same event delivered live. Before, a repaired event arrived without it and was placed by its commit sequence or its id.
+{verified: TwoServiceRedeliveredEventOriginStreamVersionTests.ARepairedEvent_IsStoredWithTheVersionTheOriginAppendedItAt_AsALiveOneIsAsync, RedeliveryPumpAnswerBundlingTests.InnerStreamVersions_RoundTripOnTheWire_AndAreAbsentFromAnOlderOriginsBundleAsync}
+
 **Rolling deploys.** A producer of an older release sends no version: its events order by commit sequence and then by
-id, exactly as before. A consumer of an older release ignores `sver`. Either side can be upgraded first.
+id, exactly as before. A consumer of an older release ignores `sver`. Either side can be upgraded first. The same holds
+for a redelivery bundle: one from an older origin carries no versions and its events are placed as before, and an older
+receiver ignores them.
 
 ### Claiming a stream's perspective work {#claiming-perspective-work}
 {verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.AnEventBehindALeasedEarlierVersion_IsNotClaimed_ThoughItsIdSortsFirstAsync, PerspectiveClaimStreamOrderSqlTests.WorkQueuedWithoutAVersion_IsClaimedBeforeTheStreamsVersionedWorkAsync, PerspectiveClaimStreamOrderSqlTests.WorkQueuedWithoutAVersion_IsClaimedAmongItselfByIdAsync, PerspectiveClaimStreamOrderSqlTests.TheRowBound_TakesAPrefixOfEachStream_NeverALaterEventWithoutAnEarlierOneAsync, PerspectiveClaimStreamOrderSqlTests.AnAppliedEarlierRow_DoesNotBlock_EvenWithItsLeaseStillLiveAsync, PerspectiveWorkStreamVersionSqlTests.TheOutboxChain_QueuesEachEventsWork_AtTheVersionTheEventIsStoredAtAsync, PerspectiveWorkStreamVersionSqlTests.TheInboxChain_QueuesEachReceivedEventsWork_AtTheVersionTheEventIsStoredAtAsync, PerspectiveWorkStreamVersionSqlTests.TheResequence_MovesTheQueuedCopies_WithTheVersionsItRenumbersAsync, PerspectiveWorkStreamVersionSqlTests.TheRefile_RenumbersTheQueuedCopiesOfTheEventsItLeavesBehindAsync, QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.EveryFunctionThatQueuesPerspectiveWork_WritesItsEventsStreamVersionAsync, QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.EveryFunctionThatRenumbersEvents_KeepsTheQueuedCopiesOfTheirVersionsAsync}
