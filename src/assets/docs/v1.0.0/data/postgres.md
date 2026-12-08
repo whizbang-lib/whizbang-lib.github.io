@@ -60,7 +60,7 @@ services.AddWhizbang()
 
 ### Connection String
 
-The connection string is read from `IConfiguration` under `ConnectionStrings:db` (with `db-direct` and `db-init`, see [ConnectionStrings Conventions](../operations/configuration/configuration-reference#connectionstrings-conventions)). Name a second, separate database explicitly with `WithEFCore<ReportingDbContext>("reporting")`.
+The connection string is read from `IConfiguration` under `ConnectionStrings:db` (with `db-direct` and `db-init`, see [ConnectionStrings Conventions](../operations/configuration/configuration-reference#connectionstrings-conventions)). Name a second, separate database explicitly with `WithEFCore<ReportingDbContext>("reporting")`. The Dapper driver reads the same keys when it is registered over a named entry, `AddWhizbangPostgres(configuration, "db", ...)`: the entry's command timeout, its `TransactionPooler` keep-warm defaults and the maintenance lane's `db-maintenance` and `db-direct` ([the Dapper lane](../operations/configuration/configuration-reference#the-dapper-lane)).
 
 ```
 Host=localhost;Port=5432;Database=myapp;Username=postgres;Password=secret

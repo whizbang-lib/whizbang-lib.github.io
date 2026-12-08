@@ -174,13 +174,13 @@ are small data sources of their own, each named in `application_name`, and resol
 | Coordination lane | `whizbang-<instance>-coordination` | the pooled `<key>`, through the pooler | 0 | `CoordinationSize` (2) client connections | every instance |
 | Probe lane | `whizbang-<instance>-probe` | the pooled `<key>`, through the pooler | 0 | `ProbeSize` (1): one wake-probe tick at a time | every instance |
 | Stamper lane | `whizbang-<instance>-stamper` | direct, unpooled (`<key>-direct`) | 1 while it holds the role | 1 | the `commit-stamper` role holder only |
-| Maintenance lane | `whizbang-<instance>-maintenance-<n>` | direct, unpooled (`<key>-maintenance`, then `<key>-direct`) | 0 to 2 | `MaintenanceSize` (2), plus a clone of a slot's connection while a step runs beside work on it | the maintainer-role holder only |
+| Maintenance lane, per database | `whizbang-<instance>-maintenance-<n>` | direct, unpooled (`<key>-maintenance`, then `<key>-direct`) | 0 to 2 | `MaintenanceSize` (2), plus a clone of a slot's connection while a step runs beside work on it | the maintainer-role holder only |
 | Heavy-work lease | `whizbang-heavy-<kind>` | on the maintenance lane, the heavy slot's own connection renamed while held; elsewhere a connection of its own | 0 | 1 per piece of admitted heavy work | the instance running it |
 | Schema initialization | the application's | `<key>-init` only | 0 | 1 while it runs | at start, and the reconcile steps that need the owner role |
 
 At the defaults every instance holds **one direct connection at rest** (the LISTEN connection) and at most
 `SignalSize` = **3** at its peak. The `commit-stamper` role holder adds **one** (the stamper's), and the maintainer-role
-holder up to `MaintenanceSize` = **2**, plus the [pinned pool's](../configuration/configuration-reference#pinned-connection-pool)
+holder up to `MaintenanceSize` = **2** for each database its contexts reach, plus the [pinned pool's](../configuration/configuration-reference#pinned-connection-pool)
 when it is enabled. The coordination stores and the wake probes keep no session, so they go through the pooler: up to
 `CoordinationSize + ProbeSize` = 3 client connections per instance, which cost the server nothing beyond the pooler's
 own pool. The [heavy-work lease](storage-maintenance#server-wide-admission-of-heavy-work) is
@@ -244,13 +244,14 @@ The direct connections bypass the pooler, so each is a backend of its own for as
 
 ```text
 direct connections per pod             = 1 at rest (the LISTEN connection), up to SignalSize at peak     (3 by default)
-direct connections per service at rest = N + 1 (the stamper) + 0 to MaintenanceSize                      (N instances)
-direct connections per service at peak = 3N + 1 + 2, plus a slot's clone while a maintenance step runs beside work on it
+direct connections per service at rest = N + 1 (the stamper) + 0 to MaintenanceSize per database          (N instances)
+direct connections per service at peak = 3N + 1 + MaintenanceSize per database, plus a slot's clone while a step runs beside work on it
 ```
 
 Size `max_connections` for the peak, and expect the rest figure in steady state: one backend per pod (its LISTEN
-connection), one per service for the commit-order stamper, and up to two more per service on the instance that holds
-the maintainer role while maintenance runs. The signal lane's peak is a moment during a self-test or a send. The
+connection), one per service for the commit-order stamper, and up to two more per database the service's contexts reach
+([a lane per database](../configuration/configuration-reference#a-lane-per-database)) on the instance that holds the
+maintainer role while maintenance runs. Each database's server counts its own lane. The signal lane's peak is a moment during a self-test or a send. The
 coordination stores and the wake probes are pooled client connections, counted in the pooler's pool for the database
 and user, not here. Lower the lane sizes only within their ranges
 ([connection lanes](../configuration/configuration-reference#connection-lanes)); a lane that is too small makes its

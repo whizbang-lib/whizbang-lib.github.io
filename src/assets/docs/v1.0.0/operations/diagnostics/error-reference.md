@@ -753,6 +753,38 @@ No {Slot} slot of the maintenance lane came free within 10 minutes; every slot i
 
 ---
 
+### A context has no maintenance lane {#context-has-no-maintenance-lane}
+{verified: MultiDatabaseMaintenanceLaneTests.AContextWhoseDatabaseHasNoLane_StaysPooled_AndIsNamedOnceAsync}
+
+```text
+The {Context} context has no maintenance lane: no credential-bearing ConnectionStrings:{Name}-maintenance, {Name}-direct or {Name} reaches its database ({Database}), so its maintenance and integrity work run on the pooled connections
+```
+
+**Source**: The EF Core driver's lane binding, at Information, once per context.
+
+**Trigger**: A host registers several `DbContext`s, and one is on a database other than the service's lane's, with no credential-bearing `ConnectionStrings:<name>-maintenance`, `<name>-direct` or `<name>` that reaches that database ([a lane per database](../configuration/configuration-reference#a-lane-per-database)).
+
+**What happens next**: That context's maintenance and integrity work run on the pooled connections, as before. It is never bound to a lane on another database.
+
+**Fix**: None required. To give it a lane, set `ConnectionStrings:<name>-maintenance` (or `<name>-direct`) to a credential-bearing string that reaches its database.
+
+---
+
+### The Dapper driver's named connection entry is not configured {#dapper-named-connection-not-configured}
+{verified: DapperMaintenanceLaneTests.ANamedConnection_ThatIsNotConfigured_IsRefusedAsync}
+
+```text
+No connection string is configured under ConnectionStrings:{name}, which the Whizbang Dapper driver was registered with.
+```
+
+**Source**: `AddWhizbangPostgres(configuration, "<name>", ...)`, as an `InvalidOperationException` at registration.
+
+**Trigger**: The Dapper driver was registered over a named entry ([the Dapper lane](../configuration/configuration-reference#the-dapper-lane)) that is missing or blank.
+
+**Fix**: Configure `ConnectionStrings:<name>`, or register with the name of an entry that exists.
+
+---
+
 ### No maintenance lane {#no-maintenance-lane}
 {verified: MaintenanceLaneIntegrationTests.WithNoCredentialBearingString_ThereIsNoLane_AndMaintenanceStaysOnThePooledPathAsync}
 

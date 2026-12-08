@@ -567,7 +567,7 @@ A connection that goes through a transaction-mode pooler (for example the PgBoun
 
 **Connections stay open and warm instead of logging in again.** A client connection to a transaction-mode pooler holds no server backend between transactions, but opening one costs the pooler a login, and a managed pooler's login includes an authentication lookup. Npgsql closes an idle pooled connection after 300 seconds and every connection after an hour, so every periodic job spaced further apart than that logged in again. On a marked entry, the application's pool and the coordination and probe [lanes](#connection-lanes) keep idle connections for `Whizbang:ConnectionLanes:PooledIdleLifetimeSeconds` (default 1800), keep `PooledMinPoolSize` open (default 1, never more than the pool's maximum) and set no `Connection Lifetime` cap. A `Connection Idle Lifetime`, `Minimum Pool Size` or `Connection Lifetime` written in the connection string wins. The direct lanes (signal, stamper, maintenance) are server backends and keep their own lifetimes. {verified: PostgresTransactionPoolerTests.AMarkedConnection_StaysOpenLongAndWarm_ByDefaultAsync, PostgresTransactionPoolerTests.AMarkedConnection_TakesItsLifetimeAndWarmthFromConfiguration_CappedAtTheMaximumAsync, PostgresTransactionPoolerTests.AMarkedConnection_KeepsTheLifetimeAndWarmthItsStringSetsAsync, PostgresTransactionPoolerTests.UnreadableSettings_KeepTheDefaultsAsync}
 
-Set it only for a connection that does go through the pooler: usually `db`, never `db-direct` (the LISTEN connection, the maintenance lane and the pinned worker pool need a session of their own, and the commit-order stamper stays direct for its latency, so none of them goes through a transaction pooler) and never `db-init`. Auto-prepare stays off, as it is by default: prepared statements do not survive a transaction pooler that swaps the server session underneath them. The EF Core driver applies the key to both pools its registration builds. {verified: EFCoreServiceRegistrationGeneratorCoverageTests.Generator_EachPool_HonorsItsTransactionPoolerKeyAsync} The Dapper driver uses the connection string it is given as it is, so a Dapper service behind a transaction pooler writes `No Reset On Close=true` into that string.
+Set it only for a connection that does go through the pooler: usually `db`, never `db-direct` (the LISTEN connection, the maintenance lane and the pinned worker pool need a session of their own, and the commit-order stamper stays direct for its latency, so none of them goes through a transaction pooler) and never `db-init`. Auto-prepare stays off, as it is by default: prepared statements do not survive a transaction pooler that swaps the server session underneath them. The EF Core driver applies the key to both pools its registration builds. {verified: EFCoreServiceRegistrationGeneratorCoverageTests.Generator_EachPool_HonorsItsTransactionPoolerKeyAsync} The Dapper driver applies the key when it is registered over a named entry, `AddWhizbangPostgres(configuration, "<name>", ...)`: the connection then takes `Whizbang:Postgres:<name>:TransactionPooler` with the keep-warm defaults, as well as the entry's command timeout and the lanes' `<name>-maintenance` and `<name>-direct` variants ([the Dapper lane](#the-dapper-lane)). The overloads that take a connection string use it as it is, so a Dapper service registered that way behind a transaction pooler writes `No Reset On Close=true` (and its idle lifetime) into the string. {verified: DapperMaintenanceLaneTests.ANamedConnection_MarkedBehindATransactionPooler_GetsTheKeepWarmDefaultsAsync}
 
 #### Connection roles {#connection-roles}
 {verified: WhizbangConnectionStringsTests.EachRole_ResolvesAtEachStepOfTheOrderAsync, WhizbangConnectionStringsTests.EachRole_HasItsSuffixDirectStepAndSessionNeedAsync, WhizbangConnectionStringsTests.ASessionRoleBehindAPooler_WarnsOnceAsync, ConnectionLaneRegistrationTests.OnlyTheSignalLane_ReadsTheSignalSuffixAsync, ConnectionLaneRegistrationTests.TheMaintenanceLane_ResolvesTheMaintenanceRole_AndNeedsACredentialAsync, ConnectionLaneRegistrationTests.ThePooledLanesOnAPoolerEntry_DoNotWarn_AndSkipTheSessionReset_WhileTheSignalLaneWarnsAsync}
@@ -703,6 +703,54 @@ The maintenance pass, every [maintenance step](../../fundamentals/workers/mainte
 - **Waiting for a slot** is first come, first served, cancellable, logged once at Warning after 60 seconds, and fails after 10 minutes with a `TimeoutException` the worker logs as a failed tick and retries on its next one ([error reference](../diagnostics/error-reference#maintenance-lane-slot-wait)).
 - **No credential-bearing string, no lane.** A slot must hold an unpooled connection with its own credentials. When no credential-bearing string resolves for the maintenance role, the work stays on the pooled path, as before, and startup says so once at Information.
 - **What stays on the pooled path:** the integrity receptors every instance runs (manifests, checkpoints, redelivery requests), which handle messages on every instance rather than fleet-wide work, and a step's schema-initialization connection (`<key>-init`), a different credential that DDL and `ANALYZE` need.
+
+##### A lane per database {#a-lane-per-database}
+{verified: MultiDatabaseMaintenanceLaneTests.EachContext_RunsOnTheLaneOfItsOwnDatabase_AndTheBindersCoverBothAsync, MultiDatabaseMaintenanceLaneTests.TwoContextsOnOneDatabase_ShareTheHostLaneAsync, MultiDatabaseMaintenanceLaneTests.TwoContextsOnTheSecondDatabase_ShareItsLaneAsync, MultiDatabaseMaintenanceLaneTests.AContextWhoseDatabaseHasNoLane_StaysPooled_AndIsNamedOnceAsync, MultiDatabaseMaintenanceLaneTests.OnAnInstanceWithoutTheTurn_NeitherContextGetsALaneAsync, MultiDatabaseMaintenanceLaneTests.OnRoleLoss_BothDatabasesLanesLetTheirConnectionsGoAsync, MaintenanceLaneScopeTests.ABinderOnAnotherDatabase_IsBoundToItsOwnLanesSlot_BorrowedForTheSameCycleAsync, MaintenanceLaneScopeTests.TwoBindersOnTheSameOtherDatabase_ShareOneSlotAsync, MaintenanceLaneScopeTests.ABinderWhoseDatabaseHasNoLane_StaysOnThePooledPathAsync, MaintenanceLaneScopeTests.ABinderThatSaysNothing_IsOnTheHostLaneAsync}
+
+A host that registers several `DbContext`s through the Postgres driver binds **every** context to a maintenance lane on
+its own database (#2939); earlier releases bound only the first, and the others ran their maintenance and integrity
+work on the pooled connections.
+
+- **A context on the same server and database as the first** shares the service's lane.
+- **A context on another database gets a lane of its own**, resolved for the maintenance role under the context's own
+  connection string name: `ConnectionStrings:<name>-maintenance`, then `<name>-direct`, then `<name>`, used only when
+  that entry reaches the database the context does.
+- **A context is never bound to a lane on another database.** One whose database no credential-bearing maintenance
+  string reaches stays on the pooled path, and startup says so once, naming it
+  ([error reference](../diagnostics/error-reference#context-has-no-maintenance-lane)).
+- **Every lane is the maintainer-role holder's alone**, sized and recycled by the same keys, and released on role loss
+  with the host's lane. A lane scope borrows one slot of each database's lane for its cycle, and ends and returns every
+  one of them together.
+
+A binder of your own (`IMaintenanceLaneBinder`) chooses its lane with `LaneOf(hostLane)`, a default member that
+returns the host's lane, so an existing binder keeps binding as before; return another database's lane, or `null` to
+stay on the pooled path.
+
+##### The Dapper lane {#the-dapper-lane}
+{verified: DapperMaintenanceLaneTests.AddWhizbangPostgres_RegistersTheLane_OnTheDriversOwnStringAsync, DapperMaintenanceLaneTests.AStringWithNoCredential_GetsNoLane_AndMaintenanceStaysOnThePooledPathAsync, DapperMaintenanceLaneTests.EveryMaintenanceStep_AndTheCoordinator_OpenNothingOutsideTheLaneAsync, DapperMaintenanceLaneTests.InALaneScope_TheConnectionFactory_OpensOnTheLaneAsync, DapperMaintenanceLaneTests.OffTheLane_TheConnectionFactory_OpensOnThePooledPathAsync, DapperMaintenanceLaneTests.ANamedConnection_TakesItsMaintenanceVariant_ForTheLaneAsync, DapperMaintenanceLaneTests.ANamedConnection_ThatIsNotConfigured_IsRefusedAsync}
+
+The Dapper driver builds the same lane (#2940), on the maintainer-role holder only: the work coordinator runs on the
+slot's connection inside a lane scope, and the connection factory, the maintenance steps and the stores they reach open
+a clone of it. Off the lane the factory opens on the pooled path, as before. With a string that carries no credential
+there is no lane, and maintenance stays on the pooled path.
+
+To give a Dapper host the per-entry keys, register it over a named `ConnectionStrings` entry:
+
+```csharp{title="Register the Dapper driver over a named connection entry" description="The connection takes the entry's command timeout, TransactionPooler keep-warm defaults and lane suffixes." category="Configuration" difficulty="INTERMEDIATE" tags=["Dapper", "connection-strings", "maintenance-lane", "pgbouncer"] tests=["DapperMaintenanceLaneTests.ANamedConnection_MarkedBehindATransactionPooler_GetsTheKeepWarmDefaultsAsync", "DapperMaintenanceLaneTests.ANamedConnection_TakesItsMaintenanceVariant_ForTheLaneAsync"] unverified="registration call shape; the behavior is verified by the listed tests"}
+services.AddWhizbangPostgres(
+    configuration,
+    "db",
+    jsonOptions,
+    initializeSchema: true,
+    perspectiveEntries);
+```
+
+The connection then takes that entry's keys: `Whizbang:Postgres:db:CommandTimeoutSeconds`,
+`Whizbang:Postgres:db:TransactionPooler` with the keep-warm defaults (`PooledIdleLifetimeSeconds`,
+`PooledMinPoolSize`), the maintenance lane's `db-maintenance` and `db-direct`, and the signal and coordination lanes'
+variants. An entry that is not configured fails registration with
+`No connection string is configured under ConnectionStrings:<name>, which the Whizbang Dapper driver was registered with.`
+The overloads that take a connection string resolve exactly as before.
 
 Why the lane is maintainer-only, why a reset is not used instead of a recycle, and why the hot path stays reset-free are covered, each with the test that holds it, in [Backend memory: design choices](../infrastructure/backend-memory#design-choices).
 
