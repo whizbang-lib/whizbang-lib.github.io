@@ -174,7 +174,7 @@ are small data sources of their own, each named in `application_name`, and resol
 | Coordination lane | `whizbang-<instance>-coordination` | the pooled `<key>`, through the pooler | 0 | `CoordinationSize` (2) client connections | every instance |
 | Probe lane | `whizbang-<instance>-probe` | the pooled `<key>`, through the pooler | 0 | `ProbeSize` (1): one wake-probe tick at a time | every instance |
 | Stamper lane | `whizbang-<instance>-stamper` | direct, unpooled (`<key>-direct`) | 1 while it holds the role | 1 | the `commit-stamper` role holder only |
-| Maintenance lane | `whizbang-<instance>-maintenance-<n>` | direct, unpooled (`<key>-maintenance`, then `<key>-direct`) | 0 to 2 | `MaintenanceSize` (2) | the maintainer-role holder only |
+| Maintenance lane | `whizbang-<instance>-maintenance-<n>` | direct, unpooled (`<key>-maintenance`, then `<key>-direct`) | 0 to 2 | `MaintenanceSize` (2), plus a clone of a slot's connection while a step runs beside work on it | the maintainer-role holder only |
 | Heavy-work lease | `whizbang-heavy-<kind>` | on the maintenance lane, the heavy slot's own connection renamed while held; elsewhere a connection of its own | 0 | 1 per piece of admitted heavy work | the instance running it |
 | Schema initialization | the application's | `<key>-init` only | 0 | 1 while it runs | at start, and the reconcile steps that need the owner role |
 
@@ -243,16 +243,27 @@ really runs.
 The direct connections bypass the pooler, so each is a backend of its own for as long as it is open:
 
 ```text
-direct connections per pod      = 1 at rest, SignalSize at peak                           (3 by default)
-direct connections per service  ≈ pods × per pod + 1 (the stamper) + MaintenanceSize      (on the role holders; 2 by default)
+direct connections per pod             = 1 at rest (the LISTEN connection), up to SignalSize at peak     (3 by default)
+direct connections per service at rest = N + 1 (the stamper) + 0 to MaintenanceSize                      (N instances)
+direct connections per service at peak = 3N + 1 + 2, plus a slot's clone while a maintenance step runs beside work on it
 ```
 
-Size `max_connections` for the peak, and expect the rest figure in steady state: about one backend per pod (its LISTEN
-connection), a couple more for a moment during a self-test, one per service for the commit-order stamper, and up to two
-more per service on the instance that holds the maintainer role while maintenance runs. The coordination stores and the
-wake probes are pooled client connections, counted in the pooler's pool for the database and user, not here. Lower the lane sizes only within their
-ranges ([connection lanes](../configuration/configuration-reference#connection-lanes)); a lane that is too small makes
-its callers wait, never borrow from another lane.
+Size `max_connections` for the peak, and expect the rest figure in steady state: one backend per pod (its LISTEN
+connection), one per service for the commit-order stamper, and up to two more per service on the instance that holds
+the maintainer role while maintenance runs. The signal lane's peak is a moment during a self-test or a send. The
+coordination stores and the wake probes are pooled client connections, counted in the pooler's pool for the database
+and user, not here. Lower the lane sizes only within their ranges
+([connection lanes](../configuration/configuration-reference#connection-lanes)); a lane that is too small makes its
+callers wait, never borrow from another lane.
+
+**The pooled lanes stay warm.** A client connection to a transaction-mode pooler costs no server backend while idle, but
+opening one costs the pooler a login (and a managed pooler an authentication lookup). On an entry marked
+`TransactionPooler=true`, the application's pool and the coordination and probe lanes keep idle client connections for
+`PooledIdleLifetimeSeconds` (30 minutes) and keep `PooledMinPoolSize` (1) open, so a periodic job does not log in again
+each time ([transaction-mode poolers](../configuration/configuration-reference#transaction-mode-poolers)).
+
+**A multi-schema service needs the pooler to keep `search_path`**: `track_extra_parameters = search_path` (PgBouncer
+1.20 and later), or the role's default `search_path` set on the server, because the pooled lanes' SQL is unqualified.
 
 ### A managed pooler's max_connections is a ceiling, not a budget {#pooler-ceiling-not-budget}
 

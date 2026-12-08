@@ -21,7 +21,7 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
 
-Whizbang:ConnectionLanes                          # temporary until whizbang#ROUND4 merges: read by the connection lanes (#2910)
+Whizbang:ConnectionLanes                          # temporary until whizbang#ROUND4 merges: read by the connection lanes, PooledIdleLifetimeSeconds and PooledMinPoolSize included (#2910)
 Whizbang:DatabaseAvailability                     # temporary until whizbang#ROUND4 merges: read by the shared database-unavailable state (#2915)
 Whizbang:HeavyWork                                # temporary until whizbang#ROUND4 merges: read by the server-wide admission of heavy work (#2913, #2914)
 Whizbang:Ephemeral:ReapScanBatchSize              # temporary until whizbang#ROUND4 merges: publishes the reap scan batch size (#2916)
@@ -29,3 +29,4 @@ Whizbang:SchemaInitialization:InitRetryMaxDelay   # temporary until whizbang#ROU
 Whizbang:TableStatistics:EventTypeSampleMaxRows   # temporary until whizbang#ROUND4 merges: the event-type sample's row cap (#2912)
 Whizbang:TableStatistics:SampleJitter             # temporary until whizbang#ROUND4 merges: the readings' jitter inside their window (#2911)
 Whizbang:Workers:Maintenance:FirstPassJitter      # temporary until whizbang#ROUND4 merges: the first maintenance pass's wait after a start (#2911)
+Whizbang:Database:PartitionAssigner:HandoverBackstop  # temporary until whizbang#ROUND4 merges: the handover worker's backstop (#2925)

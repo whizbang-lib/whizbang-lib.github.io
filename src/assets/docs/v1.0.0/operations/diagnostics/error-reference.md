@@ -807,6 +807,40 @@ Resetting the name of the connection that held heavy work {Kind} failed; a conne
 
 ---
 
+### A handler of the partition handover worker's PassCompleted event threw {#handover-pass-handler-threw}
+{verified: PartitionHandoverWorkerLoopTests.AHandlerOfThePassCompletedEventThatThrows_NeverStopsTheWorkerAsync}
+
+```text
+A handler of the partition handover worker's PassCompleted event threw; the worker carries on
+```
+
+**Source**: `PartitionHandoverWorker`, event id 5, at Warning, with the handler's exception attached.
+
+**Trigger**: Code subscribed to the worker's [`PassCompleted` event](../../fundamentals/work-coordinator/partition-assignment#when-the-handover-worker-asks) threw.
+
+**What happens next**: Nothing is lost: the worker goes on, and the handlers after the one that threw are still told.
+
+**Fix**: Fix the handler. A handler runs on the worker's loop, so keep it quick and let it not throw.
+
+---
+
+### The partition handover backstop is not positive {#handover-backstop-not-positive}
+{verified: PartitionAssignerTests.Validate_ANonPositiveHandoverBackstop_IsRefusedAsync, PartitionHandoverWorkerLoopTests.ABackstopThatIsNotPositive_IsRefusedAsync}
+
+```text
+PartitionAssigner.HandoverBackstop must be positive.
+```
+
+**Source**: `PartitionAssignerOptions` validation, as an `InvalidOperationException` when the host starts.
+
+**Trigger**: [`Whizbang:Database:PartitionAssigner:HandoverBackstop`](../configuration/configuration-reference#partition-assigner) set to zero or less.
+
+**What happens next**: The host fails at start.
+
+**Fix**: Set a positive duration, or remove the key to take the default, one minute.
+
+---
+
 ### A database's name could not be read for its reading windows {#sample-windows-database-name-unreadable}
 {verified: PendingReclamationSamplerTests.ADatabaseNameThatCannotBeRead_IsLogged_AndTheReadingStillRunsAsync, EventTypeBytesSamplerTests.ADatabaseNameThatCannotBeRead_IsLogged_AndTheSampleStillRunsAsync}
 

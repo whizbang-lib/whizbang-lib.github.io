@@ -590,8 +590,9 @@ sequenceDiagram
    forward). With the switch off a partition moves at once, as before.
 2. **Nobody claims it.** `wh_i_own` answers only for an `active` partition, so neither the old owner nor the next one
    claims new work there until the flip.
-3. **The old owner finishes.** Its `PartitionHandoverWorker` asks once a second which partitions it is handing over
-   (`IWorkCoordinator.GetPartitionsHandingOverAsync`). It waits for a partition until none of its streams is being
+3. **The old owner finishes.** Its `PartitionHandoverWorker` asks which partitions it is handing over
+   (`IWorkCoordinator.GetPartitionsHandingOverAsync`) when the assigner publishes an assignment, at once
+   ([when the worker asks](#when-the-handover-worker-asks)), and every second while a handover is in progress. It waits for a partition until none of its streams is being
    worked by the outbox, inbox or perspective drain; a partition whose batch is still in flight waits for a later pass,
    and the others go ahead.
 4. **It saves what it holds.** Every participant saves what it holds for the partition's streams: the perspective
@@ -630,6 +631,41 @@ worst. That window is what keeps a stream's events in order and its writer singl
 **Upgrade.** An implementation of `IPartitionAssignmentStore` takes the handover deadline in `PublishAsync` and
 implements `CompleteExpiredHandoversAsync`. `IWorkCoordinator` gains `GetPartitionsHandingOverAsync`,
 `AcknowledgeHandoverAsync` and `GetLeaveStatusAsync`, whose default implementations hand nothing over. Migration 571.
+
+### When the handover worker asks {#when-the-handover-worker-asks}
+{verified: PartitionHandoverWorkerLoopTests.AHandoverPublishedForThisInstance_WakesTheWorker_AndIsAcknowledgedWithoutWaitingForTheBackstopAsync, PartitionHandoverWorkerLoopTests.AnIdleInstance_AsksForItsHandoversAtMostOncePerBackstopInterval_AndThenOnTheBackstopAsync, PartitionHandoverWorkerLoopTests.WithNoSignalBus_AnIdleInstance_StillAsksOnTheShortIntervalAsync, PartitionHandoverWorkerLoopTests.AFailedPass_IsReportedAndRetriedOnTheShortInterval_EvenWithASignalBusAsync, PartitionHandoverWorkerLoopTests.AHandlerOfThePassCompletedEventThatThrows_NeverStopsTheWorkerAsync, PartitionHandoverRegistrationTests.TheRegisteredWorker_WakesOnTheHostsSignalBus_AndRunsOnTheConfiguredBackstopAsync, PartitionAssignerTests.HandoverBackstop_DefaultsToOneMinuteAsync, PartitionAssignerTests.Validate_ANonPositiveHandoverBackstop_IsRefusedAsync}
+
+Every instance used to ask the database once a second whether any of its partitions were handing over, whether or not
+any were, so a shared server paid one call per instance per second for nothing
+([#2925](https://github.com/whizbang-lib/whizbang/issues/2925)). Only a publish marks a partition as handing over, and
+every publish reaches every instance on the signal bus (`PartitionAssignmentPublishedSignal`), so the worker now asks:
+
+| When | Trigger |
+|---|---|
+| As it starts | `Start` |
+| At once, when the assigner publishes an assignment (a rebalance, a member joining or leaving) | `Signal` |
+| Every second (`Interval`) while a handover is still in progress, after a pass that failed, and on a host with no signal bus | `Interval` |
+| Otherwise, on a slow backstop for a publish it missed: `HandoverBackstop` (default one minute), each wait up to a quarter longer at random so the fleet's backstops do not line up | `Backstop` |
+| Every second during a [graceful leave](#graceful-leave) | `Leave` |
+
+A pending handover is therefore still acknowledged on the pass right after the publish. `HandoverBackstop` binds from
+`Whizbang:Database:PartitionAssigner:HandoverBackstop` and must be positive; anything else fails the start.
+
+Each pass is reported through the worker's public `PassCompleted` event, a `PartitionHandoverPass`: what woke it
+(`Trigger`), how many of this instance's partitions were handing over (`HandingOver`), which it flipped (`Flipped`),
+how many still wait (`Waiting`) and why it failed (`Failure`, retried on the short interval). It is raised once the next
+wait is set, so a test drives a fake clock and waits on the event instead of on time. A handler runs on the worker's
+loop and must be quick; one that throws is logged at Warning (EventId 5) and never stops the worker or the handlers
+after it.
+
+```csharp{title="Watch the handover worker's passes" description="Subscribes to PassCompleted to see what woke each pass and what it handed over." category="Monitoring" difficulty="INTERMEDIATE" tags=["Work coordinator", "Partition assignment", "Handover", "Events"] tests=["PartitionHandoverWorkerLoopTests.AHandoverPublishedForThisInstance_WakesTheWorker_AndIsAcknowledgedWithoutWaitingForTheBackstopAsync", "PartitionHandoverWorkerLoopTests.AHandlerRemovedFromThePassCompletedEvent_IsNoLongerToldAsync"] unverified="a consumer-side subscription shape; the event is verified by the listed tests"}
+var worker = services.GetRequiredService<PartitionHandoverWorker>();
+worker.PassCompleted += pass => {
+  if (pass.Failure is null && pass.Flipped.Count > 0) {
+    logger.LogInformation("Handed over {Count} partition(s) after {Trigger}", pass.Flipped.Count, pass.Trigger);
+  }
+};
+```
 
 ### Graceful leave {#graceful-leave}
 {verified: PartitionHandoverWorkerLoopTests.Leaving_HandsOverUntilNothingIsOwned_ThenReturnsAsync, PartitionHandoverWorkerLoopTests.Leaving_BeforeTheHeartbeatsStartPoint_AsksTheDatabaseNothingAsync, PartitionHandoverWorkerLoopTests.Leaving_PastTheHeartbeatsStartPoint_ReadsWhatItOwnsAsync, PartitionHandoverWorkerLoopTests.Leaving_WithNoOtherLiveInstance_ReturnsAtOnceAsync, PartitionHandoverWorkerLoopTests.Leaving_GivesUpAfterTheHandoverDeadline_AndAStopEndsTheWaitAsync, CoordinatorNamesTheClaimedEpochTests.TheLeaveStatus_CountsWhatThisInstanceOwns_AndWhoElseCouldTakeItAsync}
@@ -766,6 +802,7 @@ query instead of adding to it, so a claim with the assignment costs no more than
 | `SettleWindow` | 5 s | How long a membership change is collected before one map is published ([settle window](#settle-window)). `00:00:00` publishes every change at once; negative is refused. |
 | `OwnershipByMap` | `true` | Ask for the service's [ownership-by-map switch](#ownership-switch) once every live instance supports it. One-way for the service: `false` stops the assigner asking, and a switch already on stays on. |
 | `HandoverDeadline` | 30 s | How long a moved partition may [hand over](#handover) before the assigner completes the move itself, judged on the database's clock. Must be positive. |
+| `HandoverBackstop` | 60 s | How long an idle instance goes between asking which of its partitions are handing over when no publish wakes it, jittered up to a quarter longer ([when the worker asks](#when-the-handover-worker-asks)). Must be positive. |
 
 Every option binds from `Whizbang:Database:PartitionAssigner`
 ([configuration reference](/v1.0.0/operations/configuration/configuration-reference#partition-assigner)); a key that is
@@ -799,9 +836,10 @@ Every transition has a public event, for diagnostics and for tests that wait on 
 The assigner logs at Warning (EventId 11) when the map it published is no longer the published one and it publishes
 again ([why](#how-it-behaves)), alongside EventId 8 and 9 for the [switch](#ownership-switch).
 
-The handover worker raises no event; it logs what each pass flipped (EventId 1, Information), a pass that failed
+The handover worker raises `PassCompleted` after every pass ([when the worker asks](#when-the-handover-worker-asks)); it
+also logs what each pass flipped (EventId 1, Information), a pass that failed
 (EventId 2, Warning), and how a graceful leave ended (EventId 3, Information, and EventId 4, Warning, past its
-deadline).
+deadline). A `PassCompleted` handler that throws is logged at Warning (EventId 5).
 
 ## Related
 
