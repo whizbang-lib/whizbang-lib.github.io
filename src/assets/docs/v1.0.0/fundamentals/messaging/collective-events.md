@@ -993,18 +993,41 @@ How the comparison is made, and why:
 - **A non-nullable member reads a missing key as its declared default**, so the comparison
   answers what the replay answers: `long Ordinal` reads as `0`,
   `string Status { get; init; } = "Draft"` reads as `"Draft"`, an enumeration as its zero
-  member. The emitted form is `COALESCE((data->>'Ordinal')::numeric, @p) < @q`. A document
-  has no key for a member whenever the member was **added to the model after those rows were
-  written**, so without this the rows that silently leave the cohort are the oldest ones.
+  member. A document has no key for a member whenever the member was **added to the model
+  after those rows were written**, so without this the rows that silently leave the cohort are
+  the oldest ones.
+- **A member with a declared default is still compared through its own read**, so its index
+  answers the filter. The compiler decides, when it builds the SQL, whether the default
+  satisfies the comparison, and adds `OR <read> IS NULL` only when it does:
+  `Status == "Draft"` (default `"Draft"`) emits `(data->>'Status' = @p OR data->>'Status' IS NULL)`,
+  `Status != "Draft"` emits `data->>'Status' <> @p`, and `Ordinal < 5` (default `0`) emits
+  `(((data->>'Ordinal')::bigint) < @p OR ((data->>'Ordinal')::bigint) IS NULL)`. `Contains`
+  follows the same rule. Numbers are compared on the wider of the two types, as PostgreSQL
+  does. A null test on a defaulted member is the constant `FALSE` (`== null`) or `TRUE`
+  (`!= null`), since the member is never null. Under `!` the member is read as
+  `COALESCE(<read>, @default)`, because no index answers a negation anyway. Before
+  [#2953](https://github.com/whizbang-lib/whizbang/issues/2953) every defaulted member was read
+  through `COALESCE`, which no index is built over.
+- **A comparison between two members honors both members' defaults.** A defaulted side is
+  expanded, `(a = b OR (a IS NULL AND @default = b))`, and a member of a sibling perspective uses
+  that perspective's own defaults.
 - **A nullable member's missing key, or a JSON `null`, compares as null**: the comparison is
   false, exactly as a lifted C# comparison with a null operand is false. Under `!` it stays
   that way: the compiler makes the comparison false before negating it
   (`NOT (COALESCE(a < b, FALSE))`), so `!(r.Data.X < 5)` selects a row with a missing key in
   SQL just as the in-memory replay does.
 - **To have a nullable member's missing key count as a value**, coalesce it explicitly:
-  `(r.Data.X ?? 0) < e.Y` compiles to `COALESCE((data->>'X')::numeric, @p) < @q`. On a
-  nullable member that is the author's own statement of what the absence means, and it is
-  never wrapped twice.
+  `(r.Data.X ?? 0) < e.Y`. On a nullable member that is the author's own statement of what the
+  absence means, and it is rewritten the same way as a declared default, so `X`'s index still
+  answers it. A `??` over a member that already declares a default is ignored (the member is
+  never null), and a `??` over a [physical column](#physical-columns) compiles to
+  `COALESCE(column, @p)`.
+- **A `char` member is compared as the character it is stored as.** C# compares two chars as
+  their code points, so `r.Data.Letter == 'x'` carries `120`; the compiler binds `"x"` and reads
+  the member as text, `data->>'Letter' = @p`, for `==`, `!=` and `Contains`. Before
+  [#2954](https://github.com/whizbang-lib/whizbang/issues/2954) it bound the text `"120"`, so
+  `==` matched nothing and `!=` matched everything. A `char` member has no `[Indexed]` cast and
+  cannot be ordered.
 - **`== null` and `!= null` compile to `IS NULL` and `IS NOT NULL`.** Binding null as a
   parameter would give `x = NULL`, which is `NULL` for every row, so the test could never
   hold. A **missing key and an explicit JSON `null` are the same thing** here and
@@ -1012,9 +1035,9 @@ How the comparison is made, and why:
   deserialization makes, so separating them in SQL alone would put the apply and the replay
   back out of step in the other direction.
 
-> **Index note.** `COALESCE(data->>'X', @p)` will not use a plain btree index on
-> `data->>'X'`. A collective predicate on a non-nullable member that needs an index wants an
-> expression index matching the emitted shape.
+> **Index note.** An `[Indexed]` member's index answers every comparison above except one
+> under `!`, which reads the member through `COALESCE`. A `??` over a physical column still
+> compiles to `COALESCE` and does not use that column's index.
 
 The defaults are emitted by the perspective generator into `PerspectiveMemberDefaultRegistry`
 as a `[ModuleInitializer]`, the same turnkey path the physical columns take — nothing is
