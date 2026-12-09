@@ -50,7 +50,8 @@ The monolithic orchestrator SQL function the work pump used to call has been **d
 | Claiming + orphan reclaim | `claim_work` | `ClaimWorker` (the only caller of `IWorkCoordinator.ClaimWorkAsync`) |
 | Instance heartbeat | `record_heartbeat` | `HeartbeatWorker` (own timer, decoupled from polling) |
 | Lease renewal | `wh_renew_held_leases` (migration 255; `renew_leases` before it) | `LeaseRenewalWorker` (coalesced batch flusher) |
-| Stale-instance eviction | `cleanup_stale_instances` | Opportunistic via `record_heartbeat` + `MaintenanceWorker` backstop |
+| Stale-instance eviction | `cleanup_stale_instances` | `record_heartbeat` only: the heartbeat's reap is the only reaper |
+| Lapsed-lease safety sweep | `wh_release_lapsed_leases` (migration 1140) | `MaintenanceWorker`, every maintainer tick ([the safety sweep](/v1.0.0/fundamentals/work-coordinator/claim-loop#the-safety-sweep)) |
 
 `WorkCoordinatorPublisherWorker` no longer exists; this page describes the shipped decomposition.
 :::

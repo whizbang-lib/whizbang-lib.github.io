@@ -8,7 +8,9 @@ description: >-
   and eligible for work and publishes an explicit map of the 10,000 partitions to them, changed
   incrementally after membership settles, fenced by the role epoch and leased by the assigner's own
   liveness. With ownership by map on (the default), the map alone decides who owns a stream, a moved
-  partition is handed over, and a write made under an epoch that has moved on is fenced.
+  partition is handed over, and a write made under an epoch that has moved on is fenced. Each row records
+  its partition's owner as its intake owner, so a claimer reads its own intake first, a sole owner reads no
+  ownership set, and every release of a holder's leases goes through one function.
 tags: 'work-coordinator, partition-assignment, partition-map, ownership-by-map, settle-window, claim-work, role-election, liveness, eligibility, fencing, handover, graceful-leave'
 codeReferences:
   - src/Whizbang.Core/Workers/PartitionAssignment.cs
@@ -44,6 +46,11 @@ codeReferences:
   - src/Whizbang.Data.Postgres/CoordinatorOwnershipNotices.cs
   - src/Whizbang.Data.Postgres/Perspectives/PerspectiveWriteFence.cs
   - src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveWriteFence.cs
+  - src/Whizbang.Data.Postgres/Migrations/1121_AnInstanceThatOwnsEveryPartitionReadsNoOwnershipSet.sql
+  - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
+  - src/Whizbang.Data.Postgres/Migrations/1141_AnInboxRowNamesItsIntakeOwner.sql
+  - src/Whizbang.Data.Postgres/Migrations/1143_OutboxAndPerspectiveRowsNameTheirIntakeOwner.sql
+  - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LivenessRuleReadersSqlTests.cs
   - tests/Whizbang.Partitioning.Tests/PartitionAssignerTests.cs
@@ -84,6 +91,17 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MultiStreamWriteOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PartitionEpochKeySqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FlipLockOrderSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/SoleOwnerClaimSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ClaimPathsDecideThroughTheOwnershipTableGuardTests.SoleOwner.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerQueuesSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerCharacterizationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/MapModeStarvationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimIntakeIndexSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseCharacterizationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseCoordinatorTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperHolderReleaseTests.cs
 ---
 
 # Partition assignment
@@ -351,6 +369,25 @@ branch.
 
 A partition handing over is owned by nobody new until its flip, so neither side claims it.
 
+### A sole owner reads no ownership set {#a-sole-owner-reads-no-ownership-set}
+{verified: SoleOwnerClaimSqlTests.ASoleOwnersAcquisitions_ReadNoOwnershipTable_AndTakeTheirWorkAsync, SoleOwnerClaimSqlTests.ASoleOwner_WithAPartitionHandingOver_DoesNotClaimIt_AndClaimsTheRestAsync, SoleOwnerClaimSqlTests.AnInstanceThatOwnsAllButOnePartition_DoesNotClaimTheOtherAsync, ClaimPathsDecideThroughTheOwnershipTableGuardTests.TheSoleOwnerFact_IsReadFromTheOwnershipTableAsync, ClaimPathsDecideThroughTheOwnershipTableGuardTests.AnAcquisitionThatSkipsItsOwnershipSet_DoesSoOnlyBehindTheSoleOwnerFactAsync}
+
+In map mode each acquisition reads `wh_partitions_i_own` into a set and tests every window row against it. On a service
+with one instance that set is all 10,000 partitions, read up to three times a claim (4.5 to 7.4 ms a read, measured on
+a development fleet where most services run one instance), to learn that every row is the claimer's.
+
+Since migration 1121 an acquisition first asks `_wh_i_own_every_partition(instance)`: the claimer owns an active
+partition, no active partition is anyone else's (two range probes of the active-owner index, below and above its id),
+and none is handing over (`idx_partition_ownership_not_active`, a partial index that is empty but for a handover,
+written only by a publish and a flip). When it does, the set is not read and every membership test is true. Under
+`claim_work`'s `force_custom_plan` the answer is a constant at plan time, so the set and its tests are planned away. A
+sole owner's claim read 3 ownership rows instead of 30,000.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The fact is read from the ownership table on every call. | `wh_i_own` stays the one predicate: four probes of the same table give the same answer as reading it whole, because a publish writes all 10,000 partitions and nothing deletes one. A peer that joins is seen on the next claim. | {verified: ClaimPathsDecideThroughTheOwnershipTableGuardTests.TheSoleOwnerFact_IsReadFromTheOwnershipTableAsync, ClaimPathsDecideThroughTheOwnershipTableGuardTests.AnAcquisitionThatSkipsItsOwnershipSet_DoesSoOnlyBehindTheSoleOwnerFactAsync} |
+| One partition handing over turns the fast path off. | A partition handing over is owned by nobody new; the claim reads the set and leaves it alone. | {verified: SoleOwnerClaimSqlTests.ASoleOwner_WithAPartitionHandingOver_DoesNotClaimIt_AndClaimsTheRestAsync} |
+
 ### Map validity {#map-validity}
 {verified: PartitionOwnershipSqlTests.MapIsValid_WhileItsLeaseRunsAsync, PartitionOwnershipSqlTests.MapIsValid_PastItsLease_WhileEveryMemberIsLiveAsync, PartitionOwnershipSqlTests.MapIsNotValid_PastItsLease_OnceAMemberIsNotLiveAsync, PartitionOwnershipSqlTests.MapIsNotValid_WhenNoneIsPublishedAsync, OwnershipByMapClaimSqlTests.AnAssignerLapse_DoesNotStallClaims_WhileTheMapsMembersAreLiveAsync}
 
@@ -430,6 +467,8 @@ switch on, and `Ownership by map stays off for now: <reason>` at Debug (EventId 
 | Outbox continuation, due schedules | The stream's stored owner | The owner of the stream's partition |
 | The event fetch, multi-stream claims | As before: a live stored owner wins, otherwise the partition's holder | The partition's owner only |
 | The wake-up notification | The [map's owner](#wake-up-routing) of each stream no instance holds | The map's owner of each stream's partition |
+| An acquisition's window | Every row with no recorded [intake owner](#the-intake-owner), which is every row | The claimer's own intake and the rows with no recorded owner |
+| Another holder's lapsed lease | Reclaimed by any claim | Left to the [safety sweep](claim-loop.md#the-safety-sweep) while it runs |
 
 {verified: OwnershipByMapClaimSqlTests.SwitchOff_TheStoredOwnerKeepsItsStream_AsBeforeAsync, OwnershipByMapClaimSqlTests.Perspective_TheMapMovesThePartition_TheNewOwnerClaimsTheStream_AndTheStoredOwnerNothingAsync, OwnershipByMapClaimSqlTests.Outbox_TheMapMovesThePartition_TheNewOwnerClaimsTheStream_AndTheStoredOwnerNothingAsync, OwnershipByMapClaimSqlTests.Inbox_TheMapMovesThePartition_TheNewOwnerClaimsTheStream_AndTheStoredOwnerNothingAsync, OwnershipByMapClaimSqlTests.Inbox_StealingNeverTakesAPartitionThisInstanceDoesNotOwnAsync, OwnershipByMapClaimSqlTests.Inbox_AnExpiredLeaseOnAPartitionThatMovedAway_IsNotRenewedByItsHolderAsync, OwnershipByMapClaimSqlTests.Fetch_TheNewOwnerFetchesTheStream_AndTheStoredOwnerNothingAsync, OwnershipByMapClaimSqlTests.MultiStream_TheNewOwnerClaimsTheStream_AndTheStoredOwnerNothingAsync, OwnershipByMapClaimSqlTests.Continuation_ContinuesOnlyAStreamOnAPartitionThisInstanceOwnsAsync, OwnershipByMapClaimSqlTests.Schedules_FireOnThePartitionsOwner_NotTheStoredOwnerAsync, OwnershipByMapClaimSqlTests.APartitionHandingOver_IsClaimedByNeitherSideAsync, OwnershipByMapStoreSqlTests.StoreOutbox_InMapMode_RecordsTheStreamWithoutAnOwnerAsync, OwnershipByMapStoreSqlTests.StoreInbox_InMapMode_RecordsTheStreamWithoutAnOwnerAsync, OwnershipByMapStoreSqlTests.StoreOutbox_SwitchOff_PinsTheFirstWriter_AsBeforeAsync, OwnershipByMapStoreSqlTests.StorePerspectiveEvents_InMapMode_LeasesToTheCallerOnlyOnAPartitionItOwnsAsync, OwnershipByMapStoreSqlTests.EmitChain_InMapMode_LeasesByPartition_NeverToTheStoredOwnerAsync}
 
@@ -459,6 +498,99 @@ as well:
 
 Before, an unheld stream rang the live instances' residue, which after any rebalance was usually not the instance whose
 share held the partition.
+
+## The intake owner {#the-intake-owner}
+{verified: IntakeOwnerSqlTests.Store_InMapMode_RecordsEachRowsPartitionOwner_AsItsIntakeOwnerAsync, IntakeOwnerSqlTests.Store_InLegacyMode_RecordsNoIntakeOwnerAsync, IntakeOwnerSqlTests.Ack_RewritesTheIntakeOwnerOfEveryPendingRowOfTheMovedPartitions_LeasedOrNotAsync, IntakeOwnerSqlTests.DeadlineSweep_RewritesTheIntakeOwnerOfThePartitionsItFlipsAsync, IntakeOwnerSqlTests.AStoreThatCommitsAfterAFlip_LeavesItsRowUnderTheOldOwner_UntilTheMaintainersSweepReStampsItAsync, IntakeOwnerSqlTests.TheReStamp_ReadsOnlyRowsReceivedSinceTenMinutesBeforeTheFlipAwayFromTheirOwnerAsync, IntakeOwnerSqlTests.Recompute_ARenumberedRow_LosesItsIntakeOwner_SoEveryClaimerReadsItAsync, IntakeOwnerQueuesSqlTests.StoreOutbox_InMapMode_RecordsEachRowsPartitionOwner_LeasedOrNotAsync, IntakeOwnerQueuesSqlTests.StorePerspectiveEvents_InMapMode_RecordsThePartitionsOwnerAsync, IntakeOwnerQueuesSqlTests.Ack_RewritesTheIntakeOwnerOfTheOutboxAndPerspectiveRowsOfTheMovedPartitionsAsync, MapModeStarvationSqlTests.APeerBacklogOlderThanTheWindow_DoesNotHideTheClaimersDueRowAsync, MapModeStarvationSqlTests.Outbox_APeerBacklogOlderThanTheWindow_DoesNotHideTheClaimersDueRowAsync, MapModeStarvationSqlTests.Perspective_APeerBacklogAheadOfTheWindow_DoesNotHideTheClaimersEventAsync}
+
+Each acquisition reads a **window**: a bounded number of the oldest (or most urgent) unowned rows, and then keeps the
+ones whose partition the claimer owns. In map mode with several instances that window held every owner's rows. A peer
+whose backlog of older unowned rows exceeded the window (for example a peer at its working-set budget, which stops
+acquiring) filled it, and the claimer's own due rows sat outside it. Nobody else may take them in map mode, so they
+waited until the peer's backlog drained. The **intake owner** makes the window the claimer's own rows by construction
+([#2958](https://github.com/whizbang-lib/whizbang/issues/2958), migrations 1141 and 1143).
+
+**What it records.** `wh_inbox_state.intake_owner`, `wh_outbox.intake_owner` and `wh_perspective_events.intake_owner`
+hold, in map mode, the owner of the row's partition when the row was written. A partition handing over is still its old
+owner's. The store resolves the owner of each partition its rows fall in once per call, one probe per distinct
+partition, and writes it in the insert each row already takes; the same owners feed the store's doorbell, so nothing is
+resolved twice and no write is added. Every writer records it: the inbox store, the outbox store (leased or not), the
+event-store chains that queue perspective work and the perspective store.
+
+**What NULL means.** A NULL intake owner is read by **every** claimer. It is NULL in legacy mode, from a writer on an
+earlier release, for a row with no partition, for a row `recompute_partition_numbers` renumbered, for the perspective
+work a rewind or a resequence queues again, and for an outbox row a dead-letter recovery writes.
+
+**How each claim reads.** An acquisition's window reads two ranges, each bounded by the window: `intake_owner = the
+claimer` (map mode only) and `intake_owner IS NULL`. It never reads another owner's range. The inbox's three arrival
+lanes (standard, background and idle events) read both ranges; the interactive and command lanes already read their
+whole class on every call and take the intake owner as a filter. The outbox reads both ranges by arrival, and its
+lapsed lane is unchanged. The perspective window reads three lanes: the claimer's intake and the work of no recorded
+owner, each in urgency order, and the lapsed leases by expiry. Ownership is still decided through `wh_i_own` on what
+the window read, so a row whose recorded owner went stale is skipped, never taken by the wrong instance.
+
+```mermaid{caption="Reading the intake by owner: in map mode the store records each row's partition owner and each claimer reads its own range and the rows of no recorded owner; in legacy mode every row records no owner and every claimer reads the one shared range, as before." tests=["IntakeOwnerSqlTests.Store_InMapMode_RecordsEachRowsPartitionOwner_AsItsIntakeOwnerAsync", "IntakeOwnerSqlTests.Store_InLegacyMode_RecordsNoIntakeOwnerAsync", "MapModeStarvationSqlTests.APeerBacklogOlderThanTheWindow_DoesNotHideTheClaimersDueRowAsync", "ClaimIntakeIndexSqlTests.AClaimBesideAPeersBacklog_ReadsItsIntakeThroughTheOwnerLedIndexes_AndNoPeerRowAsync", "ClaimIntakeIndexSqlTests.ABacklogOfNoRecordedOwner_IsReadToItsWindowsBoundsAndNoFurtherAsync"]}
+sequenceDiagram
+    autonumber
+    participant S as Store
+    participant W as Work table
+    participant A as Claimer A (owns partition P)
+    participant B as Claimer B
+    alt Map mode
+        S->>W: insert a row of partition P, intake_owner = A
+        A->>W: window 1: intake_owner = A, oldest first (owner-led index)
+        A->>W: window 2: intake_owner IS NULL, oldest first (no-owner index)
+        A->>A: keep the rows wh_i_own gives A
+        B->>W: intake_owner = B, then intake_owner IS NULL
+        Note over B,W: B never reads A's range, however deep it is
+    else Legacy mode
+        S->>W: insert the row, intake_owner = NULL
+        A->>W: one window: intake_owner IS NULL, oldest first
+        B->>W: the same window
+        Note over A,B: the share (rank or published map) decides, as before
+    end
+```
+
+**Two partial indexes per lane, split by owner.** Each intake lane has an index of the rows with an owner, led by the
+owner (`(intake_owner, received_at, message_id)`, partial on `intake_owner IS NOT NULL`), and one of the rows with
+none, by arrival alone (`(received_at, message_id)`, partial on `intake_owner IS NULL`):
+
+| Queue | Rows with an intake owner | Rows with none (replaces) |
+|---|---|---|
+| Inbox, per event band (standard, background, idle) | `idx_inbox_state_owner_intake_standard`, `_background`, `_idle` | `idx_inbox_state_no_intake_standard`, `_background`, `_idle` (the arrival lanes of migrations 150 and 167) |
+| Outbox | `idx_outbox_owner_intake` | `idx_outbox_no_intake` (`idx_outbox_pending_arrival`) |
+| Perspective work | `idx_perspective_event_owner_intake`, by owner then urgency | `idx_perspective_event_no_intake`, by urgency (`idx_perspective_event_urgency_versioned`) |
+
+They are [built concurrently after the migrations](../../operations/infrastructure/migrations#indexes-built-after-the-migrations),
+and the index each replaces is dropped once its replacement is valid. Each pending row is in exactly one of a pair, so a
+write adds no index entry.
+
+**Why the rows with no owner have an index of their own.** PostgreSQL does not treat `intake_owner IS NULL` as fixing
+the leading key of an owner-led index for ordering. A read of `intake_owner IS NULL ORDER BY received_at` through
+`(intake_owner, received_at, ...)` cannot stop after the first rows in order: it reads every row of no recorded owner
+and sorts them. In legacy mode, where every row has no owner, that is the whole backlog on every claim. With an index
+of their own the oldest is one descent. A legacy-mode claim over a backlog of 5,000 rows per band with no recorded
+owner read about 1,500 rows instead of 50,929, and a claim beside a peer's 6,000-event backlog read under 150 index
+entries instead of 2,069.
+
+**Flips rewrite it.** A handover's acknowledgement and its deadline sweep rewrite the intake owner of every pending row
+of the partitions they flip, leased or not (a leased row released later must land in the new owner's window), in the
+flip's transaction, and record the flip in `wh_partition_flips` (one row per former owner, with when it flipped). A store
+that read the old owner and committed after the flip leaves its row under the old owner; the maintainer's
+[safety sweep](claim-loop.md#the-safety-sweep) re-stamps those, reading only rows received since ten minutes before a
+flip away from their owner, and only within two of its graces after that flip.
+
+| Choice | Why | Verified |
+|---|---|---|
+| A recorded column, not a membership test at read time. | Only a column makes the window the claimer's rows by construction; a cheaper test would still read a window of every owner's rows. The column rides the insert each row already takes. | {verified: MapModeStarvationSqlTests.APeerBacklogOlderThanTheWindow_DoesNotHideTheClaimersDueRowAsync, IntakeOwnerCharacterizationSqlTests.Store_InMapMode_RingsThePartitionsOwnerOnce_AndNoOtherAsync} |
+| NULL is read by every claimer. | Legacy mode, older writers and renumbered rows still reach whoever may take them; a rolling deploy needs no backfill. | {verified: MapModeStarvationSqlTests.ARowOfNoRecordedOwner_IsStillTakenByThePartitionsOwnerAsync, MapModeStarvationSqlTests.OutboxAndPerspective_ARowOfNoRecordedOwner_IsStillTakenByThePartitionsOwnerAsync} |
+| `wh_i_own` still decides. | A recorded owner can go stale between a flip and its re-stamp; the window narrows what is read, the ownership table decides what is taken. | {verified: MapModeStarvationSqlTests.APeerBacklogInsideTheWindow_LeavesTheClaimersDueRowToItAsync, MapModeStarvationSqlTests.OutboxAndPerspective_APeerBacklogInsideTheWindow_LeavesTheClaimersRowsToItAsync} |
+| Split indexes for rows with and without an owner. | An owner-led index cannot serve an ordered `IS NULL` read, which is every read in legacy mode. | {verified: ClaimIntakeIndexSqlTests.ABacklogOfNoRecordedOwner_IsReadToItsWindowsBoundsAndNoFurtherAsync, ClaimIntakeIndexSqlTests.OutboxAndPerspectiveWindows_ReadEachOwnerRangeOnce_AndNoPeerRowAsync} |
+| A flip rewrites leased rows too. | A row released later must land in its new owner's window, not its old one. | {verified: IntakeOwnerSqlTests.Ack_RewritesTheIntakeOwnerOfEveryPendingRowOfTheMovedPartitions_LeasedOrNotAsync} |
+| A renumbered row loses its owner. | Its partition changed, so its recorded owner says nothing about it; NULL is read by everyone. | {verified: IntakeOwnerSqlTests.Recompute_ARenumberedRow_LosesItsIntakeOwner_SoEveryClaimerReadsItAsync, IntakeOwnerQueuesSqlTests.Recompute_ARenumberedOutboxRow_LosesItsIntakeOwnerAsync} |
+
+**Rolling deploy.** An older writer stores NULL, which every claimer reads; an older claim ignores the column. No
+function signature changes. **Cost:** one read per store call in map mode (the owners of its partitions), nothing
+written that was not written before; a flip writes the rows of the partitions it moves, which it already locks.
 
 ## Fencing {#fencing}
 {verified: OwnershipFencingSqlTests.HeldEpoch_IsTheOwnersEpochInEitherState_AndMinusOneForAnyoneElseAsync, OwnershipFencingSqlTests.EpochIsCurrent_OnlyForThePartitionsCurrentEpoch_AndAlwaysForAWriteThatNamesNoneAsync, OwnershipFencingSqlTests.Flush_AnOutboxCompletionUnderAStaleEpoch_AffectsNoRow_AndIsReportedFencedAsync, OwnershipFencingSqlTests.Flush_AnOutboxCompletionUnderTheCurrentEpoch_CompletesAsBeforeAsync, OwnershipFencingSqlTests.Flush_APerspectiveEventCompletionUnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.Flush_ACursorAdvanceUnderAStaleEpoch_LeavesTheCursorAsItWasAsync, OwnershipFencingSqlTests.Flush_AFailureUnderAStaleEpoch_IsNotRecordedAsync, OwnershipFencingSqlTests.ReportedFailure_UnderAStaleEpoch_IsNotRecorded_AndOneThatNamesNoEpochIsAsync, OwnershipFencingSqlTests.PublishMark_UnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.CompletePerspective_UnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.HandlerCommit_UnderAStaleEpoch_CommitsNothing_NeitherTheCompletionNorWhatTheHandlerEmittedAsync, OwnershipFencingSqlTests.HandlerBatch_AStaleItemIsReturnedFenced_AndTheRestCommitAsync, OwnershipFencingSqlTests.SwitchOff_AnEpochIsIgnored_AndTheWriteLandsAsBeforeAsync, OwnershipFencingSqlTests.MapMode_AWriteThatNamesNoEpoch_LandsAsBeforeAsync}
@@ -631,6 +763,29 @@ worst. That window is what keeps a stream's events in order and its writer singl
 **Upgrade.** An implementation of `IPartitionAssignmentStore` takes the handover deadline in `PublishAsync` and
 implements `CompleteExpiredHandoversAsync`. `IWorkCoordinator` gains `GetPartitionsHandingOverAsync`,
 `AcknowledgeHandoverAsync` and `GetLeaveStatusAsync`, whose default implementations hand nothing over. Migration 571.
+
+### Releasing a holder's leases {#releasing-a-holders-leases}
+{verified: HolderReleaseSqlTests.EveryWholeHolderRelease_GoesThroughTheOneReleaseFunction_AndWritesNoLeaseOfItsOwnAsync, HolderReleaseSqlTests.Ack_ARowRefundedBackToNoClaim_UnrecordsItsDerivationSchemeAsync, HolderReleaseSqlTests.DeadlineSweep_AnInboxRowWhoseLeaseRanOut_IsStampedAs740sLapsedLaneStampsItAsync, HolderReleaseSqlTests.Reap_AnInboxRowWhoseLeaseRanOut_IsStamped_AndOneStillLeasedIsNotAsync, HolderReleaseSqlTests.Ack_RingsTheNewOwnerOnce_AndNeverTheOldOwnerAsync, HolderReleaseSqlTests.Ack_WithNothingHeld_StillRingsTheNewOwner_ForWhatArrivedWhileNobodyCouldClaimAsync, HolderReleaseSqlTests.DeadlineSweep_RingsTheNewOwnerOnceAsync, HolderReleaseSqlTests.Deregister_RingsTheLiveOwnerOfWhatItReleased_AndNotItselfAsync, HolderReleaseCharacterizationSqlTests.Reap_WakesEveryLiveInstanceItself_AndQueuesNoDoorbellAsync, HolderReleaseCoordinatorTests.AcknowledgeHandover_ThroughTheCoordinator_TheNewOwnerHearsItAsync, HolderReleaseCoordinatorTests.CompleteExpiredHandovers_ThroughTheAssignerStore_TheNewOwnerHearsItAsync, DapperHolderReleaseTests.Deregister_ThroughTheCoordinator_TheOwnerOfWhatItReleasedHearsItAsync}
+
+Every release that hands a holder's leases back goes through one function, `wh_release_holder_leases(holder,
+partitions or all, refund, stamp, expired before, ring)` (migration 1140): the heartbeat's reap of a dead instance
+(`cleanup_stale_instances`), a graceful deregistration, a handover's acknowledgement, the deadline sweep, and the
+[safety sweep](claim-loop.md#the-safety-sweep). It keeps the filters and lock order of the release it generalizes (the
+outbox in stream, created, id order), and rows go back unowned.
+
+| Rule | Why | Verified |
+|---|---|---|
+| Each caller keeps or refunds the attempt as before: the reap, a deregistration and both sweeps keep it; the acknowledgement refunds it. | An acknowledged row never reached a receptor; a dead or stalled holder's row may have. | {verified: HolderReleaseCharacterizationSqlTests.Ack_ReleasesTheOldOwnersRowsOnEveryQueueInTheFlippedPartitions_WithTheAttemptRefundedAsync, HolderReleaseCharacterizationSqlTests.DeadlineSweep_ReleasesTheOldOwnersRowsOnEveryQueueInTheFlippedPartitions_KeepingTheAttemptsAsync, HolderReleaseCharacterizationSqlTests.Reap_ReleasesEveryUnprocessedRowTheDeadInstanceHeld_KeepingItsAttempts_AndNothingElseAsync} |
+| A refund back to no claim un-records the derivation scheme the refunded claim stamped. | `release_unstarted_leases` already did; the acknowledgement did not, so a refunded row kept a scheme no claim had made. | {verified: HolderReleaseSqlTests.Ack_ARowRefundedBackToNoClaim_UnrecordsItsDerivationSchemeAsync, HolderReleaseCharacterizationSqlTests.Ack_RefundingALaterClaim_KeepsTheFirstClaimsScheme_AndStampsNothingEvenOnALapsedLeaseAsync} |
+| A caller that keeps the attempt stamps `LeaseExpired` on an inbox row whose lease had run out, and only on such a row, with the words a claim's lapsed-lease lane uses. | A row released here and claimed again carries what a row reclaimed by the claim carries, so moving recovery out of the claim loses no forensic line. A refunding caller stamps nothing. | {verified: HolderReleaseSqlTests.Reap_AnInboxRowWhoseLeaseRanOut_IsStamped_AndOneStillLeasedIsNotAsync, HolderReleaseCharacterizationSqlTests.DeadlineSweep_ALeaseStillRunning_IsReleasedWithoutAStampAsync} |
+| One queued doorbell (`orphan`, no payload) for each live instance that may now claim what was released: the owner of each named partition (after a flip, its new owner), or for a whole holder the owner of each released row's partition. Never the holder. | The new owner hears its work at once instead of on its next poll; the ring is a wake, and the claim poll is beneath it. | {verified: HolderReleaseSqlTests.Ack_RingsTheNewOwnerOnce_AndNeverTheOldOwnerAsync, HolderReleaseSqlTests.Deregister_RingsTheLiveOwnerOfWhatItReleased_AndNotItselfAsync} |
+| A flip rings the new owner even when the old owner held nothing. | Work stored while the partition was handing over was claimable by nobody; the flip is when it becomes the new owner's. | {verified: HolderReleaseSqlTests.Ack_WithNothingHeld_StillRingsTheNewOwner_ForWhatArrivedWhileNobodyCouldClaimAsync} |
+| The reap passes no ring. | It already wakes every live instance itself. | {verified: HolderReleaseCharacterizationSqlTests.Reap_WakesEveryLiveInstanceItself_AndQueuesNoDoorbellAsync} |
+
+**Rolling deploy.** Every signature an older binary calls is unchanged, so it gets the stamp, the refund rule and the
+doorbells through them. An older driver does not ring after these calls; what they queue is rung by the next ring from
+any instance. **Cost:** nothing on a hot path; a release adds one read of the ownership rows of what it released, to
+ring.
 
 ### When the handover worker asks {#when-the-handover-worker-asks}
 {verified: PartitionHandoverWorkerLoopTests.AHandoverPublishedForThisInstance_WakesTheWorker_AndIsAcknowledgedWithoutWaitingForTheBackstopAsync, PartitionHandoverWorkerLoopTests.AnIdleInstance_AsksForItsHandoversAtMostOncePerBackstopInterval_AndThenOnTheBackstopAsync, PartitionHandoverWorkerLoopTests.WithNoSignalBus_AnIdleInstance_StillAsksOnTheShortIntervalAsync, PartitionHandoverWorkerLoopTests.AFailedPass_IsReportedAndRetriedOnTheShortInterval_EvenWithASignalBusAsync, PartitionHandoverWorkerLoopTests.AHandlerOfThePassCompletedEventThatThrows_NeverStopsTheWorkerAsync, PartitionHandoverRegistrationTests.TheRegisteredWorker_WakesOnTheHostsSignalBus_AndRunsOnTheConfiguredBackstopAsync, PartitionAssignerTests.HandoverBackstop_DefaultsToOneMinuteAsync, PartitionAssignerTests.Validate_ANonPositiveHandoverBackstop_IsRefusedAsync}
