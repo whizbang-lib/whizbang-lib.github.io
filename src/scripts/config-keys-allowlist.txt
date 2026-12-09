@@ -41,3 +41,7 @@ Whizbang:Central:TrustedIssuers:0:Issuer  # TEMPORARY: read by whizbang#2983 (#2
 Whizbang:Central:TrustedIssuers:0:Jwks  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
 Whizbang:Central:TrustedIssuers:0:JwksUri  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
 Whizbang:Central:TrustedIssuers:0:SubjectClaim  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:DataProtection:Erasure:BatchSize     # TEMPORARY: read by whizbang#2984 (#2980); remove once it merges
+Whizbang:DataProtection:Erasure:PollInterval  # TEMPORARY: read by whizbang#2984 (#2980); remove once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:MaxPlacementAsksPerCycle  # TEMPORARY: read by whizbang#2996 (#2979); remove once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:PlaceVerified  # TEMPORARY: read by whizbang#2996 (#2979); remove once it merges

@@ -48,6 +48,16 @@ codeReferences:
   - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseServiceCollectionExtensions.cs
   - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseStartupStep.cs
   - src/Whizbang.Generators/ProtectedDataAnalyzer.cs
+  - src/Whizbang.Core/DataProtection/ISubjectEraser.cs
+  - src/Whizbang.Core/DataProtection/SubjectEraser.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasure.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasedSignal.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureFollowerOptions.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureCascade.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureCascadeContracts.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectErasureStore.cs
+  - src/Whizbang.Core/Lifecycle/StreamPrefixTruncator.cs
 testReferences:
   - tests/Whizbang.Core.Tests/DataProtection/AesGcmFieldCipherTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/DataProtectionServiceCollectionExtensionsTests.cs
@@ -75,6 +85,13 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/PostgresSubjectKeyStoreTests.cs
   - tests/Whizbang.Generators.Tests/ProtectedDataAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/ProtectedDataGeneratorTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectEraserTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectErasureFollowerTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectErasureCascadeTests.cs
+  - tests/Whizbang.Core.Component.Tests/DataProtection/SubjectErasureFollowerLoopTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/PostgresSubjectKeyStoreErasureFeedTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ErasureCascadeTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamPrefixTruncatorCryptoShredTests.cs
 ---
 
 # Subject Data Protection
@@ -91,8 +108,9 @@ classification you choose; personal data under GDPR is the flagship case, not th
 
 :::new
 This page describes subject data protection as it stands: protected members of **commands and events**, protected
-members of **perspective models** stored [sealed or plaintext](#protected-projections), the key store, the key cache and
-the separate-database key provider. What is still to come is listed under [What is planned](#what-is-planned).
+members of **perspective models** stored [sealed or plaintext](#protected-projections), the key store, the key cache,
+the separate-database key provider, and [erasing a subject](#erasing-a-subject) with the erasure feed and the cascade
+every service runs. What is still to come is listed under [What is planned](#what-is-planned).
 :::
 
 ## The short version
@@ -592,6 +610,119 @@ The primary key is `(subject_id, data_class, purpose)`.
 - **It refuses to build without its settings.** A missing connection string, or neither a KEK nor a key wrapper, fails
   when the store is built.
 
+## Erasing a subject {#erasing-a-subject}
+
+Resolve `ISubjectEraser` (registered with the key store) and erase at the level the request names: a whole subject, one
+data class, or one purpose. Every operation takes `dryRun`: the preview changes nothing and returns exactly what the
+same call then erases, the keys and this service's streams that hold their data, so an operator or an approval step
+always looks first.
+
+```csharp{title="Erasing a subject" description="Preview, then erase; the scoped operations keep the subject's other slices readable." framework="NET10" category="Security" difficulty="BEGINNER" tags=["gdpr", "crypto-shred", "right-to-erasure"] nugetPackages=["Whizbang.Core"] tests=["SubjectEraserTests.ADryRun_ChangesNothing_AndPreviewsExactlyWhatTheErasureThenRemovesAsync", "SubjectEraserTests.EachEntryPoint_DestroysTheNarrowestSelector_AndLeavesTheOtherSlicesAsync", "ErasureCascadeTests.AScopedErasure_LeavesTheSubjectsOtherSlicesReadableAsync"]}
+using Whizbang.Core.Attributes;
+using Whizbang.Core.DataProtection;
+
+// Preview: nothing changes, and the result is exactly what the erasure below removes.
+var preview = await eraser.EraseSubjectAsync(customerId, dryRun: true, ct);
+
+// Full erasure: every key of the subject.
+var erased = await eraser.EraseSubjectAsync(customerId, cancellationToken: ct);
+
+// Erase personal data, keep financial records under their retention obligation.
+await eraser.EraseSubjectClassAsync(customerId, DataClass.PersonalData, cancellationToken: ct);
+
+// A withdrawn consent: one purpose, the rest of the personal data stays readable.
+await eraser.EraseSubjectPurposeAsync(customerId, DataClass.PersonalData, "Marketing", cancellationToken: ct);
+
+// A batch: offboard several subjects, or cease a purpose for everyone.
+await eraser.EraseManyAsync(new SubjectKeySelector { Purposes = ["Marketing"] }, cancellationToken: ct);
+```
+
+A selector that constrains no axis is refused with `ArgumentException`, dry run or not. Erasing is idempotent: keys
+already gone are absent from the result. The key destroy is the erasure: from that moment the protected values are
+unreadable in every service, every broker copy, replica and backup. What follows clears the copies a service holds
+itself.
+
+### The erasure feed {#the-erasure-feed}
+
+The key store keeps an ordered **erasure feed** (`ISubjectKeyStore.GetErasureSequenceAsync` and `ReadErasuresAsync`).
+A destroy that removes at least one key appends one `SubjectErasure` (its sequence, the selector, the keys removed and
+when) in the same transaction that removes them, so the store never holds one without the other. A dry run, and a
+destroy that matched nothing, append nothing. Sequences are gap-free and in commit order: a reader that has applied
+sequence `n` has seen every erasure at or below it. The key database keeps the feed in `wh_subject_erasures`; the
+central service serves the same feed over its API.
+
+Every service follows the feed from a **cursor in its own database** (`wh_subject_erasure_cursor`), so a service that
+was down when a subject was erased catches up when it starts, and nothing is lost when a notification is missed.
+
+### The erasure cascade {#the-erasure-cascade}
+
+Every instance runs the **erasure follower**, a worker the key store registration hosts. Each poll drops the keys of
+every new erasure from the instance's cache. Then one instance per service, the one that holds the service's claim on
+the cursor, cascades each erasure the service has not cascaded yet, ringing the service's other instances first with a
+durable `SubjectErasedSignal` (its payload is the feed sequence, never a subject) so they drop the keys before anything
+is rebuilt.
+
+```mermaid{caption="The erasure cascade: the key destroy and its feed entry commit together in the key store; every service's follower drops the keys from its cache, and one instance per service clears what the service holds, then records a tombstone and moves its cursor in one transaction." tests=["ErasureCascadeTests.AFullErasure_RebuildsRedacted_ClearsHashesAndSnapshots_InBothServices_AndTheLogStillReplaysAsync", "ErasureCascadeTests.TwoInstancesOfAService_CascadeEachErasureOnce_AndBothDropTheKeysAsync", "SubjectErasureFollowerTests.APoll_CascadesEachErasureOnce_AfterEvicting_RingingTheOtherInstancesFirstAsync"]}
+flowchart LR
+  E[ISubjectEraser] -->|destroy + append, one transaction| K[(Key store and erasure feed)]
+  K -->|poll from the cursor| F1[Follower, service A]
+  K -->|poll from the cursor| F2[Follower, service B]
+  F1 -->|drop cached keys| C1[Key cache]
+  F1 -->|SubjectErasedSignal| I1[Other instances drop keys]
+  F1 -->|claim held| X1[Cascade: snapshots, rebuild, purge, hashes]
+  X1 -->|tombstone + cursor, one transaction| D1[(Service A database)]
+  F2 --> X2[Cascade in service B]
+```
+
+The cascade finds the rows that hold an erased subject's data two ways: the streams whose events name the subject,
+through the event store's subject index (`wh_event_store.subject_ids`), and the rows whose read model names the subject
+itself. Each protected read model is its own erasure locator: its table carries a `subject_ids` column, GIN-indexed like
+the event store's, that a trigger fills from the model's `[DataSubjectId]` members on every write, whatever writes the
+row, so a row keyed by a stream whose events never name the subject is still found. A subject id that is a physical field
+kept out of the document (`FieldStorageMode.Split`) is read from its column. The column, its index and the trigger are
+added by the `PerspectiveSubjectIds` startup step, which also fills rows written before it, and a blue-green rebuild's
+shadow table gets them as it is created, so the table swapped in records its subjects from its first row. A restored archived stream
+names its subjects again: the restore takes them back out of each event's metadata. Then, per perspective:
+
+| What the service holds | What the cascade does |
+|---|---|
+| Perspective snapshots of those rows | The erased members are removed first, so nothing is rebuilt or rewound from a snapshot that still holds them. A snapshot is never deleted: it may be the only copy of a truncated stream's early history, and what is not the subject's stays |
+| A Sourced projection whose model stores a member under an erased key as **plaintext** | Rebuilt from the events, which now read that member as its default |
+| The same, in a row keyed by a stream whose events do not name the subject | No rebuild reaches it, so the erased members are removed in place and read back as their defaults; the row's version moves, so a write prepared from the row before is refused |
+| A projection whose model only seals members under an erased key, with **hashed lookups** | The keyed hash is removed from each sealed member under an erased key, so no lookup can match the erased value; the sealed value needs no rewrite |
+| A projection of an **ephemeral** stream (state-based, so it cannot be rebuilt) | Its rows are purged |
+| The audit record | One row in `wh_subject_erasure_tombstones` per erasure: the selector's shape (a subject count, never which subjects; class and purpose labels), the counts and the times. No personal data. |
+
+The tombstone and the cursor's move commit in one transaction under the claim, a row lock the cascading instance
+holds for as long as its connection lives: exactly one instance cascades each erasure, and a crashed instance's claim
+ends with its connection. A step that fails (a rebuild that fails, the service's database or the key store unreachable)
+leaves the cursor where it was, and the next poll cascades the erasure again; every step is idempotent.
+
+### A stalled cascade {#a-stalled-cascade}
+
+A projection whose fold throws on a redacted value holds the service's cascade at that erasure until the perspective is
+fixed; the key destroy has already erased the data, so only the service's own copies wait. It is logged at each poll and
+shows in the service's health: the `subject-erasure` component reports **Degraded**, naming the erasure, the failure and
+since when, until a poll completes. A key store the follower cannot reach is reported the same way, with no erasure
+named.
+
+### Unavailable is not erased {#unavailable-is-not-erased}
+
+Only a key the store answered for as destroyed is ever treated as erased. A key store that does not answer (a timeout,
+an error) never redacts anything: the follower's poll fails and changes nothing it had not finished, the perspective
+drain holds the stream as it holds any transient failure, and a prefix truncate with `Disposition.CryptoShred` aborts.
+Each resumes when the store answers.
+
+### CryptoShred for streams {#cryptoshred-for-streams}
+
+A stream's data is shredded by destroying its subjects' keys. `Disposition.CryptoShred` then discards the data, as
+`Disposition.Delete` does, **once every key its protected events are sealed under is destroyed**: what is left of it is
+unreadable. While any such key is held, or when that cannot be checked (no key store registered, an event of a protected
+type that cannot be read), the data is kept. It means the same wherever it runs: a prefix truncate returns
+`crypto_shred_keys_live`, the ephemeral reaper holds the batch for its retry backoff, and the whole-stream disposition
+defers the stream. A key store that does not answer keeps the data in all three; the reaper never forces such a batch
+through its failure path's delete. See [Stream end of life](../events/stream-end-of-life#dispositions).
+
 ## Registration {#registration}
 
 One call registers the separate-database key store and everything the pipeline resolves keys through: the key cache,
@@ -653,6 +784,8 @@ runtime, is still refused one by one: a protected message written or received wi
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKeyId` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKeyId` | `subject-keys-1` | The id recorded with every key wrapped under that KEK |
 | `Whizbang:DataProtection:KeyCache:Ttl` | `Whizbang__DataProtection__KeyCache__Ttl` | `00:05:00` | How long a key stays cached once no lease holds it, restarted by every hit |
 | `Whizbang:DataProtection:KeyFetchTimeout` | `Whizbang__DataProtection__KeyFetchTimeout` | `00:00:10` | How long a synchronous read waits for a key that is not cached before it fails; see [Reading protected projections](#reading-protected-projections) |
+| `Whizbang:DataProtection:Erasure:PollInterval` | `Whizbang__DataProtection__Erasure__PollInterval` | `00:00:30` | How often each instance asks the key store for new erasures; a `SubjectErasedSignal` from another instance wakes it at once. It bounds how long a key destroyed elsewhere stays cached here. Not a positive time span fails at startup. |
+| `Whizbang:DataProtection:Erasure:BatchSize` | `Whizbang__DataProtection__Erasure__BatchSize` | `100` | How many feed entries one read takes. Not a positive count fails at startup. |
 | `Whizbang:DataProtection:DefaultProjectionStorage` | `Whizbang__DataProtection__DefaultProjectionStorage` | `Ciphertext` | How a protected perspective model member that names no `Storage` is stored: `Ciphertext` or `Plaintext`. Safe to change on a running service; see [Changing the default is safe](#changing-the-projection-default). Any other value fails at startup, naming the key. |
 
 ```json{title="appsettings.json" description="Key database and key cache settings." category="Security" difficulty="BEGINNER" tags=["data-protection", "configuration"] unverified="configuration shape; binding is verified by SubjectKeyDatabaseRegistrationTests"}
@@ -687,7 +820,9 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | A service that reads, consumes or writes a protected type starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails, naming each type; the instance never becomes ready |
 | The key database is the service's own database | `SubjectKeyDatabaseRefusedException` from the `SubjectKeyDatabase` startup step; the instance never becomes ready |
 | The key database has no connection string, or no KEK and no key wrapper | Building the store fails |
-| A destroy is given a fully open selector | `ArgumentException`; nothing is destroyed |
+| A destroy or an erasure is given a fully open selector | `ArgumentException`; nothing is destroyed |
+| The key store does not answer the erasure follower | The poll fails and is logged; nothing is evicted or cascaded, the cursor stays, and the next poll catches up |
+| A cascade step fails (for example a perspective that cannot fold a redacted value) | `SubjectErasureCascadeException`, logged at each poll; the cursor stays at that erasure until the step succeeds |
 | A key is destroyed | Reads succeed; the member reads back as its type's default |
 | A protected perspective model is serialized outside the perspective pipeline | `ProtectedDataException`; nothing is written |
 | A protected perspective model member is a `[PhysicalField]`, a split model's promoted field, a nested object or an unsupported type | [WHIZ153](../../operations/diagnostics/whiz153) at build time; `ProtectedDataException` when the EF Core model is built, naming the member |
@@ -703,9 +838,6 @@ plaintext, and each is planned:
 - A protected event carried inside a composite (fan-out) message, and refiling a fan-out child.
 - A protected event that is also `[Superseding]` and is received from another service: reading its key on receipt
   deserializes the payload.
-- The events of an archived stream that is restored from the archive come back without `subject_ids` on their rows;
-  their protected members still read as before, and the erasure cascade will locate them another way.
-
 ## Analyzers {#analyzers}
 
 Every rule is an error from the start, so a declaration that would store a value under no subject, under the wrong
@@ -728,9 +860,6 @@ The rest of the design is in the [subject data protection proposal](../../../pro
 not in this release:
 
 :::planned
-- **The erasure cascade**: erase operations that destroy keys, broadcast a durable `SubjectErased` signal so every
-  instance drops the keys at once, find the subject's streams through `subject_ids`, and rebuild-redact or purge the
-  projections; and the meaning of `Disposition.CryptoShred`.
 - **Scheduled and retention erasure**, with telemetry.
 - **Key backends** behind the central service (Azure Key Vault, HashiCorp Vault, AWS KMS) and migration between them.
 - **Key rotation**: KEK re-wrap and data-key versioning.
