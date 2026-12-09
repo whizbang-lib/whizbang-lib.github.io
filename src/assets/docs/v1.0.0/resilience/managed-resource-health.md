@@ -44,11 +44,12 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventStoreHealthSourceIntegrationTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Health/RoleAssignmentHealthSourceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StartupHealthWhileMigratingTests.cs
-  - tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs
+  - tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Health/HealthSourceCeilingTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorCoverageTests.cs
-  - tests/Whizbang.Hosting.AspNet.Tests/SharedDependencySlowdownTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/SharedDependencySlowdownTests.cs
   - tests/Whizbang.Core.Tests/Configuration/ProcessWideOptionsBindingTests.cs
-verifiedAgainstCommit: 01e862ed3
+verifiedAgainstCommit: 08f4f694a
 verifiedDate: 2026-12-09
 ---
 
@@ -239,7 +240,7 @@ component, and `roles` must not turn a database problem into a second, louder fa
 `Degraded` as the worst state it can report (`IWhizbangHealthSource.WorstState`), and the aggregator holds it there
 even when the read does not answer in time, so a slow database read is `roles=Degraded`, never `roles=Faulted`. The
 `assignment` component declares the same. See [ceilings](#ceilings).
-{verified: WhizbangHealthAggregatorFaultWindowTests.TheRolesAndAssignmentSources_DeclareADegradedCeilingAsync, WhizbangHealthAggregatorFaultWindowTests.ASourceWithADegradedCeiling_IsNeverFaulted_EvenPastTheWindowAsync, SharedDependencySlowdownTests.ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync}
+{verified: HealthSourceCeilingTests.TheRolesAndAssignmentSources_DeclareADegradedCeilingAsync, WhizbangHealthAggregatorFaultWindowTests.ASourceWithADegradedCeiling_IsNeverFaulted_EvenPastTheWindowAsync, SharedDependencySlowdownTests.ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync}
 
 A role whose sole holder is stalled (past its lease and its progress window, kept only because no peer can take it)
 reads `Degraded` with the detail `role stalled: ...`; see
