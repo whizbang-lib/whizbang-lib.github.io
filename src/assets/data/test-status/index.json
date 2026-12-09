@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "48161807684",
-    "sha": "5831986f125db12f2cbdc800ba5a12c1e42ede14",
+    "runId": "48202113790",
+    "sha": "ea491c20ea4b45fdcaf866073e051d8003a055aa",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2208",
-    "completedAt": "2026-12-08T21:35:09.477Z"
+    "libraryVersion": "0.4522.0-alpha.2211",
+    "completedAt": "2026-12-09T01:19:15.241Z"
   },
   "total": {
-    "passed": 51362,
+    "passed": 51355,
     "failed": 0,
     "skipped": 12
   },
@@ -63,7 +63,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 27594,
+      "passed": 27587,
       "failed": 0,
       "skipped": 8
     }
@@ -203,7 +203,7 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 4150,
+      "passed": 4143,
       "failed": 0,
       "skipped": 0
     },
