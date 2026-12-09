@@ -617,6 +617,11 @@ out of the process entirely. When it is set it is used instead of `KeyEncryption
 A provider package registers its store through `AddWhizbangSubjectKeyStore(sp => ...)` in `Whizbang.Core`; an
 application rarely calls it directly.
 
+**Across services, reach keys through the central service.** Every service that reads the data must read the same keys.
+The designed topology is the [central service](central-service): one service holds the key database
+(`AddWhizbangCentral()`), and every other service registers `AddWhizbangCentralClient()` as its key store, holding no
+key-database credentials. The central service authenticates each service, checks its grants and audits every destroy.
+
 **A service that handles protected data must register a key store.** The `SubjectKeyStore` startup step checks it:
 when a message type with `[Protected]` members is one the service handles and no `ISubjectKeyStore` is registered, the
 step fails start, naming each type and how the service handles it, and the instance never becomes ready. A type counts
@@ -723,8 +728,6 @@ The rest of the design is in the [subject data protection proposal](../../../pro
 not in this release:
 
 :::planned
-- **The central service key provider** (next): a Whizbang central service that hosts the shared key store, so services
-  call it rather than a key database, and hold no key backend credentials.
 - **The erasure cascade**: erase operations that destroy keys, broadcast a durable `SubjectErased` signal so every
   instance drops the keys at once, find the subject's streams through `subject_ids`, and rebuild-redact or purge the
   projections; and the meaning of `Disposition.CryptoShred`.
@@ -736,6 +739,7 @@ not in this release:
 
 ## Related
 
+- [Central service](central-service): the shared key store every service reaches its keys through
 - [Cryptography and post-quantum readiness](cryptography)
 - [Sealing offloaded message bodies](../offloads/message-body-store)
 - [Startup pipeline](../../operations/startup/startup-pipeline)

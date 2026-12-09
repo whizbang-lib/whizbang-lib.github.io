@@ -20,3 +20,24 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
+Whizbang:Central:AccessTokenLifetime  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Client:Address  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Client:Audience  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Client:CredentialId  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Client:PrivateKey  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Client:Service  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Client:Timeout  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Client:TokenScope  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:ClockSkew  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:Issuer  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:SigningKeyRotation  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:{n}:Audience  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:{n}:Issuer  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:{n}:Jwks  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:{n}:JwksUri  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:{n}:SubjectClaim  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:0:Audience  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:0:Issuer  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:0:Jwks  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:0:JwksUri  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
+Whizbang:Central:TrustedIssuers:0:SubjectClaim  # TEMPORARY: read by whizbang#2983 (#2852); remove once it merges
