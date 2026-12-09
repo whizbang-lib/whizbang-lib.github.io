@@ -2966,10 +2966,12 @@ Before [#2722](https://github.com/whizbang-lib/whizbang/issues/2722), a repair o
 origin answered, the archived stream refused every redelivered event, each was dead-lettered, and the repair record
 spent its attempts and ended exhausted, adding dead letters on every attempt.
 
-- **The redelivery is settled, not dead-lettered.** A redelivered event that repair asked for, on a stream archived
-  under a type whose [`AppendToArchived`](../fundamentals/events/archive-store#appending-to-an-archived-stream) policy
-  is `Refuse`, is settled on receipt with the reason `repair refused: stream archived` (migration 855), as a
-  [purged stream's](#cuts-carry-their-digest) is. Types under `AutoRestore` restore and append as before.
+- **The redelivery is settled, not dead-lettered, when the archive already holds it.** A redelivered event that repair
+  asked for, on a stream archived here, that the database archive already holds is settled on receipt with the reason
+  `repair refused: stream archived` (migration 855), as a [purged stream's](#cuts-carry-their-digest) is. Before
+  [#2993](https://github.com/whizbang-lib/whizbang/issues/2993) this applied to every repair of a stream archived under
+  a type whose [`AppendToArchived`](../fundamentals/events/archive-store#appending-to-an-archived-stream) policy is
+  `Refuse`; a repair of history the stream never had now [waits for the stream's restore](#a-repair-into-an-archived-stream-waits-for-its-restore).
 - **The stored digest decides the heal.** The answer, and later the [idle re-check](#idle-ledger-recheck), remove the
   stream's repair record when the stored digest of the whole stream equals the origin's digest of the record's window:
   the receiver then holds exactly that window's events, so nothing in it is missing. A stored digest that differs leaves
@@ -3000,6 +3002,86 @@ hold; ordinary traffic reads nothing new. Received events in an object-store arc
 [positions were kept](#events-archived-to-an-object-store-keep-their-position) are placed into their windows as the
 maintenance step reads their objects back
 ([events archived to an object store without a position are placed](#events-archived-to-an-object-store-without-a-position-are-placed)).
+
+### A repair into an archived stream waits for its restore {#a-repair-into-an-archived-stream-waits-for-its-restore}
+{verified: ArchiveAppendPolicySqlTests.ARedrive_OfAMessageStillPendingInTheInbox_StillLeavesItsDeadLetterAloneAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedHere_WaitsForTheStreamsRestore_WhateverItsTypesPolicyAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildArrivingTwice_WaitsForTheRestoreOnceAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderRefuse_IsSettledAsRefused_NotDeadLetteredAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderAutoRestore_StillQueuesTheRestoreAsync, ArchiveAppendPolicySqlTests.ARefusedAppend_IsRestored_RedrivenAndStoredInTheStream_WhileItsRefusedRowIsStillHeldAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfHistoryAStreamArchivedHereNeverHad_WaitsForTheRestore_AndTheRowIsAnswered_NotHealedNorMarkedAsync}
+
+A consumer can archive a stream while it is still missing earlier events from an origin. Repair then brings history the
+stream never had. Before [#2993](https://github.com/whizbang-lib/whizbang/issues/2993), a type whose `AppendToArchived`
+policy is `Refuse` (the default) settled that repair as refused, and the stored digest could not prove a stream that
+was missing events. The row stayed answered, and the next audit found the same gap at every audit: nothing gave up, and
+the consumer's seal against that origin could never pass it. A type that starts a new generation could append the
+repair at the stream's last version, which is not where earlier history belongs.
+
+A repair into a stream archived here now takes the path an `AutoRestore` append takes, whatever the type's policy
+(migration 1190):
+
+1. **On receipt.** The repaired event, which neither the event store nor the database archive holds, is stored settled
+   and dead-lettered `AwaitingRestore`, and the stream's restore request is queued, in the same transaction.
+2. **The restore.** The maintenance step [restores the stream](../fundamentals/events/archive-store#restore-requests)
+   and makes its waiting dead letters due.
+3. **The redrive.** The dead-letter recovery worker sends each one back to the inbox, and the drain stores it in the
+   restored stream.
+4. **Archived again.** The stream's end of life archives it again, with its history complete.
+
+```mermaid{caption="A repair into a stream archived here is parked on receipt, the stream is restored, the repair is redriven into it, and the audit that finds it whole heals the row." tests=["ArchiveAppendPolicySqlTests.ARefusedAppend_IsRestored_RedrivenAndStoredInTheStream_WhileItsRefusedRowIsStillHeldAsync", "IntegrityArchivedStreamRepairSqlTests.ARepairOfHistoryAStreamArchivedHereNeverHad_WaitsForTheRestore_AndTheRowIsAnswered_NotHealedNorMarkedAsync"]}
+sequenceDiagram
+  participant O as Origin
+  participant I as Consumer inbox
+  participant D as Dead letters
+  participant M as Restore step
+  participant S as Event store
+  O->>I: repair: the event the stream never had
+  I->>D: AwaitingRestore, restore request queued
+  Note over I: the answer reads the event as absent: the row stays answered
+  M->>S: restore the stream (at most 20 requests a cycle)
+  M->>D: the waiting dead letters are due
+  D->>I: redrive
+  I->>S: stored in the restored stream
+  Note over S: the next audit finds the stream whole and heals the row
+```
+
+| Case | What happens |
+| --- | --- |
+| A repair of history the archived stream never had | Waits for the stream's restore, then is stored in it, under any policy |
+| A second answer carrying the same event | Finds it waiting; no second dead letter or request |
+| A repair of an event the database archive holds | Settled with `repair refused: stream archived`; the [stored digest heals the row](#an-archived-stream-is-healed-by-its-stored-digest); the stream is not restored |
+| A redrive while the refused row is still in the inbox | Replaces the refused row and lands |
+| A sealed stream | The seal's refusal, as before |
+| An ordinary append to an archived stream | Its type's policy, as before |
+
+Why each choice:
+
+- **Restore, never seal over.** Writing the missing events into the archive would need a write path into every
+  archive format. Counting a refused repair as settled for the seal would seal over missing history, which the
+  integrity rules never do. The restore reuses the existing path, and the stream ends up complete.
+- **Whatever the type's policy.** The policy decides what a new append to a finished stream means. A repair is not a
+  new append: it is history the stream should have held before it was archived, so no policy that refuses it or starts
+  a new generation for it is right.
+- **On receipt.** Only the receive still knows the event is a repair; the drain and the redrive see an ordinary
+  append. Parking it there also leaves the drain's hot path untouched.
+- **Not for an event the archive holds.** That event is not missing, and restoring a stream for it would only cost a
+  restore and a later archive. It keeps the stored-digest heal.
+- **The row stays open until the repair lands.** At the answer, the repaired event is not stored yet, so the answer
+  reads it as absent: the row is answered, never healed or marked as one repair cannot change. The audit that finds
+  the stream whole heals it.
+
+**The redrive replaces the refused row.** An append an archived stream refused leaves its inbox row behind, completed in
+place, until the completed-inbox purge removes it. The purge waits while the service is busy and never runs under debug
+mode. The recovery that redrives the append used to find that row, take it for a concurrent arrival of the same message,
+and leave the dead letter due. Each try spent a recovery attempt, so a restored stream's waiting append could be held for
+review without ever landing. This applied to every `AutoRestore` append the inbox refused, not only to repairs. A
+recovery now replaces a row that an archived stream refused (failure reason `StreamArchived` or `AwaitingRestore`) and
+lands at once. A pending row of the same message is still a concurrent arrival and is left alone.
+
+**Bounded.** One restore request per stream, however many repairs wait on it. The restore step claims at most 20
+requests a cycle under the maintainer duty, so a backlog of hundreds of archived streams is restored over a few dozen
+cycles, never at once. A stream that waits for a replay is not archived again before it lands, and a stream restored
+`MaxRestoresForWaitingAppends` times for the same waiting appends is held for review
+([restore requests](../fundamentals/events/archive-store#restore-requests)).
+
+**Rolling deploys.** Nothing changes on the wire. The migration redefines the receive for every instance of the
+consumer, and an instance on the previous release redrives an `AwaitingRestore` dead letter as it always has.
 
 ### An archived stream is healed by the events placed in its windows {#an-archived-stream-is-healed-by-the-events-placed-in-its-windows}
 {verified: ArchivedPartialWindowLedgerRowSqlTests.Recheck_ARowOverTwoWindowsHoldingPartOfTheStream_IsProvenWhenEachWindowsPlacedEventsFoldToItsDigestAsync, ArchivedPartialWindowLedgerRowSqlTests.Recheck_AWindowWhoseOriginDigestIsZero_ProvesNothing_EvenWhereThisServiceHoldsNothingEitherAsync, ArchivedPartialWindowLedgerRowSqlTests.Recheck_ARowWhoseWindowHoldsAnEventThisServiceNeverPlacedThere_StaysAsync}
