@@ -7932,7 +7932,11 @@ children by that prefix without reading a body.
 
 1. **The asker sends what it holds.** When it asks again for ids the origin answered unknown, it sends, under each such
    id's composite prefix, every event it holds from that origin, with its ordinal and its version-free type
-   (`RequestOriginPositions.HeldUnderAskedPrefixes`, read by `wh_legacy_held_children`).
+   (`RequestOriginPositions.HeldUnderAskedPrefixes`, read by `wh_legacy_held_children`). An event it
+   [excluded from integrity](./integrity-exclusions) is left out (migration 1191,
+   [#2991](https://github.com/whizbang-lib/whizbang/issues/2991)): an operator's exclusion, or a duplicate child excluded
+   by rule because the stream already holds the origin's positioned copy. It is nothing the origin has to place, and
+   sent, it made the asker hold one child more than the origin's copies and left every child of the composite unknown.
 2. **The origin reads its own copies** under each prefix (`wh_legacy_child_copies`): the events it wrote there before
    the release first ran on it.
 3. **It places a prefix's children only by an exact correspondence**, compared over the types the asker holds (a
@@ -7957,6 +7961,7 @@ is placed on the next daily re-ask, with no operator exclusion.
 | Exact correspondence or nothing. | A partial match could place a child at another child's position, which is worse than unknown: an unknown child waits, a misplaced one is sealed over. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AnythingButAnExactCorrespondence_LeavesThePrefixUnknownAsync, LegacyCompositeChildPositionSqlTests.PositionsOf_AReceiverMissingAChild_LeavesThePrefixUnknownAsync, LegacyCompositeChildPositionSqlTests.PositionsOf_ATypeMismatchAtOneRank_LeavesThePrefixUnknownAsync} |
 | Compared over the types the asker holds. | A partial consumer holds only the types it consumes; a type it never received says nothing about the ones it did. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_OnlyTheAskedUnknownIdsAreAnswered_AndAnUnheldTypeIsLeftOutOfTheComparisonAsync} |
 | An event both sides hold under the same id is left out of both. | It is already placed; counting it on one side only would break the correspondence. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AnEventTheReceiverHoldsUnderTheOriginsOwnId_IsLeftOutOfBothSidesAsync} |
+| An event the asker excluded from integrity is not sent. | It is nothing to place, and one more held child than the origin's copies breaks the correspondence for the whole composite. It still counts towards the bound, as the origin's read of its own copies counts every event. | {verified: LegacyCompositeChildPositionSqlTests.Held_LeaveOutAnEventExcludedFromIntegrity_ButStillCountItTowardsTheBoundAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_PlacesTheRemainingChildrenAsync} |
 | Types compare version-free. | Either side may hold a versioned rendering from a build no current build renders. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AVersionedNameOnEitherSide_ComparesVersionFreeAsync} |
 | The receiver's ordinal may only lead, by a lead that never shrinks. | A null child adds a position on the receiver's side only; any other pattern is not the null-gap shape. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_TheNullGapShape_PlacesEachChildAtItsOwnCopy_ByRankAsync} |
 | Bounded per prefix. | One composite of thousands of children must not make one ask unbounded; a prefix past the bound is named in the log instead. | {verified: OriginPositionFillSqlTests.Step_SendsEveryEventHeldFromTheOriginUnderThePrefixOfEachUnknownAnswer_AndLeavesOutAPrefixAtTheBoundAsync, LegacyCompositeChildPositionSqlTests.Copies_VisitAtMostTheBoundPerPrefix_ByPrimaryKeyRange_NeverAScanAsync} |
