@@ -164,6 +164,77 @@ try {
 }
 ```
 
+## Long work holds its writes {#long-work-holds-its-writes}
+
+A receptor handling is one unit of work: everything its body sends, publishes or invokes locally is held until the
+body returns, then written together (or, on a refusal, dropped together). That is what lets a refusal take back what
+the receptor already queued. It also means a receptor that does long work, such as thirty seconds of calls to an
+external service, holds every write for the whole run: nothing it sent is visible to anyone until it returns, and
+progress it reports as it goes arrives all at once at the end.
+
+Whizbang reports this shape instead of leaving it a mystery. When a handling releases its writes, it records how long
+it held them (`whizbang.dispatcher.held_writes.duration`), and a hold longer than
+`Whizbang:Guardrails:HeldWritesWarningThreshold` (5 seconds unless configured; zero turns the warning off) logs one
+warning naming the receptor, the handled message type and id, how long it held and how many writes it held, and
+counts it on `whizbang.dispatcher.held_writes.long_holds`. Nothing else changes
+([#2782](https://github.com/whizbang-lib/whizbang/issues/2782)).
+
+Do long work as one handling per item, chained by events:
+
+1. The request receptor publishes one event per item and returns, so anything it creates (a stream, a seeded value)
+   commits right away.
+2. A per-item receptor handles each event: it does the external call and publishes the item's result. Each item's
+   writes commit as soon as that receptor returns, so progress arrives item by item.
+3. A step that needs a value an earlier step wrote runs at `PostAllPerspectivesInline`, where the value is already
+   readable, instead of polling for it.
+
+There is no release point or opt-out: splitting one handling into several commits would let a failure partway through
+leave some items sent and retry them again ([#2781](https://github.com/whizbang-lib/whizbang/issues/2781)).
+
+## Reading what the receptor wrote {#reading-what-the-receptor-wrote}
+
+Because a handling's writes are held until it returns, a row the receptor creates does not exist inside the receptor:
+reads report what is committed.
+
+- **A lens read by id** (`GetByIdAsync`, on any scope and on multi-model lenses) of a row whose creating write the
+  handling still holds returns `null`, exactly as for a row that does not exist. That is what an existence check needs:
+  a receptor that initializes a read model on the first event for its stream ("does it exist yet? if not, create it")
+  works inside a handling. A read that finds its row reads the committed state.
+- **A perspective sync wait** (`WaitForStreamAsync`, `WaitAsync`, `[AwaitPerspectiveSync]`) for an event the receptor is
+  still holding throws `InvalidOperationException` at once: the wait can never succeed before the receptor returns.
+
+To read back what the receptor itself wrote, read it after the receptor returns (at `PostAllPerspectivesInline`, or in
+the caller), or use the state the receptor computed. An earlier alpha made the lens read throw as well
+([#2783](https://github.com/whizbang-lib/whizbang/issues/2783)); that broke existence checks and is reverted
+([#2963](https://github.com/whizbang-lib/whizbang/issues/2963)).
+
+## Work that outlives the receptor {#work-that-outlives-the-receptor}
+
+The hold is the receptor's unit of work, and it ends when the body returns. Work the body starts and that keeps running
+after it returns, such as a `Task.Run`, a timer, a `CancellationToken.Register` callback, or a singleton whose
+constructor starts one of these the first time a receptor resolves it, is not part of that unit of work. It carries the
+receptor's execution context, but once the receptor's held writes are released, nothing it sends or publishes is held
+for the receptor any more. Each such write is written through:
+
+- into the unit of work still open around the receptor, when there is one (for example, the inbox step that invoked it
+  has not committed yet), or
+- through the outbox, exactly as a send or publish made outside any receptor.
+
+Nothing is dropped, and a refusal the receptor raises cannot drop those writes either: they were never part of its
+handling. A wait for one of them to be applied is an ordinary wait, and a stream model read in that work does not see
+the receptor's released writes as pending. Before [#2944](https://github.com/whizbang-lib/whizbang/issues/2944), such a
+write was accepted into the released hold and silently lost.
+
+Each such write is counted on `whizbang.dispatcher.writes_after_release`, tagged by `holder` (the receptor and the
+message it handled), and the first from each handling is logged at Debug. A steady count names a receptor whose
+background work should be reshaped as one handling per item, chained by events (see
+[Long work holds its writes](#long-work-holds-its-writes)): each item then commits with its own unit of work, retries
+on its own, and resumes where it stopped.
+
+The framework's own detached lifecycle stages (`*Detached`) follow the same rule: they flow the security context and
+admission of the step that starts them, but start outside its unit of work, so their writes are held and released by
+their own handling.
+
 ## Design choices {#design-choices}
 
 Each choice below is locked by a test that fails if it flips.

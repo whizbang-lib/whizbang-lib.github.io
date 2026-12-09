@@ -682,7 +682,247 @@ Stored event bodies hold vectors packed at properties this build no longer reads
 
 ---
 
+### Schema initialization found the database unavailable {#schema-initialization-found-the-database-unavailable}
+{verified: SchemaInitializationRetryBackoffTests.Blocking_ADatabaseThatRefusesConnections_HoldsTheStartAndRetries_InsteadOfExitingAsync, SchemaInitializationRetryBackoffTests.Blocking_TooManyConnections_WaitsAtLeastTheRefusalFloorAsync, SchemaInitializationRetryBackoffTests.Blocking_ADeadlock_IsStillAStartupFailureExitAsync}
+
+```text
+Schema initialization attempt {Attempt} found the database unavailable; with NonBlockingSchemaInit = false the host holds its start and tries again in {DelaySeconds}s
+```
+
+**Source**: `WhizbangDatabaseInitializerService`, event id 6, at Warning, with the failure attached.
+
+**Trigger**: A blocking schema initialization (`NonBlockingSchemaInit = false`) whose attempt met a lost or refused connection, too many connections (SQLSTATE `53300`), a server not accepting connections yet (`57P03`) or a server out of resources.
+
+**What happens next**: The host holds its start and tries again after a [jittered wait](../../data/turnkey-initialization#retries-after-a-failure) that grows from `InitRetryDelay` to `InitRetryMaxDelay`, at least five seconds after a refused connection. It used to exit with code 4, and a fleet of instances exiting into a restart loop multiplied the attempts that kept the server down. Any other failure still exits as a `StartupFailure`.
+
+**Fix**: Nothing on the service, if the database is restarting. If the attempts keep failing with `53300`, the server is out of connection slots: see [backend memory and connection sizing](../infrastructure/backend-memory#sizing-a-shared-server).
+
+---
+
+### The startup work record could not be reached {#startup-work-record-unreachable}
+{verified: StartupWorkSessionFailClosedTests.APermitRequestTheServerRefuses_IsAskedAgainNotSkippedAsync, StartupWorkSessionFailClosedTests.AClaimThatFailsTransiently_IsAskedAgainNotRunWithoutTheRecordAsync, StartupWorkSessionFailClosedTests.AnAvailabilityReadThatFailsTransiently_IsAskedAgainNotRunUncappedAsync}
+
+```text
+The startup work record could not be reached; heavy startup work waits {Wait} and asks again rather than running uncapped
+```
+
+**Source**: `StartupWorkSession`, event id 10, at Warning.
+
+**Trigger**: The heavy-start ledger's availability read, a claim or a permit request failed with a transient database failure (a refused or lost connection, too many connections, a server starting up).
+
+**What happens next**: The start waits in Converge and asks again, on a [jittered backoff](../startup/startup-pipeline#fail-closed) up to one minute, until the database answers or the start is canceled. Heavy startup work never runs without a permit because the database refused the permit query; earlier releases ran it uncapped.
+
+**Fix**: Nothing, while the database recovers. A wait that does not end means the database is not accepting this instance's connections: check the server's connection limit and memory ([backend memory](../infrastructure/backend-memory#sizing-a-shared-server)).
+
+---
+
+## Connections and shared-server load
+
+### A session role resolves to a transaction pooler {#session-role-behind-a-transaction-pooler}
+{verified: WhizbangConnectionStringsTests.ASessionRoleBehindAPooler_WarnsOnceAsync, WhizbangConnectionStringsTests.ARoleThatNeedsNoSession_DoesNotWarnBehindAPoolerAsync, ConnectionLaneRegistrationTests.ThePooledLanesOnAPoolerEntry_DoNotWarn_AndSkipTheSessionReset_WhileTheSignalLaneWarnsAsync}
+
+```text
+The {Role} connection resolves to ConnectionStrings:{Name}, which Whizbang:Postgres:{Name}:TransactionPooler=true marks as behind a transaction-mode pooler. This role needs a server session (LISTEN, a held connection, an advisory lock or a schema change), which such a pooler does not keep. Point ConnectionStrings:{Key}{Suffix} or ConnectionStrings:{Key}-direct at the server directly
+```
+
+**Source**: `WhizbangConnectionStrings`, at Warning, once per host configuration and role.
+
+**Trigger**: A role that needs a server session (Signal, Maintenance, Init or Pinned) resolved, through the [one resolution order](../configuration/configuration-reference#connection-roles), to a `ConnectionStrings` entry that `Whizbang:Postgres:<name>:TransactionPooler=true` marks as behind a transaction-mode pooler. Usually no `-direct` (or role-suffixed) string is configured, so the role fell through to the pooled `<key>`.
+
+**What happens next**: The connection is used as resolved. Through a transaction pooler a LISTEN loses its registration, a held connection's session state does not survive, and schema work can land on another backend, so the role misbehaves rather than fails.
+
+**Fix**: Set the key the message names, `ConnectionStrings:<key>-direct` (or the role's own suffix such as `<key>-signal` or `<key>-maintenance`), to a string that reaches the server directly or through a session-mode pooler.
+
+---
+
+### A maintenance lane slot stays busy {#maintenance-lane-slot-wait}
+{verified: MaintenanceLaneTests.ALongWait_IsLoggedOnce_AndAWaitPastTheBound_FailsNamingTheLaneAsync, MaintenanceLaneTests.AWaitServedAfterItWasLogged_SucceedsAsync, MaintenanceLaneScopeTests.AWaitThatTimesOut_DisposesTheScope_AndPropagatesAsync}
+
+```text
+A {Slot} borrower has waited {Seconds} s for a maintenance lane slot ({Size} slots); every slot it may use is busy
+No {Slot} slot of the maintenance lane came free within 10 minutes; every slot it may use stayed busy. Raise Whizbang:ConnectionLanes:MaintenanceSize (now {Size}) or look for a step that does not end.
+```
+
+**Source**: `MaintenanceLane`. The first line is a Warning, logged once per wait after 60 seconds; the second is the message of the `TimeoutException` the wait fails with after 10 minutes, which the waiting worker logs as a failed tick.
+
+**Trigger**: On the maintainer-role holder, a role-gated worker asked for a [maintenance lane](../configuration/configuration-reference#the-maintenance-lane) slot (`Heavy` or `Light`) while every slot it may use was held: a heavy step that runs long, or a lane of one slot shared by light and heavy work.
+
+**What happens next**: The worker retries on its next tick; nothing is lost. A light loop never waits behind a heavy step while the lane has its reserved light slot.
+
+**Fix**: Look for the step that holds the slot (its connection is `whizbang-<instance>-maintenance-<n>` in `pg_stat_activity`). If heavy work legitimately overlaps, raise `Whizbang:ConnectionLanes:MaintenanceSize` (up to 8).
+
+---
+
+### A context has no maintenance lane {#context-has-no-maintenance-lane}
+{verified: MultiDatabaseMaintenanceLaneTests.AContextWhoseDatabaseHasNoLane_StaysPooled_AndIsNamedOnceAsync}
+
+```text
+The {Context} context has no maintenance lane: no credential-bearing ConnectionStrings:{Name}-maintenance, {Name}-direct or {Name} reaches its database ({Database}), so its maintenance and integrity work run on the pooled connections
+```
+
+**Source**: The EF Core driver's lane binding, at Information, once per context.
+
+**Trigger**: A host registers several `DbContext`s, and one is on a database other than the service's lane's, with no credential-bearing `ConnectionStrings:<name>-maintenance`, `<name>-direct` or `<name>` that reaches that database ([a lane per database](../configuration/configuration-reference#a-lane-per-database)).
+
+**What happens next**: That context's maintenance and integrity work run on the pooled connections, as before. It is never bound to a lane on another database.
+
+**Fix**: None required. To give it a lane, set `ConnectionStrings:<name>-maintenance` (or `<name>-direct`) to a credential-bearing string that reaches its database.
+
+---
+
+### The Dapper driver's named connection entry is not configured {#dapper-named-connection-not-configured}
+{verified: DapperMaintenanceLaneTests.ANamedConnection_ThatIsNotConfigured_IsRefusedAsync}
+
+```text
+No connection string is configured under ConnectionStrings:{name}, which the Whizbang Dapper driver was registered with.
+```
+
+**Source**: `AddWhizbangPostgres(configuration, "<name>", ...)`, as an `InvalidOperationException` at registration.
+
+**Trigger**: The Dapper driver was registered over a named entry ([the Dapper lane](../configuration/configuration-reference#the-dapper-lane)) that is missing or blank.
+
+**Fix**: Configure `ConnectionStrings:<name>`, or register with the name of an entry that exists.
+
+---
+
+### No maintenance lane {#no-maintenance-lane}
+{verified: MaintenanceLaneIntegrationTests.WithNoCredentialBearingString_ThereIsNoLane_AndMaintenanceStaysOnThePooledPathAsync}
+
+```text
+No maintenance lane: no credential-bearing connection string resolves for the maintenance role (ConnectionStrings:<key>-maintenance, <key>-direct or <key>), so maintenance and integrity work run on the pooled connections
+```
+
+**Source**: The Postgres driver's lane registration, at Information, once.
+
+**Trigger**: No connection string carrying credentials resolves for the maintenance role, for example a service that builds its data source in code with a token provider.
+
+**What happens next**: Maintenance and integrity work run on the pooled connections, as before the lane, and leave their compiled functions in pooled backends ([backend memory](../infrastructure/backend-memory#recycling-a-lane-connection)).
+
+**Fix**: None required. To get the lane, configure `ConnectionStrings:<key>-maintenance` (or `<key>-direct`) with a string that carries its credentials.
+
+---
+
+### Heavy work deferred {#heavy-work-deferred}
+{verified: HeavyWorkAdmissionTests.ARequestThatCannotBeAdmittedWithinItsWait_IsDeferredWithoutWaitingPastItAsync, HeavyMaintenanceStepTests.ADeferredHeavyStep_IsSkippedForThePass_SaysSo_AndTheNextStepRunsAsync, IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_AServerTooBusyForHeavyWork_DefersTheCoverageWalkAsync, HeavyStepStartupDeferralTests.AHeavyStep_FirstRunsOnTheDrawnPass_AndEveryPassAfterAsync}
+
+```text
+Heavy work {Kind} deferred: the database server is busy ({Heavy} heavy connection(s) of {MaxConcurrent} allowed, {Backends} backend(s) of {Limit} allowed); it runs on a later cycle
+Maintenance {Work} deferred to a later cycle: the database server is too busy for heavy work ({Kind})
+Perspective coverage audit deferred to the next audit: the database server is too busy for heavy work
+Heavy maintenance step {Step} put off on pass {Pass} after the start, so a fleet started together does not catch up at once
+```
+
+**Source**: The [server-wide admission of heavy work](../infrastructure/storage-maintenance#server-wide-admission-of-heavy-work) (Information), the maintenance worker (Information; the last line at Debug) and the integrity audit worker (Information, event id 101).
+
+**Trigger**: The server already runs `Whizbang:HeavyWork:MaxConcurrent` pieces of heavy work across all its databases, or its backends are at `MaxBackendShare` of `max_connections`, for longer than `MaxWait`; or, for the last line, a heavy step on an early pass after a start.
+
+**What happens next**: The work does not run this cycle and is asked for again on its next one. A deferred reap scan reads nothing, so the reap deletes nothing that cycle.
+
+**Fix**: Nothing, if it clears. If heavy work is deferred cycle after cycle, the server is persistently busy: raise `MaxConcurrent` on every service that shares it (the number is server-wide), or add capacity.
+
+---
+
+### A heavy-work connection's name could not be reset {#heavy-work-name-reset-failed}
+{verified: HeavyWorkAdmissionTests.ALeaseWhoseConnectionWasLost_IsStillReleased_AndTheFailureLoggedAsync}
+
+```text
+Resetting the name of the connection that held heavy work {Kind} failed; a connection the admission opened is closed, a maintenance lane slot's keeps the name until the slot recycles it
+```
+
+**Source**: The server-wide admission of heavy work, at Warning, with the failure attached.
+
+**Trigger**: Releasing a heavy-work lease runs `RESET application_name` before the connection goes back to its pool, and that statement failed, usually because the connection was lost.
+
+**What happens next**: A connection the admission opened is closed all the same, and its name goes with its backend. A maintenance lane slot's connection belongs to its slot, so it keeps the name until the slot recycles it (after the heavy cycle, or at its lifetime cap), and is counted as heavy work until then.
+
+**Fix**: Nothing; look at why the connection was lost if it repeats.
+
+---
+
+### A handler of the partition handover worker's PassCompleted event threw {#handover-pass-handler-threw}
+{verified: PartitionHandoverWorkerLoopTests.AHandlerOfThePassCompletedEventThatThrows_NeverStopsTheWorkerAsync}
+
+```text
+A handler of the partition handover worker's PassCompleted event threw; the worker carries on
+```
+
+**Source**: `PartitionHandoverWorker`, event id 5, at Warning, with the handler's exception attached.
+
+**Trigger**: Code subscribed to the worker's [`PassCompleted` event](../../fundamentals/work-coordinator/partition-assignment#when-the-handover-worker-asks) threw.
+
+**What happens next**: Nothing is lost: the worker goes on, and the handlers after the one that threw are still told.
+
+**Fix**: Fix the handler. A handler runs on the worker's loop, so keep it quick and let it not throw.
+
+---
+
+### The partition handover backstop is not positive {#handover-backstop-not-positive}
+{verified: PartitionAssignerTests.Validate_ANonPositiveHandoverBackstop_IsRefusedAsync, PartitionHandoverWorkerLoopTests.ABackstopThatIsNotPositive_IsRefusedAsync}
+
+```text
+PartitionAssigner.HandoverBackstop must be positive.
+```
+
+**Source**: `PartitionAssignerOptions` validation, as an `InvalidOperationException` when the host starts.
+
+**Trigger**: [`Whizbang:Database:PartitionAssigner:HandoverBackstop`](../configuration/configuration-reference#partition-assigner) set to zero or less.
+
+**What happens next**: The host fails at start.
+
+**Fix**: Set a positive duration, or remove the key to take the default, one minute.
+
+---
+
+### A database's name could not be read for its reading windows {#sample-windows-database-name-unreadable}
+{verified: PendingReclamationSamplerTests.ADatabaseNameThatCannotBeRead_IsLogged_AndTheReadingStillRunsAsync, EventTypeBytesSamplerTests.ADatabaseNameThatCannotBeRead_IsLogged_AndTheSampleStillRunsAsync}
+
+```text
+The database's name could not be read, so its sample windows are phased as an unnamed database's
+```
+
+**Source**: `PendingReclamationSampler` and `EventTypeBytesSampler`, at Warning, with the failure attached.
+
+**Trigger**: The sampler could not read `current_database()` when it started, to [phase its windows](../observability/metrics#when-the-readings-run).
+
+**What happens next**: The reading still runs, in windows phased as an unnamed database's; it may then share its windows with other such databases on the server.
+
+**Fix**: Nothing, if it was a moment of unavailability. If it repeats, check that the service's connection reaches its database at start.
+
+---
+
 ## Configuration
+
+### A connection lane, availability, heavy-work or reading setting out of range {#shared-server-setting-out-of-range}
+{verified: ConnectionLaneOptionsTests.ASizeOutsideItsRange_IsRefusedNamingItsKeyAsync, ConnectionLaneOptionsTests.ANegativeLifetime_IsRefusedNamingItsKeyAsync, DatabaseAvailabilityTests.Validator_RefusesValuesNoBackoffCouldHonor_NamingTheKeyAsync, HeavyWorkOptionsTests.ASettingNoAdmissionCouldHonor_IsRefusedNamingItsKeyAsync, DatabaseAvailabilityWiringTests.SchemaInitializationOptions_ACeilingBelowTheDelay_IsRefusedAsync, TableStatisticsRegistrationTests.AValueNoReadingCouldHonor_IsRefusedNamingItsKeyAsync, FirstPassJitterValidationTests.TheFirstPassJitter_IsAShareOfTheIntervalAsync, RetentionSettingsValidationTests.AnEphemeralReapScanBatchBelowOne_IsRejectedByNameAsync}
+
+```text
+Whizbang:ConnectionLanes:{Key} must be between {Min} and {Max}; it is {Value}.
+Whizbang:ConnectionLanes:MaxLifetimeSeconds must be 0 (no cap) or more seconds; it is {Value}.
+Whizbang:DatabaseAvailability:InitialBackoff must be greater than zero; it is {Value}.
+Whizbang:DatabaseAvailability:MaxBackoff must be at least InitialBackoff; it is {Value}.
+Whizbang:DatabaseAvailability:RefusalFloor must not be negative; it is {Value}.
+Whizbang:HeavyWork:MaxConcurrent must be at least 1; it is {Value}.
+Whizbang:HeavyWork:MaxBackendShare must be greater than 0 and at most 1; it is {Value}.
+Whizbang:HeavyWork:RetryDelay must be greater than zero; it is {Value}.
+Whizbang:HeavyWork:MaxWait must not be negative; 00:00:00 asks once; it is {Value}.
+Whizbang:HeavyWork:StartupDeferralPasses must not be negative; 0 runs heavy steps from the first pass; it is {Value}.
+Whizbang:SchemaInitialization:InitRetryDelay must not be negative; 00:00:00 retries at once; it is {Value}.
+Whizbang:SchemaInitialization:InitRetryMaxDelay must be at least InitRetryDelay; it is {Value}.
+Whizbang:TableStatistics:EventTypeSampleMaxRows must be at least 1; it is {Value}.
+Whizbang:TableStatistics:SampleJitter must be from 0 to 0.5, a share of the interval; it is {Value}.
+Whizbang:Workers:Maintenance:FirstPassJitter must be from 0 to 1 (a share of IntervalMinutes); it is {Value}.
+Whizbang:Ephemeral:ReapScanBatchSize must be 1 or greater (was {Value}); it sets wh_settings.ephemeral_reap_scan_batch_size, and a batch below one reads no pointer, so the reap scans never offer a body.
+```
+
+**Source**: The options validators of [`Whizbang:ConnectionLanes`](../configuration/configuration-reference#connection-lanes), [`Whizbang:DatabaseAvailability`](../configuration/configuration-reference#databaseavailabilityoptions), [`Whizbang:HeavyWork`](../configuration/configuration-reference#heavyworkoptions), [`Whizbang:SchemaInitialization`](../configuration/configuration-reference#schemainitializationoptions), [`Whizbang:TableStatistics`](../configuration/configuration-reference#tablestatisticsoptions), [`Whizbang:Workers:Maintenance`](../configuration/configuration-reference#maintenanceworkeroptions) and [`Whizbang:Ephemeral`](../configuration/configuration-reference#ephemeraloptions), as an `OptionsValidationException`.
+
+**Trigger**: A key set outside the range its configuration reference row gives.
+
+**What happens next**: The host fails at start (`DatabaseAvailability` on its first read), and every failing key of the section is listed at once; nothing runs with the broken value.
+
+**Fix**: Set the key inside its range, or remove it to take the default.
+
+---
 
 ### The pair guard's alert threshold is not positive {#pair-guard-alert-threshold-not-positive}
 {verified: IntegrityCheckOptionsTests.Validate_ALimitBelowItsFloor_FailsNamingTheKeyAsync}
@@ -922,11 +1162,13 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ144 | Error | [Data subject id is protected](whiz144.md) |
 | WHIZ145 | Error | [Protected value used as an identifier or key](whiz145.md) |
 | WHIZ146 | Error | [Protected member's subject is ambiguous](whiz146.md) |
-| WHIZ147 | Error | [Protected member outside a command or event](whiz147.md) |
+| WHIZ147 | Error | [Protected member outside a command, event or perspective model](whiz147.md) |
 | WHIZ148 | Error | [Data subject id has an unsupported type](whiz148.md) |
 | WHIZ149 | Error | [Protected member has no data subject](whiz149.md) |
 | WHIZ150 | Warning | [Minted composite constructed outside the mint](whiz150.md) |
 | WHIZ151 | Error | [Command type has more than one inbox receptor](whiz151.md) |
+| WHIZ152 | Error | [Query over a protected member the database cannot answer](whiz152.md) |
+| WHIZ153 | Error | [Protected model member cannot be stored sealed](whiz153.md) |
 | WHIZ160 | Warning | [Type Name Composed By Hand](whiz160.md) |
 | WHIZ161 | Warning | [Type Name Dissected By Hand](whiz161.md) |
 | WHIZ162 | Warning | [Type Names Compared Without The Matching Helper](whiz162.md) |

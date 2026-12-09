@@ -7,9 +7,9 @@ version: 1.0.0
 category: Security
 order: 12
 description: >-
-  Encrypt the members of commands and events that hold a subject's sensitive data under a key per (subject, data
-  class, purpose), held outside the service's database, and erase that data everywhere by destroying the key
-  (crypto-shredding for GDPR and similar obligations).
+  Encrypt the members of commands, events and perspective models that hold a subject's sensitive data under a key per
+  (subject, data class, purpose), held outside the service's database, and erase that data everywhere by destroying
+  the key (crypto-shredding for GDPR and similar obligations).
 tags: 'security, gdpr, crypto-shredding, data-protection, right-to-erasure, protected-data, subject-keys, aes-256-gcm, key-store'
 codeReferences:
   - src/Whizbang.Core/Attributes/DataClass.cs
@@ -25,11 +25,24 @@ codeReferences:
   - src/Whizbang.Core/DataProtection/IFieldCipher.cs
   - src/Whizbang.Core/DataProtection/AesGcmFieldCipher.cs
   - src/Whizbang.Core/DataProtection/ProtectedFieldConverter.cs
+  - src/Whizbang.Core/DataProtection/ProtectedDocumentFieldConverter.cs
+  - src/Whizbang.Core/DataProtection/ProtectedDocuments.cs
+  - src/Whizbang.Core/DataProtection/DataProtectionOptions.cs
+  - src/Whizbang.Core/Attributes/ProtectedStorage.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/ProtectedDocumentMembers.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/ProtectedReadInterceptor.cs
+  - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProtectedQueryRewriter.cs
+  - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProtectedQueryCompiler.cs
+  - src/Whizbang.Data.EFCore.Postgres/Functions/ProtectedIndexTranslator.cs
+  - src/Whizbang.Core/DataProtection/ProtectedIndex.cs
+  - src/Whizbang.Core/DataProtection/ProtectedIndexSlice.cs
+  - src/Whizbang.Generators/ProtectedQueryAnalyzer.cs
   - src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs
   - src/Whizbang.Core/DataProtection/ProtectedTypes.cs
   - src/Whizbang.Core/DataProtection/ProtectedDataException.cs
   - src/Whizbang.Core/DataProtection/DataProtectionServiceCollectionExtensions.cs
   - src/Whizbang.Core/DataProtection/SubjectKeyStoreStartupStep.cs
+  - src/Whizbang.Core/Messaging/IAuthorRegistry.cs
   - src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectKeyStore.cs
   - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseOptions.cs
   - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseServiceCollectionExtensions.cs
@@ -40,6 +53,16 @@ testReferences:
   - tests/Whizbang.Core.Tests/DataProtection/DataProtectionServiceCollectionExtensionsTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/GeneratedProtectionTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/ProtectedFieldConverterTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedDocumentFieldConverterTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedStorageTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DataProtection/ProtectedProjectionsTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/DapperProtectedProjectionsTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ProtectedEventDrainTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ProtectedModelSaveSeamTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedModelKeyPrefetchTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DataProtection/ProtectedQueryRewriterTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedIndexTests.cs
+  - tests/Whizbang.Generators.Tests/ProtectedQueryAnalyzerTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/ProtectedPayloadLeasesTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/ProtectedTypesTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyCacheTests.cs
@@ -48,6 +71,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/DataProtection/SubjectKeySelectorTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreDefaultsTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreStartupStepTests.cs
+  - tests/Whizbang.Core.Unit.DataProtection.Tests/ProtectedTypeStartupCheckTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/PostgresSubjectKeyStoreTests.cs
   - tests/Whizbang.Generators.Tests/ProtectedDataAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/ProtectedDataGeneratorTests.cs
@@ -66,9 +90,9 @@ A **subject** is any entity whose data you protect: a person, a company, an acco
 classification you choose; personal data under GDPR is the flagship case, not the only one.
 
 :::new
-This page describes the first slice of subject data protection: protected members of **commands and events**, the
-key store, the key cache and the separate-database key provider. What is still to come is listed under
-[What is planned](#what-is-planned).
+This page describes subject data protection as it stands: protected members of **commands and events**, protected
+members of **perspective models** stored [sealed or plaintext](#protected-projections), the key store, the key cache and
+the separate-database key provider. What is still to come is listed under [What is planned](#what-is-planned).
 :::
 
 ## The short version
@@ -129,8 +153,9 @@ Some rules the analyzers hold you to:
 - **A subject id is never protected** ([WHIZ144](../../operations/diagnostics/whiz144)), and **a protected value is
   never an identifier**: not a `[StreamId]`, not a `[SupersedingKey]` ([WHIZ145](../../operations/diagnostics/whiz145)).
   Identifiers are copied into columns and indexes that no key destroy can reach.
-- **In this release `[Protected]` applies to members of commands and events** ([WHIZ147](../../operations/diagnostics/whiz147)).
-  Protected members on perspective models are planned.
+- **`[Protected]` applies to members of commands, events and perspective models**
+  ([WHIZ147](../../operations/diagnostics/whiz147)). On a perspective model, `Storage` says how the projection row
+  keeps the value; see [Protected projections](#protected-projections).
 
 ```csharp{title="Two subjects on one event" description="Each protected member names the subject it belongs to with Subject = nameof(...)." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "data-protection", "WHIZ146"] tests=["ProtectedDataAnalyzerTests.TwoSubjects_AndAMemberNamingNone_OrNamingANonSubject_ReportWHIZ146Async"]}
 using Whizbang.Core;
@@ -210,15 +235,155 @@ flowchart LR
   `wh_event_store.subject_ids` (a `uuid[]` column with a GIN index, added by migration 932). It is how the erasure
   cascade will find a subject's streams; see [What is planned](#what-is-planned).
 
-### Reading after a key is destroyed
+### Reading after a key is destroyed {#reading-after-a-key-is-destroyed}
 
 A protected member whose key is gone reads back as **its type's default**: `null` for a reference or nullable type,
-`0` for an `int`. The event still materializes, other members are untouched, and members sealed under the subject's
+`0` for an `int`, `DateTime.MinValue` for a date. One exception: an optional date or time (`DateTime?`) of a perspective
+model read through Entity Framework reads as its type's default (`DateTime.MinValue`), not `null`, because the canonical
+form is a stored number Entity Framework reads before its converter can say null. Every other reader returns `null`. The event still materializes, other members are untouched, and members sealed under the subject's
 other keys still decrypt. A read never throws because a subject was erased.
 
 A value stored **before** its member was protected (plain JSON rather than an envelope) reads as written, so adding
 `[Protected]` to an existing event type does not break reading its history. Those earlier values are not encrypted by
 the change; only values written afterwards are.
+
+## Protected projections {#protected-projections}
+
+A perspective model can carry `[Protected]` members too. Each one is stored in the projection row in one of two forms,
+chosen per member:
+
+| Storage | In the row | Query it? | Erased by |
+|---|---|---|---|
+| `ProtectedStorage.Ciphertext` | Sealed under the subject's key, like a message member | No: the database cannot filter, sort, group or join on it | Destroying the key, with no rewrite |
+| `ProtectedStorage.Plaintext` | The value as written, like any member | Yes, as today | A rebuild that redacts it (the erasure cascade, planned) |
+
+A member that names neither takes the service's default, `Whizbang:DataProtection:DefaultProjectionStorage`, whose
+shipped value is **`Ciphertext`**: the path of least resistance keeps the database from ever holding the value. Mark a
+member `Storage = ProtectedStorage.Plaintext` when you need to query it.
+
+```csharp{title="A protected perspective model" description="Per-member projection storage on a perspective model: the default (ciphertext), an explicit plaintext member that stays queryable, and an explicit ciphertext member." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "data-protection", "perspectives"] nugetPackages=["Whizbang.Core"] tests=["ProtectedProjectionsTests.AppliedModel_StoresNoPlaintextForACiphertextMember_AndALensReadReturnsPlaintextAsync", "ProtectedProjectionsTests.APlaintextMember_IsQueryableAsToday_AndTheRowItFindsReadsInPlaintextAsync", "ProtectedDataGeneratorTests.Generator_APerspectiveModelsProtectedMembers_GetTheDocumentConverter_AnOwnedGetter_AndTheirStorageAsync"]}
+using Whizbang.Core;
+using Whizbang.Core.Attributes;
+using Whizbang.Core.Perspectives;
+
+namespace MyApp.Accounts;
+
+public sealed record AccountModel {
+  [StreamId, DataSubjectId] public Guid AccountId { get; init; }
+
+  // The service default: sealed unless Whizbang:DataProtection:DefaultProjectionStorage says Plaintext.
+  [Protected(DataClass.PersonalData, purpose: "Contact")] public string? Email { get; init; }
+
+  // Queryable: stored as written, erased later by a rebuild that redacts it.
+  [Protected(DataClass.PersonalData, Storage = ProtectedStorage.Plaintext)] public string? Nickname { get; init; }
+
+  // Always sealed, whatever the default.
+  [Protected(DataClass.Financial, Storage = ProtectedStorage.Ciphertext)] public int CreditScore { get; init; }
+
+  public string Region { get; init; } = "";
+}
+
+public sealed class AccountPerspective : IPerspectiveFor<AccountModel, AccountOpened> {
+  public AccountModel Apply(AccountModel current, AccountOpened @event) => current with { /* ... */ };
+}
+```
+
+Nothing else changes in your code. `Apply` sees plaintext, and a lens query returns plaintext:
+
+- **Writes.** The perspective pipeline seals each ciphertext member when it writes the model: the perspective worker,
+  every perspective runner (the drain, a rebuild, a rewind, maintenance), and the EF Core and Dapper perspective stores
+  name the service's keys for the flow they run in. The generated getter of each protected member names the model it is
+  read from, so the value is sealed under that model's subject. A protected model serialized outside the pipeline throws
+  `ProtectedDataException` rather than store plaintext.
+- **Reads.** Every EF Core lens query names the service's keys before it hands out a query, and Entity Framework reads
+  each protected member through the protected reader, so a lens read, a `Select` of the member and a `GetByIdAsync` all
+  return plaintext. A member whose key was destroyed reads as its type's default, and the rest of the model is intact.
+  Entity Framework never writes a protected member: a perspective row is written by the pipeline.
+- **Keys.** A sealed value in a document also names its key (`"sub"`, `"cls"` and `"pur"` beside the
+  [envelope](#the-field-envelope)'s fields), because a document reader sees one value at a time. A reader finds the key
+  in the key cache; the first read of a subject's key after it leaves the cache waits for the key store.
+
+### Changing the default is safe {#changing-the-projection-default}
+
+The default is runtime configuration, and **every reader accepts both stored forms** of every protected member. Flip
+`DefaultProjectionStorage` on a running service and nothing breaks: rows already written still read, each new write
+takes the new form, and a rebuild converts the rows written before. The same holds when you change a member's
+`Storage`. Until the rows are rewritten, a query over a member you made plaintext does not match the rows that still
+hold it sealed.
+
+```json{title="appsettings.json" description="The service's default projection storage for protected members that name none." category="Security" difficulty="BEGINNER" tags=["data-protection", "configuration", "perspectives"] tests=["ProtectedStorageTests.TheServiceDefault_ComesFromConfiguration_ForTheDefaultLeases_AndAKeyStoresLeasesAsync", "ProtectedProjectionsTests.FlippingTheDefault_ReadsTheRowsAlreadyWritten_AndARebuildRewritesThemInTheNewFormAsync"]}
+{
+  "Whizbang": {
+    "DataProtection": {
+      "DefaultProjectionStorage": "Ciphertext"
+    }
+  }
+}
+```
+
+### What a protected model member can be
+
+A protected member of a perspective model is a scalar stored in the document: a string, a number, a Boolean, a `Guid`,
+a date or a time. A protected member promoted to a column (`[PhysicalField]`, or a split model's promoted field) or one
+that is itself an object is refused at build time ([WHIZ153](../../operations/diagnostics/whiz153)), and again when the EF Core model is built, naming it: its value would be written where the
+sealing converter does not reach.
+
+### Hashed lookups {#hashed-lookups}
+
+Mark a sealed member `Indexed = true` to look rows up by its exact value. Beside the sealed value the row stores a keyed
+hash: HMAC-SHA256 under an **index key** of the member's (class, purpose), over the value's persistence form. An index key
+is not a subject's key, so equal values of different subjects hash equal and a lookup finds a row whoever's it is.
+
+```csharp{title="A hashed lookup" description="An indexed sealed member answers equality and Contains through its stored hash." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "data-protection", "lenses"] tests=["ProtectedProjectionsTests.AnIndexedEqualityLookup_FindsEachRow_OneQueryShapeTwoValuesTwoRows_AndNotEqualAndContainsToo", "ProtectedProjectionsTests.ALookup_SendsTheHashAsAParameter_NeverTheValueOrAnyKey_AndTheIndexAnswersItAsync"]}
+// [Protected(DataClass.PersonalData, purpose: "Contact", Indexed = true)] public string? Email { get; init; }
+
+var byEmail = await lens.Query.Where(r => r.Data.Email == email).ToListAsync();
+var anyOf = await lens.Query.Where(r => emails.Contains(r.Data.Email!)).ToListAsync();
+```
+
+- **What it answers.** `==`, `!=`, and `Contains` over a list of values. Range, prefix, pattern and sort stay
+  [refused](#refused-queries): a hash has no order.
+- **How.** The lens query pipeline rewrites `member == value` to compare the stored hash with the value's hash. The hash
+  is computed on the client and sent as a query parameter, so the index key never reaches the database, and one query
+  shape is compiled once whatever value it looks for.
+- **Indexed.** The generated schema builds an index over the stored hash, so a lookup is an index scan.
+- **Keys.** Index keys live in the key store (the key database keeps them in `wh_index_keys`, apart from subject keys, so
+  no subject's erasure destroys one) and are loaded by the `SubjectKeyStore` startup step, so a lookup never waits for
+  the key store.
+- **Where it lives.** Only in the projection row: never in the event store, the outbox or on the wire.
+- **What it reveals.** Which rows share a value, within one (class, purpose). That is the trade an opted-in lookup makes.
+
+A member stored plaintext stores no hash; query it directly.
+
+### Refused queries {#refused-queries}
+
+A query the database cannot answer over a sealed member is refused, never answered wrong: filtering, sorting, grouping or
+joining on it, and anything but equality on an indexed one. Projecting it (`Select`) is always allowed.
+
+- **At build time**, [WHIZ152](../../operations/diagnostics/whiz152) reports the query. The service default is runtime
+  configuration, so the analyzer treats a member that names no `Storage` as ciphertext, the shipped default: querying it
+  needs `Storage = ProtectedStorage.Plaintext`, or `Indexed = true` for equality.
+- **At run time**, every lens query passes the guard before Entity Framework compiles it, so no query path bypasses it.
+  It applies the resolved storage (under a plaintext service default, an unmarked member is queryable) and refuses the
+  rest with a `ProtectedDataException` naming the model, the member and the operator.
+
+### Reading protected projections {#reading-protected-projections}
+
+An **asynchronous** lens query (`ToListAsync`, `FirstOrDefaultAsync`, `GetByIdAsync`) reads its rows, collects the key
+each sealed value names, fetches the missing keys in one asynchronous call, and only then materializes the models, so it
+never holds a thread waiting for the key store. The perspective drain never waits either: it resolves the keys of the
+subjects a batch's protected events name in one call before it applies the batch, and the perspective runner resolves
+the keys of every model it folds as it folds it, before anything (the row write, a snapshot, a held row) serializes it,
+whatever named the model's subject. A snapshot or a stored row the runner reads has the keys its sealed values name
+resolved before it is deserialized.
+
+:::warning
+**Known limitation: synchronous queries wait.** A synchronous lens query (`ToList`, `First`) cannot await. When a row
+names a key that is not cached, the read waits for the key store on the calling thread, at most
+`Whizbang:DataProtection:KeyFetchTimeout` (default 10 seconds), and then fails with `ProtectedDataException`. Use the
+asynchronous query methods over a protected model.
+:::
+
 
 ## The field envelope {#the-field-envelope}
 
@@ -250,8 +415,10 @@ The built-in cipher is `AesGcmFieldCipher` behind `IFieldCipher`: AES-256-GCM wi
 value. The key id, version and algorithm are bound as associated data, so an envelope cannot be opened as though a
 different key or algorithm had sealed it, and a tampered envelope fails to authenticate.
 
-The subject, class and purpose are **not** in the envelope. The envelope names only an opaque key id, so a key can be
-moved between stores, or the store's row identity changed, without rewriting a single stored value.
+The subject, class and purpose are **not** in a message's envelope. The envelope names only an opaque key id, so a key
+can be moved between stores, or the store's row identity changed, without rewriting a single stored value. A sealed
+member of a [perspective document](#protected-projections) also names its key (`sub`, `cls`, `pur`), which a reader
+seeing one value at a time needs; those name the key's identity, not where it is stored.
 
 ## Subject keys {#subject-keys}
 
@@ -451,11 +618,25 @@ A provider package registers its store through `AddWhizbangSubjectKeyStore(sp =>
 application rarely calls it directly.
 
 **A service that handles protected data must register a key store.** The `SubjectKeyStore` startup step checks it:
-when an event the service's perspectives read has `[Protected]` members and no `ISubjectKeyStore` is registered, the
-step fails start, naming the types, and the instance never becomes ready. The check covers the events this service
-reads, not every protected type loaded in the process, so services hosted together each answer for their own reads. A
-protected message written or received without a key store is refused one by one (`ProtectedDataException`), never
-stored or read in plaintext.
+when a message type with `[Protected]` members is one the service handles and no `ISubjectKeyStore` is registered, the
+step fails start, naming each type and how the service handles it, and the instance never becomes ready. A type counts
+when the service:
+
+- **reads it** in a perspective;
+- **consumes it**: an inbox or lifecycle receptor, a perspective, the composite fan-out or the collective sink accepts
+  it (the consumer registry, `IConsumerRegistry`);
+- **writes it**: a receptor returns it, alone or inside a tuple, an array, a collection, a `Routed<T>` or a nullable
+  value (the author registry, `IAuthorRegistry`).
+
+```text{title="The startup failure" description="Each protected type the service handles, with how it handles it." category="Security" difficulty="BEGINNER" tags=["data-protection", "startup"] tests=["ProtectedTypeStartupCheckTests.AReceptorConsumingOrWritingAProtectedEvent_WithNoKeyStore_FailsStartAsync", "SubjectKeyStoreStartupStepTests.AProtectedTypeReadConsumedAndWritten_IsNamedOnce_WithEveryRoleAsync"]}
+MyApp.PatientAdmitted (consumed), MyApp.InvoiceIssued (written) have protected members, but no subject key store is
+registered. ...
+```
+
+The check covers this service's own types, never every protected type loaded in the process, so services hosted
+together each answer for their own. A write the registries cannot see, such as a message built and dispatched at
+runtime, is still refused one by one: a protected message written or received without a key store throws
+`ProtectedDataException` and is never stored or read in plaintext.
 
 ## Configuration {#configuration}
 
@@ -466,6 +647,8 @@ stored or read in plaintext.
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKey` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKey` | none | The KEK as 32 bytes in base64, from a secret store, never from source. Required unless `KeyWrapper` is set in code. |
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKeyId` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKeyId` | `subject-keys-1` | The id recorded with every key wrapped under that KEK |
 | `Whizbang:DataProtection:KeyCache:Ttl` | `Whizbang__DataProtection__KeyCache__Ttl` | `00:05:00` | How long a key stays cached once no lease holds it, restarted by every hit |
+| `Whizbang:DataProtection:KeyFetchTimeout` | `Whizbang__DataProtection__KeyFetchTimeout` | `00:00:10` | How long a synchronous read waits for a key that is not cached before it fails; see [Reading protected projections](#reading-protected-projections) |
+| `Whizbang:DataProtection:DefaultProjectionStorage` | `Whizbang__DataProtection__DefaultProjectionStorage` | `Ciphertext` | How a protected perspective model member that names no `Storage` is stored: `Ciphertext` or `Plaintext`. Safe to change on a running service; see [Changing the default is safe](#changing-the-projection-default). Any other value fails at startup, naming the key. |
 
 ```json{title="appsettings.json" description="Key database and key cache settings." category="Security" difficulty="BEGINNER" tags=["data-protection", "configuration"] unverified="configuration shape; binding is verified by SubjectKeyDatabaseRegistrationTests"}
 {
@@ -496,11 +679,16 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | A protected member is serialized with no key lease (outside the pipeline, or with a lease that does not hold its key) | `ProtectedDataException`; nothing is written |
 | A protected message's subject id is not set | `ProtectedDataException` naming the type and member |
 | A protected payload is written or read in a service with no key store registered | `ProtectedDataException` naming the type |
-| A service whose perspectives read protected events starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails; the instance never becomes ready |
+| A service that reads, consumes or writes a protected type starts with no `ISubjectKeyStore` | The `SubjectKeyStore` startup step fails, naming each type; the instance never becomes ready |
 | The key database is the service's own database | `SubjectKeyDatabaseRefusedException` from the `SubjectKeyDatabase` startup step; the instance never becomes ready |
 | The key database has no connection string, or no KEK and no key wrapper | Building the store fails |
 | A destroy is given a fully open selector | `ArgumentException`; nothing is destroyed |
 | A key is destroyed | Reads succeed; the member reads back as its type's default |
+| A protected perspective model is serialized outside the perspective pipeline | `ProtectedDataException`; nothing is written |
+| A protected perspective model member is a `[PhysicalField]`, a split model's promoted field, a nested object or an unsupported type | [WHIZ153](../../operations/diagnostics/whiz153) at build time; `ProtectedDataException` when the EF Core model is built, naming the member |
+| A lens query filters, sorts, groups or joins on a sealed member, or asks an indexed one anything but equality | [WHIZ152](../../operations/diagnostics/whiz152) at build time; `ProtectedDataException` at query translation, naming the model, member and operator |
+| A synchronous lens query reads a row whose key is not cached and the key store does not answer in time | `ProtectedDataException` after `Whizbang:DataProtection:KeyFetchTimeout` |
+| A model declares hashed lookups and the key store holds no index keys | The `SubjectKeyStore` startup step fails; the instance never becomes ready |
 
 ### Limits in this release {#limits-in-this-release}
 
@@ -523,9 +711,11 @@ subject, or as an identifier no destroy can reach never builds.
 | [WHIZ144](../../operations/diagnostics/whiz144) | Data subject id is protected | A member is both `[DataSubjectId]` and `[Protected]` |
 | [WHIZ145](../../operations/diagnostics/whiz145) | Protected value used as an identifier or key | A `[Protected]` member is also a `[StreamId]` or a `[SupersedingKey]` |
 | [WHIZ146](../../operations/diagnostics/whiz146) | Protected member's subject is ambiguous | The type has more than one `[DataSubjectId]` and the member sets no `Subject`, or `Subject` names a member that is not a subject id |
-| [WHIZ147](../../operations/diagnostics/whiz147) | Protected member outside a command or event | `[Protected]` is declared on a type that is not a command or event |
+| [WHIZ147](../../operations/diagnostics/whiz147) | Protected member outside a command, event or perspective model | `[Protected]` is declared on a type that is not a command, an event or a model a perspective names |
 | [WHIZ148](../../operations/diagnostics/whiz148) | Data subject id has an unsupported type | A `[DataSubjectId]` member is not a `Guid`, a `Guid?` or a Whizbang id |
-| [WHIZ149](../../operations/diagnostics/whiz149) | Protected member has no data subject | A command or event has a `[Protected]` member and no `[DataSubjectId]` member, on itself or a base type |
+| [WHIZ152](../../operations/diagnostics/whiz152) | Query over a protected member the database cannot answer | A lens query filters, sorts, groups or joins on a member stored sealed, or asks an indexed one anything but equality |
+| [WHIZ153](../../operations/diagnostics/whiz153) | Protected model member cannot be stored sealed | A protected model member is a `[PhysicalField]` or `[VectorField]`, or not a scalar |
+| [WHIZ149](../../operations/diagnostics/whiz149) | Protected member has no data subject | A command, event or perspective model has a `[Protected]` member and no `[DataSubjectId]` member, on itself or a base type |
 
 ## What is planned {#what-is-planned}
 
@@ -535,9 +725,6 @@ not in this release:
 :::planned
 - **The central service key provider** (next): a Whizbang central service that hosts the shared key store, so services
   call it rather than a key database, and hold no key backend credentials.
-- **Protected projections and the query guard**: per-member projection storage (ciphertext by default, plaintext where
-  you need to query), hashed indexes for equality lookups on protected members, and a lens query guard that refuses,
-  at build time and at query translation, any filter, sort, group or join the database cannot answer over ciphertext.
 - **The erasure cascade**: erase operations that destroy keys, broadcast a durable `SubjectErased` signal so every
   instance drops the keys at once, find the subject's streams through `subject_ids`, and rebuild-redact or purge the
   projections; and the meaning of `Disposition.CryptoShred`.

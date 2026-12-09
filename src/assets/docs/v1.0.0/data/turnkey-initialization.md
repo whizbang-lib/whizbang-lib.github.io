@@ -110,7 +110,7 @@ This is AOT-compatible with no reflection - all registration happens via source-
 In addition, `.WithDriver.Postgres` registers the `WhizbangDatabaseInitializerService` hosted service, which runs the same initialization and then signals `ISchemaReadyGate`. The Dapper driver registers the same service (see [Both drivers](#both-drivers)). Whizbang workers are [registered with their start point](../operations/startup/startup-status#add-whizbang-worker), and the host starts none of them before this gate opens (the data plane starts later still, once the instance's row records Accept commands), so even if you forget the explicit `EnsureWhizbangInitializedAsync()` call, workers cannot race an uninitialized schema. A worker of your own gets the same guarantee when it is registered with `AddWhizbangWorker`; one added with `AddHostedService` starts with the host, before the migration. {verified: StartupHostedServiceAuditTests.EveryHostedService_HasAPlaceInTheStageTable_AndTheStagedOnesStartAtTheirStageAsync, StartupStageHostTests.TheDataPlane_StartsOnlyOnceTheRowRecordsAcceptCommandsAsync} The explicit call remains useful when your own startup code (seeding, health probes) needs the schema ready before `app.RunAsync()`.
 
 :::updated
-Non-blocking initialization is now the **turnkey default** (`SchemaInitializationOptions.NonBlockingSchemaInit = true`): the hosted service's `StartAsync` returns immediately and initialization runs in the **background**, so the host binds and answers liveness probes while migrations run. `ISchemaReadyGate` stays closed until initialization succeeds (fail-closed on failure), and the availability layer keeps the instance out of traffic in the meantime: `SchemaReadyHealthCheck` reports not-ready and `DatabaseAvailabilityMiddleware` returns 503 with a `Retry-After` header until the gate opens. Set `NonBlockingSchemaInit = false` to opt back into blocking inline initialization (host startup does not complete (no HTTP port, no workers) until migrations finish, and a failure ends the process through the [one exit path](../operations/startup/instance-exits): `StartupFailure`, exit code 4, or `SchemaIncompatible`, exit code 5, for a schema newer than the binary). An optional `MigrationTimeout` (default: none) caps a single background attempt so a hung migration fails the rollout instead of wedging forever.
+Non-blocking initialization is now the **turnkey default** (`SchemaInitializationOptions.NonBlockingSchemaInit = true`): the hosted service's `StartAsync` returns immediately and initialization runs in the **background**, so the host binds and answers liveness probes while migrations run. `ISchemaReadyGate` stays closed until initialization succeeds (fail-closed on failure), and the availability layer keeps the instance out of traffic in the meantime: `SchemaReadyHealthCheck` reports not-ready and `DatabaseAvailabilityMiddleware` returns 503 with a `Retry-After` header until the gate opens. Set `NonBlockingSchemaInit = false` to opt back into blocking inline initialization (host startup does not complete (no HTTP port, no workers) until migrations finish, and a failure ends the process through the [one exit path](../operations/startup/instance-exits) (except a database that is unavailable, which it [waits for](#retries-after-a-failure)): `StartupFailure`, exit code 4, or `SchemaIncompatible`, exit code 5, for a schema newer than the binary). An optional `MigrationTimeout` (default: none) caps a single background attempt so a hung migration fails the rollout instead of wedging forever.
 :::
 
 **A blocking failure is an exit, not a throw.** Earlier releases threw the failure out of host start, which ended the
@@ -118,6 +118,29 @@ process as an unhandled crash with no account of why. Now the initializer reques
 that names the failure, with the schema-ready gate still closed; the exit writes its entry and row and sets the code.
 A cancellation of the host's own start is not an exit; any other cancellation is.
 {verified: SchemaInitializationRunnersTests.Blocking_AnUnreadableVersionRecord_ExitsAsAStartupFailure_WithTheGateClosedAsync, SchemaInitializationRunnersTests.Blocking_ASchemaNewerThanThisBinary_ExitsAsSchemaIncompatibleAsync, SchemaInitializationRunnersTests.Blocking_ACanceledHostStart_IsNotAnExit_ButACancellationThatIsNotTheHosts_IsAsync}
+
+### Retries after a failure {#retries-after-a-failure}
+{verified: SchemaInitializationRetryBackoffTests.Background_RetriesWaitAJitteredDrawUnderADoublingBoundToTheCeilingAsync, SchemaInitializationRetryBackoffTests.Background_ACeilingBelowTheDelay_IsTheDelayAsync, SchemaInitializationRetryBackoffTests.Background_AZeroDelay_RetriesAtOnceUnlessTheServerRefusedAsync, SchemaInitializationRetryBackoffTests.Options_TheDefaultCeilingIsFiveMinutesAsync, SchemaInitializationRetryBackoffTests.Blocking_ADatabaseThatRefusesConnections_HoldsTheStartAndRetries_InsteadOfExitingAsync, SchemaInitializationRetryBackoffTests.Blocking_TooManyConnections_WaitsAtLeastTheRefusalFloorAsync, SchemaInitializationRetryBackoffTests.Blocking_ADeadlock_IsStillAStartupFailureExitAsync, DatabaseAvailabilityWiringTests.SchemaInitializationOptions_ACeilingBelowTheDelay_IsRefusedAsync}
+
+A failed attempt is retried; in the background mode it never gives up. Each retry waits a
+[full-jitter](../fundamentals/workers/transient-database-failures#jittered-backoff) draw under a bound that doubles from
+`InitRetryDelay` (30 seconds) up to `InitRetryMaxDelay` (5 minutes), and at least the five-second refusal floor when
+the server refused the connection (SQLSTATE `53300` or `57P03`), so a fleet whose attempts failed together does not
+retry together. A zero `InitRetryDelay` retries at once, as it always did, unless the server refused the connection.
+An `InitRetryMaxDelay` below `InitRetryDelay` fails host start naming the key.
+
+**A blocking start waits while the database is unavailable.** With `NonBlockingSchemaInit = false`, a start whose
+attempt finds the database unavailable (a lost or refused connection, too many connections, a server starting up) now
+holds its start and retries on the same backoff, logging each wait at Warning, instead of exiting with code 4. Every
+instance exiting into a restart loop while the server refuses connections multiplied the connection attempts that kept
+it down. The instance still does exactly what was asked: it does not start without its schema. Any other failure (a
+deadlock, a defect, an unreadable version record) still [exits](../operations/startup/instance-exits) as before.
+
+```text{title="A blocking start that waits for the database" description="The Warning a blocking schema initialization logs for each wait while the database refuses connections, instead of exiting." category="Operations" difficulty="BEGINNER" tags=["Startup","Schema","Resilience","Logging"] tests=["SchemaInitializationRetryBackoffTests.Blocking_ADatabaseThatRefusesConnections_HoldsTheStartAndRetries_InsteadOfExitingAsync"]}
+Schema initialization attempt 3 found the database unavailable; with NonBlockingSchemaInit = false the host holds its start and tries again in 7.42s
+```
+
+See the [error reference](../operations/diagnostics/error-reference#schema-initialization-found-the-database-unavailable).
 
 ## Multiple DbContexts
 

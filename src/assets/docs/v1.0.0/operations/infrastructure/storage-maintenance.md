@@ -1251,6 +1251,99 @@ table its role owns. A table it does not own is logged with the table and the ro
 statement has a timeout: a concurrent drop must wait for the transactions using the table, and one rebuild per cycle
 already bounds the work.
 
+## Server-wide admission of heavy work {#server-wide-admission-of-heavy-work}
+{verified: HeavyWorkAdmissionTests.ALease_NamesItsConnectionForItsKind_AndReleasingItRemovesTheNameAsync, HeavyWorkAdmissionTests.AtTheCap_TheNextIsDeferred_AndAdmittedOnceASlotFreesAsync, HeavyWorkAdmissionTests.AServerNearItsConnectionLimit_DefersHeavyWorkAsync, HeavyWorkAdmissionTests.ARefusedRequest_WaitsAJitteredDelay_AndIsAdmittedWhenTheSlotFreesAsync, HeavyWorkAdmissionTests.ARequestThatCannotBeAdmittedWithinItsWait_IsDeferredWithoutWaitingPastItAsync, HeavyWorkAdmissionTests.WithAdmissionOff_HeavyWorkIsAdmittedAtOnce_HoldingNothingAsync}
+
+Some maintenance and integrity work reads or rewrites a whole table. The maintainer duty and the housekeeping gate keep
+it to one instance per service and to idle moments, but on a server shared by many service databases every service's
+maintainer ran it at the same time, and the statements competed for the same CPU, memory and disk. So the heaviest work
+is also admitted **across the whole database server**:
+
+| Work | Kind (`whizbang-heavy-<kind>`) | When it is deferred |
+|---|---|---|
+| The [online table rewrite](#online-rewrite) | `table-rewrite` | Skipped for the pass; the queue is kept |
+| The [misattributed-origin correction](../../fundamentals/workers/maintenance-steps#misattributed-origin-correction), which a migration can send back to the start of the store | `origin-correction` | Skipped for the pass; its cursor is kept |
+| The [coverage audit's walk of the store](../../resilience/stream-integrity) | `coverage-audit` | Deferred to the next audit |
+| The ephemeral reap's scan for the bodies about to be reaped | `ephemeral-reap-scan` | Reads nothing, so the reap [deletes nothing that cycle](../../fundamentals/events/ephemeral-events#reap-deletes-what-the-hook-saw) |
+| The ephemeral reap's scan for the pairs owed a snapshot first | `ephemeral-snapshot-scan` | Reads no pairs; the reap's coverage gate keeps every body those snapshots would cover |
+
+**How a piece of work is admitted.** It opens a connection, names it `whizbang-heavy-<kind>` in `application_name`, and
+then counts, in `pg_stat_activity` (which spans every database on the server and shows every role's application
+names), the other connections whose names start with `whizbang-heavy-`, and every backend on the server. It is admitted
+only while fewer than `MaxConcurrent` other heavy connections exist and the backends are below `MaxBackendShare` of
+`max_connections`; it then holds the named connection until it is done, so it is counted for as long as it runs. On the
+[maintenance lane](../configuration/configuration-reference#the-maintenance-lane) the lease renames the slot's own
+connection (the one the work runs on) instead of opening another, and restores the slot's name when it is released;
+off the lane the lease opens a connection of its own and closes it on release.
+
+Services that share a server count each other this way without any table, lock or channel in common (advisory locks
+and tables are per database). A connection names itself first and counts second, so two that ask at the same moment
+each see the other and the cap is never passed; at worst both defer, and their jittered retries part them.
+
+**Refused work waits and asks again**, each wait drawn from half to one and a half times `RetryDelay` (15 seconds), for
+up to `MaxWait` (one minute). After that it is **deferred**: it does not run this cycle, logs one line at Information,
+and is asked for again on its next cycle.
+
+```text{title="Heavy work deferred on a busy server" description="The Information lines when the server already runs the most heavy work allowed, or is near its connection limit." category="Operations" difficulty="BEGINNER" tags=["maintenance","heavy-work","logging"] tests=["HeavyWorkAdmissionTests.ARequestThatCannotBeAdmittedWithinItsWait_IsDeferredWithoutWaitingPastItAsync","HeavyMaintenanceStepTests.ADeferredHeavyStep_IsSkippedForThePass_SaysSo_AndTheNextStepRunsAsync","IntegrityAuditWorkerBranchCoverageTests.RunAuditOnce_AServerTooBusyForHeavyWork_DefersTheCoverageWalkAsync"]}
+Heavy work table-rewrite deferred: the database server is busy (3 heavy connection(s) of 3 allowed, 412 backend(s) of 400 allowed); it runs on a later cycle
+Maintenance online-table-rewrite deferred to a later cycle: the database server is too busy for heavy work (table-rewrite)
+Perspective coverage audit deferred to the next audit: the database server is too busy for heavy work
+```
+
+The settings are `Whizbang:HeavyWork` ([HeavyWorkOptions](../configuration/configuration-reference#heavyworkoptions)).
+It is on by default on both PostgreSQL drivers; `Whizbang:HeavyWork:Enabled=false` runs heavy work at once, as before.
+`MaxConcurrent` is a server-wide number, so every service on one server should use the same value: a service with a
+higher one is admitted while the others wait.
+
+**A step of your own joins** by implementing `IHeavyMaintenanceStep` (an `IMaintenanceStep` with a short, stable
+`HeavyWorkKind`); the maintenance pipeline admits it before it runs and releases the lease when it returns or throws.
+{verified: HeavyMaintenanceStepTests.AnAdmittedHeavyStep_RunsInsideItsLease_ThenReleasesItAsync, HeavyMaintenanceStepTests.ADeferredHeavyStep_IsSkippedForThePass_SaysSo_AndTheNextStepRunsAsync, HeavyMaintenanceStepTests.AHeavyStepThatThrows_StillReleasesItsLeaseAsync, HeavyMaintenanceStepTests.TheOnlineTableRewrite_IsAHeavyStepAsync, HeavyWorkAdmissionTests.TheOriginCorrection_IsAHeavyStepAsync, MaintenanceWorkerHeavyReapTests.ADeferredDestructionRead_ReadsNothing_AndTheReapDeletesNothingAsync, MaintenanceWorkerHeavyReapTests.ADeferredSnapshotPass_ReadsNoPairsAsync}
+
+```csharp{
+title: "A maintenance step that is admitted as heavy work"
+description: "Implementing IHeavyMaintenanceStep puts the step under the server-wide admission: it runs only while the server has room, and is skipped for the pass otherwise."
+framework: "NET10"
+category: "Maintenance"
+difficulty: "ADVANCED"
+tags: ["maintenance", "heavy-work", "admission", "shared-server"]
+tests: ["HeavyMaintenanceStepTests.AnAdmittedHeavyStep_RunsInsideItsLease_ThenReleasesItAsync", "HeavyMaintenanceStepTests.ADeferredHeavyStep_IsSkippedForThePass_SaysSo_AndTheNextStepRunsAsync"]
+unverified: "a consumer-side declaration shape; the admission it joins is verified by the listed tests"
+}
+using Whizbang.Core.Workers;
+
+public sealed class ArchiveReindexStep(IArchiveReindexer reindexer) : IHeavyMaintenanceStep {
+  public string Name => "archive-reindex";
+
+  // Names the work on the server: its lease connection is whizbang-heavy-archive-reindex.
+  public string HeavyWorkKind => "archive-reindex";
+
+  // Runs only inside the server-wide lease; on a busy server the pass skips it and the next pass asks again.
+  public Task RunAsync(MaintenanceRunContext context) => reindexer.ReindexAsync(context.CancellationToken);
+}
+```
+
+## Heavy work after a start {#heavy-work-after-a-start}
+{verified: HeavyStepStartupDeferralTests.AHeavyStep_FirstRunsOnTheDrawnPass_AndEveryPassAfterAsync, HeavyStepStartupDeferralTests.WithNoDeferral_AHeavyStepRunsFromTheFirstPassAsync, HeavyStepStartupDeferralTests.TheDefault_IsUpToThreePasses_AndANegativeCountIsRefusedAsync, WorkTableVacuumTests.AVacuumIsRemembered_WhenTheStatisticsAreLostAsync}
+
+A restart or an upgrade of a whole fleet used to send every database on a server into its catch-up work at the same
+moment. Three things now keep it apart:
+
+- **Heavy steps are put off a few passes after a start.** Each process draws, once per start, the first maintenance
+  pass on which heavy steps run: pass 2, 3 or 4 by default (`Whizbang:HeavyWork:StartupDeferralPasses`, 3). Lighter
+  steps run from the first pass. A rewrite queued before the restart, or a re-walk a migration sent back to the start of
+  the store, then runs only under the [server-wide admission](#server-wide-admission-of-heavy-work). `0` runs heavy
+  steps from the first pass.
+- **The first pass itself waits** a drawn share of the maintenance interval
+  ([the first pass after a start](../../fundamentals/workers/maintenance-steps#the-first-pass-after-a-start)).
+- **The framework remembers its own vacuums.** [Vacuum on acquiring the maintainer duty](../startup/capabilities-and-duties#vacuum-on-acquiring-the-maintainer-duty)
+  skips a work table vacuumed within its window. It read the last vacuum only from `pg_stat_user_tables`, which crash
+  recovery resets, so after a crash every database vacuumed all its work tables again, together. Each vacuum it runs is
+  now recorded in `wh_work_table_vacuums` (migration 1007), and the window is read from the later of the two.
+
+```text{title="A heavy step put off after a start" description="The Debug line when a heavy maintenance step is put off on an early pass after a start." category="Operations" difficulty="BEGINNER" tags=["maintenance","heavy-work","startup","logging"] tests=["HeavyStepStartupDeferralTests.AHeavyStep_FirstRunsOnTheDrawnPass_AndEveryPassAfterAsync"]}
+Heavy maintenance step online-table-rewrite put off on pass 1 after the start, so a fleet started together does not catch up at once
+```
+
 ## Related
 
 - [Table rewrites run post-ready](./migrations#table-rewrites-run-post-ready-under-the-maintainer-duty)

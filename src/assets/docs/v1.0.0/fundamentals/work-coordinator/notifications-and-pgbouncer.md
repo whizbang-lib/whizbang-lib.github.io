@@ -5,7 +5,8 @@ order: 5
 description: >-
   How LISTEN/NOTIFY wakes idle workers through one shared direct connection per
   pod, the signaling gate, the doorbell debounce, why doorbells queue inside the
-  hot transaction and ring in their own commit, and how to operate it.
+  hot transaction and ring in their own commit, how the debounce is calibrated to
+  measured traffic, and how to operate it.
 tags: 'work-coordinator, notifications, listen-notify, pgbouncer, doorbell, debounce'
 codeReferences:
   - src/Whizbang.Data.Postgres/Notifications/PgSharedNotifyConnection.cs
@@ -21,6 +22,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/146_DoorbellsRingAfterCommit.sql
   - src/Whizbang.Data.Postgres/Migrations/317_EveryReaderJudgesLivenessByTheRule.sql
   - src/Whizbang.Data.Postgres/Migrations/369_RepairAnswersAreAbsorbedCheaply.sql
+  - src/Whizbang.Data.Postgres/Migrations/1112_TheDoorbellBacksOffUnderAMeasuredFlood.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveDoorbellCostSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ListenLivenessSqlTests.cs
@@ -30,6 +32,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ManagedSchemaReconcilerPoolerTests.cs
   - tests/Whizbang.Core.Component.Tests/Notifications/PgWorkNotificationListenerTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SharedDirectConnectionCountRegressionTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/NotifyDebounceCalibrationSqlTests.cs
 ---
 
 # Notifications and pgbouncer
@@ -42,7 +45,7 @@ PostgreSQL's `LISTEN` registration is **session-scoped**: a session declares "I 
 
 ## Solution: one shared direct connection per pod
 
-Each pod opens **exactly one** direct connection (bypasses pgbouncer) and multiplexes every per-channel subscription onto it. Everything else — claim, commit, flush, heartbeat — goes through pgbouncer normally.
+Each pod opens **exactly one** direct LISTEN connection (bypasses pgbouncer) and multiplexes every per-channel subscription onto it. The claim, commit, flush and heartbeat go through pgbouncer normally. The LISTEN connection lives on the instance's reserved **signal lane**, one of the small [connection lanes](../../operations/configuration/configuration-reference#connection-lanes) an instance's direct connections are drawn from.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -78,7 +81,7 @@ Each pod opens **exactly one** direct connection (bypasses pgbouncer) and multip
            └──────────────────────────────────────────────────┘
 ```
 
-**Total bypass-pool connections per pod: 1.** Every channel (work signals, the commit-order stamper's wake, role releases, partition assignments, multi-stream runs, app signals) shares that single direct conn.
+**LISTEN connections per pod: 1.** Every channel (work signals, the commit-order stamper's wake, role releases, partition assignments, multi-stream runs, app signals) shares that single direct conn. The other direct connections are few and bounded: a self-test's or a send's for a moment (at most 3 on the signal lane at the defaults), the commit-order stamper's on its role holder, and the maintenance lane's on the maintainer. The coordination stores and the wake probes go through pgbouncer like everything else. See [what an instance holds](../../operations/infrastructure/backend-memory#what-an-instance-holds).
 
 ### Only the signal bus listens {#only-the-bus-listens}
 
@@ -305,6 +308,47 @@ sequenceDiagram
 
 **Ambient transactions.** When a store runs inside an ambient transaction (an EF Core `Database.CurrentTransaction` is open, for example a handler commit writing through the same DbContext), the queued rows commit with that transaction and would not be visible to a ring issued before it. The drivers skip the ring in that case rather than ring nothing, and **the next hot call on the connection rings them** along with its own. Latency inside that window is bounded by the next hot call or the claim poll; nothing is lost.
 
+### A call rings only when it queued a doorbell {#rings-only-when-queued}
+
+{verified: DoorbellRingOnlyWhenQueuedTests.HotPathCallsThatQueueNoDoorbell_RingNothingAsync, DoorbellRingOnlyWhenQueuedTests.AHotPathCallThatQueuesADoorbell_RingsItAsync, DoorbellRingOnlyWhenQueuedTests.ATransactionThatQueuesDoorbells_RaisesTheNoticeOnceAsync, DoorbellRingOnlyWhenQueuedTests.ADoorbellQueuedInsideACallersTransaction_IsRungByTheNextCallsAsync, DoorbellRingOnlyWhenQueuedTests.AnInboxStore_InsideItsCallersTransactionOrNot_RingsNothingAsync, LivenessRuleReadersSqlTests.ADeadLetterThatQueuesDoorbells_RaisesTheNoticeAsync}
+
+The driver could not tell whether a hot call queued anything, so it ran `ring_doorbells()` after every completion,
+flush, handler commit, claim and store: on an idle fleet about 600 ring calls a minute, each a round trip and a
+transaction that found the queue empty ([#2937](https://github.com/whizbang-lib/whizbang/issues/2937)).
+
+Since migration 1050 the first doorbell a transaction queues (through `_queue_doorbell`, or the dead-letter-ready
+trigger) raises the notice `whizbang.doorbell_queued=true`, once per transaction, recorded in a transaction-local
+setting. A notice travels in the call's own response, so the driver learns it without a statement of its own:
+`DoorbellRinger.Watch(connection)` wraps the hot call, and `RingIfQueuedAsync` rings only when the notice arrived. A
+call that queued nothing sends nothing.
+
+- **No doorbell is left behind.** Every caller that queued one rings it, so skipping a call that queued nothing loses
+  nothing. A doorbell left by a driver that died between its commit and its ring waits for the next ring from any
+  instance, with the claim poll beneath it, as before.
+- **Inside a caller's own transaction**, a ring would find nothing committed, so a doorbell queued there is owed: for up
+  to 30 seconds every watched call in the process rings after it, whether or not that call queued one, as every call
+  did before 1050. A transaction still open after that leaves its doorbell to the next call that queues one, or to the
+  claim poll.
+- **Cost.** One transaction-local setting read per queued doorbell, and one setting write and one notice per
+  transaction that queues any. No statement, row or round trip is added; the ring round trip is removed from every call
+  that queued nothing.
+
+:::warning
+The notice is raised at the `NOTICE` level. A host that sets `client_min_messages` above `notice` on the framework's
+connections hides it, and its doorbells then wait for the claim poll. Leave `client_min_messages` at `notice` or lower.
+:::
+
+**Rolling deploys.** An older driver ignores the notice and rings after every call, as before. A newer driver on a
+database before migration 1050 sees no notice and rings nothing after its calls; the migration runs before any worker
+claims work, and the claim poll is the safety net beneath every ring.
+
+**The work-available poll sources use the instance's lane** ([#2938](https://github.com/whizbang-lib/whizbang/issues/2938)).
+The outbox, inbox, perspective and schedule poll sources, which poll for work when no doorbell arrives, used to open
+every poll's connection from the direct connection string, in an unnamed pool that Npgsql pruned when idle and opened
+again, so an idle service logged in again every few minutes. They poll on the instance's registered notification data
+source (its probe lane), and a test of the turnkey registration holds them to it.
+{verified: PgWorkAvailablePollSourceDataSourceTests.TheTurnkeyOutboxPollSource_PollsOnTheRegisteredNotificationDataSourceAsync}
+
 ### One ringer at a time
 
 {verified: DoorbellsRingAfterCommitSqlTests.RingDoorbells_WhileAnotherRingerHasTheTurn_ReturnsAtOnceAndLeavesTheQueueToItAsync, DoorbellsRingAfterCommitSqlTests.RingDoorbells_TheHolderRingsWhatABusyRingerLeft_OnItsNextPassAsync, DoorbellsRingAfterCommitSqlTests.RingDoorbells_OnAnEmptyQueue_DoesNotTakeTheTurnAsync, DoorbellsRingAfterCommitSqlTests.RingDoorbells_InsideATransactionThatHasWritten_DoesNotTakeTheTurnAsync, DoorbellRingerTests.RingAsync_MoreQueuedThanOneBatch_KeepsRingingUntilTheQueueIsEmptyAsync}
@@ -325,7 +369,7 @@ Since migration 206, `ring_doorbells()` does three things in order:
 
 **Unchanged:** which doorbells are queued and which the debounce suppresses ([Doorbell debounce and drain linger](#doorbell-debounce-and-drain-linger)); the coalescing of identical `(channel, payload)` pairs within a batch; the claim worker's drain linger. The handoff adds at most one batch of delivery delay, far inside the linger's one-second margin over the debounce window. The turn is per schema because the queue is: services sharing one database each keep one ringer.
 
-Three properties carry over from the previous design: a doorbell queued by a transaction that **rolls back** is rolled back with it, so there is no spurious ring for work that never committed; the claim poll remains the safety net beneath all of it; and the queue is **unlogged on purpose**, because a crash loses only a doorbell, never the work it pointed at. `cleanup_stale_instances` still notifies directly: it runs on the maintenance path, never inside a hot transaction, and its eviction broadcast is rare by nature.
+Three properties carry over from the previous design: a doorbell queued by a transaction that **rolls back** is rolled back with it, so there is no spurious ring for work that never committed; the claim poll remains the safety net beneath all of it; and the queue is **unlogged on purpose**, because a crash loses only a doorbell, never the work it pointed at. `cleanup_stale_instances` still notifies directly: the heartbeat runs it, never inside a hot transaction, and its eviction broadcast is rare by nature.
 
 Also in migration 146: `store_inbox_messages` treats an all-zero `source_service_id` on an inbound envelope as unknown, so the existing fallback to the receiving service's own id applies; see [Source service id on published envelopes](/v1.0.0/fundamentals/dispatcher/message-cascade#source-service-id).
 
@@ -373,14 +417,14 @@ Bound from the `Whizbang:Database` section in `IConfiguration`:
 | Option | Default | Description |
 |---|---|---|
 | `SignalingMode` | `Auto` | `Auto` falls back to polling if no connection string; `ListenNotify` throws at startup if missing (fail-fast); `Polling` forces polling-only. |
-| `ConnectionStringKey` | (unset) | `IConfiguration` key whose value is the pooled connection string. Resolver looks up `{Key}-direct` first, then `{Key}` as fallback. |
+| `ConnectionStringKey` | (unset) | `IConfiguration` key whose value is the pooled connection string. The signal lane looks up `{Key}-signal` first, then `{Key}-direct`, then `{Key}` ([connection roles](../../operations/configuration/configuration-reference#connection-roles)). |
 | `DirectConnectionString` | (unset) | Explicit direct connection string. Bypasses key-based lookup. |
 | `DisableNotifications` | `false` | Killswitch — legacy synonym for `SignalingMode.Polling`. |
 | `SelfTestTimeout` | `2 s` | Probe round-trip timeout. |
 | `PeriodicReprobeInterval` | `5 min` | Re-probe cadence while unavailable. |
 | `FailuresBeforeFallback` | `5` | Consecutive reconnect failures before reconnect backoff stretches to `PeriodicReprobeInterval`. |
 | `ListenKeepaliveInterval` | `30 s` | Cadence of `SELECT 1` keepalive on the listener connection. |
-| `ListenReconnectInitialDelay` | `1 s` | First reconnect attempt delay after a disconnect. |
+| `ListenReconnectInitialDelay` | `1 s` | The bound of the first reconnect wait after a disconnect. Each wait is a [full-jitter](../workers/transient-database-failures#jittered-backoff) draw under the backoff, at least 5 s after a refused connection. |
 | `ListenReconnectMaxDelay` | `30 s` | Cap on reconnect backoff. |
 | `ListenReconnectBackoffMultiplier` | `2.0` | Exponential growth factor for reconnect backoff. |
 
@@ -479,13 +523,18 @@ For a local Aspire setup, there's no pgbouncer; the pooled connection is direct 
 
 ## Sizing math
 
-For 50 pods × 11 services in production (illustrative numbers — scale to your own deployment):
+For 50 pods × 11 services (illustrative numbers; scale to your own deployment):
 
-- **Direct connections to postgres (slice 33+)**: 50 × 11 = 550 (one shared LISTEN per pod per service, regardless of how many signals ride it: work signals, commit-order stamping, coordination signals, app signals).
-- **Pre-slice-33 baseline**: 50 × 11 × 3 = 1 650 (three listeners per pod). Slice 33 cuts the direct-conn budget by ~67%.
-- **Pooled connections to pgbouncer**: 50 × 11 × `Maximum Pool Size` (50 default) = 27 500 client positions, oversubscribed onto ~25–50 pgbouncer backend connections per service DB = ~275–550 backend pool connections total.
-- **Total backend connections per service DB**: ~30–55 backend pool + 50 direct = ~80–105.
-- `max_connections = 1000+` per service DB is plenty.
+- **LISTEN connections**: 50 × 11 = 550, one per pod per service, regardless of how many signals ride it.
+- **Direct connections at peak**: up to 3 per pod (the signal lane) at the default sizes, plus per service the
+  stamper's 1 and the maintenance lane's 2 on their role holders. In steady state the count stays near the LISTEN
+  figure.
+- **Pooled connections**: many client positions (pods × `Maximum Pool Size`) share each database's pgbouncer pool, so
+  the server sees only the pool size per database and user.
+
+`max_connections` is a memory question before it is a count: each backend keeps about 20 to 28 MB of cached plans,
+compiled functions and catalog entries. Size it, the pool sizes and the direct budget with
+[Backend memory and connection sizing](../../operations/infrastructure/backend-memory#sizing-a-shared-server).
 
 ## Related
 
@@ -558,7 +607,9 @@ per idle-to-busy edge per payload kind**, with two cooperating halves and one in
   setting disables the debounce.
 - **C# half** (`Whizbang:Workers:Claim:NotifyDrainLingerSeconds`, default **8**): after
   fresh work, empty claim polls run at ~500 ms for the linger window before the
-  notify-healthy elevation and adaptive backoff resume. Repeat claims opt out (re-offer
+  notify-healthy elevation and adaptive backoff resume. Since #2958 this holds on a host
+  with the signal bus wired too, where the wait for a wake used to be the 10 s backstop
+  whatever the linger said ([the drain linger](claim-loop.md#the-drain-linger)). Repeat claims opt out (re-offer
   damping is preserved), and the doorbell-liveness accounting treats a poll-discovered edge
   inside the linger as expected-unnotified.
 
@@ -566,3 +617,30 @@ per idle-to-busy edge per payload kind**, with two cooperating halves and one in
 up by a poll before the drainer slows down — the suppression self-expires first, so there
 is no sleep handshake and no stranded message; the safety-net poll remains the correctness
 floor for every residual race (a target dying inside the window, topology shifts).
+
+### The doorbell backs off under a flood {#the-doorbell-backs-off-under-a-flood}
+{verified: NotifyDebounceCalibrationSqlTests.AFloodOfRingsAFifthOfASecondApartOrCloser_EscalatesToTheCeilingAsync, NotifyDebounceCalibrationSqlTests.AFloodedTargetThatIsDraining_IsNotRungAsync, NotifyDebounceCalibrationSqlTests.SteadyRingsAtTheBusiestMeasuredRate_StayAtTheFloorAsync, NotifyDebounceCalibrationSqlTests.ALoneRingAfterAFlood_ResetsTheRun_AndIsRungAsync, NotifyDebounceCalibrationSqlTests.TheRapidGapSetting_IsTheCalibratedValue_AndAnOperatorsOwnValueIsKeptAsync}
+
+The window a target is suppressed for is adaptive. It sits at a 50 ms floor (`notify_debounce_floor_ms`) for a lone
+ring and escalates to the ceiling (`notify_debounce_seconds`, 7 s) under a flood. The flood is measured on a **volume
+axis**: a ring that follows the previous ring toward the same (instance, kind) by less than `notify_rapid_gap_ms` is
+rapid, and `notify_churn_run` (5) rapid rings in a row escalate the window. A ring after a calm gap resets the run.
+
+The gap was 100 ms, which needed more than ten rings a second sustained for half a second. Measured over 21.8 minutes
+on a development fleet, the busiest target was rung about once a second (1,383 rings, mean gap 944 ms) and the median
+target once every 7.7 seconds: every target sat at the floor, the run never passed 1, and the debounce backed nothing
+off. Migration 1112 calibrates the gap to **200 ms**. Escalation then needs at least five rings a second sustained for
+a second, five times the busiest steady rate measured. At that steady rate (about one a second, arrivals independent)
+five gaps under 200 ms in a row occur about once in 5,000 rings, and a single escalation only widens the window while
+the target is draining (its found-work watermark is fresh), where its [linger polls](claim-loop.md#the-drain-linger)
+find the work. A lone ring stays on the floor and is rung in real time.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The ring backs off under a flood instead of carrying a payload or being made reliable. | A doorbell is a lossy wake with the claim poll beneath it; under a flood the target is already awake, and draining is cheaper than answering every ring. | {verified: NotifyDebounceCalibrationSqlTests.AFloodedTargetThatIsDraining_IsNotRungAsync} |
+| 200 ms, from measured per-target rates. | Escalation must be rare at the busiest steady rate and certain under a burst. | {verified: NotifyDebounceCalibrationSqlTests.SteadyRingsAtTheBusiestMeasuredRate_StayAtTheFloorAsync, NotifyDebounceCalibrationSqlTests.AFloodOfRingsAFifthOfASecondApartOrCloser_EscalatesToTheCeilingAsync} |
+| An operator's own value is kept. | The migration moves the default from 100 to 200 only where it is still the shipped value, once, recorded by the marker `notify_volume_axis_calibration`. | {verified: NotifyDebounceCalibrationSqlTests.TheRapidGapSetting_IsTheCalibratedValue_AndAnOperatorsOwnValueIsKeptAsync} |
+| The ceiling stays below the linger (7 s < 8 s). | A suppressed ring's window ends while the target still polls, so no work is stranded. | {verified: NotifyDebounceCalibrationSqlTests.ALoneRingAfterAFlood_ResetsTheRun_AndIsRungAsync} |
+
+Everything else is unchanged: the never-wait rule, ringing and leaving a row another writer holds, the live-target and
+armed-watermark conditions for suppression, and the store's edge ring.

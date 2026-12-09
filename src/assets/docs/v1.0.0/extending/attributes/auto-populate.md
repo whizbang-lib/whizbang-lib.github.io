@@ -42,6 +42,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/AutoPopulate/MessageEnvelopeAutoPopulateExtensionsTests.cs
   - tests/Whizbang.Core.Tests/AutoPopulate/JsonAutoPopulateHelperTests.cs
   - tests/Whizbang.Generators.Tests/AutoPopulateDiscoveryGeneratorTests.cs
+  - tests/Whizbang.Core.Tests/AutoPopulate/AutoPopulateClassPopulationTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/DispatchTangentialParityComponentTests.cs
 lastMaintainedCommit: '01f07906'
 ---
@@ -210,6 +211,25 @@ public record InventoryReserved : IEvent {
     [PopulateFromContext(ContextKind.UserId)]
     public string? ReservedBy { get; init; }
 }
+```
+
+### Inherited properties and generic bases
+
+A property declared on a base class is populated on every message that derives from it: the base class's case
+populates derived instances in place. A generic base, such as `BaseEvent<TKey>`, gets no case of its own, because
+generated code cannot name the open type. Each class that closes it gets the case instead, and a class deriving from
+one of those is populated through it. A type nested in a generic type is skipped the same way.
+
+```csharp{title="Properties declared on a generic base" description="The class that closes the generic base gets the populator case, so its inherited properties are set" category="Extending" difficulty="INTERMEDIATE" tags=["auto-populate", "inheritance", "generics"] tests=["AutoPopulateClassPopulationTests.PopulateSent_ClassClosingAGenericBase_IsPopulatedByItsOwnCaseAsync", "AutoPopulateClassPopulationTests.PopulateSent_ClassDerivingFromAClosedGenericBase_IsPopulatedAsync", "AutoPopulateDiscoveryGeneratorTests.Generator_GenericBaseDeclaringPopulateProps_ClosingClassGetsTheCaseAsync"]}
+public abstract class BaseEvent<TKey> : IEvent {
+    public TKey? Key { get; set; }
+
+    [PopulateTimestamp(TimestampKind.SentAt)]
+    public DateTimeOffset? SentAt { get; set; }
+}
+
+public class OrderShipped : BaseEvent<Guid> { }      // gets the case; SentAt is set
+public class OrderExpedited : OrderShipped { }       // populated through OrderShipped's case
 ```
 
 ## How It Works

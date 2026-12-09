@@ -38,7 +38,7 @@ construction. The fence depends only on facts the copy cannot inherit: where it 
 
 | Part | Where it comes from |
 |---|---|
-| Database host and database name | The connection string the service uses now |
+| Database host and database name | The database the service connects to now, read on the direct connection the stamper lane resolves (`<key>-direct`, then `<key>`), never through a pooler |
 | Broker namespace | The transport's fully qualified namespace (Azure Service Bus) or host and virtual host (RabbitMQ) |
 | Environment id | `Whizbang:EnvironmentId`: a name the deployment sets, such as the name of the environment |
 | Binding id | A random id generated when the database is first bound |
@@ -51,6 +51,12 @@ The identity is stored twice:
   Azure Service Bus a topic, `whizbang-environment.<service>`, whose user metadata names the binding, using the Manage
   right auto-provisioning already needs; on RabbitMQ a durable queue, `whizbang.environment.<service>`, holding one
   persistent message whose body is the binding id.
+
+The database's place is read on a direct connection on purpose. The coordination stores moved to the pooled `<key>`
+([connection lanes](../configuration/configuration-reference#connection-lanes)), and a pooler's host and database alias
+are not the database's place: read through it, a binding recorded before the move would look like a restored copy and
+refuse the start. The stamper lane resolves the string the coordination stores used before, so a binding recorded
+earlier still matches. {verified: CoordinationThroughPoolerTests.TheCoordinationStoresAndProbes_WorkThroughATransactionModePoolerAsync}
 
 The database half compares the database host and name, and the environment id when one was recorded. The broker half is
 the marker: the broker namespace is recorded with the binding, but whether a broker belongs to this database is decided
@@ -160,7 +166,8 @@ the fence's verdict, which is why that case holds messaging instead.
 
 ## Leaving the fence {#leaving-the-fence}
 
-Only [`RebindEnvironment`](changing-the-mode#rebind-environment) loosens past the fence: one audited act that records
+Only a rebind loosens past the fence: [`RebindEnvironment`](changing-the-mode#rebind-environment), or
+[`AutoRebindFrom`](#auto-rebind) for restores between lower environments. A rebind is one audited act that records
 the current place as the binding, rewrites the broker marker, is logged and audited, and emits
 [`EnvironmentRebound`](system-commands-and-events#events). Use it when the copy
 really becomes the environment: a promoted failover, or a lower environment re-seeded from production that will own
@@ -169,6 +176,53 @@ its data from now on.
 **Why a new binding id on rebind.** A later restore of the rebound database is detected against the new binding, not
 the old one, so a rebind never carries over to a future copy.
 {verified: EnvironmentFenceTests.RebindEnvironment_GeneratesANewBindingId_SoALaterRestoreIsStillDetectedAsync}
+
+## Automatic rebind between lower environments {#auto-rebind}
+
+Restoring one lower environment into another (development into a development slot, QA into a sandbox) is routine,
+and a manual rebind after each one is toil. `Whizbang:EnvironmentFence:AutoRebindFrom` lists the environment ids whose
+restored copies rebind themselves. When the fence finds a restored copy, it rebinds at that start if:
+
+- the environment id recorded in the restored database is listed, and
+- this instance's `Whizbang:EnvironmentId` is listed.
+
+The rebind is the same one `RebindEnvironment` performs: the full current identity (database host and name, broker
+namespace, environment id) under a new binding id, the broker marker rewritten, a history row and an
+[`EnvironmentRebound`](system-commands-and-events#events) event whose reason names the source and target environments.
+Ids compare exactly (case-sensitive, trimmed). The setting takes a comma-separated value or a list.
+{verified: EnvironmentFenceAutoRebindTests.RestoredFromAListedEnvironment_IntoAListedEnvironment_RebindsOnce_AuditedAsync, EnvironmentFenceAutoRebindTests.AutoRebindFrom_BindsFromACommaSeparatedValue_OrAListAsync}
+
+```bash{title="Automatic rebind for lower environments" description="Every lower environment lists the same ids; production lists none" category="Configuration" difficulty="INTERMEDIATE" tags=["OperatingMode","EnvironmentFence","Configuration"] tests=["EnvironmentFenceAutoRebindTests.RestoredFromAListedEnvironment_IntoAListedEnvironment_RebindsOnce_AuditedAsync","EnvironmentFenceAutoRebindTests.RestoredFromAnUnlistedEnvironment_StaysIsolatedAsync"]}
+Whizbang__EnvironmentId=dev
+Whizbang__EnvironmentFence__AutoRebindFrom=sand,dev,qa
+```
+
+A restored copy is **not** rebound, and starts as any restored copy does ([`OnRestoreDetected`](#on-restore-detected)), when:
+
+| Case | Why |
+|---|---|
+| The source environment is not listed (a production backup) | Production data never loosens past the fence without a deliberate, manual rebind {verified: EnvironmentFenceAutoRebindTests.RestoredFromAnUnlistedEnvironment_StaysIsolatedAsync} |
+| This instance's environment is not listed | Only environments that opted in rebind themselves {verified: EnvironmentFenceAutoRebindTests.RestoredIntoAnUnlistedEnvironment_StaysIsolatedAsync} |
+| The restored database recorded no environment id | Its source cannot be known, so it cannot be shown to be listed {verified: EnvironmentFenceAutoRebindTests.RestoredCopyWithNoRecordedEnvironment_StaysIsolatedAsync} |
+| The copy runs on its source's broker, or the broker's marker cannot be read | Rebinding claims the broker, which would cut off the source environment's messaging. Logs WHIZ712 {verified: EnvironmentFenceAutoRebindTests.CopyOnItsSourcesBroker_StaysIsolated_LeavesTheMarker_AndSaysWhyAsync, EnvironmentFenceAutoRebindTests.UnreadableMarker_StaysIsolated_AndSaysWhyAsync} |
+| The database is in its own place and the broker is another environment's | That is a foreign broker, not a restore {verified: EnvironmentFenceAutoRebindTests.ForeignBrokerInTheDatabasesOwnPlace_IsNotARestore_AndIsNotReboundAsync} |
+
+A copy on a broker of its own, unmarked or marked by an earlier binding of that environment (its database was replaced
+by the restore), is rebound and reclaims the broker.
+{verified: EnvironmentFenceAutoRebindTests.CopyOnItsOwnUnmarkedBroker_RebindsAndClaimsItAsync, EnvironmentFenceAutoRebindTests.CopyOnABrokerMarkedByAnEarlierBindingOfItsOwn_RebindsAndReclaimsItAsync}
+
+**Why both ends must be listed.** The source's id says the data is safe to adopt; the target's id says this environment
+agreed to adopt it. Listing only sources would let a lower environment's backup rebind itself inside production if it
+were ever restored there; production lists nothing, so it never does.
+{verified: EnvironmentFenceAutoRebindTests.RestoredIntoAnUnlistedEnvironment_StaysIsolatedAsync}
+
+**Why an automatic rebind wins over `RefuseStart`.** The operator listed both environments, which says this restore is
+expected. Refusing it would make the setting useless in exactly the environments that set it.
+{verified: EnvironmentFenceAutoRebindTests.RefuseStart_WithAListedRestore_StartsRebound_InsteadOfRefusingAsync}
+
+**Why not delete the binding row instead.** Deleting it makes the copy bind as a brand-new environment: no audit row, no
+`EnvironmentRebound` event, and a restore pipeline that depends on Whizbang's table layout. The setting does the same
+job inside the audit trail.
 
 ## What the fence cannot know {#limits}
 

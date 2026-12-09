@@ -69,6 +69,8 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Postgres/EventEnvelopeJsonbAdapter.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs
   - src/Whizbang.Data.Dapper.Sqlite/DapperSqliteEventStore.cs
+  - src/Whizbang.Core/Priority/IdleBandOptions.cs
+  - src/Whizbang.Data.Postgres/Migrations/1121_AnInstanceThatOwnsEveryPartitionReadsNoOwnershipSet.sql
 testReferences:
   - tests/Whizbang.Core.Tests/Priority/WorkPriorityTests.cs
   - tests/Whizbang.Core.Component.Tests/Priority/PriorityHooksTests.cs
@@ -113,6 +115,9 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperPostgresEventStorePriorityTests.cs
   - tests/Whizbang.Data.Tests/DapperSqliteEventStorePriorityTests.cs
   - tests/Whizbang.Core.Component.Tests/Priority/PriorityOnTheWireEndToEndTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IdleBandDrainTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IdleBandHeldRowReOfferTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimDueAwarenessSqlTests.cs
 ---
 
 # Message Priority
@@ -140,7 +145,8 @@ middle of their band, so a declaration can move in either direction without chan
 | `WorkPriority.UNDECLARED` | `0` | none | nothing declared; read as `STANDARD` wherever an effective number is needed |
 | `WorkPriority.INTERACTIVE` | `50` | `1` to `99` | a person or a synchronous caller is waiting |
 | `WorkPriority.STANDARD` | `150` | `100` to `199` | domain work with no one waiting |
-| `WorkPriority.BACKGROUND` | `250` | `200` and up | work that exists because of volume or maintenance |
+| `WorkPriority.BACKGROUND` | `250` | `200` to `399` | work that exists because of volume or maintenance |
+| `WorkPriority.IDLE` | `450` | `400` and up | work nobody waits for, withheld while the service is busy ([the idle band](#the-idle-band)) |
 
 **The bucket is the scheduling class.** `WorkPriority.Bucket(n)` maps a number onto `WorkBucket`
 (`Interactive`, `Standard`, `Background`), and everything that needs a bounded set of queues works
@@ -358,6 +364,36 @@ counter has to be moved by every path that stores or removes a row (the store, c
 dead-letter move, purges, debug-mode stamping) and reconciled when one is missed, while the probe
 costs the pending interactive rows, which the premise of the design keeps small. The counters remain
 the answer if the interactive set ever grows large; nothing in the row shape precludes them.
+
+### The idle band {#the-idle-band}
+{verified: IdleBandDrainTests.WhileBusy_FreshIdleWork_IsNotClaimedAsync, IdleBandDrainTests.WhenSettled_TheBandDrainsAtFullWidthAsync, IdleBandDrainTests.PastTheTrickleBound_ABusyServiceTakesASliceAndOnlyASliceAsync, IdleBandDrainTests.PastTheForceBound_ABusyServiceDrainsAtFullWidthAsync, IdleBandDrainTests.TheGate_AppliesToTheIdleBandAlone_NotToOrdinaryWorkAsync, IdleBandHeldRowReOfferTests.WhileBusy_AnIdleBandCommandTheClaimLeases_IsReOfferedToTheDrainAsync, ClaimDueAwarenessSqlTests.WithTheIdleBandWithheld_ThePerspectiveAcquisition_LeasesNoIdleEvent_AndTheClaimEndsAtItsShortCircuitAsync, ClaimDueAwarenessSqlTests.WithTheIdleBandAdmitted_ThePerspectiveAcquisition_LeasesTheIdleEventAsync}
+
+Numbers above 399 are the **idle band** (`WorkBucket.Idle`, `WorkPriority.IDLE` = 450): work nobody waits for, the
+audit records first among it. The claim **withholds** the band while the service is busy, and admits it in three ways,
+bounded by time rather than by the service happening to go quiet (`IdleBandOptions`):
+
+| Admission | When | Width |
+|---|---|---|
+| Idle drain | The service reads settled ([housekeeping](../../operations/workers/housekeeping-arbitration#the-settledness-gate)) | the full batch |
+| Trickle | A class that opted in (`IdleBandOptions.TrickleType<T>()`) has a row older than `TrickleAfter` (30 minutes) | at most `TrickleSlice` (10) rows a claim |
+| Forced drain | The band has gone `ForceFullDrainAfter` (4 hours) without a full drain | the full batch, reported distinctly |
+
+A row the claim already leased is always re-offered to the drain, so a leased idle row is never held unoffered. An
+idle-band command is taken by the command lane whatever the admission.
+
+**Every intake honors it** ([#2958](https://github.com/whizbang-lib/whizbang/issues/2958)). The inbox acquisition always
+withheld the band, but the perspective acquisition leased withheld idle-band events, which its re-offer then skipped:
+leased, unoffered, and holding their streams. Since migration 1121 the perspective acquisition takes the band only when
+the claim admits it (`p_idle_admitted`, a new last parameter that defaults to the earlier behavior for an older
+caller). The claim's short-circuit and guards, and the pull sources, likewise count withheld idle-band rows as no work,
+so a service holding only withheld idle rows ends its claims at the short-circuit
+([claimable candidates](../work-coordinator/claim-loop#claimable-candidates)).
+
+| Choice | Why | Verified |
+|---|---|---|
+| Withholding is bounded by time, never by a count of claims. | A count changes meaning when the poll interval moves; a band that is withheld without a bound can starve, and audit that never runs is audit that is gone. | {verified: IdleBandDrainTests.PastTheForceBound_ABusyServiceDrainsAtFullWidthAsync} |
+| The perspective intake withholds the band too. | A leased row the re-offer skips holds its stream for nothing; the inbox has forbidden that since the held-row rule. | {verified: ClaimDueAwarenessSqlTests.WithTheIdleBandWithheld_ThePerspectiveAcquisition_LeasesNoIdleEvent_AndTheClaimEndsAtItsShortCircuitAsync, ClaimDueAwarenessSqlTests.WithTheIdleBandAdmitted_ThePerspectiveAcquisition_LeasesTheIdleEventAsync} |
+| Withheld idle rows open no guard. | On a development fleet 59 withheld idle events opened their service's inbox guard on every claim, and the acquisition took nothing. | {verified: ClaimDueAwarenessSqlTests.WithOnlyWithheldIdleEventsUnowned_TheInboxAcquisitionIsNotExecutedAsync} |
 
 ## Composites {#composites}
 

@@ -94,6 +94,10 @@ Set the container's **soft delete retention to at least the database's point-in-
 4. Start the services. Deletions the restored database had queued but not yet run simply run again; a delete of an
    object that is already gone counts as done.
 
+With [replicas](../../fundamentals/events/archive-store#archive-replicas), only the primary has to be brought to T.
+A replica's container can be brought to T the same way, or emptied: an [emptied location is refilled](#an-emptied-location-is-refilled)
+from the primary once the services start.
+
 ## Restoring into another environment {#restoring-into-another-environment}
 
 To bring a database and its archive into another account or environment (a copy for testing, disaster recovery to
@@ -206,7 +210,7 @@ container the same way, or reads the marker that is there and compares it with i
 | The marker names this database. | The sweep runs. | {verified: AzureBlobArchiveStoreTests.Write_ClaimsTheContainer_WithAMarkerNamingTheDatabase_AndTheOwnerSweepsAsync} |
 | The marker names another database (`foreign_marker`). | The sweep is refused: it deletes nothing, logs a warning naming the reason and counts the refusal. A write into that container also logs a warning, because the owner's sweep cannot see this database's objects. | {verified: AzureBlobArchiveStoreTests.Sweep_ASecondDatabaseOnTheSameContainer_Refuses_AndBothEnvironmentsObjectsSurviveAsync, AzureBlobArchiveStoreTests.Sweep_AForeignMarkerPlacedFirst_Refuses_AndTheWriteStillSucceedsAsync} |
 | There is no marker and none can be written, or the marker cannot be read (`marker_unclaimable`). | The sweep is refused the same way. | {verified: AzureBlobArchiveStoreTests.Sweep_AMarkerItCannotClaimOrRead_Refuses_AndTheWriteStillSucceedsAsync} |
-| There is no marker (a container written before markers existed). | The sweep claims the container and runs. | {verified: AzureBlobArchiveStoreTests.Sweep_AContainerWithoutAMarker_IsClaimedByTheSweep_AndSweptAsync} |
+| There is no marker (a container written before markers existed, or an [emptied one](#an-emptied-location-is-refilled)). | The sweep claims the container and runs. | {verified: AzureBlobArchiveStoreTests.Sweep_AContainerWithoutAMarker_IsClaimedByTheSweep_AndSweptAsync} |
 | The database never wrote to the configured location (`unknown_location`). | The sweep is refused. | {verified: AzureBlobArchiveStoreTests.Sweep_InADatabaseThatNeverWroteToTheLocation_CountsTheRefusalAsync} |
 | A database restored to its own container. | The restored database carries the same id, so the marker still names it and the sweep runs. | {verified: AzureBlobArchiveStoreTests.Sweep_ADatabaseRestoredToItsOwnContainer_StillMatchesItsMarkerAsync} |
 | A copy [repointed](#restoring-into-another-environment) to a new container. | Its first write or sweep claims the new container. | {verified: AzureBlobArchiveStoreTests.Sweep_ARepointedCopy_ClaimsItsNewContainer_AndSweepsItAsync} |
@@ -223,6 +227,37 @@ Every refusal is counted by `whizbang.archive.orphan_sweep.refused` (meter `Whiz
 A copy of a database carries its id, just as a restore does. A copy left pointing at its source's container (same
 account, connection name and container) is therefore indistinguishable from a restore of the source, and its sweep runs
 there. Repoint every copy to its own container before giving it a deletion delay.
+
+### An emptied location is refilled {#an-emptied-location-is-refilled}
+
+{verified: ObjectArchiveReplicaTests.AReplicaEmptiedByARestore_GoesBackToBackfilling_IsRefilledWithEveryChecksumVerified_ThenIsInSyncAsync, ObjectArchiveReplicaTests.APrimaryEmptiedByARestore_IsRefilledFromTheReplica_AndReadsUseTheReplicaMeanwhileAsync, ObjectArchiveReplicaTests.ACrashAfterTheResetBeforeTheMarker_OnlyRepeatsTheReset_AndTheNextRunRefillsTheReplicaAsync, AzureBlobArchiveStoreTests.Write_ToAContainerEmptiedAfterArchiving_UnverifiesItsCopies_BeforeClaimingItAgainAsync}
+
+The database records which objects each location holds. When a container is emptied or replaced while the database
+keeps those records, as a restore that brings the database to T and empties a replica does, the records say the
+location holds objects it no longer has. Left alone, nothing would copy them back, and the location would fail exactly
+when it is needed.
+
+The marker shows it. Every claim of a location (the first write, a repair copy, a sweep, and every run of the
+`archive-replica-repair` step for every configured location) reads the marker first. A location with no marker while
+the database records verified copies there is treated as emptied:
+
+| Case | What happens | Verified |
+|---|---|---|
+| An emptied replica. | Its copies are marked unverified and it goes back to backfilling: it is not read or counted toward the quorum until it holds every object again, then returns to in sync on its own, at the [backfill](../../fundamentals/events/archive-store#backfilling-a-replica-added-later)'s rate limit and with its progress gauges. | {verified: ObjectArchiveReplicaTests.AReplicaEmptiedByARestore_GoesBackToBackfilling_IsRefilledWithEveryChecksumVerified_ThenIsInSyncAsync} |
+| An emptied primary. | Its copies are marked unverified, so reads go to a replica holding a verified copy, and the repair step refills the primary from it. | {verified: ObjectArchiveReplicaTests.APrimaryEmptiedByARestore_IsRefilledFromTheReplica_AndReadsUseTheReplicaMeanwhileAsync} |
+| A Required replica emptied, found by a write. | The write archives anyway, into the replica as one still backfilling, and the repair step refills the rest. | {verified: ObjectArchiveReplicaTests.ARequiredReplicaEmptied_IsFoundByTheFirstWrite_WhichArchivesAnyway_AndRepairRefillsItAsync} |
+| A container that still holds its marker, or a new location with nothing recorded. | Nothing is reset and nothing is logged. A container that holds its marker but lacks some objects is repaired object by object: the read that misses marks the copy failed. | {verified: ObjectArchiveReplicaTests.AContainerStillHoldingItsMarker_IsNotEmptied_AndANewLocationIsAPlainFirstClaimAsync} |
+| Several instances find it at once, or one stops between the reset and the marker. | The records are reset and committed before the marker is written again, so a crash only repeats the reset, and copies refilled in between are checked against their checksums, never lost. | {verified: ObjectArchiveReplicaTests.TwoInstancesFindingTheSameEmptiedReplica_ResetItOnce_AndEveryCopyEndsVerifiedAsync, ObjectArchiveReplicaTests.ACrashAfterTheResetBeforeTheMarker_OnlyRepeatsTheReset_AndTheNextRunRefillsTheReplicaAsync} |
+
+Each reset logs a warning naming the location and the copies reset, and is counted by
+`whizbang.archive.location.copies_reset` (meter `Whizbang.Archive.AzureBlob`), tagged `container` and `endpoint`.
+
+A storage provider tells a missing marker from an unreachable container by the `NotFound` flag of the storage exception
+(the Azure Blob store sets it on a 404). A container that cannot be reached is never taken for an emptied one; a
+provider that never sets the flag gets no check, and its sweep stays refused.
+
+A container written before markers existed and never written since has no marker either, and is treated as emptied
+once: a warning, and with replicas, one re-check of every object against its checksum.
 
 ## Related
 

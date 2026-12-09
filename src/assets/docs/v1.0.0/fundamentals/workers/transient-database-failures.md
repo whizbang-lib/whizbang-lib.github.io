@@ -115,8 +115,9 @@ event ids and wording while the decision of which one to use lives in one place.
   a bounded wait, for a loop with no cadence of its own.
 - `Recovered()` — call it after an iteration that ran clean; the wait snaps back to its floor.
 
-The wait doubles from 250 ms to a 30 s ceiling while failures keep coming, so a database that is
-unreachable is asked about once a ceiling rather than as fast as the loop can spin. It is taken on
+The wait is drawn under a bound that doubles from 250 ms to a 30 s ceiling while failures keep coming, so a database
+that is unreachable is asked about about once a ceiling rather than as fast as the loop can spin. Each wait is drawn
+with [full jitter](#jittered-backoff), and a refused connection waits at least five seconds. It is taken on
 the `TimeProvider` you hand the recovery, which is what lets a test drive the backoff with
 `FakeTimeProvider` instead of living through it.
 
@@ -202,7 +203,7 @@ retried and dead-lettered at their bound, when the
 | `ClaimWorker` | Reports the classification (event id 19 transient, at Warning; 2 otherwise) and lets its empty-poll backoff carry the wait | {verified: ClaimWorkerCoverageTests.ClaimTick_TransientDatabaseFailure_IsReportedWithItsReasonAndTheNextTickRunsAsync} |
 | `InboxDrainWorker` | Reports (event id 7 transient, at Warning; 6 otherwise, at Error); the streams re-offer through the claim backstop | {verified: InboxDrainWorkerCoverageTests.DrainBatch_TransientDatabaseFailure_IsNamedAsSuchAndTheNextBatchDrainsAsync} |
 | `OutboxDrainWorker` | Reports (event id 53 transient, at Warning; 54 otherwise, at Error); the streams re-offer through the claim backstop | {verified: OutboxDrainWorkerCoverageTests.DrainBatch_TransientDatabaseFailure_IsNamedAsSuchAndTheLoopTakesTheNextBatchAsync, OutboxDrainWorkerCoverageTests.DrainBatch_FailureThatIsNotTheDatabases_IsReportedAsADefectAndTheLoopContinuesAsync} |
-| Poll signal sources | Hand the failed tick to `OnTickError`, log at Warning, and keep the timer's schedule | {verified: PollSignalSourceTests.Tick_TransientDatabaseFailure_IsHandedToOnTickErrorAndTheScheduleSurvivesAsync} |
+| Poll signal sources | Hand the failed tick to `OnTickError`, log at Warning, and back the interval off with [full jitter](#jittered-backoff), one tick at a time ([a pull source and a failing database](../signal-bus/signal-bus#pull-sources-and-a-failing-database)) | {verified: PollSignalSourceTests.Tick_TransientDatabaseFailure_IsHandedToOnTickErrorAndTheScheduleSurvivesAsync} |
 | Flush workers | Retry inside `BatchFlusher`, then drop the batch with an Error line (event id 3) rather than fault; the rows behind it are claimed again when their leases expire. The drop is bounded by `MaxFlushAttempts` and has nothing to dead-letter (the items are bookkeeping, not messages); it stays at Error because that many consecutive failed flushes means the database cannot be reached ([failures that stay at Error](../../operations/observability/logging-categories#kept-at-error)) | |
 
 The four worker loops in these tables (the perspective worker, the claim worker and the inbox and outbox drain
@@ -212,6 +213,88 @@ line (Error for event ids 6, 54 and 68; the claim worker's event id 2 was and st
 run. The poll signal sources and the flush workers are not worker loops in this sense and
 keep the lines above.
 {verified: ClaimWorkerCoverageTests.ClaimTick_TransientDatabaseFailure_IsReportedWithItsReasonAndTheNextTickRunsAsync, InboxDrainWorkerCoverageTests.DrainBatch_TransientDatabaseFailure_IsNamedAsSuchAndTheNextBatchDrainsAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_FailureThatIsNotTheDatabases_IsReportedAsADefectAndTheLoopContinuesAsync}
+
+## Jittered backoff {#jittered-backoff}
+{verified: FullJitterBackoffTests.Next_DrawsUnderABoundThatDoublesToTheCeilingAsync, FullJitterBackoffTests.Next_FullJitter_SpansZeroToTheBoundAsync, FullJitterBackoffTests.Next_AFloorBelowTheBound_DrawsBetweenTheFloorAndTheBoundAsync, FullJitterBackoffTests.Next_AFloorAboveTheBound_IsStillSpreadUpToTwiceTheFloorAsync, FullJitterBackoffTests.Reset_StartsTheNextRunAtTheInitialBoundAsync, WorkerLoopRecoveryJitterTests.AFailure_WaitsTheDrawsShareOfTheBoundAsync, WorkerLoopRecoveryJitterTests.ARefusedConnection_WaitsAtLeastTheRefusalFloorAsync, ConnectionRetryJitterTests.ListenReconnect_WaitsTheDrawsShareOfTheBackoffAsync, ConnectionRetryJitterTests.ConnectionRetry_ARefusedConnection_WaitsAtLeastTheRefusalFloorAsync}
+
+A fleet whose instances all fail at the same moment (a database restart, a server refusing connections) and all back
+off by the same schedule retries in step: every instance comes back at the same instant, the server refuses them all
+again, and the storm repeats on a fixed beat. So every retry that waits on the database draws its wait with **full
+jitter** (`FullJitterBackoff`): uniformly between zero and a bound that doubles from the first wait on every failure, up
+to a ceiling. The fleet's retries spread evenly across the window, and the server sees a steady trickle it can accept
+instead of a wave it cannot.
+
+**A refused connection waits longer.** When the server refuses the connection outright, with too many connections
+(SQLSTATE `53300`) or not accepting connections yet (`57P03`, a server starting up or recovering), the wait is drawn
+between a floor and twice the floor (or the bound, when that is larger), so it is still spread but never shorter than
+the floor. A retry sooner only adds to the load that made the server refuse. The floor is
+`Whizbang:DatabaseAvailability:RefusalFloor`, five seconds by default.
+
+| What retries | First bound | Ceiling | Where it is set |
+|---|---|---|---|
+| A [worker loop](#one-recovery-shared-by-every-loop) (`WorkerLoopRecovery`) | 250 ms | 30 s | the recovery's constructor |
+| The LISTEN connection's reconnect | `ListenReconnectInitialDelay` (1 s) | `ListenReconnectMaxDelay` (30 s) | [`Whizbang:Database`](../../operations/configuration/configuration-reference#whizbangdatabase-whizbangnotificationoptions) |
+| The startup connection retry (`PostgresConnectionRetry`) | `InitialRetryDelay` | `MaxRetryDelay` | [`Whizbang:Postgres`](../../operations/configuration/configuration-reference#postgres-databases) |
+| Schema initialization's retry | `InitRetryDelay` (30 s) | `InitRetryMaxDelay` (5 min) | [`Whizbang:SchemaInitialization`](../../data/turnkey-initialization#retries-after-a-failure) |
+| A wake probe's failed tick | its base interval | 1 min | [a failed tick backs off](../signal-bus/signal-bus#a-failed-tick-backs-off) |
+| A heavy-start permit, claim or availability read | `PermitPollInterval` (1 s) | 1 min | [heavy startup work](../../operations/startup/startup-pipeline#heavy-startup-work) |
+| The instance's [shared unavailable window](#database-unavailable) | `InitialBackoff` (1 s) | `MaxBackoff` (1 min) | [`Whizbang:DatabaseAvailability`](../../operations/configuration/configuration-reference#databaseavailabilityoptions) |
+
+A success ends the run: the next failure starts from the first bound again. The random draw is injectable, so a test
+fixes it and asserts exact waits rather than ranges.
+
+## When the database is unavailable {#database-unavailable}
+{verified: DatabaseAvailabilityTests.ALostConnection_OpensAJitteredWindowEveryComponentWaitsOutAsync, DatabaseAvailabilityTests.AFailureInsideTheWindow_ReturnsTheRemainderWithoutGrowingItAsync, DatabaseAvailabilityTests.AFailureAfterTheWindowPassed_OpensALongerWindowAsync, DatabaseAvailabilityTests.ARefusedConnection_WaitsAtLeastTheRefusalFloorAsync, DatabaseAvailabilityTests.AFailureThatIsNotUnavailability_LeavesTheStateAloneAsync, DatabaseAvailabilityTests.ASuccess_ClosesTheWindowAndResetsTheBackoffAsync, DatabaseAvailabilityWiringTests.TheDefaults_RegisterOneSharedStatePerInstanceAsync, DatabaseAvailabilityWiringTests.EveryWakeProbe_GetsTheSharedState_AndTheProbeLaneNeverTheListenConnectionsPoolAsync, DatabaseAvailabilityWiringTests.AStartupWorkSession_GetsTheSharedStateAsync, WorkerLoopRecoveryJitterTests.WithTheSharedState_TheLoopWaitsOutItsWindowAndReportsToItAsync}
+
+When the server goes away or refuses connections, every component of an instance finds out on its own: the wake
+probes, the startup permits, schema initialization, the worker loops. Each retrying on its own schedule multiplies the
+instance's connection attempts by the number of components, and a fleet multiplies that again, so a server that is out
+of memory or out of connection slots is kept down by the attempts themselves. An instance therefore keeps **one shared
+database-unavailable state**, `IDatabaseAvailability`, registered by default:
+
+- **A component reports what its attempt met.** A failure that says the database is unavailable (`connection_lost` or
+  `insufficient_resources` in the [table above](#what-counts-as-transient): a lost or refused connection, a server out
+  of memory or connection slots, a server starting up) marks it unavailable and opens one backoff window for the whole
+  instance, drawn with [full jitter](#jittered-backoff) and at least the refusal floor after a refused connection. A
+  deadlock, a timeout or a defect changes nothing here; the component handles it with its own backoff.
+- **A component about to connect waits out the window first** (`WaitBeforeAttempt`). A failure inside an open window
+  returns what is left of it; a failure after it passed opens a longer one.
+- **The first success closes the window** and resets the backoff. `AvailabilityChanged` is raised on each change.
+
+| Component | Waits on it | Reports to it |
+|---|---|---|
+| The wake probes | Yes: while the window is open a tick sends nothing, and the probe [tightens](../signal-bus/signal-bus#when-a-wake-probe-tightens) only while the database answers | Yes |
+| The heavy-start permits, claims and availability read | Yes | Yes |
+| A worker loop given it (`WorkerLoopRecovery.Availability`) | Yes: it waits the longer of its own wait and the window | Yes; `Recovered()` reports success |
+| The LISTEN connection | **No**: it reconnects on its [own policy](../../operations/configuration/configuration-reference#connection-lanes), so the doorbell comes back the moment the server does | No |
+
+**What to expect while the server refuses connections.** With SQLSTATE `53300` (too many connections) or `57P03` (not
+accepting connections yet), each instance retries at most about once per window, never sooner than five seconds, at a
+random point in it; the transient lines above are logged at Warning; [heavy startup work](../../operations/startup/startup-pipeline#heavy-startup-work)
+waits rather than running without a permit; a start with blocking schema initialization
+[waits and retries](../../data/turnkey-initialization#retries-after-a-failure) rather than exiting into a restart loop;
+and the wake probes stop tightening. Once connections are accepted, the first success on each instance closes its
+window, and the instances come back spread across it rather than at one instant. If the refusal is `53300`, the server
+is out of connection slots: see [backend memory and connection sizing](../../operations/infrastructure/backend-memory#sizing-a-shared-server).
+
+The backoff is `Whizbang:DatabaseAvailability` ([DatabaseAvailabilityOptions](../../operations/configuration/configuration-reference#databaseavailabilityoptions)):
+`InitialBackoff` (1 s), `MaxBackoff` (1 min) and `RefusalFloor` (5 s). A worker loop of your own joins by setting
+`Availability` on its recovery:
+
+```csharp{
+title: "A worker loop that backs off with the rest of the instance"
+description: "Giving the recovery the shared IDatabaseAvailability makes the loop wait out the instance's window and report its failures and successes to it."
+framework: "NET10"
+category: "Workers"
+difficulty: "INTERMEDIATE"
+tags: ["resilience", "backoff", "database-availability", "jitter"]
+tests: ["WorkerLoopRecoveryJitterTests.WithTheSharedState_TheLoopWaitsOutItsWindowAndReportsToItAsync", "WorkerLoopRecoveryJitterTests.WithTheSharedState_ALongerOwnWaitStillAppliesAsync"]
+unverified: "construction shape of a consumer's worker; the behavior is verified by the listed tests"
+}
+private readonly WorkerLoopRecovery _recovery = new(timeProvider) {
+  Availability = availability,   // IDatabaseAvailability, resolved from the container
+};
+```
 
 ## When the database keeps failing {#when-the-database-keeps-failing}
 

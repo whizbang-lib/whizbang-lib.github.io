@@ -152,6 +152,20 @@ A tick is a pass only when it runs the steps. A tick the idle gate deferred, or 
 under the maintainer duty, runs nothing and is not counted, so `FirstAfterStart` is the first pass that ran its steps,
 however many ticks the gate held back first. Work owed once per deploy runs there.
 
+### The first pass after a start {#the-first-pass-after-a-start}
+
+{verified: MaintenanceWorkerLifecycleTests.ExecuteAsync_TheFirstPass_WaitsADrawnShareOfTheInterval_BeforeItRunsAsync, MaintenanceWorkerLifecycleTests.ExecuteAsync_WithNoFirstPassJitter_TheFirstPassRunsAtOnceAsync, MaintenanceWorkerLifecycleTests.ExecuteAsync_StoppedDuringTheFirstPassWait_RunsNoPassAsync, FirstPassJitterValidationTests.TheFirstPassJitter_IsAShareOfTheIntervalAsync, FirstPassJitterValidationTests.TheDefault_WaitsUpToHalfTheIntervalAsync}
+
+The first tick after a start waits a random share of the interval before it runs, at most
+`Whizbang:Workers:Maintenance:FirstPassJitter` of `IntervalMinutes` (default 0.5: up to five minutes at the default
+ten-minute interval), drawn once per start. A fleet restarted together, or every service on a shared server restarted
+by the same upgrade, used to run every database's first pass at the same instant. `0` runs the first pass at once, as
+before; the value must be from 0 to 1, and anything else fails host start naming the key. A host stopped during the
+wait runs no pass.
+
+Heavy steps wait longer still: they are put off a drawn number of passes after a start, and then run only under the
+server-wide admission of heavy work ([heavy work after a start](../../operations/infrastructure/storage-maintenance#heavy-work-after-a-start)).
+
 ### Admissions {#admissions}
 
 {verified: MaintenanceRunContextTests.ASettledService_AdmitsThePassAsSettledAsync, MaintenanceRunContextTests.AnUnmeasuredService_AdmitsThePassAsUnmeasuredAsync, MaintenanceRunContextTests.AServiceThatNeverSettles_ForcesThePassThrough_AndTheDeferredTickIsNotAPassAsync, MaintenanceRunContextTests.WithoutAHousekeepingCoordinator_ThePassIsUngatedAsync}
@@ -282,6 +296,9 @@ that needs, and a timer of its own would have to decide both again. Each run wal
 each batch its own transaction, from a durable cursor (migration 346); a changed ownership map restarts the walk, and a
 store where no service has announced an owned domain costs one read per run. `ReattributionEnabled` turns it off.
 Each correction is logged at Warning and counted on `whizbang.stream_integrity.misattributed_origins_corrected`.
+It is a [heavy step](../../operations/infrastructure/storage-maintenance#server-wide-admission-of-heavy-work)
+(`origin-correction`): a migration that sends its cursor back to the start makes every database re-walk its history, so
+each run is admitted across the whole database server and put off a few passes after a start.
 [An origin that does not own the type](../../resilience/stream-integrity#misattributed-origin-correction) has the
 failure it repairs and the reason for each rule.
 
