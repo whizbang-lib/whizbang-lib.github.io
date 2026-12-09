@@ -946,13 +946,14 @@ Whizbang:StreamIntegrity:OriginPositionFill:CatchUpBacklog must be at least 1 (w
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpMaxBatchesPerCycle must be at least 1 (was 0); it bounds the position requests one catching-up cycle sends, and a bound below one sends none (#2817).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpTarget must be positive (was 00:00:00); it is the time a catching-up backlog is sized to drain in, and an empty target cannot size a cycle (#2862).
 Whizbang:StreamIntegrity:OriginPositionFill:MaxRowsReadPerBatch must be at least 1 (was 0); it bounds the held rows one position request's batch reads, and a bound below one reads none (#2862).
+Whizbang:StreamIntegrity:OriginPositionFill:MaxPlacementAsksPerCycle must be at least 1 (was 0); it bounds the verified-placement asks one maintenance cycle sends, and a bound below one sends none (#2979).
 ```
 
 **Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
 
-**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog) or [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
+**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions) or [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
 
-**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
+**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000, 10 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}
