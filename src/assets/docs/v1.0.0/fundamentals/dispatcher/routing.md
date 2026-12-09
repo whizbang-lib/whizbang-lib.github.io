@@ -1798,6 +1798,16 @@ and composites), and only when they find no consumer asks the shared message-dis
 the absorbed-namespace match. A host without the worker pipeline, and so without a discard policy, keeps
 the registry-only decision. The namespace is taken from the event's type name, not from the topic or
 queue it arrived on, so it matches the same way on every transport.
+
+**A tag hook keeps its types.** The discard policy also keeps an event that carries a tag this host registered a
+[tag hook](../messages/message-tags#configuration) for (`core.Tags.UseHook<TTag, THook>()`), wherever the tag was
+declared, including a shared contracts assembly this service's generator never scanned. The default registration reads
+the host's tag hooks from its core options, so nothing is registered by hand, and the excluded-event-types startup
+check reads the same hooks: a type the receive gate keeps for a tag hook is a type that cannot be excluded. Before
+[#2854](https://github.com/whizbang-lib/whizbang/issues/2854) the default registration missed the hooks, so such an
+event was skipped as `NoLocalConsumer` and its hook never ran; after upgrading, a service with a tag hook may keep
+events it used to skip.
+{verified: ExcludedEventTypeTagHookTests.DefaultDiscardPolicy_HookRegisteredInCoreOptions_ReceiveGateKeepsTheTaggedTypeAsync, ExcludedEventTypeTagHookTests.DefaultDiscardPolicy_AndExcludedEventTypeCheck_AgreeOnWhatATagHookKeepsAsync}
 {verified: ReceiveConsumerGateTests.NoConsumer_InAnAbsorbedNamespace_KeepsTheMessageAsync, ReceiveConsumerGateTests.NoConsumer_OutsideTheAbsorbedNamespaces_IsUnconsumedAsync, ReceiveConsumerGateTests.NoConsumer_AndNoPolicy_IsUnconsumedAsync, ReceiveConsumerGateTests.CompileTimeConsumer_KeepsTheMessageAsync, ReceiveConsumerGateTests.RuntimeReceptor_KeepsTheMessageAsync, ReceiveConsumerGateTests.Composite_KeepsTheMessageAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnUnconsumedEventInAnAbsorbedNamespace_IsStoredLive_SoTheEventStoreCapturesItAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnUnconsumedEventOutsideTheAbsorbedNamespaces_IsStillStoredSettledAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnAbsorbedEventWithALocalConsumer_IsStoredLiveAsBeforeAsync, ServiceBusConsumerWorkerDropGateTests.HandleMessage_UnconsumedEventInAnAbsorbedNamespace_IsStoredLive_SoTheEventStoreCapturesItAsync, ServiceBusConsumerWorkerDropGateTests.HandleMessage_UnconsumedEventOutsideTheAbsorbedNamespaces_IsStillStoredSettledAsync, ServiceBusConsumerWorkerDropGateTests.HandleMessage_AbsorbedEventWithALocalConsumer_IsStoredLiveAsBeforeAsync, InboxDispatchWorkerCompositeCommitTests.Composite_ChildInAnAbsorbedNamespace_WithNoLocalConsumer_IsKeptAtExpansionAsync, MessageDiscardPolicyTests.EvaluateInbox_UnconsumedType_OnAbsorbedNamespace_IsSkippedAsRoutine_NotAsRegistryDriftAsync}
 
 ```mermaid{caption="An unconsumed event in an absorbed namespace is stored live, copied into the event store by the claim, and settled at dispatch on its first claim; outside an absorbed namespace it is stored settled and never copied." tests=["AbsorbedEventReachesEventStoreTests.AnUnconsumedEventInAnAbsorbedNamespace_IsCopiedIntoTheEventStoreAsync", "AbsorbedEventReachesEventStoreTests.AnUnconsumedEventOutsideTheAbsorbedNamespaces_IsNotCopiedAsync"]}

@@ -4427,51 +4427,57 @@
     "symbol": "OriginPositionAsk",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
+  "OriginPositionHeldSet": {
+    "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
+    "line": 35,
+    "symbol": "OriginPositionHeldSet",
+    "docs": "resilience/stream-integrity#composite-children-derived-before-2266"
+  },
   "OriginPositionLookup": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 40,
+    "line": 46,
     "symbol": "OriginPositionLookup",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "OriginPositionFillResult": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 54,
+    "line": 60,
     "symbol": "OriginPositionFillResult",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "OriginPositionUnknownResolution": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 64,
+    "line": 70,
     "symbol": "OriginPositionUnknownResolution",
     "docs": "resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved"
   },
   "OriginPositionSkippedRewind": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 72,
+    "line": 78,
     "symbol": "OriginPositionSkippedRewind",
     "docs": "resilience/stream-integrity#a-rewind-never-reaches-below-the-reap-floor"
   },
   "OriginPositionStore": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 80,
+    "line": 86,
     "symbol": "OriginPositionStore",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "NpgsqlCommand": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 129,
+    "line": 149,
     "symbol": "NpgsqlCommand",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "using": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 237,
+    "line": 257,
     "symbol": "using",
     "docs": "resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved"
   },
   "_storedPositionsAsync": {
     "file": "src/Whizbang.Data.Postgres/OriginPositionStore.cs",
-    "line": 280,
+    "line": 300,
     "symbol": "_storedPositionsAsync",
     "docs": "resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position"
   },
@@ -4612,6 +4618,12 @@
     "line": 16,
     "symbol": "PostgresArchiveStores",
     "docs": "fundamentals/events/archive-store#object-stores-and-the-coordinator"
+  },
+  "PostgresArchivedRedeliverySource": {
+    "file": "src/Whizbang.Data.Postgres/PostgresArchivedRedeliverySource.cs",
+    "line": 48,
+    "symbol": "PostgresArchivedRedeliverySource",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
   },
   "PostgresArchivedStreamExtents": {
     "file": "src/Whizbang.Data.Postgres/PostgresArchivedStreamExtents.cs",
@@ -4960,6 +4972,12 @@
     "line": 26,
     "symbol": "RecyclingLaneConnection",
     "docs": "operations/infrastructure/backend-memory#recycling-a-lane-connection"
+  },
+  "RedeliverySql": {
+    "file": "src/Whizbang.Data.Postgres/RedeliverySql.cs",
+    "line": 10,
+    "symbol": "RedeliverySql",
+    "docs": "resilience/stream-integrity#redelivery-ships-only-what-the-origin-wrote"
   },
   "ReplayOrderCatchUpStep": {
     "file": "src/Whizbang.Data.Postgres/ReplayOrderCatchUpStep.cs",
@@ -6667,97 +6685,97 @@
   },
   "SyncRetentionSettingsAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 318,
+    "line": 319,
     "symbol": "SyncRetentionSettingsAsync",
     "docs": "operations/configuration/configuration-reference#database-side-settings"
   },
   "SyncStreamTypePoliciesAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 333,
+    "line": 334,
     "symbol": "SyncStreamTypePoliciesAsync",
     "docs": "fundamentals/events/archive-store#the-policy-per-stream-type"
   },
   "RecordHousekeepingDeferralAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 347,
+    "line": 348,
     "symbol": "RecordHousekeepingDeferralAsync",
     "docs": "fundamentals/work-coordinator/claim-loop#the-safety-sweep"
   },
   "ClearHousekeepingDeferralAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 384,
+    "line": 385,
     "symbol": "ClearHousekeepingDeferralAsync",
     "docs": "operations/workers/housekeeping-arbitration#the-ceiling-survives-a-restart"
   },
   "RecordCutAwaitingSealAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 1581,
+    "line": 1662,
     "symbol": "RecordCutAwaitingSealAsync",
     "docs": "resilience/stream-integrity#a-held-stream-backs-off"
   },
   "FROM": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 4896,
+    "line": 4988,
     "symbol": "FROM",
     "docs": "fundamentals/perspectives/perspective-sync#applied-ledger"
   },
   "UnstartedLeaseRelease": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 5386,
+    "line": 5478,
     "symbol": "UnstartedLeaseRelease",
     "docs": "fundamentals/work-coordinator/batched-flushers"
   },
   "authored": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 5440,
+    "line": 5532,
     "symbol": "authored",
     "docs": "resilience/stream-integrity"
   },
   "RecordOffloadClaimAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 5581,
+    "line": 5668,
     "symbol": "RecordOffloadClaimAsync",
     "docs": "resilience/stream-integrity"
   },
   "CarriedDigestSql": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 6569,
+    "line": 6656,
     "symbol": "CarriedDigestSql",
     "docs": "resilience/stream-integrity#cuts-carry-their-digest"
   },
   "WindowedStreamDigestSql": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 6610,
+    "line": 6697,
     "symbol": "WindowedStreamDigestSql",
     "docs": "resilience/stream-integrity#windowed-manifests"
   },
   "UnstoredDeadLetters": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 6936,
+    "line": 7023,
     "symbol": "UnstoredDeadLetters",
     "docs": "extending/internals/outbox-batch-strategy#when-a-flush-fails"
   },
   "_storeUnstoredDeadLettersAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 6956,
+    "line": 7043,
     "symbol": "_storeUnstoredDeadLettersAsync",
     "docs": "extending/internals/inbox-batch-strategy#when-a-flush-fails"
   },
   "_instanceId": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 7541,
+    "line": 7628,
     "symbol": "_instanceId",
     "docs": "fundamentals/events/event-store-serialization"
   },
   "here": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 7812,
+    "line": 7899,
     "symbol": "here",
     "docs": "messaging/work-coordinator#local-service-identity"
   },
   "fetch": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
-    "line": 7974,
+    "line": 8061,
     "symbol": "fetch",
     "docs": "fundamentals/work-coordinator/per-stream-drain#the-drain-stores-what-it-fetches"
   },
@@ -6823,67 +6841,67 @@
   },
   "_publishProofAloneAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 439,
+    "line": 441,
     "symbol": "_publishProofAloneAsync",
     "docs": "resilience/stream-integrity#a-cut-that-carried-nothing-is-announced"
   },
   "RequesterProof": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 571,
+    "line": 573,
     "symbol": "RequesterProof",
     "docs": "resilience/stream-integrity#an-origin-proves-what-was-written-here"
   },
   "IntegrityManifestReceptor": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 711,
+    "line": 713,
     "symbol": "IntegrityManifestReceptor",
     "docs": "resilience/stream-integrity"
   },
   "_askWholeStreamsAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 1569,
+    "line": 1590,
     "symbol": "_askWholeStreamsAsync",
     "docs": "resilience/stream-integrity#events-held-without-an-origin-sequence"
   },
   "_returnByRequesterLaneAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 1776,
+    "line": 1799,
     "symbol": "_returnByRequesterLaneAsync",
     "docs": "resilience/stream-integrity#an-origin-proves-what-was-written-here"
   },
   "IntegrityRecheckWindowProof": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 2125,
+    "line": 2149,
     "symbol": "IntegrityRecheckWindowProof",
     "docs": "resilience/stream-integrity#a-bucket-absent-on-both-sides-is-healed"
   },
   "_healTypeLanesThroughAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 2192,
+    "line": 2216,
     "symbol": "_healTypeLanesThroughAsync",
     "docs": "resilience/stream-integrity#a-proven-surface-heals-every-type-lane"
   },
   "_healProvenTypeLanesAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 2223,
+    "line": 2247,
     "symbol": "_healProvenTypeLanesAsync",
     "docs": "resilience/stream-integrity#a-matching-type-heals-its-type-lane"
   },
   "_narrowTowardTheFirstUnprovenAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 2291,
+    "line": 2315,
     "symbol": "_narrowTowardTheFirstUnprovenAsync",
     "docs": "resilience/stream-integrity#a-seal-advances-through-the-proven-prefix"
   },
   "_foldAtAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 2376,
+    "line": 2400,
     "symbol": "_foldAtAsync",
     "docs": "resilience/stream-integrity#a-seal-advances-through-the-proven-prefix"
   },
   "IntegrityManifestReceptorRegistrar": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs",
-    "line": 2874,
+    "line": 2898,
     "symbol": "IntegrityManifestReceptorRegistrar",
     "docs": "resilience/stream-integrity"
   },
@@ -6937,19 +6955,19 @@
   },
   "OriginPositionsAnswerReceptor": {
     "file": "src/Whizbang.Data.EFCore.Postgres/OriginPositionReceptors.cs",
-    "line": 103,
+    "line": 105,
     "symbol": "OriginPositionsAnswerReceptor",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "StreamIntegrityOptions": {
     "file": "src/Whizbang.Data.EFCore.Postgres/OriginPositionReceptors.cs",
-    "line": 172,
+    "line": 174,
     "symbol": "StreamIntegrityOptions",
     "docs": "resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved"
   },
   "OriginPositionReceptorRegistrar": {
     "file": "src/Whizbang.Data.EFCore.Postgres/OriginPositionReceptors.cs",
-    "line": 249,
+    "line": 251,
     "symbol": "OriginPositionReceptorRegistrar",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
@@ -18829,217 +18847,217 @@
   },
   "RecordRepairedEvents": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 908,
+    "line": 922,
     "symbol": "RecordRepairedEvents",
     "docs": "resilience/stream-integrity#repaired-events-and-receptors"
   },
   "UpdateExclusions": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 941,
+    "line": 955,
     "symbol": "UpdateExclusions",
     "docs": "resilience/integrity-exclusions#metrics"
   },
   "UpdateUnfilledOriginPositions": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 961,
+    "line": 975,
     "symbol": "UpdateUnfilledOriginPositions",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "UpdateUnauditedSeals": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 971,
+    "line": 985,
     "symbol": "UpdateUnauditedSeals",
     "docs": "resilience/stream-integrity#a-seal-nothing-audits"
   },
   "UpdateBackfillGauges": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 977,
+    "line": 991,
     "symbol": "UpdateBackfillGauges",
     "docs": "resilience/stream-integrity#paced-backfill"
   },
   "UpdateLedgerBacklog": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 992,
+    "line": 1006,
     "symbol": "UpdateLedgerBacklog",
     "docs": "resilience/stream-integrity#repair-backlog-and-eta"
   },
   "RecordBucketsMarkedUnhealable": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1005,
+    "line": 1019,
     "symbol": "RecordBucketsMarkedUnhealable",
     "docs": "resilience/stream-integrity#repair-backlog-and-eta"
   },
   "UpdateVerifiedPercent": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1022,
+    "line": 1036,
     "symbol": "UpdateVerifiedPercent",
     "docs": "resilience/stream-integrity#derived-completion-meters"
   },
   "UpdateRepairRates": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1037,
+    "line": 1051,
     "symbol": "UpdateRepairRates",
     "docs": "resilience/stream-integrity#derived-completion-meters"
   },
   "RecordSealLowered": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1090,
+    "line": 1104,
     "symbol": "RecordSealLowered",
     "docs": "resilience/stream-integrity#integrity-instruments"
   },
   "UpdateChecksEnabled": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1134,
+    "line": 1148,
     "symbol": "UpdateChecksEnabled",
     "docs": "resilience/stream-integrity#integrity-instruments"
   },
   "RecordCheckRan": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1142,
+    "line": 1156,
     "symbol": "RecordCheckRan",
     "docs": "resilience/stream-integrity#integrity-instruments"
   },
   "UpdateSealReading": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1151,
+    "line": 1165,
     "symbol": "UpdateSealReading",
     "docs": "resilience/stream-integrity#integrity-instruments"
   },
   "LedgerGaugeSnapshot": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1176,
+    "line": 1190,
     "symbol": "LedgerGaugeSnapshot",
     "docs": "resilience/stream-integrity"
   },
   "AnswerPendingBuckets": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1191,
+    "line": 1205,
     "symbol": "AnswerPendingBuckets",
     "docs": "resilience/stream-integrity#integrity-gauges"
   },
   "AnsweredBuckets": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1195,
+    "line": 1209,
     "symbol": "AnsweredBuckets",
     "docs": "resilience/stream-integrity#integrity-gauges"
   },
   "IntegrityDeliveriesPending": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1199,
+    "line": 1213,
     "symbol": "IntegrityDeliveriesPending",
     "docs": "resilience/stream-integrity#integrity-gauges"
   },
   "OldestIntegrityDeliveryAgeSeconds": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1203,
+    "line": 1217,
     "symbol": "OldestIntegrityDeliveryAgeSeconds",
     "docs": "resilience/stream-integrity#integrity-gauges"
   },
   "UnhealedDeficitEvents": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1208,
+    "line": 1222,
     "symbol": "UnhealedDeficitEvents",
     "docs": "resilience/stream-integrity#integrity-gauges"
   },
   "UnhealableBuckets": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1213,
+    "line": 1227,
     "symbol": "UnhealableBuckets",
     "docs": "resilience/stream-integrity#integrity-gauges"
   },
   "DeficitBuckets": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1219,
+    "line": 1233,
     "symbol": "DeficitBuckets",
     "docs": "resilience/stream-integrity#unhealed-buckets-by-kind"
   },
   "SurplusBuckets": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1224,
+    "line": 1238,
     "symbol": "SurplusBuckets",
     "docs": "resilience/stream-integrity#unhealed-buckets-by-kind"
   },
   "DigestMismatchBuckets": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1229,
+    "line": 1243,
     "symbol": "DigestMismatchBuckets",
     "docs": "resilience/stream-integrity#unhealed-buckets-by-kind"
   },
   "UnknownKindBuckets": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1234,
+    "line": 1248,
     "symbol": "UnknownKindBuckets",
     "docs": "resilience/stream-integrity#unhealed-buckets-by-kind"
   },
   "OriginSeal": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1247,
+    "line": 1261,
     "symbol": "OriginSeal",
     "docs": "resilience/stream-integrity"
   },
   "BackfillGaugeSnapshot": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1251,
+    "line": 1265,
     "symbol": "BackfillGaugeSnapshot",
     "docs": "resilience/stream-integrity#paced-backfill"
   },
   "BackfillRemaining": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1266,
+    "line": 1280,
     "symbol": "BackfillRemaining",
     "docs": "resilience/stream-integrity#paced-backfill"
   },
   "LedgerBacklogSnapshot": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1273,
+    "line": 1287,
     "symbol": "LedgerBacklogSnapshot",
     "docs": "resilience/stream-integrity#repair-backlog-and-eta"
   },
   "LedgerBacklogCount": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1293,
+    "line": 1307,
     "symbol": "LedgerBacklogCount",
     "docs": "resilience/stream-integrity#repair-backlog-and-eta"
   },
   "LedgerBacklogStates": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1300,
+    "line": 1314,
     "symbol": "LedgerBacklogStates",
     "docs": "resilience/stream-integrity#repair-backlog-and-eta"
   },
   "LedgerBucketKinds": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1322,
+    "line": 1336,
     "symbol": "LedgerBucketKinds",
     "docs": "resilience/stream-integrity#unhealed-buckets-by-kind"
   },
   "IntegrityVerifiedReading": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1344,
+    "line": 1358,
     "symbol": "IntegrityVerifiedReading",
     "docs": "resilience/stream-integrity#derived-completion-meters"
   },
   "OriginVerifiedPercent": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1362,
+    "line": 1376,
     "symbol": "OriginVerifiedPercent",
     "docs": "resilience/stream-integrity#derived-completion-meters"
   },
   "RepairRatesReading": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1369,
+    "line": 1383,
     "symbol": "RepairRatesReading",
     "docs": "resilience/stream-integrity#derived-completion-meters"
   },
   "IntegritySealReading": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1390,
+    "line": 1404,
     "symbol": "IntegritySealReading",
     "docs": "resilience/stream-integrity#integrity-instruments"
   },
   "LaneSeal": {
     "file": "src/Whizbang.Core/Observability/StreamIntegrityMetrics.cs",
-    "line": 1423,
+    "line": 1437,
     "symbol": "LaneSeal",
     "docs": "resilience/stream-integrity#integrity-instruments"
   },
@@ -19768,6 +19786,42 @@
     "line": 27,
     "symbol": "AppendAndWaitEventStoreDecorator",
     "docs": "fundamentals/events/event-store#append-and-wait"
+  },
+  "IArchivedRedeliverySource": {
+    "file": "src/Whizbang.Core/Messaging/ArchivedRedelivery.cs",
+    "line": 25,
+    "symbol": "IArchivedRedeliverySource",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
+  },
+  "ArchivedRedeliveryPosition": {
+    "file": "src/Whizbang.Core/Messaging/ArchivedRedelivery.cs",
+    "line": 63,
+    "symbol": "ArchivedRedeliveryPosition",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
+  },
+  "ArchivedRedeliverySelection": {
+    "file": "src/Whizbang.Core/Messaging/ArchivedRedelivery.cs",
+    "line": 75,
+    "symbol": "ArchivedRedeliverySelection",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
+  },
+  "ArchivedRedeliveryRead": {
+    "file": "src/Whizbang.Core/Messaging/ArchivedRedelivery.cs",
+    "line": 88,
+    "symbol": "ArchivedRedeliveryRead",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
+  },
+  "ArchivedObjectFailure": {
+    "file": "src/Whizbang.Core/Messaging/ArchivedRedelivery.cs",
+    "line": 99,
+    "symbol": "ArchivedObjectFailure",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
+  },
+  "ArchivedRedeliveryBudget": {
+    "file": "src/Whizbang.Core/Messaging/ArchivedRedelivery.cs",
+    "line": 108,
+    "symbol": "ArchivedRedeliveryBudget",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
   },
   "BatchWorkCoordinatorStrategy": {
     "file": "src/Whizbang.Core/Messaging/BatchWorkCoordinatorStrategy.cs",
@@ -21073,409 +21127,409 @@
   },
   "IntegrityRecordMissingEventsAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 2648,
+    "line": 2689,
     "symbol": "IntegrityRecordMissingEventsAsync",
     "docs": "resilience/stream-integrity#one-missing-event-is-named"
   },
   "IntegrityRecordTraceAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 2711,
+    "line": 2752,
     "symbol": "IntegrityRecordTraceAsync",
     "docs": "resilience/stream-integrity#integrity-instruments"
   },
   "IntegrityStampRepairWindowsAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 2753,
+    "line": 2794,
     "symbol": "IntegrityStampRepairWindowsAsync",
     "docs": "proposals/paced-repair-drain"
   },
   "IntegrityStampRepairWindowDigestsAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 2773,
+    "line": 2814,
     "symbol": "IntegrityStampRepairWindowDigestsAsync",
     "docs": "resilience/stream-integrity#a-row-covers-every-window-it-diverged-in"
   },
   "CompleteIntegrityDeliveryAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3371,
+    "line": 3412,
     "symbol": "CompleteIntegrityDeliveryAsync",
     "docs": "operations/infrastructure/operational-retention"
   },
   "FailIntegrityDeliveryAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3473,
+    "line": 3514,
     "symbol": "FailIntegrityDeliveryAsync",
     "docs": "resilience/stream-integrity#integrity-work-runs-on-the-maintainer"
   },
   "EphemeralPointerPruneResult": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3547,
+    "line": 3588,
     "symbol": "EphemeralPointerPruneResult",
     "docs": "resilience/stream-integrity#repair-backlog-and-eta"
   },
   "SetCutGatesAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3638,
+    "line": 3679,
     "symbol": "SetCutGatesAsync",
     "docs": "resilience/stream-integrity"
   },
   "RecordConsumerSealAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3687,
+    "line": 3728,
     "symbol": "RecordConsumerSealAsync",
     "docs": "resilience/stream-integrity#a-cut-waits-for-the-seal"
   },
   "AdvanceIntegritySealAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3825,
+    "line": 3866,
     "symbol": "AdvanceIntegritySealAsync",
     "docs": "resilience/stream-integrity#a-cut-that-carried-nothing-is-announced"
   },
   "IntegrityRecordCompareOutcomeAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3936,
+    "line": 3977,
     "symbol": "IntegrityRecordCompareOutcomeAsync",
     "docs": "resilience/stream-integrity#unchanged-origins-are-not-asked"
   },
   "IntegrityRecordSealPinAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 3954,
+    "line": 3995,
     "symbol": "IntegrityRecordSealPinAsync",
     "docs": "resilience/stream-integrity#a-seal-advances-below-a-gap"
   },
   "EpochVerificationResult": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 4126,
+    "line": 4167,
     "symbol": "EpochVerificationResult",
     "docs": "resilience/stream-integrity#a-recheck-walks-a-wide-window"
   },
   "StreamTruncateResult": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 4235,
+    "line": 4276,
     "symbol": "StreamTruncateResult",
     "docs": "resilience/stream-integrity"
   },
   "HoldEphemeralDestructionAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 4338,
+    "line": 4379,
     "symbol": "HoldEphemeralDestructionAsync",
     "docs": "fundamentals/lifecycle/lifecycle-stages#destruction"
   },
   "FetchCollectiveSinkQueueAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 4706,
+    "line": 4747,
     "symbol": "FetchCollectiveSinkQueueAsync",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "CompleteCoalesceFoldAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 4933,
+    "line": 4974,
     "symbol": "CompleteCoalesceFoldAsync",
     "docs": "fundamentals/sagas/completion-orchestration#stranded-sagas"
   },
   "PurgedOrphanInboxRow": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5033,
+    "line": 5074,
     "symbol": "PurgedOrphanInboxRow",
     "docs": "fundamentals/messages/message-tags#coalescing"
   },
   "MaintenanceResult": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5079,
+    "line": 5120,
     "symbol": "MaintenanceResult",
     "docs": "operations/maintenance"
   },
   "RewindCursorInfo": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5091,
+    "line": 5132,
     "symbol": "RewindCursorInfo",
     "docs": "fundamentals/perspectives/rewind"
   },
   "OrphanedLifecycleEvent": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5111,
+    "line": 5152,
     "symbol": "OrphanedLifecycleEvent",
     "docs": "fundamentals/lifecycle/lifecycle-reconciliation"
   },
   "EphemeralReclassificationResult": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5119,
+    "line": 5160,
     "symbol": "EphemeralReclassificationResult",
     "docs": "fundamentals/events/ephemeral-events"
   },
   "EphemeralTypeGrace": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5132,
+    "line": 5173,
     "symbol": "EphemeralTypeGrace",
     "docs": "fundamentals/events/ephemeral-events"
   },
   "PerspectiveRetentionDeclaration": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5144,
+    "line": 5185,
     "symbol": "PerspectiveRetentionDeclaration",
     "docs": "fundamentals/perspectives/row-retention"
   },
   "OffloadClaimRecord": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5158,
+    "line": 5199,
     "symbol": "OffloadClaimRecord",
     "docs": "fundamentals/messaging/body-offload"
   },
   "PerspectiveRetentionAdoption": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5175,
+    "line": 5216,
     "symbol": "PerspectiveRetentionAdoption",
     "docs": "fundamentals/perspectives/row-retention"
   },
   "PerspectiveTableName": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5181,
+    "line": 5222,
     "symbol": "PerspectiveTableName",
     "docs": "fundamentals/perspectives/row-retention#stream-groups"
   },
   "EphemeralSnapshotTarget": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5196,
+    "line": 5237,
     "symbol": "EphemeralSnapshotTarget",
     "docs": "fundamentals/events/ephemeral-events#the-reap-boundary-snapshot"
   },
   "HeldRefusals": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5225,
+    "line": 5266,
     "symbol": "HeldRefusals",
     "docs": "resilience/stream-integrity#a-held-stream-backs-off"
   },
   "StreamTruncateStatus": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5233,
+    "line": 5274,
     "symbol": "StreamTruncateStatus",
     "docs": "fundamentals/events/stream-end-of-life#dispositions"
   },
   "ArchivedEvent": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5250,
+    "line": 5291,
     "symbol": "ArchivedEvent",
     "docs": "fundamentals/events/archive-store#reading-an-archive"
   },
   "EphemeralDestructionTarget": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5281,
+    "line": 5322,
     "symbol": "EphemeralDestructionTarget",
     "docs": "fundamentals/event-store/version-ordering#the-precedence"
   },
   "TypeDefinitionInfo": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5297,
+    "line": 5338,
     "symbol": "TypeDefinitionInfo",
     "docs": "fundamentals/events/type-definition-fingerprint"
   },
   "TypeDefinitionRegistration": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5309,
+    "line": 5350,
     "symbol": "TypeDefinitionRegistration",
     "docs": "fundamentals/events/type-definition-fingerprint"
   },
   "DefinitionRelationship": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5319,
+    "line": 5360,
     "symbol": "DefinitionRelationship",
     "docs": "fundamentals/events/type-definition-fingerprint"
   },
   "HeldByRebuild": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5377,
+    "line": 5418,
     "symbol": "HeldByRebuild",
     "docs": "fundamentals/perspectives/rewind#one-order-for-a-stream"
   },
   "InboxStreamFold": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5424,
+    "line": 5465,
     "symbol": "InboxStreamFold",
     "docs": "fundamentals/messaging/message-priority#hooks"
   },
   "OutboxAcquisitionFull": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5449,
+    "line": 5490,
     "symbol": "OutboxAcquisitionFull",
     "docs": "fundamentals/messaging/message-priority#hooks"
   },
   "InstanceRegistrationStale": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5486,
+    "line": 5527,
     "symbol": "InstanceRegistrationStale",
     "docs": "fundamentals/work-coordinator/claim-loop#stealing"
   },
   "PartitionAssignmentStale": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5506,
+    "line": 5547,
     "symbol": "PartitionAssignmentStale",
     "docs": "fundamentals/work-coordinator/partition-assignment"
   },
   "PartitionMapUnavailable": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5517,
+    "line": 5558,
     "symbol": "PartitionMapUnavailable",
     "docs": "fundamentals/work-coordinator/partition-assignment#fencing"
   },
   "OutboxMessage": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5558,
+    "line": 5599,
     "symbol": "OutboxMessage",
     "docs": "fundamentals/perspectives/sync"
   },
   "RaiseOnMixedStream": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5699,
+    "line": 5740,
     "symbol": "RaiseOnMixedStream",
     "docs": "fundamentals/messages/message-tags#coalescing"
   },
   "CoalesceGroupStats": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5767,
+    "line": 5808,
     "symbol": "CoalesceGroupStats",
     "docs": "fundamentals/event-store/optimistic-concurrency"
   },
   "RestoreIfMissing": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 5898,
+    "line": 5939,
     "symbol": "RestoreIfMissing",
     "docs": "fundamentals/event-store/version-ordering#the-precedence"
   },
   "IHasMessageIdAndStatus": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6020,
+    "line": 6061,
     "symbol": "IHasMessageIdAndStatus",
     "docs": "fundamentals/work-coordinator/partition-assignment#fencing"
   },
   "RowChanged": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6287,
+    "line": 6328,
     "symbol": "RowChanged",
     "docs": "fundamentals/work-coordinator/commit-sequence"
   },
   "UnchangedReason": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6356,
+    "line": 6397,
     "symbol": "UnchangedReason",
     "docs": "fundamentals/perspectives/rebuild#reading-the-result"
   },
   "EventsProcessed": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6370,
+    "line": 6411,
     "symbol": "EventsProcessed",
     "docs": "fundamentals/perspectives/rewind#metrics"
   },
   "PerspectiveCursorFailure": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6380,
+    "line": 6421,
     "symbol": "PerspectiveCursorFailure",
     "docs": "fundamentals/perspectives/rebuild#terminal-purges"
   },
   "CollectiveSinkQueueEntry": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6510,
+    "line": 6551,
     "symbol": "CollectiveSinkQueueEntry",
     "docs": "fundamentals/messaging/collective-events"
   },
   "Attempts": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6554,
+    "line": 6595,
     "symbol": "Attempts",
     "docs": "fundamentals/work-coordinator/commit-sequence"
   },
   "Failures": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6576,
+    "line": 6617,
     "symbol": "Failures",
     "docs": "operations/dead-letter-queue/perspective-events"
   },
   "IsFirstInStream": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6585,
+    "line": 6626,
     "symbol": "IsFirstInStream",
     "docs": "fundamentals/perspectives/perspectives-with-actions#no-row-contract"
   },
   "PerspectiveEventCompletion": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6595,
+    "line": 6636,
     "symbol": "PerspectiveEventCompletion",
     "docs": "fundamentals/event-store/version-ordering#dispatch-order"
   },
   "PendingPerspectiveEvent": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6677,
+    "line": 6718,
     "symbol": "PendingPerspectiveEvent",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "OutboxStreamCursor": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6687,
+    "line": 6728,
     "symbol": "OutboxStreamCursor",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "LastPublishedPosition": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6693,
+    "line": 6734,
     "symbol": "LastPublishedPosition",
     "docs": "fundamentals/event-store/version-ordering#dispatch-order"
   },
   "OutboxBatchRow": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6702,
+    "line": 6743,
     "symbol": "OutboxBatchRow",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "StreamPosition": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6708,
+    "line": 6749,
     "symbol": "StreamPosition",
     "docs": "fundamentals/event-store/version-ordering#dispatch-order"
   },
   "InboxBatchRow": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6746,
+    "line": 6787,
     "symbol": "InboxBatchRow",
     "docs": "fundamentals/work-coordinator/commit-sequence"
   },
   "Method": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6880,
+    "line": 6921,
     "symbol": "Method",
     "docs": "operations/infrastructure/storage-maintenance#how-bloat-is-measured"
   },
   "RewriteThreshold": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6888,
+    "line": 6929,
     "symbol": "RewriteThreshold",
     "docs": "operations/infrastructure/storage-maintenance#how-bloat-is-measured"
   },
   "Reason": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6896,
+    "line": 6937,
     "symbol": "Reason",
     "docs": "operations/infrastructure/storage-maintenance#fillfactor-decrease"
   },
   "TableRewriteOutcome": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6909,
+    "line": 6950,
     "symbol": "TableRewriteOutcome",
     "docs": "operations/infrastructure/storage-maintenance#rewrite-history"
   },
   "TableRewriteReason": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 6931,
+    "line": 6972,
     "symbol": "TableRewriteReason",
     "docs": "operations/infrastructure/storage-maintenance#fillfactor-decrease"
   },
   "QueueIndexRebuild": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 7003,
+    "line": 7044,
     "symbol": "QueueIndexRebuild",
     "docs": "operations/infrastructure/storage-maintenance#a-rebuild-never-waits-for-hours"
   },
   "QueueIndexNames": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
-    "line": 7038,
+    "line": 7079,
     "symbol": "QueueIndexNames",
     "docs": "operations/infrastructure/storage-maintenance#queue-index-leftovers"
   },
@@ -21619,61 +21673,73 @@
   },
   "NothingSettledAbove": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 350,
+    "line": 359,
     "symbol": "NothingSettledAbove",
     "docs": "resilience/stream-integrity#windowed-manifests"
   },
   "PairHalted": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 368,
+    "line": 377,
     "symbol": "PairHalted",
     "docs": "resilience/stream-integrity#the-pair-guard"
   },
   "Shortened": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 376,
+    "line": 385,
     "symbol": "Shortened",
     "docs": "resilience/stream-integrity#an-origin-proves-what-was-written-here"
   },
   "IntegrityAskDecision": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 420,
+    "line": 429,
     "symbol": "IntegrityAskDecision",
     "docs": "resilience/stream-integrity#a-window-is-answered-in-one-chunk"
   },
   "ScheduledIntegritySweep": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 532,
+    "line": 541,
     "symbol": "ScheduledIntegritySweep",
     "docs": "resilience/stream-integrity"
   },
   "IntegrityHistoryRewrite": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 540,
+    "line": 549,
     "symbol": "IntegrityHistoryRewrite",
     "docs": "resilience/stream-integrity#full-history-compare"
   },
+  "IntegrityRewriteScope": {
+    "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
+    "line": 568,
+    "symbol": "IntegrityRewriteScope",
+    "docs": "resilience/stream-integrity#a-rewrite-lowers-only-the-seals-of-the-types-it-touched"
+  },
+  "IntegrityTypeRewrite": {
+    "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
+    "line": 592,
+    "symbol": "IntegrityTypeRewrite",
+    "docs": "resilience/stream-integrity#a-rewrite-lowers-only-the-seals-of-the-types-it-touched"
+  },
   "WindowedDigestResult": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 563,
+    "line": 602,
     "symbol": "WindowedDigestResult",
     "docs": "resilience/stream-integrity"
   },
   "IntegrityDivergenceDetected": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 584,
+    "line": 623,
     "symbol": "IntegrityDivergenceDetected",
     "docs": "resilience/stream-integrity"
   },
   "PerspectiveCoverageGapDetected": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 623,
+    "line": 662,
     "symbol": "PerspectiveCoverageGapDetected",
     "docs": "resilience/stream-integrity"
   },
   "PerspectiveCoverageGap": {
     "file": "src/Whizbang.Core/Messaging/IntegrityAudit.cs",
-    "line": 648,
+    "line": 687,
     "symbol": "PerspectiveCoverageGap",
     "docs": "resilience/stream-integrity"
   },
@@ -22457,9 +22523,15 @@
     "symbol": "LegacyChildCandidate",
     "docs": "resilience/stream-integrity#composite-children-derived-before-2266"
   },
+  "LegacyChildCopy": {
+    "file": "src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs",
+    "line": 27,
+    "symbol": "LegacyChildCopy",
+    "docs": "resilience/stream-integrity#composite-children-derived-before-2266"
+  },
   "LegacyCompositeChildIds": {
     "file": "src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs",
-    "line": 28,
+    "line": 38,
     "symbol": "LegacyCompositeChildIds",
     "docs": "resilience/stream-integrity#composite-children-derived-before-2266"
   },
@@ -22607,69 +22679,75 @@
     "symbol": "RequestOriginPositions",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
-  "OriginPosition": {
+  "HeldEvent": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
     "line": 41,
-    "symbol": "OriginPosition",
+    "symbol": "HeldEvent",
     "docs": "resilience/stream-integrity#composite-children-derived-before-2266"
+  },
+  "OriginPosition": {
+    "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
+    "line": 67,
+    "symbol": "OriginPosition",
+    "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "OriginPositionsAnswer": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 55,
+    "line": 74,
     "symbol": "OriginPositionsAnswer",
     "docs": "resilience/integrity-exclusions#where-the-origin-holds-it"
   },
   "OriginPositionFillOptions": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 110,
+    "line": 129,
     "symbol": "OriginPositionFillOptions",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "UnknownRecheckAfter": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 136,
+    "line": 155,
     "symbol": "UnknownRecheckAfter",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "UnknownAnswersBeforeResolution": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 145,
+    "line": 164,
     "symbol": "UnknownAnswersBeforeResolution",
     "docs": "resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved"
   },
   "CatchUpBacklog": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 153,
+    "line": 172,
     "symbol": "CatchUpBacklog",
     "docs": "resilience/stream-integrity#catching-up-a-large-backlog"
   },
   "CatchUpMaxBatchesPerCycle": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 164,
+    "line": 183,
     "symbol": "CatchUpMaxBatchesPerCycle",
     "docs": "resilience/stream-integrity#catching-up-a-large-backlog"
   },
   "CatchUpTarget": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 176,
+    "line": 195,
     "symbol": "CatchUpTarget",
     "docs": "resilience/stream-integrity#catching-up-a-large-backlog"
   },
   "MaxRowsReadPerBatch": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 186,
+    "line": 205,
     "symbol": "MaxRowsReadPerBatch",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "ArchivedPositionIndexOptions": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 197,
+    "line": 216,
     "symbol": "ArchivedPositionIndexOptions",
     "docs": "resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position"
   },
   "MaxCycleDuration": {
     "file": "src/Whizbang.Core/Messaging/OriginPositions.cs",
-    "line": 213,
+    "line": 232,
     "symbol": "MaxCycleDuration",
     "docs": "resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position"
   },
@@ -22919,39 +22997,51 @@
     "symbol": "TransportHeadroomBytes",
     "docs": "resilience/stream-integrity#a-repair-answer-fits-the-transport"
   },
+  "MaxArchiveObjectsPerAnswer": {
+    "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
+    "line": 83,
+    "symbol": "MaxArchiveObjectsPerAnswer",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
+  },
+  "MaxArchiveBytesPerAnswer": {
+    "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
+    "line": 91,
+    "symbol": "MaxArchiveBytesPerAnswer",
+    "docs": "resilience/stream-integrity#repair-reads-the-archive-through"
+  },
   "RedeliveryPump": {
     "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
-    "line": 96,
+    "line": 114,
     "symbol": "RedeliveryPump",
     "docs": "resilience/stream-integrity"
   },
   "BundleAcrossStreams": {
     "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
-    "line": 136,
+    "line": 154,
     "symbol": "BundleAcrossStreams",
     "docs": "resilience/stream-integrity#integrity-traces"
   },
   "OffloadsOversizedBodies": {
     "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
-    "line": 184,
+    "line": 202,
     "symbol": "OffloadsOversizedBodies",
     "docs": "resilience/stream-integrity#a-repair-answer-fits-the-transport"
   },
   "AnswerSessionFor": {
     "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
-    "line": 207,
+    "line": 225,
     "symbol": "AnswerSessionFor",
     "docs": "resilience/stream-integrity#a-repair-answer-fits-the-transport"
   },
   "PublishWindowAnswerAsync": {
     "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
-    "line": 247,
+    "line": 265,
     "symbol": "PublishWindowAnswerAsync",
     "docs": "resilience/stream-integrity#paced-backfill"
   },
   "BeginAnswer": {
     "file": "src/Whizbang.Core/Messaging/RedeliveryPump.cs",
-    "line": 282,
+    "line": 300,
     "symbol": "BeginAnswer",
     "docs": "resilience/stream-integrity#an-answer-marks-only-what-it-covered"
   },
