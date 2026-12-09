@@ -1580,6 +1580,45 @@ The trade-off: a window with N streams needs about N / 4,500 audits for one full
 `MaxManifestPagesPerAudit` to cover a wide window in fewer audits at more read load per audit; `manifest_pages_capped`
 rising on every audit means a pass spans several audits, which is now progress rather than a stall.
 
+##### A page in several chunks is followed once {#a-page-in-several-chunks-is-followed-once}
+{verified: IntegrityManifestReceptorTests.CursorFollow_APageInSixChunks_AsksForTheNextPageOnceAsync, IntegrityManifestReceptorTests.CursorFollow_FromAnOriginThatEchoesNoRequestId_AsksForTheNextPageOnceAsync, IntegrityManifestReceptorTests.CursorFollow_AWalkOfChunkedPages_ReachesEightDistinctPagesBeforeTheBudget_AndStopsOnceAsync, IntegrityManifestReceptorTests.CursorFollow_ALaterWalkReachingTheSameCursor_FollowsItAgainAsync, IntegrityManifestReceptorTests.CursorFollow_AWalkIdleForAnAuditInterval_StartsOverWithAFreshBudgetAsync}
+
+One page of the walk can arrive in several chunks: the origin pages by stream and chunks by digest, so a page whose
+streams carry more digests than one chunk holds goes out as several messages. Every chunk carries the page's resume
+cursor. Before [#2992](https://github.com/whizbang-lib/whizbang/issues/2992) the consumer followed the cursor from each
+chunk, so a page in 6 chunks asked for the same next page 6 times, and each of those asks spent a page of
+`MaxManifestPagesPerAudit`. An audit reached about 2 distinct pages instead of 8, and logged that the walk stopped at the
+page cap once per chunk of the page it stopped at.
+
+The consumer now handles each answer once per walk. The first chunk it handles follows the cursor, or stops the walk at
+the cap and keeps the [drill cursor](#a-large-window-is-walked-across-audits); every other chunk of that answer is
+compared as before and asks for nothing. The page budget therefore counts distinct pages.
+
+| Case | What the consumer asks |
+| --- | --- |
+| A page in one chunk | The next page, as before |
+| A page in several chunks | The next page once, from the first chunk it handles |
+| The page the cap stops the walk at, in several chunks | Nothing; the cap is logged and counted once, and the drill cursor saved once |
+| A chunked page from an origin on an earlier release, with no request id | The next page once, told apart by its cursor alone |
+| A later walk of the window that reaches the same cursor | The next page again: it is another answer |
+
+Why each choice:
+
+- **An answer is told apart by its request id and cursor.** Chunks carry no index, and adding one would be a message
+  change older peers never send. Every chunk of an answer already carries the ask's request id and the page's cursor,
+  so the pair names the answer with nothing new on the wire. An origin that predates the request id sends none, and its
+  chunks are told apart by the cursor alone.
+- **Kept with the page budget.** The answers a walk handled are held in the same in-memory entry as its page count,
+  so they share its lifetime: a drill-down starts a new walk and clears both, a window answered to its end clears both,
+  and both expire after an audit interval without a page.
+- **Not by the cursor alone.** A later walk of the same window, such as a re-check after a repair, can reach the same
+  stream and must compare the page after it again. Keyed by the cursor alone, it would be skipped until the entry
+  expired.
+- **Not only from a single-chunk answer.** The type-level walk continues only from an answer that arrives whole in one
+  chunk, because a window [is shortened until it fits one](#a-window-is-answered-in-one-chunk). A stream page cannot be
+  shortened that way, since whole streams are paged and never split, so a page that needs several chunks still has to
+  be followed.
+
 ##### Each type's walk resumes where its own stopped {#each-types-walk-resumes-where-its-own-stopped}
 {verified: IntegrityDrillTypeCursorSqlTests.Take_TypesStoppedAtDifferentPoints_ResumeAfterTheSmallestAsync, IntegrityDrillTypeCursorSqlTests.Take_AWalkWithATypeThatHasNoCursor_StartsFromTheFirstStream_AndTakesTheOthersAsync, TwoServiceDrillCursorRealShapeTests.AWalkOfAnotherTypeSet_RecordsTheStreamsItLacks_ThatSortBeforeWhereTheFirstSetsWalkStoppedAsync}
 
