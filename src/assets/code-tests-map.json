@@ -242832,12 +242832,12 @@
     ],
     "IsObservation": [
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "AnObservedConnectivityFailure_IsWindowedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "AFaultedAnswerThatIsNotAnObservation_IsFaultedAtOnceAsync",
         "linkSource": "XmlTag"
       }
@@ -243276,112 +243276,107 @@
     ],
     "WhizbangHealthAggregator": [
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ASourceThatDoesNotAnswer_IsDegraded_InsideTheFaultWindowAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ASourceThatHasNotAnsweredForTheFaultWindow_IsFaultedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "OneAnsweredProbe_ResetsTheWindowAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "TheWindowIsTime_NotProbeCount_ManyEvaluationsDoNotAdvanceItAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ATimeoutAndAThrow_ShareOneWindowAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "AnObservedConnectivityFailure_IsWindowedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "AConnectivityFailureWithNoDetail_IsStillNamedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ALifecycleFault_IsFaultedAtOnceAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "AFaultedAnswerThatIsNotAnObservation_IsFaultedAtOnceAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "AnObservationFlagOnANonFaultedAnswer_IsAnAnswerAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ASourceWithADegradedCeiling_IsNeverFaulted_EvenPastTheWindowAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ASourcesOwnAnswer_IsHeldToItsCeilingAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
-        "testMethod": "TheRolesAndAssignmentSources_DeclareADegradedCeilingAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "TheSourceIsCanceledAtTheDeadlineAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "OneReportInFlight_ALaterProbeStartsNoSecondOneAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "AnUnansweredSourceWithNoEarlierAnswer_NamesNoLastAnswerAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ACanceledCaller_IsCanceled_AndTheReportItStartedStopsAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "FaultAfterZero_FaultsAtTheFirstObservedFailureAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ANegativeFaultAfter_IsRejectedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "FaultAfter_DefaultsTo30SecondsAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Hosting.AspNet.Tests/SharedDependencySlowdownTests.cs",
+        "testFile": "tests/Whizbang.Hosting.AspNet.Component.Tests/SharedDependencySlowdownTests.cs",
         "testMethod": "ABriefSlowdown_LeavesEveryInstanceReady_AndRecoveryIsHealthyAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Hosting.AspNet.Tests/SharedDependencySlowdownTests.cs",
+        "testFile": "tests/Whizbang.Hosting.AspNet.Component.Tests/SharedDependencySlowdownTests.cs",
         "testMethod": "ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync",
         "linkSource": "XmlTag"
       },
@@ -243391,7 +243386,7 @@
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ANegativeFaultAfter_IsRejectedAsync",
         "linkSource": "XmlTag"
       },
@@ -243527,12 +243522,12 @@
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "TheSourceIsCanceledAtTheDeadlineAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "OneReportInFlight_ALaterProbeStartsNoSecondOneAsync",
         "linkSource": "XmlTag"
       }
@@ -243551,12 +243546,12 @@
     ],
     "FaultAfter": [
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "FaultAfter_DefaultsTo30SecondsAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
         "testMethod": "ASourceThatHasNotAnsweredForTheFaultWindow_IsFaultedAsync",
         "linkSource": "XmlTag"
       }
@@ -658955,15 +658950,6 @@
         "linkSource": "XmlTag"
       }
     ],
-    "WhizbangHealthAggregatorFaultWindowTests.TheRolesAndAssignmentSources_DeclareADegradedCeilingAsync": [
-      {
-        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
-        "sourceLine": 50,
-        "sourceSymbol": "WhizbangHealthAggregator",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
     "WhizbangHealthAggregatorFaultWindowTests.TheSourceIsCanceledAtTheDeadlineAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
@@ -729308,7 +729294,7 @@
     },
     {
       "kind": "assertionFree",
-      "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+      "testFile": "tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
       "testMethod": "FaultAfter_DefaultsTo30SecondsAsync",
       "sourceTag": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs:50",
       "message": "FaultAfter_DefaultsTo30SecondsAsync contains no assertion"
@@ -729385,12 +729371,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-09T17:54:04.912Z",
+    "generated": "2026-12-09T18:43:55.064Z",
     "sourceFiles": 2914,
-    "testFiles": 5310,
-    "totalLinks": 32710,
+    "testFiles": 5311,
+    "totalLinks": 32709,
     "codeSymbols": 4876,
-    "testMethods": 27834,
+    "testMethods": 27833,
     "linkHealthFindings": 139
   }
 }
