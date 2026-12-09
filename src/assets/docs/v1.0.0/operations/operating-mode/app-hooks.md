@@ -113,6 +113,20 @@ the default-deny unconditional.
 The filter cannot see an `HttpClient` constructed with `new`, or an SDK that opens its own connections. Those are what
 [`AddExternalEffect`](#add-external-effect) and the [guard test](#guard-test) are for.
 
+### Infrastructure clients {#infrastructure-clients}
+
+A few clients are not outbound effects but what a service needs to process anything at all, such as the
+[central service](../../fundamentals/security/central-service#operating-mode) client that fetches subject keys. Those are
+marked as Whizbang infrastructure, and the filter adds no gate to them: no mode holds or suppresses their requests.
+
+```csharp{title="An infrastructure client" description="Whizbang's own key client is never gated; an application's outbound calls stay gated" category="Configuration" difficulty="ADVANCED" tags=["OperatingMode","Http","Infrastructure"] tests=["OperatingModeHttpFilterTests.HttpFilter_AnInfrastructureClient_IsNotGated_InAnyModeAsync","CentralClientRegistrationTests.TheClientsHttpClient_IsInfrastructure_SoAnIsolatedServiceStillReachesItsKeysAsync"]}
+services.AddHttpClient("Whizbang.Central").AsWhizbangInfrastructure();
+```
+
+Reserve it for what Whizbang itself must reach in every mode in which a service still runs. A partner, a mailer or a
+webhook is an effect, and stays gated so a drill in `Isolated` cannot reach it.
+{verified: OperatingModeHttpFilterTests.HttpFilter_AnInfrastructureClient_IsNotGated_InAnyModeAsync}
+
 ## [RequiresCapability] {#requires-capability}
 
 ```csharp{title="A receptor whose effect needs a capability" description="Whizbang applies the capability's outcome before the receptor runs" category="Receptors" difficulty="BEGINNER" tags=["OperatingMode","Receptors","Attributes"] tests=["RequiresCapabilityTests.RequiresCapability_Suppress_CompletesTheMessageAsSuppressed_WithoutRunningTheReceptorAsync","RequiresCapabilityTests.RequiresCapability_Hold_NamesTheHeldCapability_SoTheInboxCanParkItAsync"]}
