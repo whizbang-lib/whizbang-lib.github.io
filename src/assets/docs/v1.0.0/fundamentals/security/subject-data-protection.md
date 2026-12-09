@@ -674,13 +674,19 @@ flowchart LR
   F2 --> X2[Cascade in service B]
 ```
 
-The cascade finds the service's streams that name an erased subject through the event store's subject index
-(`wh_event_store.subject_ids`), then:
+The cascade finds the rows that hold an erased subject's data two ways: the streams whose events name the subject,
+through the event store's subject index (`wh_event_store.subject_ids`), and the rows whose read model names the subject
+itself. Each protected read model is its own erasure locator: its table carries a `subject_ids` column, GIN-indexed like
+the event store's, that a trigger fills from the model's `[DataSubjectId]` members on every write, whatever writes the
+row, so a row keyed by a stream whose events never name the subject is still found. The column, its index and the trigger
+are added by the `PerspectiveSubjectIds` startup step, which also fills rows written before it. A restored archived stream
+names its subjects again: the restore takes them back out of each event's metadata. Then, per perspective:
 
 | What the service holds | What the cascade does |
 |---|---|
-| Perspective snapshots of those streams | Deleted first, so nothing is rebuilt from one taken before the erasure |
+| Perspective snapshots of those rows | The erased members are removed first, so nothing is rebuilt or rewound from a snapshot that still holds them. A snapshot is never deleted: it may be the only copy of a truncated stream's early history, and what is not the subject's stays |
 | A Sourced projection whose model stores a member under an erased key as **plaintext** | Rebuilt from the events, which now read that member as its default |
+| The same, in a row keyed by a stream whose events do not name the subject | No rebuild reaches it, so the erased members are removed in place and read back as their defaults; the row's version moves, so a write prepared from the row before is refused |
 | A projection whose model only seals members under an erased key, with **hashed lookups** | The keyed hash is removed from each sealed member under an erased key, so no lookup can match the erased value; the sealed value needs no rewrite |
 | A projection of an **ephemeral** stream (state-based, so it cannot be rebuilt) | Its rows are purged |
 | The audit record | One row in `wh_subject_erasure_tombstones` per erasure: the selector's shape (a subject count, never which subjects; class and purpose labels), the counts and the times. No personal data. |
@@ -688,9 +694,15 @@ The cascade finds the service's streams that name an erased subject through the 
 The tombstone and the cursor's move commit in one transaction under the claim, a row lock the cascading instance
 holds for as long as its connection lives: exactly one instance cascades each erasure, and a crashed instance's claim
 ends with its connection. A step that fails (a rebuild that fails, the service's database or the key store unreachable)
-leaves the cursor where it was, and the next poll cascades the erasure again; every step is idempotent. A projection
-whose fold throws on a redacted value holds the service's cascade at that erasure, logged at each poll, until the
-perspective is fixed; the key destroy has already erased the data, so only the service's own copies wait.
+leaves the cursor where it was, and the next poll cascades the erasure again; every step is idempotent.
+
+### A stalled cascade {#a-stalled-cascade}
+
+A projection whose fold throws on a redacted value holds the service's cascade at that erasure until the perspective is
+fixed; the key destroy has already erased the data, so only the service's own copies wait. It is logged at each poll and
+shows in the service's health: the `subject-erasure` component reports **Degraded**, naming the erasure, the failure and
+since when, until a poll completes. A key store the follower cannot reach is reported the same way, with no erasure
+named.
 
 ### Unavailable is not erased {#unavailable-is-not-erased}
 
@@ -701,11 +713,13 @@ Each resumes when the store answers.
 
 ### CryptoShred for streams {#cryptoshred-for-streams}
 
-A stream's data is shredded by destroying its subjects' keys. `Disposition.CryptoShred` on a stream's prefix truncate
-then discards the range, as `Disposition.Delete` does, **once every key its protected events are sealed under is
-destroyed**: what is left of the range is unreadable. While any such key is held, or when the range cannot be checked
-(no key store registered, an event of a protected type that cannot be read), the data is kept and the truncate returns
-`crypto_shred_keys_live`. See [Stream end of life](../events/stream-end-of-life#dispositions).
+A stream's data is shredded by destroying its subjects' keys. `Disposition.CryptoShred` then discards the data, as
+`Disposition.Delete` does, **once every key its protected events are sealed under is destroyed**: what is left of it is
+unreadable. While any such key is held, or when that cannot be checked (no key store registered, an event of a protected
+type that cannot be read), the data is kept. It means the same wherever it runs: a prefix truncate returns
+`crypto_shred_keys_live`, the ephemeral reaper holds the batch for its retry backoff, and the whole-stream disposition
+defers the stream. A key store that does not answer keeps the data in all three; the reaper never forces such a batch
+through its failure path's delete. See [Stream end of life](../events/stream-end-of-life#dispositions).
 
 ## Registration {#registration}
 
@@ -822,15 +836,8 @@ plaintext, and each is planned:
 - A protected event carried inside a composite (fan-out) message, and refiling a fan-out child.
 - A protected event that is also `[Superseding]` and is received from another service: reading its key on receipt
   deserializes the payload.
-- The events of an archived stream that is restored from the archive come back without `subject_ids` on their rows;
-  their protected members still read as before (redacted once their keys are destroyed), but the erasure cascade does
-  not locate the stream, so a plaintext projection of it is not rebuilt by an erasure.
-- The cascade visits projection rows keyed by the stream that names the subject. A row keyed otherwise (a multi-stream
-  or fan-out projection) is not found by it; its sealed members are erased by the key destroy alone.
-- A perspective snapshot that is the only copy of a truncated stream's early history is deleted with the stream's
-  other snapshots.
-- The ephemeral reaper and the whole-stream disposition step still defer `Disposition.CryptoShred`; the prefix truncate
-  carries it out.
+- A read model whose subject id member is promoted to a column of its own (`[PhysicalField]`) is not in its stored
+  document, so its rows record no subjects; a stream the event store names still finds them.
 
 ## Analyzers {#analyzers}
 
