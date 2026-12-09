@@ -189,6 +189,7 @@ codeReferences:
   - src/Whizbang.Core/Messaging/ArchivedRedelivery.cs
   - src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs
   - src/Whizbang.Data.Postgres/OriginPositionStore.cs
+  - src/Whizbang.Data.Postgres/Migrations/1204_ReceivedHistoryIsGivenItsOriginStreamVersion.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityEpochGridTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.EpochAligned.cs
@@ -427,6 +428,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.RecheckWalk.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityRecheckWindowSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.UnknownResolution.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.StreamVersions.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/IntegrityByEventCategoryTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerStoredByAnotherAnswerSqlTests.cs
@@ -6714,7 +6716,8 @@ What the fill keeps consistent:
   can reorder a whole stream while one perspective's events keep their order, or keep the stream's order while one
   perspective's events change theirs. For each cursor of the stream (the collective sink's excepted), the origin's
   events of the types its perspective's association rows name (none when it has none: [it reads nothing](#a-rewind-starts-only-from-an-event-the-perspective-reads))
-  are compared before and after the fill by the replay's own rule
+  are compared before and after the fill by the replay's own rule, in the
+  [stream order rule](../fundamentals/event-store/origin-version-order#the-rule-version) in force
   (`ReceivedStreamOrder.FirstSlotTheFillChanges`). When they differ, the cursor is rewound from the first version whose
   slot changed: only that perspective's snapshots at that version or above (or with no version) are deleted, since
   the slots below it fold the same events either way, the cursor is flagged with that trigger and its replay frontier
@@ -6725,6 +6728,38 @@ What the fill keeps consistent:
 - **Never an overwrite.** A position already recorded is kept, whatever an answer says, and an answer fills only events
   this service holds from the answering origin.
 
+**The fill also carries origin stream versions (#2994).** Within one origin's stream, two events that both carry an
+origin stream version are ordered by it, and the commit sequence decides only when either lacks one
+([origin version order](../fundamentals/event-store/origin-version-order)). Events received before versions travelled
+hold a commit sequence and no version, so the same exchange gives them one (migration 1204):
+
+- **The answer carries the version.** For an event the origin wrote and still holds, in its store or its database
+  archive, `wh_origin_positions_of` also answers the stream version it appended the event at
+  (`OriginPosition.StreamVersion`). An origin of an earlier release answers none. An answer to a position request
+  therefore fills the version of the events it positions too.
+- **Versions are asked for on a budget of their own.** Once
+  [stream order rule 2 is in force](../fundamentals/event-store/origin-version-order#the-rule-version), each cycle also
+  sends up to `StreamVersionBatchesPerCycle` requests (default 10) for received events that hold a commit sequence and
+  no version (`wh_origin_version_ask`), one origin at a time in the order of that origin's commit sequence, from its
+  position in `wh_origin_version_walk`. Each request names up to `BatchSize` events and reads up to
+  `MaxRowsReadPerBatch` rows. A backlog of missing positions never starves these requests, and they never spend its
+  budget. While rule 1 is in force nothing is asked.
+- **The version is written only where the event holds none** (`wh_fill_origin_stream_versions`): never an overwrite,
+  only on an event held from the answering origin, and nothing while rule 1 is in force.
+- **This fill declares no rewind.** The scheduled
+  [received-stream re-sequence](../operations/infrastructure/resequencing-received-streams#on-a-schedule) finds each
+  stream whose stored order differs from its version order, stores it and rewinds its perspectives, a capped number per
+  pass.
+- **The walk does not start over.** An event answered without a version is not asked about again. Setting an origin's
+  `after_sequence` back to 0 in `wh_origin_version_walk` asks its history again
+  ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)).
+
+Each request logs `Asked origin '{name}' ({id}) for the stream versions of {n} received event(s) stored without one
+(#2994)` at Information, and each answer that filled any logs `Gave {n} received event(s) the origin stream version
+'{name}' ({id}) answered (#2994)`.
+
+{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync}
+
 | Setting (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Ask and fill. On by default; the walk costs nothing when nothing is held |
@@ -6733,12 +6768,15 @@ What the fill keeps consistent:
 | `LapPause` | `00:30:00` | The wait before a finished walk starts over |
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
 | `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize` |
+| `StreamVersionBatchesPerCycle` | `10` | Requests one maintenance cycle sends for the origin stream versions of received events stored without one, beside `MaxBatchesPerCycle` and never out of it. Zero or less asks for none ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)) |
 
 | Instrument | Kind | Meaning |
 | --- | --- | --- |
 | `whizbang.stream_integrity.origin_positions_unfilled` | Gauge, per `origin_service_id` | Digest-eligible events still held without a position, from the maintained totals, plus the events a cut carried without one ([migration 801](#a-cut-waits-for-a-received-events-position)); falls as fills land |
 | `whizbang.stream_integrity.origin_positions_requested` | Counter, per `origin` | Events named in requests |
 | `whizbang.stream_integrity.origin_positions_filled` | Counter, per `origin` | Positions filled |
+| `whizbang.stream_integrity.origin_stream_versions_requested` | Counter, per `origin` | Received events named in requests for their origin stream version (#2994) |
+| `whizbang.stream_integrity.origin_stream_versions_filled` | Counter, per `origin` | Received events given the origin stream version an origin's answer carried (#2994) |
 | `whizbang.stream_integrity.origin_positions_not_filled` | Counter, per `origin` and `answer` | `not_yet_stamped` (asked again) or `unknown` (not asked again) |
 | `whizbang.stream_integrity.origin_position_rewinds` | Counter | Perspective cursors newly flagged to rewind because a fill changed their own replay order; a cursor already flagged is not counted again |
 | `whizbang.stream_integrity.origin_position_rewinds_skipped` | Counter | Rewinds a fill asked for and skipped, because nothing at or after the changed version that the perspective reads still has a body ([the reap floor](#a-rewind-never-reaches-below-the-reap-floor)) |

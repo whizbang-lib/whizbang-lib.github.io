@@ -48,7 +48,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/SchemaRollback.cs
   - src/Whizbang.Data.Postgres/StoredFormApplier.cs
   - src/Whizbang.Data.Postgres/MigrationReversal.cs
+  - src/Whizbang.Data.Postgres/StreamOrderGate.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamOrderGateSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/AssessStartupStepTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/StartupAssessmentSourceTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/StartupStandDownTests.cs
@@ -846,6 +848,14 @@ bypassed (`Whizbang:Startup:OverrideIncompatibility`) and instances started with
 |---|---|---|---|
 | [Trimmed stored metadata](../../data/event-store.md#trim-gate) | 1 | `metadata-trim-gate` | an earlier release cannot read new rows |
 | [Packed vectors](../../data/event-store.md#packing-gate) | 2 | `vector-packing-gate` | journaled as `stored-form:wh_event_body:packed-vectors`, so an older library [stands down](#the-rollback-gate) at Assess, naming it |
+
+**An ordering rule waits for the fleet the same way.** The rule that orders one origin's events within a received
+stream has a version, and a store shared by instances of two releases must hold each stream in one order. Each
+heartbeat of this release records `stream_order_level` 1, and the `stream-order-gate` step latches the rule that orders
+by origin stream version once every live instance records it; until then every instance keeps the earlier rule. The
+latch is one-way, and an instance of an earlier release that starts after it is named by a Warning each cycle until it
+is replaced. See [origin version order](../../fundamentals/event-store/origin-version-order.md#the-rule-version).
+{verified: StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync, StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync}
 
 ## Verification
 
