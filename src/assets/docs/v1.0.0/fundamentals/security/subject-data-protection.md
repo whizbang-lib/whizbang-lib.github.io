@@ -678,8 +678,10 @@ The cascade finds the rows that hold an erased subject's data two ways: the stre
 through the event store's subject index (`wh_event_store.subject_ids`), and the rows whose read model names the subject
 itself. Each protected read model is its own erasure locator: its table carries a `subject_ids` column, GIN-indexed like
 the event store's, that a trigger fills from the model's `[DataSubjectId]` members on every write, whatever writes the
-row, so a row keyed by a stream whose events never name the subject is still found. The column, its index and the trigger
-are added by the `PerspectiveSubjectIds` startup step, which also fills rows written before it. A restored archived stream
+row, so a row keyed by a stream whose events never name the subject is still found. A subject id that is a physical field
+kept out of the document (`FieldStorageMode.Split`) is read from its column. The column, its index and the trigger are
+added by the `PerspectiveSubjectIds` startup step, which also fills rows written before it, and a blue-green rebuild's
+shadow table gets them as it is created, so the table swapped in records its subjects from its first row. A restored archived stream
 names its subjects again: the restore takes them back out of each event's metadata. Then, per perspective:
 
 | What the service holds | What the cascade does |
@@ -836,9 +838,6 @@ plaintext, and each is planned:
 - A protected event carried inside a composite (fan-out) message, and refiling a fan-out child.
 - A protected event that is also `[Superseding]` and is received from another service: reading its key on receipt
   deserializes the payload.
-- A read model whose subject id member is promoted to a column of its own (`[PhysicalField]`) is not in its stored
-  document, so its rows record no subjects; a stream the event store names still finds them.
-
 ## Analyzers {#analyzers}
 
 Every rule is an error from the start, so a declaration that would store a value under no subject, under the wrong
