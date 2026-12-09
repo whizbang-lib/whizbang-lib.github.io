@@ -160,10 +160,15 @@ pwsh scripts/Run-Tests.ps1 -Mode Ai
 # Just one engine's test project
 pwsh scripts/Run-Tests.ps1 -Mode AiIntegrations -ProjectFilter "EFCore.Postgres"
 
+# Everything except one engine's project
+pwsh scripts/Run-Tests.ps1 -Mode Ai -ExcludeProjectFilter "EFCore\.Postgres"
+
 # Single test class via direct dotnet run
 cd tests/<TestProject>
 dotnet run --no-build -- --treenode-filter "/*/*/<TestClass>/*"
 ```
+
+`-ProjectFilter` and `-ExcludeProjectFilter` are regular expressions matched against the project name (never its path) at every step, an exclude works on its own, and a pattern that selects nothing fails before the build ([#2974](https://github.com/whizbang-lib/whizbang/issues/2974)).
 
 **Gotcha:** `Run-Tests.ps1 -Mode AiUnit` SKIPS the postgres testcontainer setup. SQL function tests fail in setup with "infrastructure errors" and no parsed results. Use `-Mode Ai` or `-Mode AiIntegrations` for tests that touch the DB. For real failure detail, bypass the wrapper script.
 
