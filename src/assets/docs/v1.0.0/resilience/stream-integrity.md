@@ -7050,9 +7050,110 @@ delete the events, and the origin answers such an event as it answers an archive
 | The answer is "archived". | A release still running during a rolling deploy reads it as placed. | {verified: PurgedEventPositionsSqlTests.Purge_ByPolicy_KeepsEachOwnEventsPosition_SoTheOriginStillPlacesItAsync} |
 | The digest stays carried. | Consumers keep matching what they hold (#2363). | {verified: TwoServicePurgedStreamPositionsTests.AConsumerHoldingEventsOfAStreamTheOriginPurgedByPolicy_PlacesThemAtTheOriginsPositionsAsync} |
 
-Events purged before this change kept no position: the origin still answers them unknown, and they wait as they did
-before. Settling them is tracked in [#2979](https://github.com/whizbang-lib/whizbang/issues/2979); an operator
-exclusion does not settle them, because the origin's carried digest still counts them.
+Events purged before this change kept no position: the origin still answers them unknown. An operator exclusion does
+not settle them, because the origin's carried digest still counts them; the consumer settles them by
+[verified placement](#an-event-purged-before-its-position-was-kept-is-placed-by-verification).
+
+##### An event purged before its position was kept is placed by verification {#an-event-purged-before-its-position-was-kept-is-placed-by-verification}
+
+An origin that purged a stream before migration 1175 carried the stream's digest and kept no position for its events. A
+consumer holding some of them without the origin's position asks for it and is answered *unknown* for good; after
+[`UnknownAnswersBeforeResolution`](#an-event-the-origin-never-stored-is-resolved) answers the events wait for an
+operator, and neither the rule exclusion nor an operator's exclusion settles them, because the origin's epochs still
+count them. Every audit window holding them stays undecided and holds the seal
+([#2979](https://github.com/whizbang-lib/whizbang/issues/2979)).
+
+Since migration 1176 the consumer places such an event in an epoch, on its own side, when three things are proven. No
+change to the origin or to the wire is involved.
+
+```mermaid{caption="An event answered unknown for good is placed only when its stream is proven, its neighbours bound it to one epoch, and the origin's digest of that epoch verifies the placement; otherwise nothing is placed and the epoch stays reported." tests=["TwoServiceVerifiedPlacementTests.AStreamTheOriginPurgedBeforeItKeptPositions_IsProvenPlacedAndVerified_AndTheSealPassesItAsync", "TwoServiceVerifiedPlacementTests.AnEpochTheConsumerIsShortIn_IsNotPlaced_AndStaysReportedAsync"]}
+flowchart TD
+  A[Held event answered unknown to the bound] --> B{Stream proven? its held events fold<br/>exactly to the origin's stored bucket}
+  B -- no --> P[Ask the origin's stored buckets of the type:<br/>a table-level stream re-check]
+  B -- yes --> C{Positioned neighbours by stream version<br/>both in one epoch?}
+  C -- no --> W[Not placed: waits as before]
+  C -- yes --> D[Ask the origin's digest of that one epoch]
+  D --> E{Epoch fold here with it placed<br/>equals the origin's digest?}
+  E -- yes --> F[Placed: recorded with its epoch, reason and time;<br/>counted on events_placed]
+  E -- no --> G[Nothing placed: the epoch stays unsettled and reported]
+```
+
+1. **The proof.** The maintenance step `VerifiedPlacementStep` asks the origin, once per `UnknownRecheckAfter` per type,
+   for its stored stream buckets of each type whose held events sit in an unproven stream: a table-level stream
+   re-check, which never leads to a repair. The compare of that answer against this service's stored buckets records
+   every bucket that matches and holds an event answered unknown as proven (`wh_verified_placement_proofs`). A proof
+   counts only while the stored bucket keeps the digest it was proven at.
+2. **The bound.** Within one stream the origin's commit order follows the stream's versions: its stamper numbers each
+   stream from its lowest unstamped version, whatever the insert order. So an event's position lies strictly between
+   the positions of its positioned neighbours by version: the version the origin appended each at, when the consumer
+   holds it ([every event carries it](../fundamentals/event-store/version-ordering#the-precedence)), and otherwise the
+   version the consumer stored it at. When both neighbours sit in one epoch of the lane, that epoch is asked about. The
+   bound only chooses the epoch: an event placed in an epoch it does not belong to cannot make that epoch's fold equal
+   the origin's, so the verification is what proves the placement.
+3. **The verification.** For each (tenant, type, epoch) of such events the step asks the origin's digest of exactly that
+   epoch: a windowed type-level re-check aligned to the origin's epochs, recorded before it is sent
+   (`wh_verified_placement_asks`). The answer, recognized by its request id, places the events only when the epoch's
+   fold here with them placed equals the origin's digest exactly. Otherwise nothing is placed: the ask records why, the
+   epoch stays unsettled and reported, and it is asked again after `UnknownRecheckAfter`.
+
+What a placement changes:
+
+- **A separate record.** `wh_verified_placements` holds the origin, the event, the epoch, the reason and when it was
+  verified. The origin-position column is never written: replay order follows origin positions, and an invented one
+  could replay the event ahead of an earlier version or collide with a real position.
+- **One reader.** The comparison folds read placements through one helper, `_wh_verified_placed`: the epoch fold (close,
+  refold and verify) counts the placements of its epoch, and the windowed type fold counts those of an open epoch it
+  holds whole. A sealed epoch is refolded at commit when a placement is made, so it counts them through its own fold.
+- **Epoch-aligned windows only.** A placement names an epoch, never a position, so a window holding an epoch in part
+  counts none of it. The windowed stream folds read no placement: a purged stream is never named in a windowed stream
+  answer, and counting it there would read as a surplus if the origin appended to the stream again.
+- **The held totals.** A placed event leaves the held-without-position totals, so no window counts it twice, and the
+  position walk passes it: it is not asked about, or reported for an operator, again.
+- **It follows its event.** When a placed event changes (its position filled, its origin, flags, type, tenant, stream
+  or version changed) or is deleted, the placement is forgotten, the held totals get it back, and its sealed epoch
+  refolds.
+
+| Choice | Why | Verified |
+|---|---|---|
+| Commit order follows stream version within a stream. | It is what makes the neighbours a bound. | {verified: VerifiedPlacementOrderSqlTests.Stamp_WithinOneStream_TheCommitOrderFollowsTheVersion_WhateverTheInsertOrderBatchingAndInterleavingAsync} |
+| Only an event of a proven stream, between positioned neighbours of one epoch, answered unknown to the bound, is a candidate. | Each condition rules out a way the event could belong elsewhere. | {verified: VerifiedPlacementSqlTests.Candidates_OfferOnlyAnEventOfAProvenStream_BetweenPositionedNeighboursOfOneEpoch_AnsweredUnknownToTheBoundAsync} |
+| A placement counts in the epoch fold and the aligned window, and leaves the held totals. | The window then folds exactly what the origin answers for the epoch. | {verified: VerifiedPlacementSqlTests.Settle_AVerifiedEpoch_PlacesTheEvent_InTheEpochFoldAndTheAlignedWindow_AndOutOfTheHeldTotalsAsync} |
+| A verification that fails has no side effects. | A placement that does not verify is not made; the epoch is never sealed over. | {verified: VerifiedPlacementSqlTests.Settle_AnEpochThatDoesNotVerify_ChangesNothing_AndIsReportedAsync} |
+| Only an answer over exactly the asked epoch verifies it. | Another window's digest says nothing of the epoch. | {verified: VerifiedPlacementSqlTests.Settle_AnAnswerOverAnotherWindow_IsNotVerified_AndAnUnknownRequestIsNoPlacementAskAsync} |
+| A window holding an epoch in part counts none of its placements. | The placement names the epoch, not a position. | {verified: VerifiedPlacementSqlTests.AnOpenEpoch_CountsItsPlacedEvent_OnlyInAWindowThatHoldsTheEpochWholeAsync} |
+| A placement follows its event. | The evidence it stood on no longer holds once the event changes. | {verified: VerifiedPlacementSqlTests.APlacedEvent_ThatChanges_IsForgotten_ItsSealedEpochRefolds_AndTheHeldTotalsStayExactAsync} |
+| A placed event is not asked about again. | It is settled. | {verified: VerifiedPlacementSqlTests.ThePositionAsk_PassesAPlacedEvent_SoItIsNotReportedForAnOperatorAgainAsync} |
+
+| Setting (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
+|---|---|---|
+| `PlaceVerified` | `true` | Place such events by verification. Off leaves them waiting for an operator, as before |
+| `MaxPlacementAsksPerCycle` | `10` | The most proof and verification asks one maintenance cycle sends. At least 1, checked at host start |
+
+| Instrument | Kind | Meaning |
+|---|---|---|
+| `whizbang.stream_integrity.events_placed` | Counter, per `origin` | Events placed by verification |
+| `whizbang.stream_integrity.placement_verifications` | Counter, per `origin` and `outcome` | Verification answers settled: `placed`, `not_verified` (nothing placed; the epoch stays reported), `nothing_left` (no asked event was still placeable) or `elsewhere` (a chunk of a larger answer without the bucket) |
+
+Each placement is logged at Information (`Placed {Count} event(s) held from '{Origin}' ... in epoch {Epoch} ...`), and
+each epoch that did not verify at Warning. To audit what was settled this way, and what is still waiting:
+
+```sql{title="Events placed by verification" description="Per origin and epoch, the events placed by verification, and the epochs a verification answer did not settle" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Sql", "Diagnostics"]}
+SELECT origin_service_id, epoch_id, event_type, count(*) AS placed, min(verified_at) AS first, max(verified_at) AS last
+FROM wh_verified_placements GROUP BY 1, 2, 3 ORDER BY 1, 2;
+SELECT origin_service_id, epoch_id, event_type, cardinality(event_ids) AS events, outcome_reason, settled_at
+FROM wh_verified_placement_asks WHERE outcome = 'not_verified';
+```
+
+**Cost.** Nothing on the emit, claim or inbox path. The trigger that forgets a placement fires only for held rows and
+probes one primary key. The candidate, proof and ask reads run in the maintenance cycle and are bounded by the events
+their origins answered unknown to the bound, which no purge adds to since 1175. A proof ask costs the origin one read of
+its stored buckets of the type, at most once per `UnknownRecheckAfter`.
+
+**Rolling deploys.** The origin is unchanged, so a peer on any release answers as before. A verification ask names two
+epochs and hints the width of one, so the origin answers the first as a shortened window. An instance of the previous
+release that receives such an answer reads it as a capped type-level re-check: it heals no type lane, because its
+window does not reach the origin's head, and at most asks the next window of a walk once. An answer that names no
+outstanding ask (answered twice, or replaced by a newer ask) is dropped.
 
 #### Events this service authored {#pre-stamp-history-first-hop}
 
