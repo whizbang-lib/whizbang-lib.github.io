@@ -82,6 +82,9 @@ It does **not** fire when:
 - the field has an ordered index over its plain value: `[Indexed]`, `[IndexAllFields]` on the model,
   `[PhysicalField]` with `[Indexed]` or `Unique`, or `[StreamId]`. A case-insensitive or
   substring-only `[Indexed]` is over a different expression, so it doesn't count;
+  for every member type the index is over the same expression the collective compiler compares, so an
+  index the analyzer counts is one the filter uses ([#2823](https://github.com/whizbang-lib/whizbang/issues/2823)),
+  a member with a declared default included ([#2953](https://github.com/whizbang-lib/whizbang/issues/2953));
 - the predicate reads the row's own columns (`r.Id`) or its scope (`r.Scope.TenantId`). Every table
   has the tenant index;
 - the predicate is a lens filter rather than a collective one. [WHIZ302](whiz302.md),
