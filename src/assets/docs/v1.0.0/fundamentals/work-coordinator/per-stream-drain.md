@@ -5,7 +5,8 @@ order: 6
 version: 1.0.0
 description: >-
   How the drain workers turn claimed stream ids into ordered work, how stream signals are batched,
-  and how the inbox drain bounds the payload bytes a process holds in memory.
+  how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the
+  received events it fetches, and why an event waiting for its predecessor is refunded once and never charged.
 tags: 'work-coordinator, drain, inbox, outbox, streams, ordering, memory, working-set, backpressure'
 codeReferences:
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
@@ -19,6 +20,10 @@ codeReferences:
   - src/Whizbang.Core/Workers/ClaimWorker.cs
   - src/Whizbang.Core/Messaging/ClaimWorkRequest.cs
   - src/Whizbang.Data.Postgres/Migrations/390_TheClaimLeasesNoInboxAFullWorkingSetWouldHandBack.sql
+  - src/Whizbang.Data.Postgres/Migrations/1142_TheDrainStoresTheEventsItFetches.sql
+  - src/Whizbang.Data.Postgres/Migrations/1144_AWaitingEventIsRefundedOnceByTheDrain.sql
+  - src/Whizbang.Data.Postgres/InboxDrainStoreSql.cs
+  - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainWorkerGapTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterHeldRowsTests.cs
@@ -27,6 +32,14 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/SlidingWindowBatcherTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerAcquisitionBoundsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimInboxWorkingSetSqlTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainStoresWhatItFetchesTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DrainStorePassSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DrainStorePassCharacterizationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DrainStoreCoordinatorTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DrainHeldBackSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimDrainStoresSqlTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperDrainStoreTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimDrainStoresTests.cs
 ---
 
 # Per-stream drain
@@ -130,6 +143,64 @@ to `claim_work` (migration 390); an older caller leaves it out and claims as bef
 
 The claim worker logs one Information line when it pauses inbox acquisition and one when it resumes
 (category `Whizbang.Core.Workers.ClaimWorker`, EventIds 22 and 23).
+
+## The drain stores what it fetches {#the-drain-stores-what-it-fetches}
+{verified: DrainStorePassSqlTests.TheDrainsFetch_StoresAHeldEventTheClaimLeftUnstored_AndReturnsItAsync, DrainStorePassSqlTests.TheDrainsFetch_InMapMode_QueuesThePerspectiveWorkToTheOwnerAsync, DrainStorePassSqlTests.TheDrainsFetch_AfterTheClaimStoredTheStream_StoresNothingAgainAsync, DrainStorePassSqlTests.TheDrainsFetch_StoresOnlyTheStreamsItNamesAsync, DrainStorePassSqlTests.TheDrainsFetch_ReturnsWhatTheOlderFetchReturnsAsync, DrainStorePassSqlTests.AStreamWhosePassStepsAside_IsStoredAndReturnedByTheNextFetchAsync, DrainStorePassCharacterizationSqlTests.ClaimWork_InLegacyMode_StoresTheEventsItLeased_AndQueuesTheirPerspectiveWorkToTheClaimerAsync, DrainStorePassCharacterizationSqlTests.ClaimWork_InMapMode_StoresTheEventsItLeased_AndQueuesTheirPerspectiveWorkToTheOwnerAsync, ClaimDrainStoresSqlTests.WithTheDrainStoring_TheClaimRunsNoStorePass_AndOffersTheUnstoredStreamAsync, ClaimDrainStoresSqlTests.AnOlderCaller_TheClaimStoresAsBeforeAsync, InboxDrainStoresWhatItFetchesTests.BothFetchPaths_FetchThroughTheStoringFetch_WithTheClaimsPartitionCountAsync, InboxDrainStoresWhatItFetchesTests.WithNoClaimOptionsRegistered_TheDrainStoresUnderTheClaimsDefaultPartitionCountAsync, DrainStoreCoordinatorTests.FetchInboxBatchStored_StoresAHeldEventTheClaimLeftUnstored_AndReturnsItAsync, DrainStoreCoordinatorTests.FetchInboxBatchStored_AStreamWhosePassStepsAside_IsLoggedByNameAsync, DapperDrainStoreTests.FetchInboxBatchStored_StoresAHeldEventTheClaimLeftUnstored_AndReturnsItAsync}
+
+A received event is copied into the event store, and its perspective work queued, by the **store pass**
+(`_emit_event_store_chain_for_inbox`) before the drain hands it on. The pass used to run inside every claim, about 18
+percent of claim time on a development fleet, after the claim's ledger pass, because it needs the claimer's lease and,
+in legacy mode, the stream's ledger owner to route each new perspective event's lease. The drain fetches only streams a
+claim has already leased and committed, ledger included, so a pass run when the drain fetches has both by construction
+([#2958](https://github.com/whizbang-lib/whizbang/issues/2958), migration 1142).
+
+- **The drain's fetch stores first.** Both fetch paths of the inbox drain call
+  `IWorkCoordinator.FetchInboxBatchStoredAsync`, which runs `fetch_inbox_batch_stored`: when the instance holds an
+  unstored event on the streams it names, it stores those streams' events (`_wh_store_held_inbox_events`, under the
+  lease the claim gave the rows), then returns exactly what the previous fetch returns for them. It stores under the
+  claim's `PartitionCount`, so a perspective event it queues carries the partition the claim would have given it.
+- **The claim stops storing.** `ClaimWorker` sends `ClaimWorkRequest.DrainStores` (`p_drain_stores = TRUE`), so
+  `claim_work` runs no store pass and its re-offer hands the drain the streams whose events are still unstored.
+- **Idempotent with the claim's pass.** Both stamp `chain_emitted_at`, both skip an event already in the store, and
+  both take the same stream locks, so a stream the claim already stored is not stored again.
+- **It steps aside rather than wait.** While a claim of the same instance still runs its own store pass, that claim can
+  hold a row and wait for a stream lock this pass holds. The pass therefore runs in a subtransaction under a 200 ms lock
+  timeout, below the deadlock timeout, and on a lock it cannot take (or a deadlock) it gives up, raises the notice
+  `whizbang.inbox_store_stepped_aside=<streams>`, and leaves those streams' events unstored for the next fetch or claim.
+  The coordinator logs `The inbox drain's store pass stepped aside for streams {Streams}` at Information.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The pass moves to the fetch, not to a separate call. | The fetch already runs exactly when the events are needed, under the claim's lease and after its ledger pass, so no new round trip and no new ordering rule. | {verified: DrainStorePassSqlTests.TheDrainsFetch_ReturnsWhatTheOlderFetchReturnsAsync, DrainStorePassSqlTests.TheDrainsFetch_InMapMode_QueuesThePerspectiveWorkToTheOwnerAsync} |
+| An older caller keeps the claim's pass. | An older drain's fetch does not store, so `claim_work` keeps storing for every caller that does not say its drain stores. | {verified: ClaimDrainStoresSqlTests.AnOlderCaller_TheClaimStoresAsBeforeAsync, DapperClaimDrainStoresTests.ACoordinatorsClaim_SaysWhetherItsDrainStores_AndTheClaimStoresOnlyWhenItDoesNotAsync} |
+| A step-aside defers, never drops. | The events stay unstored and the stream stays held, so the next fetch or claim stores them in order. | {verified: DrainStorePassSqlTests.AStreamWhosePassStepsAside_IsStoredAndReturnedByTheNextFetchAsync} |
+
+**Rolling deploy.** An older drain calls the previous fetch, unchanged, and relies on the claim's pass. **Cost:** one
+guard probe per fetch (the instance's unstored events on its streams, `idx_inbox_state_chain_pending`); the pass itself
+runs only when that finds one.
+
+### A waiting event is not charged {#a-waiting-event-is-not-charged}
+{verified: DrainHeldBackSqlTests.AnEventHeldBackForTheFirstTime_GivesBackTheAttemptItsClaimChargedAsync, DrainHeldBackSqlTests.AnEventAlreadyWaiting_IsNotRefundedAgain_HoweverOftenTheDrainFetchesItsStreamAsync, DrainHeldBackSqlTests.AWaitingEvent_IsStoredAndFetchedOnceItsHeadIs_InStreamOrder_ItsStateClearedAsync, ClaimDrainStoresSqlTests.AHeldBackRow_AcquiredAgain_IsNotChargedAndKeepsItsMarkerAsync, ClaimDrainStoresSqlTests.ARowThatIsNotHeldBack_AcquiredAfterALapse_IsChargedAndStamped_AsBeforeAsync, ClaimDrainStoresSqlTests.WithTheDrainStoring_AHeldBackEvent_IsOfferedOnTheClaimsCadenceAsync}
+
+The store pass holds back an event that waits for its stream's head (`failure_reason` 30) or for its predecessor (32):
+unstored and undispatched, with the attempt its claim charged given back. That **waiting state**, `failure_reason` 30 or
+32 with `chain_emitted_at` NULL, is written by the pass and cleared by the stamp when the event is stored.
+
+- **Refunded once.** In the drain's pass an event is refunded only as it goes into the waiting state (migration 1144).
+  The claim's pass finds the rows its claim charged by the lease it set; the drain's pass has no lease of its own and
+  runs with its streams' latest lease, which a lease renewed in place (with no charge) also carries, so without this
+  rule a waiting event could be refunded again for a charge that was never made. A waiting event fetched again is
+  re-marked (its wait reason kept current) with its attempts left as they are.
+- **Never charged for waiting.** The inbox acquisition does not charge a waiting row it takes again after a release or a
+  lapse, and does not overwrite its marker with `LeaseExpired` (migration 1121): it has not run, and its wait is the
+  store's to end. Any other row taken after a lapse is charged and stamped as before.
+- **Re-offered on the claim's cadence.** With the drain storing, the claim's re-offer offers a held stream's waiting
+  events too, so the drain's fetch retries them on every claim, as the claim's own pass did.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The refund happens on the transition into waiting, not on every pass. | It is the one moment a charge is known to exist; every later pass would refund a charge nobody made. | {verified: DrainHeldBackSqlTests.AnEventAlreadyWaiting_IsNotRefundedAgain_HoweverOftenTheDrainFetchesItsStreamAsync} |
+| The marker the claim reads is the waiting state itself. | The same statement writes it and the stamp clears it, so a claim can never charge a row that is only waiting. | {verified: ClaimDrainStoresSqlTests.AHeldBackRow_AcquiredAgain_IsNotChargedAndKeepsItsMarkerAsync} |
 
 ## Log events {#log-events}
 

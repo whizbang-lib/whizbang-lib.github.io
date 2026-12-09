@@ -5,7 +5,8 @@ order: 5
 description: >-
   How LISTEN/NOTIFY wakes idle workers through one shared direct connection per
   pod, the signaling gate, the doorbell debounce, why doorbells queue inside the
-  hot transaction and ring in their own commit, and how to operate it.
+  hot transaction and ring in their own commit, how the debounce is calibrated to
+  measured traffic, and how to operate it.
 tags: 'work-coordinator, notifications, listen-notify, pgbouncer, doorbell, debounce'
 codeReferences:
   - src/Whizbang.Data.Postgres/Notifications/PgSharedNotifyConnection.cs
@@ -21,6 +22,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/146_DoorbellsRingAfterCommit.sql
   - src/Whizbang.Data.Postgres/Migrations/317_EveryReaderJudgesLivenessByTheRule.sql
   - src/Whizbang.Data.Postgres/Migrations/369_RepairAnswersAreAbsorbedCheaply.sql
+  - src/Whizbang.Data.Postgres/Migrations/1112_TheDoorbellBacksOffUnderAMeasuredFlood.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveDoorbellCostSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ListenLivenessSqlTests.cs
@@ -30,6 +32,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ManagedSchemaReconcilerPoolerTests.cs
   - tests/Whizbang.Core.Component.Tests/Notifications/PgWorkNotificationListenerTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SharedDirectConnectionCountRegressionTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/NotifyDebounceCalibrationSqlTests.cs
 ---
 
 # Notifications and pgbouncer
@@ -366,7 +369,7 @@ Since migration 206, `ring_doorbells()` does three things in order:
 
 **Unchanged:** which doorbells are queued and which the debounce suppresses ([Doorbell debounce and drain linger](#doorbell-debounce-and-drain-linger)); the coalescing of identical `(channel, payload)` pairs within a batch; the claim worker's drain linger. The handoff adds at most one batch of delivery delay, far inside the linger's one-second margin over the debounce window. The turn is per schema because the queue is: services sharing one database each keep one ringer.
 
-Three properties carry over from the previous design: a doorbell queued by a transaction that **rolls back** is rolled back with it, so there is no spurious ring for work that never committed; the claim poll remains the safety net beneath all of it; and the queue is **unlogged on purpose**, because a crash loses only a doorbell, never the work it pointed at. `cleanup_stale_instances` still notifies directly: it runs on the maintenance path, never inside a hot transaction, and its eviction broadcast is rare by nature.
+Three properties carry over from the previous design: a doorbell queued by a transaction that **rolls back** is rolled back with it, so there is no spurious ring for work that never committed; the claim poll remains the safety net beneath all of it; and the queue is **unlogged on purpose**, because a crash loses only a doorbell, never the work it pointed at. `cleanup_stale_instances` still notifies directly: the heartbeat runs it, never inside a hot transaction, and its eviction broadcast is rare by nature.
 
 Also in migration 146: `store_inbox_messages` treats an all-zero `source_service_id` on an inbound envelope as unknown, so the existing fallback to the receiving service's own id applies; see [Source service id on published envelopes](/v1.0.0/fundamentals/dispatcher/message-cascade#source-service-id).
 
@@ -604,7 +607,9 @@ per idle-to-busy edge per payload kind**, with two cooperating halves and one in
   setting disables the debounce.
 - **C# half** (`Whizbang:Workers:Claim:NotifyDrainLingerSeconds`, default **8**): after
   fresh work, empty claim polls run at ~500 ms for the linger window before the
-  notify-healthy elevation and adaptive backoff resume. Repeat claims opt out (re-offer
+  notify-healthy elevation and adaptive backoff resume. Since #2958 this holds on a host
+  with the signal bus wired too, where the wait for a wake used to be the 10 s backstop
+  whatever the linger said ([the drain linger](claim-loop.md#the-drain-linger)). Repeat claims opt out (re-offer
   damping is preserved), and the doorbell-liveness accounting treats a poll-discovered edge
   inside the linger as expected-unnotified.
 
@@ -612,3 +617,30 @@ per idle-to-busy edge per payload kind**, with two cooperating halves and one in
 up by a poll before the drainer slows down — the suppression self-expires first, so there
 is no sleep handshake and no stranded message; the safety-net poll remains the correctness
 floor for every residual race (a target dying inside the window, topology shifts).
+
+### The doorbell backs off under a flood {#the-doorbell-backs-off-under-a-flood}
+{verified: NotifyDebounceCalibrationSqlTests.AFloodOfRingsAFifthOfASecondApartOrCloser_EscalatesToTheCeilingAsync, NotifyDebounceCalibrationSqlTests.AFloodedTargetThatIsDraining_IsNotRungAsync, NotifyDebounceCalibrationSqlTests.SteadyRingsAtTheBusiestMeasuredRate_StayAtTheFloorAsync, NotifyDebounceCalibrationSqlTests.ALoneRingAfterAFlood_ResetsTheRun_AndIsRungAsync, NotifyDebounceCalibrationSqlTests.TheRapidGapSetting_IsTheCalibratedValue_AndAnOperatorsOwnValueIsKeptAsync}
+
+The window a target is suppressed for is adaptive. It sits at a 50 ms floor (`notify_debounce_floor_ms`) for a lone
+ring and escalates to the ceiling (`notify_debounce_seconds`, 7 s) under a flood. The flood is measured on a **volume
+axis**: a ring that follows the previous ring toward the same (instance, kind) by less than `notify_rapid_gap_ms` is
+rapid, and `notify_churn_run` (5) rapid rings in a row escalate the window. A ring after a calm gap resets the run.
+
+The gap was 100 ms, which needed more than ten rings a second sustained for half a second. Measured over 21.8 minutes
+on a development fleet, the busiest target was rung about once a second (1,383 rings, mean gap 944 ms) and the median
+target once every 7.7 seconds: every target sat at the floor, the run never passed 1, and the debounce backed nothing
+off. Migration 1112 calibrates the gap to **200 ms**. Escalation then needs at least five rings a second sustained for
+a second, five times the busiest steady rate measured. At that steady rate (about one a second, arrivals independent)
+five gaps under 200 ms in a row occur about once in 5,000 rings, and a single escalation only widens the window while
+the target is draining (its found-work watermark is fresh), where its [linger polls](claim-loop.md#the-drain-linger)
+find the work. A lone ring stays on the floor and is rung in real time.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The ring backs off under a flood instead of carrying a payload or being made reliable. | A doorbell is a lossy wake with the claim poll beneath it; under a flood the target is already awake, and draining is cheaper than answering every ring. | {verified: NotifyDebounceCalibrationSqlTests.AFloodedTargetThatIsDraining_IsNotRungAsync} |
+| 200 ms, from measured per-target rates. | Escalation must be rare at the busiest steady rate and certain under a burst. | {verified: NotifyDebounceCalibrationSqlTests.SteadyRingsAtTheBusiestMeasuredRate_StayAtTheFloorAsync, NotifyDebounceCalibrationSqlTests.AFloodOfRingsAFifthOfASecondApartOrCloser_EscalatesToTheCeilingAsync} |
+| An operator's own value is kept. | The migration moves the default from 100 to 200 only where it is still the shipped value, once, recorded by the marker `notify_volume_axis_calibration`. | {verified: NotifyDebounceCalibrationSqlTests.TheRapidGapSetting_IsTheCalibratedValue_AndAnOperatorsOwnValueIsKeptAsync} |
+| The ceiling stays below the linger (7 s < 8 s). | A suppressed ring's window ends while the target still polls, so no work is stranded. | {verified: NotifyDebounceCalibrationSqlTests.ALoneRingAfterAFlood_ResetsTheRun_AndIsRungAsync} |
+
+Everything else is unchanged: the never-wait rule, ringing and leaving a row another writer holds, the live-target and
+armed-watermark conditions for suppression, and the store's edge ring.

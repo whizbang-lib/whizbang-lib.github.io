@@ -176,6 +176,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1035_ACutFloorNamesTheOriginsFirstPositionKept.sql
   - src/Whizbang.Data.Postgres/Migrations/1036_AnArchivedStreamsLaneSplitIsReturnedByItsBucket.sql
   - src/Whizbang.Data.Postgres/Migrations/1037_ATypeWindowReadsOnlyThePositionsItFoldsLive.sql
+  - src/Whizbang.Data.Postgres/Migrations/1090_ArchivedHistoryStillSettlesItsWindow.sql
+  - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityEpochGridTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.EpochAligned.cs
@@ -419,6 +421,12 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerStoredByAnotherAnswerSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnsweredTypeLaneRecheckSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceRepairedTypeLaneTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedHistoryWindowSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ThreeServiceArchivedHistoryTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ThreeServiceTwoOriginsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ThreeServiceRelayTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ThreeServiceNonAuthorRepairTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/WorkCoordinatorDefaultsTests.cs
 verifiedAgainstCommit: a64ba9a0
 verifiedDate: 2026-08-04
 ---
@@ -1393,6 +1401,61 @@ sealed history cost as much as folding it live. The answer is the same row for r
 **Rolling deploys.** Both fields are optional. A consumer on an earlier release asks without `AlignsToEpochs` and is
 answered over the exact window; an origin on an earlier release ignores the flag and answers the exact window, and the
 consumer compares that, as before. An engine that keeps no epochs, or has sealed none yet, answers the exact window.
+
+#### History that lives only in an archive still settles its window {#archived-history-settles-its-window}
+{verified: ArchivedHistoryWindowSqlTests.ASettledHead_ReachesHistoryOnlyAnArchiveHolds_AndTheWindowCountsItAsync, ArchivedHistoryWindowSqlTests.ASettledHead_StopsBelowAnUnsettledEventOfTheLane_EvenWhenArchivedHistorySitsAboveItAsync, ArchivedHistoryWindowSqlTests.ARemovedRowWithNoRecordedPositions_IsNeverVouchedForAsync, ArchivedHistoryWindowSqlTests.AWindowThatEndsInsideWhatACutRemovedFromAnEpoch_DoesNotCountItAsync, ArchivedHistoryWindowSqlTests.ALaterCutIntoTheSameEpoch_WidensWhereItsRemovedHistorySatAsync, ThreeServiceTwoOriginsTests.AnOriginThatArchivedEveryStreamItHolds_IsSealedPastTheHistoryItAnnouncedAsync, ThreeServiceTwoOriginsTests.AConsumersOwnCutOfAnArchivedOriginsLane_IsReclaimedOnceTheSealMovesPastItAsync, ThreeServiceArchivedHistoryTests.AConsumerThatArchivedItsCopyBeforeSealing_AgreesWithTheOrigin_AndIsNotSentItAgainAsync}
+
+A windowed answer is capped at the lane's settled head (`integrity_settled_max`), so that an answer never claims
+coverage of an unsettled event and the asker never seals over a delivery still in flight. That head was read only from
+the live event store. An origin that archived its newest history therefore took the history's settledness out with
+it: it answered every windowed ask with "nothing settled above", forever, and a consumer's seal never passed history
+the origin had itself announced ([#2961](https://github.com/whizbang-lib/whizbang/issues/2961)). The consumer had the
+twin of this on its own lanes: a consumer that archived its copy of a stream before its seal reached it read the
+origin's stream as missing and asked for it again. And a window's fold counted removed history only through sealed
+epochs, so what a cut removed from an epoch above the sealed frontier was counted nowhere.
+
+Removed history is settled by definition (it was stored and stamped, then cut) and keeps its positions. Since
+migration 1090:
+
+- **A cut records the positions it removed.** Each epoch's row in `wh_digest_epoch_removed` gains `removed_from` and
+  `removed_through`, the lowest and highest position a cut removed from that epoch, widened when a later cut, or an
+  archived event placed at its position, adds to it.
+- **The settled head reaches removed history.** It reaches the highest recorded removed position of the lane, but stops
+  just below the lowest unsettled live event of the lane above the live head. A lane with no recorded removed position
+  above its live head is unchanged.
+- **The window counts removed history no seal answers for.** An unsealed epoch's removed row is counted when every
+  position it removed lies inside the window; a sealed epoch's own fold already counts what was removed from it.
+- **Rows from before 1090 record nothing and vouch for nothing**, and neither does the row of removed events that had
+  no position (epoch -1).
+
+So an origin whose history lives only in an archive answers the window it sits in, and a consumer's own cuts, which
+[wait for the seal](#a-cut-waits-for-the-seal), now go through once the seal moves past them.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The head never reaches past an unsettled event. | An answer must never claim coverage of an unsettled sequence, or the asker could seal over an in-flight delivery. Archived history above an unsettled event waits for it. | {verified: ArchivedHistoryWindowSqlTests.ASettledHead_StopsBelowAnUnsettledEventOfTheLane_EvenWhenArchivedHistorySitsAboveItAsync} |
+| A removed row counts only when it lies wholly inside the window. | An epoch's removed digest is one fold; it cannot be split between two windows, so a window that ends inside it counts none of it. | {verified: ArchivedHistoryWindowSqlTests.AWindowThatEndsInsideWhatACutRemovedFromAnEpoch_DoesNotCountItAsync} |
+| A row with no recorded positions vouches for nothing. | Its range is unknown, so no window can be shown to contain it. | {verified: ArchivedHistoryWindowSqlTests.ARemovedRowWithNoRecordedPositions_IsNeverVouchedForAsync} |
+| A restore leaves a row's range as it was. | The range is then wider than what remains, which is still true (every position the row holds lies inside it), so a window counts the row only where it would have counted the wider one. | Not yet locked by a test. |
+
+The end-to-end cases run on the three-service harness (`ThreeServiceHarness`): three services over three real Postgres
+stores, each with the real integrity receptors of both roles, the real outbox drain and inbox store on every hop, and
+the integrity protocol routed over captured transports and pumped until every side is quiet, with no wait on a clock.
+It also proves a forwarding chain that keeps the origin and its position at every hop, a repair asked of a relay that
+answers only with its own events while the lost event converges from its author, and a consumer fed by two origins
+that seals, audits and repairs each on its own.
+{verified: ThreeServiceRelayTests.AForwardingChain_KeepsTheOriginAndItsPositionAtEveryHopAsync, ThreeServiceNonAuthorRepairTests.ARepairAskedOfTheRelay_IsAnsweredOnlyWithItsOwnEvents_AndTheLostEventConvergesFromItsAuthorAsync, ThreeServiceTwoOriginsTests.OneOriginCutsHistoryWhileTheOtherIsBusy_EachSealsAuditsAndRepairsOnItsOwnAsync, ThreeServiceTwoOriginsTests.OneCycleOfTheRealAuditWorker_RepairsEachOriginsLossFromThatOriginAsync}
+
+**Cost.** The settled head adds one read of the lane's removed rows (bounded by tenants, types and epochs, never by
+events) and, only when a recorded removed position lies above the live head, one range scan of the lane's positions
+between the two. The window fold adds one read of the lane's removed rows. A cut writes two more columns on rows it
+already writes. Nothing on the emit chain or the claim changes.
+
+**Rolling deploys.** One definition in the database serves every instance. An origin on an earlier release still
+answers "nothing settled above" over its archived history; a consumer on this release then keeps asking (see
+[the announced head](#unchanged-origins-are-not-asked)), and its seal waits until the origin upgrades. Migration 1090's
+down file is lossy: the recorded positions are dropped, and history removed before a downgrade is again counted only
+through sealed epochs.
 
 #### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
@@ -5457,6 +5520,19 @@ a quiet window; an origin that predates it stays silent, and the consumer keeps 
 match.
 {verified: IntegrityManifestReceptorTests.RequestReceptor_NothingSettledAboveTheStart_SaysSoInTheReply_AndCountsItAsync, IntegrityManifestReceptorTests.RequestReceptor_NothingSettledAboveAStreamLevelStart_StaysSilentAsync, IntegrityManifestReceptorTests.ManifestReceptor_NothingSettledAbove_FoldsNothing_AndIsRememberedAsAFullMatchAsync}
 
+**An empty answer below the announced head is not a match.** "Nothing settled above" counts as a full match only when
+the origin's checkpoints announced nothing at or above the window's start. The consumer reads the greatest head the
+origin announced, `wh_integrity_known_origins.last_commit_sequence`, through
+`IWorkCoordinator.GetIntegrityAnnouncedHeadAsync(originServiceId)`. When that head is at or above the start, the empty
+answer shows only that nothing there is settled yet, or, from an origin on a release before
+[archived history settled its window](#archived-history-settles-its-window), that its history there lives only in an
+archive. It does not show that the window matches: the consumer forgets the memo, heals nothing, and asks again on the
+next audit. An origin whose checkpoint was never recorded is treated as before, and so is an empty answer above
+everything the origin announced. `GetIntegrityAnnouncedHeadAsync` has a default implementation that returns null, so a
+store that records no checkpoints knows of no announced head and keeps the earlier behavior
+([#2961](https://github.com/whizbang-lib/whizbang/issues/2961)).
+{verified: ThreeServiceArchivedHistoryTests.AnEmptyAnswerBelowAnAnnouncedHead_IsNotRememberedAsAFullMatchAsync, ThreeServiceArchivedHistoryTests.AnEmptyAnswerAboveEverythingAnnounced_IsStillRememberedAsAFullMatchAsync, ThreeServiceArchivedHistoryTests.AnEmptyAnswerFromAnOriginWhoseHeadWasNeverRecorded_IsStillRememberedAsAFullMatchAsync, WorkCoordinatorDefaultsTests.GetIntegrityAnnouncedHeadAsync_WithoutProviderSupport_KnowsNoHeadAsync}
+
 **Design choices.**
 
 - *The memo is kept only while everything held from the origin lies below the seal.* An event held at or above the seal
@@ -5465,6 +5541,10 @@ match.
   {verified: IntegrityAskMemoSqlTests.AMatch_WhileThisStoreHoldsEventsAtOrAboveTheSeal_IsNotRememberedAsync}
 - *A reply that the origin has nothing above a start above the seal is not a match.* The history between the seal and
   that start was not compared. {verified: IntegrityManifestReceptorTests.ManifestReceptor_NothingSettledAbove_AWindowStartingAboveTheSeal_IsNotRememberedAsync}
+- *A reply of nothing settled above, below what the origin announced, is not a match either.* The origin's own
+  checkpoints say it holds history there; remembering the match would hold the seal below that history until the bound,
+  and an origin on an earlier release would hold it there for good. Asking again costs one ask per audit until the
+  origin answers the window. {verified: ThreeServiceArchivedHistoryTests.AnEmptyAnswerBelowAnAnnouncedHead_IsNotRememberedAsAFullMatchAsync}
 - *The memo lives beside the seal and never creates a seal row.* The seal guard reads a missing row as first contact,
   so a row made by the memo would turn the first answer's generation into a change and discard it. The last ask is kept
   on the origin's checkpoint row instead. {verified: IntegrityAskMemoSqlTests.AnOriginWithNoSeal_IsAlwaysAsked_AndGetsNoRowAsync}

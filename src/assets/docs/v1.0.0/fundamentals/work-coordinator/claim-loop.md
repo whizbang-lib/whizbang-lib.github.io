@@ -19,7 +19,11 @@ description: >-
   by their batch rather than the backlog or the applied history, why the
   per-stream walk stops at its row bound at every depth, where each re-offer
   walk starts and how a measurement fixes that start,
-  and why a claim no longer announces the caller's lifecycle phase.
+  why a claim no longer announces the caller's lifecycle phase, what wakes the
+  loop and what does not, why the drain linger polls on every host, why the
+  short-circuit and the guards ask only for work the claim could take now, why
+  a claim plans its holder reads per call, and how lapsed leases are recovered
+  from one release function and a slow safety sweep.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
   - src/Whizbang.Core/Workers/ClaimWorker.cs
@@ -52,6 +56,18 @@ codeReferences:
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Signals/BasePollSignalSource.cs
   - src/Whizbang.Core/Signals/PollIdleBackoff.cs
+  - src/Whizbang.Core/Workers/TransportConsumerWorker.cs
+  - src/Whizbang.Core/Workers/MaintenanceWorker.cs
+  - src/Whizbang.Core/Messaging/InboxStoreReport.cs
+  - src/Whizbang.Data.Postgres/InboxStoreWorkSql.cs
+  - src/Whizbang.Data.Postgres/ClaimAcquisitionNotices.cs
+  - src/Whizbang.Data.Postgres/LapsedLeaseSweep.cs
+  - src/Whizbang.Data.Postgres/Notifications/PgWorkAvailablePollSources.cs
+  - src/Whizbang.Data.Postgres/Migrations/1110_AWakeAsksForWorkTheInstanceCouldTakeNow.sql
+  - src/Whizbang.Data.Postgres/Migrations/1120_AClaimAsksOnlyForWorkItCouldTakeNow.sql
+  - src/Whizbang.Data.Postgres/Migrations/1121_AnInstanceThatOwnsEveryPartitionReadsNoOwnershipSet.sql
+  - src/Whizbang.Data.Postgres/Migrations/1122_AnUnownedOutboxRowIsFoundByWhenItIsDue.sql
+  - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoalesceFoldCoordinatorSqlTests.cs
@@ -83,6 +99,26 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/AliveLockLivenessSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Performance/AliveLockRankCostScenarioTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Performance/ClaimPollPerCallCostScenarioTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerWakeTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerBusWiredLingerTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerReemissionBackoffTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerStealLogTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerLapsedLeaseSweepTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxStoreWorkForInstanceSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PgWorkAvailablePollSourceClaimableWorkTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimableWorkExistsSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimableCandidatesSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimDueAwarenessSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimGuardSoundnessPropertyTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimHolderReadPlansSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimPlanCacheTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimInboxAcquiredNoticeSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimAcquisitionNoticesTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimMapModeExpiredLeaseSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseCoordinatorTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperHolderReleaseTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperInboxStoreWorkForInstanceTests.cs
 ---
 
 # Claim loop
@@ -107,7 +143,7 @@ loop:
 Three things make this efficient:
 
 1. **Empty-call short-circuit in `claim_work` SQL** — when no work exists, the function returns in ≤ 1 ms (vs the legacy 17 ms floor).
-2. **Adaptive backoff** — empty polls double the wait until `PollingMaxIntervalMilliseconds` (10 s default).
+2. **Adaptive backoff**: empty polls double the wait until `PollingMaxIntervalMilliseconds` (10 s default).
 3. **Wake semaphore** — `RequestImmediatePoll()` releases the wait so notifications and local producers wake the worker immediately.
 
 ## Each claim is a hold of the run permit {#run-permit}
@@ -145,17 +181,22 @@ empty lists cost no round trip.
 
 ## Adaptive backoff
 
-```
-empty-poll #0 → wait base (250 ms)
-empty-poll #1 → wait 250 ms     (no backoff yet — first non-empty resets)
-empty-poll #2 → wait 500 ms
-empty-poll #3 → wait 1000 ms
-empty-poll #4 → wait 2000 ms
-empty-poll #5 → wait 4000 ms
-empty-poll #6+ → wait 10 000 ms (cap)
+After a claim that found nothing new (empty, or a repeat of the previous work set) the loop naps before it waits for a
+wake. The nap's length:
 
-ANY non-empty result → reset to base (250 ms)
 ```
+NOTIFY unavailable (signaling gate down)         → PollingIntervalMilliseconds (250 ms), no backoff
+inside the drain linger after fresh work         → 500 ms (not after a repeat)
+NOTIFY healthy: base NotifyHealthyPollingIntervalMilliseconds (5 s)
+  empty-poll #1 → 5 s
+  empty-poll #2+ → 10 s (PollingMaxIntervalMilliseconds, the cap)
+no notify-healthy base, or NOTIFY not configured: 250 ms, doubling per empty poll to the 10 s cap
+
+ANY claim that finds fresh work → back to the base
+```
+
+With the signal bus wired, the loop then waits for a wake for at most `PollingMaxIntervalMilliseconds` (10 s), or the
+linger cadence inside the [drain linger](#the-drain-linger); without it, for the nap's length again.
 
 The adaptive cap is auto-clamped at startup to `AbandonStaleInstanceThresholdSeconds × 1000 / 3` so the heartbeat budget stays satisfied.
 
@@ -195,17 +236,121 @@ on the consumer's side (`No Reset On Close=true` removes the reset; take it only
 on session state being cleared, which the framework's own connections do not), or a smaller pool with
 longer-lived connections.
 
-## Wake signals
+## What wakes the claim loop {#what-wakes-the-claim-loop}
+{verified: TransportConsumerWorkerWakeTests.ADeliveryThatMadeNoWorkForTheInstance_DoesNotWakeTheClaimLoopAsync, TransportConsumerWorkerWakeTests.ADeliveryThatMadeWorkForTheInstance_WakesTheClaimLoopOnceAsync, TransportConsumerWorkerWakeTests.AStoreThatCannotSay_WakesTheClaimLoopAsBeforeAsync, InboxStoreWorkForInstanceSqlTests.AMessageSettledOnReceive_IsNoWorkAsync, InboxStoreWorkForInstanceSqlTests.InMapMode_OnlyRowsInAPartitionTheInstanceOwns_AreItsWorkAsync}
 
-Three sources can release the wake semaphore:
+A wake costs a claim, and a claim that finds nothing still plans and runs its short-circuit. Measured over 21.8 minutes
+on a development fleet of 20 instances, 75 percent of claims leased nothing, and on the quiet single-instance services
+about two thirds of claims followed an inbound delivery that had made no work at all: every message was settled on
+receive (no local consumer), so the claim had nothing to take. Each source below therefore wakes the loop only for work
+this instance could take ([#2958](https://github.com/whizbang-lib/whizbang/issues/2958)).
 
-| Source | When |
-|---|---|
-| **NOTIFY listener** (`PgWorkNotificationListener.OnSignal`) | A peer (or this instance) commits `commit_handler_result` and emits `pg_notify('wh_work', ...)`. |
-| **Local channel produce** | A producer in this process queues new work via `IOutboxChannelWriter.WriteAsync` and signals via `OnNewWorkAvailable`. |
-| **Adaptive timeout** | The current backoff window expires. |
+| Source | Wakes when | Verified |
+|---|---|---|
+| **Doorbell** (NOTIFY on the instance's `wh_work_i_` channel, heard through the signal bus) | A store rang this instance: in map mode the owner of each new stream's partition, otherwise the stream's holder or the partition's owner in the published map ([wake-up routing](partition-assignment.md#wake-up-routing)). A store rings on a stream's [empty to non-empty edge](notifications-and-pgbouncer.md#doorbell-empty-to-non-empty-edge), and the [debounce](notifications-and-pgbouncer.md#the-doorbell-backs-off-under-a-flood) holds back rings toward an instance that is already draining. | {verified: NotifyDebounceCalibrationSqlTests.ALoneRingAfterAFlood_ResetsTheRun_AndIsRungAsync} |
+| **Inbound delivery** | The transport consumer's store made work this instance could claim now: new rows, not settled on receive, not duplicates, and in map mode only rows in a partition it owns. A store that cannot say counts as work. | {verified: TransportConsumerWorkerWakeTests.ADeliveryThatMadeWorkForTheInstance_WakesTheClaimLoopOnceAsync, TransportConsumerWorkerWakeTests.AnIsolatedDelivery_WhoseStoredPartsMadeNoWork_DoesNotWakeTheClaimLoopAsync} |
+| **[Pull sources](#pull-sources)** | A backstop probe finds work this instance could take now. | {verified: PgWorkAvailablePollSourceClaimableWorkTests.Outbox_OnlyRowsTheInstanceHolds_DoesNotRaiseAsync, PgWorkAvailablePollSourceClaimableWorkTests.Inbox_InMapMode_AnUnownedRowInAPartitionTheInstanceOwns_RaisesAsync} |
+| **Local store flush** | A strategy in this process persisted new rows (`IOutboxChannelWriter`, `OnNewWorkAvailable`). | |
+| **Drains** | The inbox drain filled a stream's cap and more rows may be pending, or the working set drained to the mark where acquisition resumes ([working-set budget](per-stream-drain#working-set-budget)). | |
+| **Signaling gate flip** | NOTIFY became available again after an outage, so the loop catches up at once. | |
+| **Orphan wake** | The heartbeat's reap removed a dead instance and woke every live one (`WorkOrphanedSignal`, `RequestImmediatePoll`). | |
+| **Timer** | The wait between claims ran out: 500 ms inside the [drain linger](#the-drain-linger), otherwise the 10 s backstop (`PollingMaxIntervalMilliseconds`). | {verified: ClaimWorkerBusWiredLingerTests.AfterFreshWork_TheWakeWaitIsTheLingerCadenceAsync, ClaimWorkerBusWiredLingerTests.WithNoFreshWork_TheWakeWaitIsTheBackstopAsync} |
 
-Wake is idempotent: multiple producers calling `RequestImmediatePoll()` between ticks coalesce into one wake (semaphore capacity = 1).
+Wake is idempotent: several wakes between claims collapse into one (semaphore capacity 1), and a wake that lands
+while a claim runs is served by one follow-up claim, because the running claim may have read the store before the work
+that rang ([put-back](#a-doorbell-is-spent-by-the-claim-it-brings)).
+
+```mermaid{caption="From a stored delivery to a claim: the store counts what is work for this instance, the receiver wakes itself only for that, the owner hears the doorbell, the pull source backs up a lost ring with the same question, and the loop keeps only a doorbell that rang during its claim." tests=["TransportConsumerWorkerWakeTests.ADeliveryThatMadeNoWorkForTheInstance_DoesNotWakeTheClaimLoopAsync", "TransportConsumerWorkerWakeTests.ADeliveryThatMadeWorkForTheInstance_WakesTheClaimLoopOnceAsync", "PgWorkAvailablePollSourceClaimableWorkTests.Inbox_InMapMode_AnUnownedRowInAPeersPartition_DoesNotRaiseAsync", "ClaimWorkerReemissionBackoffTests.AKeptDoorbell_IsSpentByTheClaimItBrings_SoTheNextRepeatIsSpacedOutAsync", "ClaimWorkerBusWiredLingerTests.AfterFreshWork_TheWakeWaitIsTheLingerCadenceAsync"]}
+sequenceDiagram
+    autonumber
+    participant T as Transport consumer
+    participant DB as Database
+    participant P as Pull source
+    participant C as ClaimWorker
+    T->>DB: store_inbox_messages, counting the rows that are work for this instance
+    DB-->>T: work for this instance (a count, or unknown)
+    alt count above zero, or unknown
+        T->>C: SignalNewWork (local wake)
+    else zero: settled on receive, duplicates, or another owner's partitions
+        Note over T,C: no local wake
+    end
+    DB-->>C: doorbell to the partition's owner, for a stream that had no pending row
+    P->>DB: wh_claimable_work_exists(queue), on the backstop cadence
+    DB-->>P: true only for work this instance could take now
+    P->>C: SignalNewWork when true
+    C->>C: note the doorbell count, take a run-permit hold
+    C->>DB: claim_work
+    DB-->>C: work, or an empty answer at the short-circuit
+    C->>C: a doorbell rang during the claim? keep it for one more claim, else it is spent
+    C->>C: wait: 500 ms in the linger after fresh work, otherwise nap and the 10 s backstop
+```
+
+**Why a delivery that made no work does not wake its receiver.** A claim on the receiver would find nothing. In map
+mode with several instances a delivery stored in another instance's partitions is that instance's to claim, and the
+store already rang it for every new stream; if that ring is lost, the owner's pull source finds the work. The count is
+the store's own result (`store_inbox_messages` returns one row per message it stored as new work), read in the same
+statement, so it adds no round trip and no write. `IWorkCoordinator.StoreInboxMessagesForInstanceAsync` returns it as
+`InboxStoreReport.WorkForInstance`; its default implementation stores as before and reports null, which the transport
+consumer treats as work, so a coordinator that does not count still wakes the loop.
+{verified: InboxStoreForInstanceDefaultTests.TheDefault_StoresAsBefore_AndCannotSayWhetherItMadeWorkAsync, TransportConsumerWorkerWakeTests.AnIsolatedDelivery_OneOfWhosePartsCannotSay_WakesTheClaimLoopAsync, DapperInboxStoreWorkForInstanceTests.InMapMode_OnlyRowsInAPartitionTheInstanceOwns_AreItsWorkAsync}
+
+### Pull sources {#pull-sources}
+{verified: PgWorkAvailablePollSourceClaimableWorkTests.Outbox_OnlyRowsTheInstanceHolds_DoesNotRaiseAsync, PgWorkAvailablePollSourceClaimableWorkTests.Outbox_OnlyRowsNotYetDue_DoesNotRaiseAsync, PgWorkAvailablePollSourceClaimableWorkTests.Inbox_OnlyIdleBandEventsWhileTheBandIsWithheld_DoesNotRaiseAsync, PgWorkAvailablePollSourceClaimableWorkTests.Perspective_InMapMode_AnUnownedEventInAPeersPartition_DoesNotRaiseAsync, PgWorkAvailablePollSourceClaimableWorkTests.Outbox_AnUnownedRowOnTheStreamOfADeadOwner_RaisesAsync, PgWorkAvailablePollSourceClaimableWorkTests.Inbox_AnUnownedRowOnAStreamWhoseLedgerLeaseRanOut_RaisesAsync, PgWorkAvailablePollSourceClaimableWorkTests.Inbox_ARowTheInstanceHoldsWhoseLeaseRanOut_RaisesAsync, ClaimableWorkExistsSqlTests.InMapMode_AWindowFullOfAPeersRows_IsTakenAsWork_SoATickStaysBoundedAsync}
+
+Each work category (outbox, inbox, perspective events) has a pull source that backs up a lost doorbell on the cadence
+[above](#the-store-backed-pull-sources-back-off-too). Each tick asks one question, `wh_claimable_work_exists(queue,
+instance, now)` (migration 1110): is there work of this queue this instance could take now?
+
+- an unowned pending row that is **due** (`scheduled_for` unset or reached), outside the idle band unless the band is
+  admitted (by the caller, or by its 30-minute trickle bound); in map mode in a partition the instance owns
+  (`wh_i_own`), otherwise on a stream no other live instance holds under a live ledger lease;
+- a pending row of its own whose lease ran out, in map mode only in a partition it still owns.
+
+A row the instance holds under a live lease never counts: every claim re-offers it anyway. The rows are found by the
+claim's own filter, [`_wh_claimable_candidates`](#claimable-candidates), and ownership is decided on those same rows.
+At most 500 candidates are examined; when that many were examined without one of the instance's own, the answer is
+yes, so a peer's backlog never makes a tick expensive.
+
+**Why one predicate.** Before, a source asked whether any unprocessed row sat on a stream the ledger assigned to the
+instance. That counted rows it already held and rows not due for days (a saga timer), so on a service holding either the
+source was true on every tick: a permanent new-work wake that also cut the spacing nap. In map mode it missed the other
+way, because a stored row names no owner in the ledger. The perspective source asked whether any event anywhere was
+unowned, so every instance woke for every other instance's work. Asking the claim's own filter leaves no second
+definition to drift from what a claim can take.
+
+| Choice | Why | Verified |
+|---|---|---|
+| A bounded answer may be broader than the claim, never narrower. | An extra wake costs one claim; a missed one costs latency until the next wake. | {verified: ClaimableWorkExistsSqlTests.InMapMode_AWindowFullOfAPeersRows_IsTakenAsWork_SoATickStaysBoundedAsync, ClaimableWorkExistsSqlTests.ACandidateWithNeitherPartitionNorStream_IsWork_InEitherModeAsync} |
+| Another holder's lapsed lease does not wake a pull source. | The release paths and the [safety sweep](#the-safety-sweep) hand those back and ring the owner; the claim's own cadence covers the rest. | {verified: ClaimableWorkExistsSqlTests.APeersLapsedLease_CountsOnlyWhenAskedForAsync, PgWorkAvailablePollSourceClaimableWorkTests.Perspective_InMapMode_APeersLeaseThatRanOut_DoesNotRaiseAsync} |
+| Liveness is judged without the alive-lock. | Leaving the lock out can only call a live direct instance dead, which makes the answer broader, never narrower. | {verified: PgWorkAvailablePollSourceClaimableWorkTests.Outbox_AnUnownedRowOnTheStreamOfADeadOwner_RaisesAsync} |
+
+### The drain linger polls on every host {#the-drain-linger}
+{verified: ClaimWorkerBusWiredLingerTests.AfterFreshWork_TheWakeWaitIsTheLingerCadenceAsync, ClaimWorkerBusWiredLingerTests.WithNoFreshWork_TheWakeWaitIsTheBackstopAsync, ClaimWorkerBusWiredLingerTests.AfterARepeatClaim_TheWakeWaitIsTheBackstopAsync, ClaimWorkerBusWiredLingerTests.WithTheLingerOff_AfterFreshWork_TheWakeWaitIsTheBackstopAsync, ClaimWorkerBusWiredLingerTests.ABackstopShorterThanTheLingerCadence_IsKeptAsync}
+
+After a claim that found fresh work, the loop lingers for `NotifyDrainLingerSeconds` (default 8) and polls every
+500 ms, because producers may be [holding back doorbells](notifications-and-pgbouncer.md#doorbell-debounce-and-drain-linger)
+toward it while its found-work watermark is fresh. On a host with the signal bus wired, the wait for a wake was always
+the 10 s backstop, so the 500 ms shortened only the spacing nap: a held-back doorbell's work waited for some other wake
+or the backstop, past the 7 s debounce window the linger exists to outlast. Inside the linger the wait for a wake is now
+the linger cadence on every host.
+
+| Choice | Why | Verified |
+|---|---|---|
+| A repeat claim does not linger. | The spacing nap damps re-offer spin; lingering would undo it. | {verified: ClaimWorkerBusWiredLingerTests.AfterARepeatClaim_TheWakeWaitIsTheBackstopAsync} |
+| The linger never lengthens a wait. | A backstop configured shorter than 500 ms is kept: the backstop is the longest wait, never the shortest. | {verified: ClaimWorkerBusWiredLingerTests.ABackstopShorterThanTheLingerCadence_IsKeptAsync} |
+| `NotifyDrainLingerSeconds = 0` turns the linger off. | The loop then waits for the backstop after fresh work, as with no linger; set the SQL debounce window to 0 with it. | {verified: ClaimWorkerBusWiredLingerTests.WithTheLingerOff_AfterFreshWork_TheWakeWaitIsTheBackstopAsync} |
+
+### A doorbell is spent by the claim it brings {#a-doorbell-is-spent-by-the-claim-it-brings}
+{verified: ClaimWorkerReemissionBackoffTests.AKeptDoorbell_IsSpentByTheClaimItBrings_SoTheNextRepeatIsSpacedOutAsync, ClaimWorkerReemissionBackoffTests.RepeatedWorkSet_DoorbellDuringTheRepeatClaim_IsKeptForTheNextClaim_WhichSkipsTheNapAsync}
+
+The loop reads a count of doorbells before and after each claim. After an empty claim or a repeat (a claim that
+re-offered exactly the previous work set), it keeps a doorbell for the next claim only when one rang **during** that
+claim: such a doorbell may have raced past the claim it was meant to cause, so the next claim skips the spacing nap. A
+doorbell that rang before the claim brought that claim and is spent by it, whatever it found. A claim that throws keeps
+its doorbell.
+
+**Why.** Before, any doorbell was put back after every repeat. One ring then stayed alive through a whole streak of
+repeats, no repeat was spaced, and a service re-claimed many times a second on its own drains' wakes.
 
 ## RAISE NOTICE in-band signaling
 
@@ -214,6 +359,13 @@ With [ownership by map](partition-assignment.md#ownership-by-map) on, a claim th
 [With ownership by map on](#claims-in-map-mode)). It is a diagnostic: neither coordinator acts on it.
 
 When `claim_work` returns a full batch (more eligible work than `p_max_streams`), it `RAISE NOTICE 'whizbang.has_more=true'`. This survives pgbouncer (it's a protocol message, not session state). It is a hint only: it also fires when the instance merely *holds* a full batch, so re-claiming on it would turn a re-offer into a spin, and the claim loop does not act on it.
+
+`whizbang.inbox_acquired=N` (migration 1120) says how many inbox rows the claim's own acquisition leased, raised only
+when `N` is above zero. A claim returns the streams it acquired and the streams it re-offers in one set, so only this
+count says whether the claim took new rows. The EF Core coordinator sums it into `WorkBatch.InboxRowsAcquired` (null
+when no such notice arrived), and the loop reads it for the [steal log](#stealing). The Dapper coordinator claims
+perspective streams only and never reports it.
+{verified: ClaimInboxAcquiredNoticeSqlTests.AClaimThatLeasesInboxRows_SaysHowManyAsync, ClaimInboxAcquiredNoticeSqlTests.AClaimThatOnlyReOffersHeldInboxRows_SaysNothingAsync, ClaimAcquisitionNoticesTests.TheNotice_AddsItsRows_ToWhatTheClaimCountedAsync, ClaimAcquisitionNoticesTests.AnyOtherNotice_LeavesTheCountAsItWasAsync}
 
 The notice the loop does act on is `whizbang.outbox_acquisition_full=true`, raised only when the outbox acquisition leased its whole row bound in this call, which only new work can do. The EF Core coordinator listens for it for the length of the claim command and reports it as `WorkBatch.OutboxAcquisitionFull`; see [Outbox streams move in runs](#outbox-streams-move-in-runs).
 
@@ -231,7 +383,7 @@ Stream order within a partition is preserved by the SQL function; the channel it
 
 The sections that follow describe the inputs `ClaimWorker` computes for every `claim_work` call and the one corrective action it takes on its own leases. Together they are the claim loop's acquisition contract with the store (migration 145).
 
-```mermaid{caption="Per-cycle decisions in ClaimWorker: the row bound for inbox acquisition, whether stealing is allowed, whether new perspective leases pause, the claim-latency feedback on the window, and, on a sustained re-offer, the release of unstarted leases." tests=["ClaimWorkerAcquisitionBoundsTests.Claim_CarriesARowBoundScaledFromTheStreamWindowAsync", "ClaimWorkerAcquisitionBoundsTests.Claim_StealsOnlyAfterTwoConsecutiveEmptyInboxClaimsAsync", "ClaimWorkerAcquisitionBoundsTests.Claim_PausesPerspectiveAcquisitionWhileTheDrainBacklogIsAboveItsCapAsync", "ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_ReleasesOnlyTheStreamsNotInFlight_OncePerStreakAsync"]}
+```mermaid{caption="Per-cycle decisions in ClaimWorker: the row bound for inbox acquisition, whether stealing is allowed, whether new perspective leases pause, the claim-latency feedback on the window, and, on a re-offer while the consumers sit idle, the release of unstarted leases." tests=["ClaimWorkerAcquisitionBoundsTests.Claim_CarriesARowBoundScaledFromTheStreamWindowAsync", "ClaimWorkerAcquisitionBoundsTests.Claim_StealsOnlyAfterTwoConsecutiveEmptyInboxClaimsAsync", "ClaimWorkerAcquisitionBoundsTests.Claim_PausesPerspectiveAcquisitionWhileTheDrainBacklogIsAboveItsCapAsync", "ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_WithIdleConsumers_ReleasesWhatNoDrainHasStarted_OncePerStreakAsync"]}
 flowchart TD
     A[wake] --> B[MaxStreams from the adaptive claim window]
     B --> C{outstanding budget governs?}
@@ -249,7 +401,7 @@ flowchart TD
     K --> M[claim_work]
     L --> M
     M --> N[ObserveLatency: a slow claim halves the window]
-    N --> O{same work set re-offered 8 cycles running?}
+    N --> O{"legacy mode, same set re-offered, consumers idle 30 s?"}
     O -- yes --> P[release_unstarted_leases for streams not in flight]
     O -- no --> Q[distribute stream ids to the drainers]
     P --> Q
@@ -812,6 +964,11 @@ flowchart TD
 - *The collective flag is read from the stored rows, not from a separate query.* A row stored by this statement
   cannot be missed by a check made before or beside it, so a race cannot drop a collective event's routing.
 
+Since migration 1120 a claim whose drain [stores what it fetches](per-stream-drain#the-drain-stores-what-it-fetches)
+(`ClaimWorkRequest.DrainStores`, `p_drain_stores = TRUE`, which `ClaimWorker` always sends) runs no store pass at all,
+and an older caller keeps the pass described here.
+{verified: ClaimDrainStoresSqlTests.WithTheDrainStoring_TheClaimRunsNoStorePass_AndOffersTheUnstoredStreamAsync, ClaimDrainStoresSqlTests.AnOlderCaller_TheClaimStoresAsBeforeAsync, ClaimWorkerAcquisitionBoundsTests.Claim_SaysItsDrainStoresWhatItFetches_SoTheClaimRunsNoStorePassAsync}
+
 What a claim offers, stores, stamps and refuses is unchanged. On a copy of a busy service's inbox, a claim taking
 three new events went from 9.8 ms to 7.9 ms median (planning from 5.8 ms to 3.9 ms). A claim whose instance holds a
 row in every lane runs every walk, so the worst case is unchanged.
@@ -821,7 +978,8 @@ swing between empty and deep. A session that settles on plans while the tables a
 which is the stall [the plans follow the tables](#the-outbox-and-perspective-acquisitions-are-bounded-the-same-way)
 describes. Custom plans cost planning time on every execution, and that is the cost this section reduces by running
 fewer statements, not by risking the plans again. The poll's probes, whose plans do not depend on how full the
-tables are, now keep theirs ([planning](#planning)).
+tables are, now keep theirs ([planning](#planning)), and since migration 1120 the short-circuit and the guards open
+only for work the claim [could take now](#claimable-candidates).
 
 **Why plan caching was not the lever then.** On a connection the driver resets between uses, `DISCARD ALL` drops every
 cached plan, so a generic plan would be rebuilt on the next call anyway: relaxing `plan_cache_mode` would save nothing
@@ -829,8 +987,57 @@ there and would bring back the empty-table plans. The reset stays because it is 
 and drops temporary tables when a connection returns to the pool, and work that relied on neither leaking would be
 exposed by removing it. So the lever left is the number of statements a claim executes.
 
+### The short-circuit and the guards ask for work the claim could take now {#claimable-candidates}
+{verified: ClaimDueAwarenessSqlTests.WithOnlyFutureTimersUnowned_TheClaimEndsAtItsShortCircuitAsync, ClaimDueAwarenessSqlTests.WithOnlyFutureTimersUnowned_TheOutboxAcquisitionIsNotExecutedAsync, ClaimDueAwarenessSqlTests.AnEmptyClaimOverFutureTimers_VisitsNoTimerAsync, ClaimDueAwarenessSqlTests.ATimerThatIsDue_AmongTimersNotYetDue_IsStillAcquiredAsync, ClaimDueAwarenessSqlTests.WithOnlyWithheldIdleEventsUnowned_TheClaimEndsAtItsShortCircuitAsync, ClaimDueAwarenessSqlTests.WithOnlyWithheldIdleEventsUnowned_TheInboxAcquisitionIsNotExecutedAsync, ClaimDueAwarenessSqlTests.IdleEventsPastTheTrickleBound_AreStillAcquired_ASliceOfThemAsync, ClaimDueAwarenessSqlTests.AClaimerHoldingOnlyWorkToReOffer_StillReOffersItAsync, ClaimDueAwarenessSqlTests.AClaimerWhoseOwnInboxLeaseRanOut_StillRenewsItAsync, ClaimGuardSoundnessPropertyTests.AGuardThatStaysShut_NeverHidesWorkItsAcquisitionWouldTakeAsync}
+
+The empty-call short-circuit asked whether any queue held a pending row, and each acquisition's guard whether its queue
+held an unowned row or a lease that ran out. Neither asked whether the acquisition could take the row. Measured on a
+development fleet: about 1,240 saga timers written unowned and scheduled up to a week ahead opened the outbox guard on
+every claim of their service, whose acquisition then walked every one of them to lease nothing (1,313 index entries a
+call); 59 idle-band events withheld while their service was busy opened the inbox guard on every claim there; and the
+short-circuit never fired on either service.
+
+Migration 1120 gives the claim one row filter, `_wh_claimable_candidates(queue, instance, now, idle admitted, peer
+lapsed leases, limit)`: the pending rows of one queue that
+
+- are **due** (`scheduled_for` unset or reached);
+- are outside the [idle band](../messaging/message-priority#the-idle-band) unless the caller admits it. An inbox
+  idle-band command counts whatever the admission, because the command lane takes it; telling a command from the band's
+  events needs each row's kind, which no unowned index carries, so the band is read at most 64 rows deep, and a band
+  deeper than that answers one row of no partition (undecided, so the caller opens) rather than nothing. The
+  perspective events' idle band is read the same way;
+- are **unowned**, or under a lease that ran out (the caller's own, or any holder's when asked);
+- and never a row under a live lease. The outbox skips coalesce-pending rows.
+
+It is **ownership-blind** and **bounded**: it returns each row's partition and stream, at most `limit` of them, and
+leaves ownership to its caller. Every read is an index range with a `LIMIT`, the same plan over an empty and a deep
+table, so its plans are kept ([planning](#planning)). The claim then asks:
+
+1. **The short-circuit.** Does the caller hold a pending row in any queue (`_wh_claim_holds_work`: what the claim
+   re-offers, renews or stores)? If not, is there one candidate row in a queue the claim could acquire from on this
+   call (the inbox only while `p_acquire_inbox`, the perspective events only while it asks for any stream), the idle
+   band last and only once admitted? Nothing: the claim ends there.
+2. **Each acquisition's guard** asks for one candidate row of its queue, and the inbox guard gains the idle admission
+   the poll already decided. A guard that stays shut skips its acquisition.
+
+Migration 1122 adds `idx_outbox_unowned_due`, the unowned pending outbox singles ordered by when they are due (an
+unscheduled row first), so the outbox read starts at the earliest due entry and a timer scheduled ahead is never
+visited. It is partial on unowned rows, so a row written with its writer's lease, or leased by a claim, adds no entry.
+An empty claim over 1,240 future timers went from 5.5 ms to 1.2 ms, and from 1,240 outbox rows visited to none.
+
+| Choice | Why | Verified |
+|---|---|---|
+| A guard that stays shut never hides work. | Every row an acquisition can lease is due, in a band it may take, and unowned or lapsed, so it satisfies its guard's filter. A property test over generated fixtures, in both ownership modes, fails if a shut guard ever skips a row its acquisition would take. | {verified: ClaimGuardSoundnessPropertyTests.AGuardThatStaysShut_NeverHidesWorkItsAcquisitionWouldTakeAsync} |
+| The guards are ownership-blind. | A guard may open for a row of another instance's partition, or one handing over; the acquisition still decides ownership through `wh_i_own`. Keeping ownership out keeps a guard sound in both modes and bounded to its index's first entry. | {verified: ClaimableCandidatesSqlTests.Outbox_ADueRowBehindTimersNotYetDue_IsACandidate_WithItsPartitionAndStreamAsync} |
+| A claimer that holds work never ends at the short-circuit. | The re-offer, the own-lease renewal and the store pass run whatever the acquisitions find. | {verified: ClaimDueAwarenessSqlTests.AClaimerHoldingOnlyWorkToReOffer_StillReOffersItAsync, ClaimDueAwarenessSqlTests.AClaimerWhoseOwnInboxLeaseRanOut_StillRenewsItAsync} |
+| An idle band too deep to decide in 64 rows opens the guard. | A command hidden deeper in the band must still be taken; an extra acquisition costs one call, a missed command costs its caller. | {verified: ClaimableCandidatesSqlTests.Inbox_AWithheldIdleBacklogPastTheProbe_IsReportedAsUndecided_NotHiddenAsync, ClaimableCandidatesSqlTests.Inbox_AnIdleBandCommand_IsACandidateWhileTheBandIsWithheldAsync} |
+| A due timer behind timers not yet due is still found. | The read is ordered by when a row is due, not by arrival. | {verified: ClaimDueAwarenessSqlTests.ATimerThatIsDue_AmongTimersNotYetDue_IsStillAcquiredAsync} |
+| The new index is added, not swapped for an existing one. | Nothing else orders unowned rows by due time; the one candidate, `idx_outbox_scheduled_for`, belongs to the base schema and other statements read it. | {verified: ClaimDueAwarenessSqlTests.AnEmptyClaimOverFutureTimers_VisitsNoTimerAsync} |
+
+Rolling deploy: `claim_work`'s signature is unchanged, so an older binary gets the precise guards too.
+
 ## Planning {#planning}
-{verified: ClaimPlanCacheTests.TheProbes_KeepTheirPlans_AndEverythingElsePlansPerCallAsync, ClaimPlanCacheTests.ASteadyPoll_PlansItsProbesOnce_AndReadsNoBacklogAsync, ClaimPlanCacheTests.TheAcquisitionGuard_OpensForAnUnownedRow_AndForALeaseThatRanOut_AndOnlyThenAsync}
+{verified: ClaimPlanCacheTests.TheProbes_KeepTheirPlans_AndEverythingElsePlansPerCallAsync, ClaimPlanCacheTests.ASteadyPoll_PlansItsProbesOnce_AndReadsNoBacklogAsync, ClaimPlanCacheTests.TheAcquisitionGuard_OpensForAnUnownedRow_AndForALeaseThatRanOut_AndOnlyThenAsync, ClaimHolderReadPlansSqlTests.BesideAPeerHoldingMostRows_EveryHolderReadOfAClaim_ReadsOnlyTheCallersEntriesAsync}
 
 `claim_work` runs under `plan_cache_mode = force_custom_plan`, so every statement of every poll was planned again, on
 every instance, several times a second. Measured on PostgreSQL 17 over 20,000 rows per queue held by a live peer (a
@@ -840,26 +1047,52 @@ replaces every kept plan of that table, so a kept plan no longer outlives an emp
 its plans again. Not all of it: with every statement left to the plan cache, the acquisitions and the re-offer walks
 ran 40 to 50 percent slower on their kept plans.
 
-So migration 1016 moves only the poll's **probes** into helpers declared with `plan_cache_mode = auto`, which keep
-their plans between polls:
+So migration 1016 moved only the poll's **probes** into helpers declared with `plan_cache_mode = auto`, which keep
+their plans between polls. Migration 1120 replaced two of them with the [candidate filter](#claimable-candidates):
 
-| Helper | What it answers |
-|---|---|
-| `_wh_claim_has_work` | Whether any queue holds pending work (three probes, no parameter) |
-| `_wh_claim_idle_oldest` | The age of the oldest idle-band row the instance may take |
-| `_wh_claim_rank` | The instance's rank among the live instances eligible for work |
-| `_wh_claim_acquisition_open` | The outbox and perspective acquisition guards: an unowned pending row, or a held lease that ran out |
+| Helper | What it answers | Plan |
+|---|---|---|
+| `_wh_claimable_candidates` | One candidate row the claim could take now, per queue: the short-circuit and the outbox, inbox and perspective guards (1120, in place of 1016's `_wh_claim_has_work` and `_wh_claim_acquisition_open`) | kept |
+| `_wh_claim_idle_oldest` | The age of the oldest idle-band row the instance may take | kept |
+| `_wh_claim_rank` | The instance's rank among the live instances eligible for work (legacy mode) | kept |
+| `_wh_claim_holds_work` | Whether the caller holds a pending row in any queue (1120) | planned per call |
 
-The expired-lease guard changed shape to keep a good plan: it reads the earliest held lease from the lease-expiry index
-and compares it with the poll's time, instead of `EXISTS (... lease_expiry < now)`, whose kept plan could not know how
-many leases had expired, chose a sequential scan and read every held row on every poll. Everything else (the
-acquisitions, the re-offer walks, the inbox guards, the owner's renewal of its own expired inbox leases) stays in
-`claim_work` and is planned per call, as before.
+The expired-lease guard keeps the shape 1016 gave it: it reads the earliest lapsed lease from the lease-expiry index
+under a `LIMIT`, instead of `EXISTS (... lease_expiry < now)`, whose kept plan could not know how many leases had
+expired, chose a sequential scan and read every held row on every poll. Everything else (the acquisitions, the
+re-offer walks, the owner's renewal of its own expired inbox leases) stays in `claim_work` and is planned per call.
 
 | Poll | Median before | Median after | p95 before | p95 after |
 |---|---|---|---|---|
 | Nothing to take, 20,000 held rows per queue | 4.86 ms | 2.91 ms | 7.58 ms | 4.52 ms |
 | Acquiring from an unowned backlog | 81.0 ms | 78.3 ms | 143 ms | 124 ms |
+
+### A read keyed by its holder is planned for its holder {#holder-reads-are-planned-per-call}
+
+Keeping more plans was the next saving proposed for the claim: move every statement that reads one row by key or the
+first entry of an index into a kept-plan helper. Measured, it is no saving, and for some of those statements it is a
+regression. A statement may keep its plan only when its parameters do not select a skewed population:
+
+- **Time comparisons** keep: a lease or a schedule against now, written as the earliest entry under a `LIMIT` or
+  `min(...) < now`, read from the head of the index whoever holds the rows.
+- **Statistics-only predicates** keep: `instance_id IS NULL` selects the same population for every caller.
+- **A statement keyed by its holder** (`instance_id = $me`) does **not**. A generic plan is built for the average
+  holder, and where one instance holds most rows it reads that instance's holdings. Under `force_generic_plan`, beside
+  a peer holding 20,000 rows, the outbox holder probe read about 5,000 buffers (a sequential scan) and the perspective
+  one 3,637. The lane probe, the own-lease renewal guard, the store-pass guard, the outbox re-offer and
+  `_wh_claim_holds_work` are such statements, and each is planned per call, for the caller's own id.
+- **Key reads** plan cheaply, so keeping their plans saves nothing either: the caller's registration row and the
+  watermark stamp, about 300 nested plans per 20 claims, measured 22.8 to 25.4 ms per claim kept against 23.0 to
+  23.8 ms planned, within the noise.
+
+So the planning share of a claim is addressed by running fewer statements per claim (the
+[short-circuit and guards](#claimable-candidates) above), not by keeping more plans.
+
+| Choice | Why | Verified |
+|---|---|---|
+| Holder reads are planned per call. | A kept plan for `instance_id = $1` reads a peer's holdings where one instance holds most rows. The test holds every holder read of a claim, beside a peer holding 20,000 rows per queue, to at most 60 buffers. | {verified: ClaimHolderReadPlansSqlTests.BesideAPeerHoldingMostRows_EveryHolderReadOfAClaim_ReadsOnlyTheCallersEntriesAsync} |
+| The candidate filter keeps its plans. | Its reads are bounded index ranges over unowned or lapsed rows, the same plan over an empty and a deep table. A steady poll plans each of its probes once. | {verified: ClaimPlanCacheTests.ASteadyPoll_PlansItsProbesOnce_AndReadsNoBacklogAsync, ClaimableCandidatesSqlTests.TheFilter_KeepsItsPlans_AndWritesNothingAsync} |
+| Key reads stay planned per call. | Their planning measured within the noise of a claim's; moving them would add helpers for nothing. | {verified: ClaimPlanCacheTests.TheProbes_KeepTheirPlans_AndEverythingElsePlansPerCallAsync} |
 
 The kept plans live in each backend that runs the poll, which is part of what a backend costs
 ([backend memory](../../operations/infrastructure/backend-memory#what-a-backend-costs)). A pooled connection that the
@@ -966,7 +1199,7 @@ The churn signal tells the adaptive claim window whether a batch was too big to 
 
 Latency never **grows** the window. Fast claims are the normal case, and growth stays with the churn signal, which knows whether the batch drained. When the window narrows on latency, the worker logs the before and after widths and the claim's duration.
 
-## Work stealing after two empty own-residue claims
+## Work stealing after two empty own-residue claims {#stealing}
 {verified: BoundedAcquisitionRewriteSqlTests.ClaimOrphanedInbox_IdleRank_TakesAnotherResiduesRowsOnlyWhenStealingIsAllowedAsync, ClaimWorkerAcquisitionBoundsTests.Claim_StealsOnlyAfterTwoConsecutiveEmptyInboxClaimsAsync, ClaimWorkerAcquisitionBoundsTests.Claim_StopsStealingOnceOwnWorkReturnsAsync}
 
 Unowned rows are assigned to instances by share: the partitions the published map gives each member, or the residue
@@ -979,6 +1212,14 @@ nothing, and a claim never takes a partition this instance does not own.
 {verified: OwnershipByMapClaimSqlTests.Inbox_StealingNeverTakesAPartitionThisInstanceDoesNotOwnAsync}
 
 Permission is decided per cycle: the rows a stealer leaves behind in a stream still belong to their residue, and the stealer takes more only while its own residue keeps coming back empty. {verified: BoundedAcquisitionRewriteSqlTests.ClaimOrphanedInbox_IdleRank_TakesAnotherResiduesRowsOnlyWhenStealingIsAllowedAsync}
+
+The worker logs `ClaimWorker took unowned work from other residues after its own came back empty: {Rows} inbox rows`
+(EventId 15) only when stealing could have happened and did: stealing was allowed, the claim ran in legacy mode (it
+carries no partition epochs), and its acquisition leased rows (`whizbang.inbox_acquired=N` with `N` above zero, read
+as `WorkBatch.InboxRowsAcquired`). Before, it logged whenever a claim with stealing allowed returned inbox streams,
+which counted streams merely re-offered: about 47,000 such lines in six hours on a development fleet whose services all
+ran in map mode, where nothing is ever stolen. A store that does not report the count logs nothing.
+{verified: ClaimWorkerStealLogTests.WithStealingAllowed_AClaimThatLeasedRows_LogsTheRowsItLeasedAsync, ClaimWorkerStealLogTests.WithStealingAllowed_AClaimThatOnlyReOffered_LogsNothingAsync, ClaimWorkerStealLogTests.WithStealingAllowed_AClaimThatSaysItLeasedNoRows_LogsNothingAsync, ClaimWorkerStealLogTests.InMapMode_AClaimThatLeasedRows_LogsNothingAsync, ClaimWorkerStealLogTests.WithoutStealingAllowed_AClaimThatLeasedRows_LogsNothingAsync}
 
 A claim that skipped inbox acquisition (`AcquireInbox = false`, below) did not look in this instance's residue, so coming back empty proves nothing about it: it neither counts towards the two empty claims nor resets them. {verified: ClaimWorkerAcquisitionBoundsTests.WorkingSetFull_ClaimsLeaseNoNewInboxRows_UntilItDrainsAsync}
 
@@ -999,11 +1240,27 @@ The worker logs `Inbox acquisition paused` (EventId 22) and `Inbox acquisition r
 The budget's headroom is also what becomes `MaxAcquireRows` while the budget governs (above), so a collapse of the budget bounds rows, not streams, and can no longer turn into one row per cycle.
 
 ## A stuck instance releases what it has not started {#releasing-unstarted-work}
-{verified: ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_ReleasesOnlyTheStreamsNotInFlight_OncePerStreakAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_DoesNotReleaseBeforeTheStreakAsync, ClaimWorkerAcquisitionBoundsTests.ProductiveClaim_ResetsTheReleaseStreak_SoALaterStuckRunReleasesAgainAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_StoreWithoutTheRelease_KeepsClaimingAsync, BoundedAcquisitionRewriteSqlTests.ReleaseUnstartedLeases_ReturnsOnlyTheNamedStreamsRefundsTheAttemptAndOpensThemToSiblingsAsync, BoundedAcquisitionRewriteSqlTests.ReleaseUnstartedLeases_NeverTouchesAnotherInstancesLeasesAsync}
+{verified: ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_WithIdleConsumers_ReleasesWhatNoDrainHasStarted_OncePerStreakAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_DoesNotReleaseBeforeTheConsumersWereIdleForTheIdleTimeAsync, ClaimWorkerAcquisitionBoundsTests.ARepeatStreak_WithNoTimePassing_ReleasesNothingAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_ABusyPerspectiveConsumer_ReleasesOnlyTheInboxAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_ARowInTheInboxWorkingSet_KeepsTheInboxConsumerBusyAsync, ClaimWorkerAcquisitionBoundsTests.ABusyInboxConsumer_KeepsTheStreamsItHasNotReachedAsync, ClaimWorkerAcquisitionBoundsTests.AnIdleConsumer_PastTheIdleTime_ReleasesOnce_InLegacyModeAsync, ClaimWorkerAcquisitionBoundsTests.InMapMode_ARepeatStreakWithIdleConsumers_NeverReleasesAsync, ClaimWorkerAcquisitionBoundsTests.ProductiveClaim_ResetsTheReleaseStreak_SoALaterStuckRunReleasesAgainAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_StoreWithoutTheRelease_KeepsClaimingAsync, BoundedAcquisitionRewriteSqlTests.ReleaseUnstartedLeases_ReturnsOnlyTheNamedStreamsRefundsTheAttemptAndOpensThemToSiblingsAsync, BoundedAcquisitionRewriteSqlTests.ReleaseUnstartedLeases_NeverTouchesAnotherInstancesLeasesAsync}
 
 Siblings cannot take work from a heartbeating instance; that is what [liveness](/v1.0.0/fundamentals/workers/instance-liveness) protects. The other side of that rule is a livelock: an instance whose consumers are stuck holds leased rows that nothing drains, and from outside it is indistinguishable from an idle service (modest CPU, no errors, no restarts) while the backlog it holds cannot move. The instance itself has to let go of what it is not working on.
 
-`ClaimCycleReport` already tracks **re-offers**: a claim that returns exactly the previous claim's work set is not progress. When the same work set has been re-offered for **eight consecutive cycles** (`RELEASE_UNSTARTED_AFTER_REPEATS = 8`), the worker calls `IWorkCoordinator.ReleaseUnstartedLeasesAsync(instanceId, inboxStreamIds, perspectiveStreamIds)`, naming only the streams the drain channels report as **not in flight**. Streams a consumer is actively processing are never named, and emission is untouched, so anything that *is* draining keeps flowing. One release per streak; the streak resets on any productive claim, so a later stuck run releases again. The result, `UnstartedLeaseRelease(InboxReleased, PerspectiveReleased)`, is logged with the streak length and the stream counts.
+`ClaimCycleReport` tracks **re-offers**: a claim that returns exactly the previous claim's work set is not progress.
+The release waits for what a livelock looks like: the claim keeps re-offering the same set **while the consumers of a
+kind sit idle**, for **30 seconds** (`ReleaseUnstartedAfterIdle`). Inbox consumers are idle while no inbox stream is
+draining and the inbox working set holds no row; perspective consumers while no perspective stream is draining. Then
+the worker calls `IWorkCoordinator.ReleaseUnstartedLeasesAsync(instanceId, inboxStreamIds, perspectiveStreamIds)` for
+the idle kinds only, naming only the streams the drain channels report as **not in flight**. Streams a consumer is
+actively processing are never named, and emission is untouched, so anything that *is* draining keeps flowing. One
+release per streak; any productive claim resets the streak and the idle marks, so a later stuck run releases again. The
+result, `UnstartedLeaseRelease(InboxReleased, PerspectiveReleased)`, is logged with the streak length and the stream
+counts (EventId 17).
+
+| Choice | Why | Verified |
+|---|---|---|
+| Measured in time, never in claims. | Claims are as frequent as the loop's wakes. Counted in claims (eight re-offers, before), the release fired on ordinary drain latency, a stream waiting its turn or being applied for half a second to a dozen seconds: about 100 releases in 22 minutes on a development fleet. Thirty seconds is well past that and a tenth of the default lease. | {verified: ClaimWorkerAcquisitionBoundsTests.ARepeatStreak_WithNoTimePassing_ReleasesNothingAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_DoesNotReleaseBeforeTheConsumersWereIdleForTheIdleTimeAsync} |
+| Only while the consumers are idle. | A busy consumer means the held streams are queued behind its work, not stuck. | {verified: ClaimWorkerAcquisitionBoundsTests.ABusyInboxConsumer_KeepsTheStreamsItHasNotReachedAsync, ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_ARowInTheInboxWorkingSet_KeepsTheInboxConsumerBusyAsync} |
+| Per kind. | An idle inbox consumer beside a busy perspective one releases the inbox streams only. | {verified: ClaimWorkerAcquisitionBoundsTests.RepeatedReoffer_ABusyPerspectiveConsumer_ReleasesOnlyTheInboxAsync} |
+| Never with ownership by map. | Only a partition's owner may take its rows, and that is the releaser: the rows would come straight back and be charged again. A map-mode claim is recognized by the partition epochs it carries. | {verified: ClaimWorkerAcquisitionBoundsTests.InMapMode_ARepeatStreakWithIdleConsumers_NeverReleasesAsync} |
 
 The store side is `release_unstarted_leases(p_instance_id, p_inbox_stream_ids, p_perspective_stream_ids)` (migration 145). For rows leased to the calling instance in the named streams and not yet processed it refunds the optimistic attempt the claim charged (`attempts = GREATEST(attempts - 1, 0)`, since the rows never reached a receptor), clears `instance_id` and `lease_expiry`, and clears the stored owner of those streams in `wh_active_streams` (`assigned_instance_id` and `lease_expiry`, migration 559), as deregistration already does. A released stream then goes to the instance its partition is [assigned to](/v1.0.0/fundamentals/work-coordinator/partition-assignment), which may be the releaser itself. Before migration 559 the release kept the stored owner, so a released perspective stream went straight back to the instance that released it, because perspective acquisition lets the stored owner claim whatever its lease says. Nothing takes perspective work out of turn: the release never hands a stream to an instance its partition is not assigned to.
 {verified: ReleasedStreamFollowsItsAssignmentSqlTests.AReleasedPerspectiveStream_IsClaimedNextByTheLiveInstanceItsPartitionIsAssignedToAsync, ReleasedStreamFollowsItsAssignmentSqlTests.AReleasedPerspectiveStreamWhosePartitionIsAssignedToTheReleaser_ComesBackToItAsync, ReleasedStreamFollowsItsAssignmentSqlTests.AReleaseLeavesAStreamItDoesNotNameWithItsOwnerAsync}
@@ -1012,6 +1269,79 @@ Two invariants:
 
 - **The instance calls it on itself.** Nothing is ever taken from a heartbeating instance by anyone else; the function only touches rows whose `instance_id` is the caller's, so a sibling's leases are never affected.
 - **A store without the function is not an error.** The default `IWorkCoordinator` implementation throws `NotImplementedException`; the worker logs that the rows stay leased to this instance until they lapse (the previous behavior) and keeps claiming. Both shipped drivers, EF Core and Dapper, implement it; on a halt the [run-control path](#release-on-halt) logs the failure of a store without it and the halt goes on.
+
+## Recovery {#recovery}
+{verified: HolderReleaseSqlTests.EveryWholeHolderRelease_GoesThroughTheOneReleaseFunction_AndWritesNoLeaseOfItsOwnAsync, ClaimMapModeExpiredLeaseSqlTests.WhileTheSweepRuns_AnotherHoldersLapsedLease_IsLeftToIt_AndOpensNoGuardAsync, ClaimMapModeExpiredLeaseSqlTests.WhileTheSweepRuns_TheClaimersOwnLapsedLease_IsStillTaken_ChargedAndStampedAsync, ClaimMapModeExpiredLeaseSqlTests.WithoutAFreshSweep_AnotherHoldersLapsedLease_IsReclaimedPerPoll_AsBeforeAsync, ClaimMapModeExpiredLeaseSqlTests.InTheLegacyMode_AnotherHoldersLapsedLease_IsReclaimed_WhateverTheSweepAsync}
+
+Work a holder can no longer finish comes back to the queue in two ways: a **release** hands a holder's leases back
+(unowned), and a claim **reclaims** a lease that ran out. Every claim used to read every holder's lapsed leases, in each
+acquisition and in each guard. On a development fleet that found nothing in 17 sampling rounds, while the probes walked
+88 dead index entries each, about 57,800 probes in 13 minutes on one service. In map mode only a partition's owner may
+take its rows, so a lapsed lease of another holder there is a release that failed or has not run yet, and it belongs to
+the release path, not to every poll.
+
+- **One release function.** Every whole-holder release (the heartbeat's reap of a dead instance, a graceful
+  deregistration, a handover's acknowledgement and its deadline sweep) goes through `wh_release_holder_leases`
+  (migration 1140), with one rule for attempts, the lapsed-lease stamp and the ring to the new owner: see
+  [Releasing a holder's leases](partition-assignment.md#releasing-a-holders-leases).
+- **A slow safety sweep** releases what a release missed ([below](#the-safety-sweep)).
+- **In map mode, while the sweep runs, a claim reads only its own lapsed leases** ([below](#map-mode-reads-only-its-own-lapsed-leases)).
+
+### The safety sweep {#the-safety-sweep}
+{verified: MaintenanceWorkerLapsedLeaseSweepTests.EveryTick_TheMaintainerSweeps_WithTheIntervalAsTheGrace_EvenWhenTheSweepIsDeferredAsync, MaintenanceWorkerLapsedLeaseSweepTests.AnInstanceWithoutTheMaintainersTurn_DoesNotSweepAsync, MaintenanceWorkerLapsedLeaseSweepTests.ASweepThatReleasedRows_SaysHowManyAsync, MaintenanceWorkerLapsedLeaseSweepTests.AFailedSweep_IsLogged_AndTheCycleRunsOnAsync, HolderReleaseSqlTests.TheMaintenanceSweep_ReleasesALeaseExpiredPastTheGrace_WithTheLeaseExpiredStampAsync, HolderReleaseSqlTests.TheMaintenanceSweep_AFlipWhoseReleaseWasSkipped_IsRecoveredAsync, HolderReleaseSqlTests.TheMaintenanceSweep_LeavesALeaseThatRanOutWithinTheGrace_OneStillRunning_AndOneInItsHoldersOwnPartitionAsync, HolderReleaseSqlTests.TheMaintenanceSweep_InLegacyMode_ReleasesNothing_TheClaimsStillReadEveryLapsedLeaseAsync, HolderReleaseSqlTests.ARowReleasedByTheSweep_IsClaimedWithTheAttemptsAndStampOfTheLapsedLaneAsync, HolderReleaseSqlTests.TheFreshnessRead_IsFalseBeforeAnySweep_TrueAfterOne_AndFalseOnceTwoGracesHavePassedAsync, HolderReleaseSqlTests.TheSweep_RecordsThatItRan_EvenInLegacyModeAsync, HolderReleaseSqlTests.TheSweep_ClaimsAndAReap_RunTogetherOverTheSameRows_AndNeverDeadlockAsync, HolderReleaseCoordinatorTests.ReleaseLapsedLeases_ThroughTheCoordinator_ReleasesTheStray_AndTheOwnerHearsItAsync, DapperHolderReleaseTests.ReleaseLapsedLeases_ThroughTheCoordinator_ReleasesTheStray_AndTheOwnerHearsItAsync}
+
+On every tick of the maintainer (the one instance whose turn it is), ahead of the maintenance idle gate, the
+`MaintenanceWorker` calls `IWorkCoordinator.ReleaseLapsedLeasesAsync(grace)` with the maintenance interval as the
+grace (`Whizbang:Workers:Maintenance:IntervalMinutes`, default 10). The SQL side, `wh_release_lapsed_leases(grace)`,
+in map mode releases through the one release function each lease that ran out more than the grace ago **on a partition
+its holder does not own** (and work with no partition): what a skipped or failed release left behind, or a stalled
+holder's rows on a partition that moved. Attempts are kept, the inbox row is stamped `LeaseExpired` as a claim's
+lapsed-lease lane stamps it, and the partition's owner is rung. Both coordinators then ring what the sweep queued.
+
+Every call records that it ran, in `wh_settings` (`lapsed_lease_sweep_at` and `lapsed_lease_sweep_grace_seconds`),
+whatever it found and in either mode. `wh_lapsed_lease_sweep_is_fresh()` is true while a sweep ran within two of its
+graces.
+
+| Choice | Why | Verified |
+|---|---|---|
+| It runs ahead of the idle gate. | A lapsed lease matters most while the service is busy, which is exactly when the gated maintenance cycle waits. | {verified: MaintenanceWorkerLapsedLeaseSweepTests.EveryTick_TheMaintainerSweeps_WithTheIntervalAsTheGrace_EvenWhenTheSweepIsDeferredAsync} |
+| It never releases a holder's lapsed lease on a partition the holder owns. | Only the holder may claim that row, and its own claim renews it without an attempt (migration 462). | {verified: HolderReleaseSqlTests.TheMaintenanceSweep_LeavesALeaseThatRanOutWithinTheGrace_OneStillRunning_AndOneInItsHoldersOwnPartitionAsync} |
+| Legacy mode releases nothing. | Every legacy claim still reads every lapsed lease. | {verified: HolderReleaseSqlTests.TheMaintenanceSweep_InLegacyMode_ReleasesNothing_TheClaimsStillReadEveryLapsedLeaseAsync} |
+| A row the sweep releases carries what a reclaimed row carries. | Moving recovery out of the claim must lose no attempt and no forensic line. | {verified: HolderReleaseSqlTests.ARowReleasedByTheSweep_IsClaimedWithTheAttemptsAndStampOfTheLapsedLaneAsync} |
+| A failed sweep is logged and retried on the next tick. | Until a sweep runs again its mark goes stale, and the claims reclaim lapsed leases themselves. | {verified: MaintenanceWorkerLapsedLeaseSweepTests.AFailedSweep_IsLogged_AndTheCycleRunsOnAsync} |
+
+The maintenance worker logs `The safety sweep released {Released} work rows ...` at Information (EventId 83) when it
+released rows, and `The safety sweep of lapsed leases (grace {Grace}) failed ...` at Warning (EventId 84). The sweep
+also re-stamps the [intake owner](partition-assignment.md#the-intake-owner) of rows a store wrote just after a flip.
+Cost: once per maintenance interval on one instance, one range read of each queue's lease-expiry index up to the cutoff
+and one settings upsert.
+
+```sql{title="Is the safety sweep running?" description="Reads when the safety sweep last ran and with what grace, and whether claims may currently leave other holders' lapsed leases to it." category="Diagnostics" difficulty="ADVANCED" tags=["work-coordinator", "recovery", "safety-sweep", "leases"] tests=["HolderReleaseSqlTests.TheFreshnessRead_IsFalseBeforeAnySweep_TrueAfterOne_AndFalseOnceTwoGracesHavePassedAsync", "HolderReleaseSqlTests.TheSweep_RecordsThatItRan_EvenInLegacyModeAsync"]}
+SELECT setting_key, setting_value
+FROM wh_settings
+WHERE setting_key IN ('lapsed_lease_sweep_at', 'lapsed_lease_sweep_grace_seconds');
+
+SELECT wh_lapsed_lease_sweep_is_fresh();
+```
+
+### In map mode a claim reads only its own lapsed leases {#map-mode-reads-only-its-own-lapsed-leases}
+
+In map mode, while `wh_lapsed_lease_sweep_is_fresh()` is true, each acquisition's expired-lease read (the outbox's
+expired lane, the inbox's two expired lanes, the perspective window's lapsed lane) and each guard read only the
+**claimer's own** lapsed leases, through its holder index (migration 1121). Those are still taken, charged an attempt
+and stamped `LeaseExpired` as before: a handler that outran its lease is still charged. Another holder's lapsed lease
+is left to the sweep, which releases it within two of its graces and rings the owner. The flag is a constant at plan
+time, so the narrowed lane is planned on the holder index.
+
+| Choice | Why | Verified |
+|---|---|---|
+| Only while the sweep is fresh. | With no sweep (an older maintainer, or one that stopped), every lapsed lease is still reclaimed per poll, as before, so recovery never depends on a sweep that is not running. | {verified: ClaimMapModeExpiredLeaseSqlTests.WithoutAFreshSweep_AnotherHoldersLapsedLease_IsReclaimedPerPoll_AsBeforeAsync, HolderReleaseSqlTests.TheFreshnessRead_IsFalseBeforeAnySweep_TrueAfterOne_AndFalseOnceTwoGracesHavePassedAsync} |
+| Only in map mode. | In legacy mode any instance may take a stream whose holder is gone, so every claim still reads every lapsed lease. | {verified: ClaimMapModeExpiredLeaseSqlTests.InTheLegacyMode_AnotherHoldersLapsedLease_IsReclaimed_WhateverTheSweepAsync} |
+| The claimer's own lapsed lease is still charged and stamped. | Its handler ran past its lease; that attempt counts. | {verified: ClaimMapModeExpiredLeaseSqlTests.WhileTheSweepRuns_TheClaimersOwnLapsedLease_IsStillTaken_ChargedAndStampedAsync} |
+
+**Recovery latency.** A live but stalled holder's lapsed rows on a partition that moved come back up to one maintenance
+interval past their lease, instead of on the next claim. Rows of a dead holder are unaffected: the reap and the
+handover deadline sweep release them as before.
 
 ## Ranking: who counts as alive {#ranking-who-counts-as-alive}
 {verified: AliveLockLivenessSqlTests.Rank_ADirectPeerOnTheSlowCadenceHoldingItsLock_IsCountedAsync, AliveLockLivenessSqlTests.Rank_ADirectPeerWhoseLockIsReleased_IsCountedOutAtOnceAsync, AliveLockLivenessSqlTests.Rank_APooledPeerPastTheCutoff_IsCountedOutWhateverLockItsSessionHoldsAsync, AliveLockLivenessSqlTests.Rank_APooledPeerWithAFreshHeartbeat_IsCountedAsync, AliveLockLivenessSqlTests.Rank_ARowWithNoRecordedMode_IsJudgedAsPooledAsync}
@@ -1052,6 +1382,11 @@ the claim ranks instances, and nothing reads a stream's stored owner:
   owner path is off, so a stream whose partition the map moved goes to its new owner at its next claim. The claim's
   ledger pass names the instance that claimed, which is the partition's owner.
 - **The inbox never steals** (above), and renews a lapsed lease only on a partition it owns.
+- **Each acquisition reads its own intake.** Its window reads the rows whose [intake owner](partition-assignment.md#the-intake-owner)
+  is the claimer and the rows with no recorded owner, never another owner's, so a peer's older backlog cannot hide the
+  claimer's due rows. An instance that [owns every partition](partition-assignment.md#a-sole-owner-reads-no-ownership-set)
+  reads no ownership set at all.
+- **Another holder's lapsed lease is left to the [safety sweep](#the-safety-sweep)** while the sweep runs.
 
 The [ineligible-caller rule](#ineligible-caller-claims-nothing) applies first in both modes.
 
@@ -1165,6 +1500,7 @@ The notification listener exposes `IsHealthy` + `OnHealthChanged`; expose via `/
 | Pooled connection unreachable | Existing `WorkerRetryOptions` exponential backoff. |
 | Queue table statistics stale (autovacuum behind or stuck) | The claim analyzes the table first (see [The statistics follow the tables too](#the-statistics-follow-the-tables-too)); if it cannot within five seconds it logs a warning and claims anyway. |
 | A ready instance's row still records an earlier phase (a transition write that failed) | The stage record holds the write and makes it again on the next accepted heartbeat; the instance is ranked from the claim after that (see [A claim announces no phase](#lifecycle-phase)). |
+| The safety sweep fails | Logged at Warning (EventId 84) and retried on the next maintainer tick; while its mark is stale, claims reclaim every lapsed lease themselves (see [the safety sweep](#the-safety-sweep)). |
 | Notification listener unhealthy | `OnHealthChanged(false)` fires; claim worker can flip to fast polling cadence (current implementation: subscribers can wire this; the default ClaimWorker doesn't yet). |
 
 ## Related
