@@ -1346,7 +1346,7 @@ sequenceDiagram
   O->>O: fold [S, S + cap/2): still more than one chunk
   O->>O: fold [S, S + cap/4): fits one chunk
   O-->>C: one chunk, WindowCapped, Shortened, through S + cap/4
-  C->>C: compare; it matches: seal advances to S + cap/4
+  C->>C: compare, it matches: seal advances to S + cap/4
   C->>O: next window from S + cap/4, width hint cap/2, positions walked cap/4
   O->>O: fold the hinted width first (never past the cap)
 ```
@@ -4401,8 +4401,8 @@ sequenceDiagram
     O->>S: read each object once, while the archive budget admits it
     S-->>O: events, or unreadable (missing, failed check, not held)
     O->>L: select the live part of the selection
-    O-->>C: bundles: archived events first, then live; streams left partial are named
-    Note over C: an event never shipped stays a deficit; the seal never passes it
+    O-->>C: bundles: archived events first, then live, and streams left partial are named
+    Note over C: an event never shipped stays a deficit, and the seal never passes it
 ```
 
 **The budget.** One answer reads at most `Whizbang:Redelivery:MaxArchiveObjectsPerAnswer` archive objects (default
