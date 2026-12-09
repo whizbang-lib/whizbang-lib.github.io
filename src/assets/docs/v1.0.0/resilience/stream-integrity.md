@@ -429,6 +429,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityRecheckWindowSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.UnknownResolution.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.StreamVersions.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/OriginPositionFillOptionsTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/IntegrityByEventCategoryTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerStoredByAnotherAnswerSqlTests.cs
@@ -6735,8 +6736,9 @@ hold a commit sequence and no version, so the same exchange gives them one (migr
 
 - **The answer carries the version.** For an event the origin wrote and still holds, in its store or its database
   archive, `wh_origin_positions_of` also answers the stream version it appended the event at
-  (`OriginPosition.StreamVersion`). An origin of an earlier release answers none. An answer to a position request
-  therefore fills the version of the events it positions too.
+  (`OriginPosition.StreamVersion`), and its answer says that it answers versions
+  (`OriginPositionsAnswer.AnswersStreamVersions`). An answer to a position request therefore fills the version of the
+  events it positions too.
 - **Versions are asked for on a budget of their own.** Once
   [stream order rule 2 is in force](../fundamentals/event-store/origin-version-order#the-rule-version), each cycle also
   sends up to `StreamVersionBatchesPerCycle` requests (default 10) for received events that hold a commit sequence and
@@ -6750,22 +6752,31 @@ hold a commit sequence and no version, so the same exchange gives them one (migr
   [received-stream re-sequence](../operations/infrastructure/resequencing-received-streams#on-a-schedule) finds each
   stream whose stored order differs from its version order, stores it and rewinds its perspectives, a capped number per
   pass.
-- **The walk does not start over.** An event answered without a version is not asked about again. Setting an origin's
-  `after_sequence` back to 0 in `wh_origin_version_walk` asks its history again
-  ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)).
+- **Either service can be upgraded first.** An origin of an earlier release answers positions and no versions, and
+  its answer does not say it answers them. The asker then sets that origin's walk back to the first named event still
+  held with a commit sequence and no version, and holds the walk until now plus `LapPause`
+  (`wh_origin_version_ask_again`, kept in `wh_origin_version_walk.next_ask_at`). The same history is asked again at the
+  lap pause until the origin is upgraded; until then it is ordered by commit sequence
+  ([either service can be upgraded first](../fundamentals/event-store/origin-version-order#either-service-can-be-upgraded-first)).
+- **An event an origin of this release answers without a version is not asked about again.** The origin no longer
+  holds it (it keeps the event only as a position), and the walk moves on. Setting an origin's `after_sequence` back to
+  0 in `wh_origin_version_walk` asks its history again.
 
-Each request logs `Asked origin '{name}' ({id}) for the stream versions of {n} received event(s) stored without one
-(#2994)` at Information, and each answer that filled any logs `Gave {n} received event(s) the origin stream version
-'{name}' ({id}) answered (#2994)`.
+Three lines at Information say what happened. Each request: `Asked origin '{name}' ({id}) for the stream versions of
+{n} received event(s) stored without one (#2994)`. Each answer that filled any: `Gave {n} received event(s) the origin
+stream version '{name}' ({id}) answered (#2994). The received-stream re-sequence stores each stream whose order they
+change and rewinds its perspectives`. Each answer from an origin of an earlier release that set a walk back:
+`'{name}' ({id}) runs a release that answers no origin stream versions (#2994): its received history is asked for them
+again from {time}, and is ordered by commit sequence until it answers`.
 
-{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync}
+{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync, OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync, OriginPositionFillOptionsTests.OriginPositionFill_IsOnByDefault_WithTheDocumentedBoundsAsync, OriginPositionFillOptionsTests.OriginPositionFill_BindsFromItsSectionAsync}
 
 | Setting (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Ask and fill. On by default; the walk costs nothing when nothing is held |
 | `BatchSize` | `500` | Held rows one request names |
 | `MaxBatchesPerCycle` | `10` | Requests one maintenance cycle sends |
-| `LapPause` | `00:30:00` | The wait before a finished walk starts over |
+| `LapPause` | `00:30:00` | The wait before a finished walk starts over, and before an origin of an earlier release is asked for its stream versions again |
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
 | `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize` |
 | `StreamVersionBatchesPerCycle` | `10` | Requests one maintenance cycle sends for the origin stream versions of received events stored without one, beside `MaxBatchesPerCycle` and never out of it. Zero or less asks for none ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)) |

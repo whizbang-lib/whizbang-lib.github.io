@@ -516,7 +516,8 @@ Notes:
 - **Origin version order takes effect by itself.** Once every live instance of a service runs this release, rule 2 is
   in force. Received history is then asked for its origin stream versions, and each received stream the rule reorders
   is stored in its version order and its perspectives rewound, a bounded number per maintenance pass. Nothing has to be
-  configured; a dry run is available first ([what an operator sees](origin-version-order#what-an-operator-sees)).
+  configured, a service and its origins can be upgraded in either order, and a dry run is available first
+  ([what an operator sees](origin-version-order#what-an-operator-sees)).
 - **A mixed deploy.** A stream written after the upgrade by a producer still on the previous release is versioned in
   the order its batches are listed.
 - **Inbox rows already queued** take their arrival position once, during the migration, in the order they were

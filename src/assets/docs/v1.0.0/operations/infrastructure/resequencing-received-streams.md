@@ -186,11 +186,24 @@ many streams can need it at once. So a pass declares a bounded number of rewinds
 
 An `Interval`, `BatchSize` or `MaxStreamsPerCycle` that would walk nothing or spin is refused at host start.
 
-**What a pass reports.** A pass that found a stream out of order, or stopped at its cap, logs one line at Information:
+The scheduled step binds all six keys from configuration.
+{verified: ReceivedStreamResequenceStepTests.TheTurnkeyPipeline_BindsTheOptionsFromConfiguration_AndValidatesThemAsync, ReceivedStreamResequenceStepTests.TheDefaults_DeclareTheRewinds_CappedPerPassAsync}
+
+**What a pass reports.** A pass logs one line at Information when it found a stream out of order or stopped at its
+cap. A pass that stayed under its cap:
 
 ```text
-Received stream re-sequence ({Mode}): {n} stream(s) out of their origins' order, {n} perspective rewind(s) {stopped at the cap of N rewind(s) a pass and resumes there | under the cap}. A dry run stores and declares nothing: set Whizbang:ReceivedStreamResequence:Mode to Declare (the default) to store them and rewind their perspectives (#2994)
+Received stream re-sequence ({Mode}): {Streams} stream(s) out of their origins' order, {Rewinds} perspective rewind(s), under the cap. A dry run stores and declares nothing: set Whizbang:ReceivedStreamResequence:Mode to Declare (the default) to store them and rewind their perspectives (#2994)
 ```
+
+A pass that stopped at its cap:
+
+```text
+Received stream re-sequence ({Mode}): {Streams} stream(s) out of their origins' order, {Rewinds} perspective rewind(s); stopped at the cap of {MaxRewindsPerPass} rewind(s) a pass (Whizbang:ReceivedStreamResequence:MaxRewindsPerPass) and resumes there on the next pass (#2994)
+```
+
+`{Mode}` is `Declare` or `DryRun`.
+{verified: ReceivedStreamResequenceStepTests.ADeclareMode_PassesTheCapOnRewinds_AndResumesWhereItStoppedAsync, ReceivedStreamResequenceStepTests.ADryRunMode_AsksForADryRun_AndCountsWhatItWouldDeclareAsync}
 
 | Instrument (meter `Whizbang.Perspectives`) | Kind | Meaning |
 |---|---|---|
@@ -274,7 +287,7 @@ Cached copies of a version (a stream position a client kept, a version-based wai
 read.
 
 ### A plan made by another rule {#a-plan-made-by-another-rule}
-{verified: ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync}
+{verified: ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync, ReceivedStreamResequenceSqlTests.Apply_AnEarlierReleasesCall_WhichNamesNoRule_IsAppliedOnlyWhileRuleOneIsInForceAsync}
 
 `wh_resequence_stream` takes the stream order rule its caller planned by, as a trailing parameter that defaults to 1.
 This release names the rule it read; a call from an earlier release names none, which is rule 1. When the rule named is

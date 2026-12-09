@@ -842,8 +842,10 @@ Each check now asks the receive chain's own rule, read from the cursor's [origin
 
 - **the cursor's event is of the pending event's origin**, and
 - **the pending event comes after every applied event of that origin** by the marks: strict (an applied event never
-  follows itself) and sound (true only where the marks prove it; a pending event without a position is judged to follow
-  only when nothing applied of its origin carries a position or a version).
+  follows itself) and sound (true only where the marks prove it; under rule 1 a pending event without a position is
+  judged to follow only when nothing applied of its origin carries a position or a version, and
+  [under rule 2](../event-store/origin-version-order#an-event-without-a-version-is-never-judged-to-follow) one without
+  a version never is).
 
 | Check | What it does with an event that follows |
 |---|---|
@@ -854,13 +856,20 @@ Each check now asks the receive chain's own rule, read from the cursor's [origin
 | The runner's idempotency filter | Applies the event, neither dropping it as applied nor rewinding for it, only when the verdict names the commit sequence its row records; the row's checkpoint never records less, so every event at or below it still reads as applied. |
 
 **Under stream order rule 2** (migration 1202) the same function judges by the
-[rule in force](../event-store/origin-version-order#every-place-that-decides-a-position): two versioned events are
-ordered by their versions alone, so a versioned pending event follows when no applied version is at or after its own
-and the marks place every applied event without a version before it. A pending event without a version never follows
-once a versioned event of its origin was applied: the replay places it against all of the origin's versioned events,
-applied or not, which the marks do not hold. Where nothing applied is versioned, the rule above stands. It stays sound:
-where the marks cannot tell, the answer is no and the caller keeps the rewind, which is correct, only not needed. The
-function keeps its signature, so the checks in the table call it as they did.
+[rule in force](../event-store/origin-version-order#every-place-that-decides-a-position), in which two versioned events
+are ordered by their versions alone:
+
+| Pending event | Follows when |
+|---|---|
+| Carries a version | No applied version is at or after its own, **and** either every applied event of its origin is versioned and positioned, or its position is above every applied position and no applied unpositioned id sorts above its own |
+| Carries no version | Never. The rewind decides, as it did before #2933 |
+
+An event without a version is placed against the origin's versioned events by all of them, applied or not. A versioned
+event the cursor has not applied yet can sit between it and an applied event, and the marks hold neither, so the marks
+cannot prove that it follows. A producer of this release always sends a version, so this covers only history and
+events from a producer of an earlier release. The rule stays sound: where the marks cannot tell, the answer is no and
+the caller keeps the rewind, which is correct, only not always needed. Under rule 1 the rule above stands, unchanged.
+The function keeps its signature, so the checks in the table call it as they did.
 {verified: CursorOriginMarksSqlTests.TheFollowsRule_UnderRuleTwo_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync}
 
 **Why the cursor's event must be of the row's origin.** A replay keeps local events, and the interleaving of different

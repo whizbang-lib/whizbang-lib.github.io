@@ -44,6 +44,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReceivedStreamOrderVersionFirstTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/LastInReplayOrderVersionFirstTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/StreamOrderRuleSourceTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/OriginVersionOrderRewindTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/OriginPositionFillOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/HeartbeatRequestStoredFormLevelTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamOrderGateSqlTests.cs
@@ -198,24 +200,46 @@ each would undo the other's order. Every one of them takes the rule in force.
 
 | Place | Code | Under rule 2 | Verified |
 |---|---|---|---|
-| The replay: a rewind, a rebuild, and a fan-out replay | `ReplayEventOrder.Order` | Folds by [the rule](#the-rule), read once per replay | {verified: ReplayEventOrderVersionFirstTests.Order_OverManyRandomStreams_EqualsTheRuleAsWrittenAsync} |
+| The replay: a rewind, a rebuild, and a fan-out replay | `ReplayEventOrder.Order` | Folds by [the rule](#the-rule), read once per replay. A rewind of the stream in [the problem](#the-problem) ends with the update's value; while the store's rule is rule 1 it folds by commit sequence, as an earlier release does | {verified: ReplayEventOrderVersionFirstTests.Order_OverManyRandomStreams_EqualsTheRuleAsWrittenAsync, OriginVersionOrderRewindTests.ARewind_OfAStreamWhoseCreatingEventWasStampedAfterItsUpdate_EndsWithTheUpdatesValueAsync, OriginVersionOrderRewindTests.ARewind_WhileTheStoresRuleIsRuleOne_FoldsByCommitSequence_AsAnEarlierReleaseDoesAsync} |
 | The receive chain's stored order | `_wh_emit_received_events`, migration 1201 | A received batch is versioned in the order the replay folds it | {verified: ReceiveOrderVersioningSqlTests.OneClaim_ACreatingEventStampedAfterItsUpdate_IsStoredFirst_OnceRuleTwoIsInForceAsync, ReceiveOrderVersioningSqlTests.OverManyArrangementsWithRetroactiveStamps_TheStoredOrderIsTheReplaysOrder_UnderEachRuleAsync} |
 | The receive chain's straggler test | `_wh_emit_received_events`, migration 1201 | With every applied event of the origin versioned, a versioned newcomer is late exactly when an applied version is after its own | {verified: CursorOriginMarksSqlTests.UnderRuleTwo_AnUpdateArrivingAfterItsCreatingEvent_IsNoStraggler_ThoughItsSequenceIsLowerAsync, CursorOriginMarksSqlTests.UnderRuleTwo_TheMarks_DeclareWhenTheReplayNeedsIt_AndExactlyThatWhenEveryEventIsVersionedAsync} |
-| A pending event below the cursor [applied without a rewind](../perspectives/rewind#after-the-cursor-in-its-origins-order) | `_wh_follows_origin_marks`, migration 1202 | A versioned event follows when no applied version is at or after its own and the marks place every applied event without a version before it. An event without a version never follows once a versioned event of its origin was applied: the rewind is kept, which is correct, only not always needed | {verified: CursorOriginMarksSqlTests.TheFollowsRule_UnderRuleTwo_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync} |
+| A pending event below the cursor [applied without a rewind](../perspectives/rewind#after-the-cursor-in-its-origins-order) | `_wh_follows_origin_marks`, migration 1202 | A versioned event follows when no applied version is at or after its own, and either every applied event of its origin is versioned and positioned, or its position is above every applied position and no applied unpositioned id sorts above its own. An event without a version is never judged to follow: the rewind decides ([why](#an-event-without-a-version-is-never-judged-to-follow)) | {verified: CursorOriginMarksSqlTests.TheFollowsRule_UnderRuleTwo_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync} |
 | The received-stream re-sequence: its window and its apply | `wh_received_stream_order_window`, `wh_resequence_stream`, migration 1203; `ReceivedStreamOrder.Resequence` | Finds and stores a stream whose stored order differs from its version order | {verified: ReceivedStreamResequenceSqlTests.Window_UnderRuleTwo_MarksEveryStreamThePlannerWouldMove_AndNoPureStreamInOrderAsync, ReceivedStreamResequenceSqlTests.Resequence_ACreatingEventStampedAfterItsUpdate_IsLeftByRuleOne_AndStoredFirstWithItsPerspectivesRewoundByRuleTwoAsync, ReceivedStreamOrderVersionFirstTests.OverManyRandomStreams_TheStoredOrderAfterAResequence_IsTheOrderAReplayFoldsAsync} |
 | The fan-out late-apply check | `wh_rewind_fan_out_rows_applied_late`, migration 1205 | Two fan-outs of one producer are compared by version first | {verified: FanOutLateApplyRewindSqlTests.UnderRuleTwo_AFanOutStampedAfterTheOneItPrecedes_IsOrderedByItsOriginVersionAsync} |
-| The origin-position fill's reorder check | `ReceivedStreamOrder.FirstSlotTheFillChanges` | Whether a filled position reorders a perspective's events is judged by the rule in force | |
-| A replay's last event, for a perspective that folds only it | `LastInReplayOrder` | The event with the highest version, once every event without a version precedes a versioned one. Otherwise undecided, and the stream is folded in full | |
+| The origin-position fill's reorder check | `ReceivedStreamOrder.FirstSlotTheFillChanges` | Whether a filled position reorders a perspective's events is judged by the rule in force: a fill that leaves the version order changes nothing | {verified: ReceivedStreamOrderVersionFirstTests.FirstSlotTheFillChanges_UnderVersionFirst_AFillThatLeavesTheVersionOrder_ChangesNothingAsync} |
+| A replay's last event, for a perspective that folds only it | `LastInReplayOrder` | The event with the highest version, once every event without a version precedes a versioned one. Otherwise undecided, and the stream is folded in full | {verified: LastInReplayOrderVersionFirstTests.Last_EveryUnversionedEventPrecedesAVersionedOne_IsTheHighestVersionAsync, LastInReplayOrderVersionFirstTests.Last_AnUnversionedEventThatMayFollowTheVersionedOnes_IsNotDecided_SoTheCallerFoldsInFullAsync, LastInReplayOrderVersionFirstTests.OverManyRandomStreams_WhenItNamesAnEvent_ItIsTheOneAFullReplayFoldsLastAsync} |
 | The transitional [replay-order catch-up](../perspectives/rewind#replay-order-catch-up) | `ReplayOrderCatchUp.FirstOutOfPlace` | Compares a cursor's applied order with the replay order of the rule in force | |
 
 **The perspective claim is unchanged.** It orders a stream's queued work by the stream version each row carries
 ([claiming a stream's perspective work](version-ordering#claiming-perspective-work), migrations 922 and 923). That is
 the version the receive chain stored the event at and the re-sequence keeps, so the claim follows the rule without
 reading it: its query and its indexes are as they were, and it gains no read and no write.
+{verified: CursorOriginMarksSqlTests.UnderRuleTwo_TheClaim_TakesTheCreatingEventBeforeItsUpdate_InTheOrderTheReceiveChainStoredThemAsync}
 
 **What it costs.** The SQL paths read one flag, a primary-key probe of `wh_settings`, once per call. A replay reads it
 once, before it starts, never per event. No read of the event store and no write is added to the receive, claim or
 drain paths.
+
+### An event without a version is never judged to follow {#an-event-without-a-version-is-never-judged-to-follow}
+{verified: CursorOriginMarksSqlTests.TheFollowsRule_UnderRuleTwo_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync}
+
+The rule that lets a pending event below the cursor be
+[applied without a rewind](../perspectives/rewind#after-the-cursor-in-its-origins-order) answers from the cursor's
+origin marks, and it answers yes only where the marks prove the replay places the event after every applied event of
+its origin. Under rule 2:
+
+| Pending event | Judged to follow when |
+|---|---|
+| Carries a version | No applied version is at or after its own, **and** either every applied event of its origin is versioned and positioned, or its position is above every applied position and no applied unpositioned id sorts above its own |
+| Carries no version | Never |
+
+An event without a version is placed against the origin's versioned events by all of them, applied or not. A versioned
+event the cursor has not applied yet can sit between it and an applied event, and the marks hold neither. So the marks
+cannot prove it follows, and the rewind decides, as it did before the rule existed
+([#2933](https://github.com/whizbang-lib/whizbang/issues/2933)). The rewind is correct; it is only not always needed.
+
+This costs little: a producer of this release always sends a version, so only history and events from a producer of
+an earlier release are judged this way.
 
 ## The rule version and the rolling deploy {#the-rule-version}
 {verified: StreamOrderGateSqlTests.Gate_AFreshService_OpensOnlyOnceThisInstanceHasRegisteredWithItsMarkerAsync, StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync, StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync, StreamOrderGateSqlTests.Rule_IsOneUntilTheGateOpens_AndTwoAfterAsync, StreamOrderGateSqlTests.TheRuleSource_ReadsRuleOneUntilTheGateOpens_ThenRuleTwo_AndStopsAskingAsync, HeartbeatRequestStoredFormLevelTests.StreamOrderLevel_IsOne_TheLevelThatOrdersByOriginStreamVersionAsync}
@@ -240,6 +264,10 @@ The mechanism is the heartbeat marker that the
    it once per replay through `IStreamOrderRuleSource` (`PostgresStreamOrderRuleSource`): it asks the store before each
    replay until it has read rule 2, and never again. Every instance therefore switches at the latch without a restart,
    the ones that do not run the maintenance cycle included.
+
+Code that calls an ordering API (`ReplayEventOrder.Order`, `ReceivedStreamOrder.Resequence`, `RebuildRowRouting.Merge`)
+passes the rule, and reads it with one helper, `StreamOrderRules.InForceAsync(IServiceProvider, CancellationToken)`: the
+answer of the host's `IStreamOrderRuleSource`, or rule 2 for a host that registers none.
 
 ```mermaid{caption="A rolling deploy: the gate stays closed while an instance of an earlier release is live, latches rule 2 once none is, and each instance reads the latch before its next replay." tests=["StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync", "StreamOrderGateSqlTests.TheRuleSource_ReadsRuleOneUntilTheGateOpens_ThenRuleTwo_AndStopsAskingAsync"]}
 sequenceDiagram
@@ -267,6 +295,7 @@ sequenceDiagram
 
 **A host with no such driver takes rule 2.** A store that is not shared by a fleet (an in-memory store, a test host)
 has no earlier release to agree with, so every replay there folds by rule 2.
+{verified: StreamOrderRuleSourceTests.AHostWithNoRuleSource_TakesTheAcceptedRule_AndOneWithASourceTakesItsAnswerAsync}
 
 **An earlier release that starts after the switch cannot store a stream back.** `wh_resequence_stream` takes the rule
 its caller planned by, as a trailing parameter that defaults to 1, so a call from an earlier release names rule 1. A
@@ -274,7 +303,7 @@ plan made by another rule than the one in force is not applied: the outcome is `
 A mixed-version pair therefore stores one order. Such an instance still replays by rule 1, so a rewind or rebuild it
 runs can fold a stream in another order than the store holds; the gate's Warning names how many there are, and they
 are to be replaced.
-{verified: ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync}
+{verified: ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync, ReceivedStreamResequenceSqlTests.Apply_AnEarlierReleasesCall_WhichNamesNoRule_IsAppliedOnlyWhileRuleOneIsInForceAsync}
 
 To read the rule in force:
 
@@ -283,7 +312,7 @@ SELECT wh_stream_order_rule();
 ```
 
 ## History is given its versions {#history-is-given-its-versions}
-{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync}
+{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync, OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync}
 
 Rule 2 orders two events by their versions only when both carry one. Every event has travelled with its origin stream
 version since [#2800](https://github.com/whizbang-lib/whizbang/issues/2800). Events received before that hold none,
@@ -299,7 +328,8 @@ origin for the commit sequences this service lacks. Once rule 2 is in force it a
    origin asked longest ago is served first.
 2. **The answer.** The origin answers the version it appended each event at (`OriginPosition.StreamVersion`, from
    `wh_origin_positions_of.stream_version`), for an event it wrote and still holds in its store or its database
-   archive. An origin of an earlier release answers none.
+   archive, and says that it answers versions (`OriginPositionsAnswer.AnswersStreamVersions`). An origin of an earlier
+   release answers positions only and does not say so.
 3. **The fill.** `wh_fill_origin_stream_versions` writes each answered version on the event it names, where the event
    is held from that origin and holds none. It never overwrites a version, and it writes nothing while rule 1 is in
    force.
@@ -312,16 +342,45 @@ The requests have **a budget of their own**: `Whizbang:StreamIntegrity:OriginPos
 or less asks for none. The answer to a position request carries the versions of the events it positions too, so an
 event received without either is given both by one answer.
 
-**The walk never starts over.** It follows the origin's lane as it grows. An event answered without a version (the
-origin runs an earlier release, or no longer holds the event) is not asked about again. To ask an origin again, for
-example after it has been upgraded, set its position back:
+### Either service can be upgraded first {#either-service-can-be-upgraded-first}
+{verified: OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync}
+
+A service can reach rule 2 while one of its origins still runs an earlier release. That origin answers a version ask
+with positions and no versions, and its answer does not carry `AnswersStreamVersions`. The asker then keeps the
+history for later instead of passing it (`wh_origin_version_ask_again`, `OriginPositionStore.AskVersionsAgainAsync`):
+
+- The origin's walk is **set back** to the first event the answer named that is still held with a commit sequence and
+  no version.
+- The walk is **held** until now plus `Whizbang:StreamIntegrity:OriginPositionFill:LapPause` (default 30 minutes), kept
+  in `wh_origin_version_walk.next_ask_at`. The origin is not asked before then.
+- One line at Information says so: `'{name}' ({id}) runs a release that answers no origin stream versions (#2994): its
+  received history is asked for them again from {time}, and is ordered by commit sequence until it answers`.
+
+So the same history is asked again at the lap pause until the origin is upgraded, and then it is filled. Until then
+those events hold no version and are ordered by commit sequence, as before. No order of upgrade is required between a
+service and its origins.
+
+```mermaid{caption="An origin of an earlier release answers no stream versions, so the asker sets that origin's walk back and waits the lap pause; once the origin is upgraded, the same history is asked again and filled." tests=["OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync"]}
+sequenceDiagram
+    participant C as Consumer, rule 2 in force
+    participant O as Origin
+    C->>O: RequestOriginPositions for events with a sequence and no version
+    O-->>C: positions only, an earlier release
+    C->>C: wh_origin_version_ask_again, walk set back, next_ask_at = now + LapPause
+    Note over C,O: Not asked before next_ask_at. The events stay ordered by commit sequence.
+    Note over O: The origin is upgraded.
+    C->>O: the same events, asked again
+    O-->>C: positions with stream versions, AnswersStreamVersions
+    C->>C: wh_fill_origin_stream_versions, the walk moves on
+```
+
+**An origin of this release that answers an event without a version no longer holds it**: it keeps the event only as a
+position. That event is not asked about again, and the walk moves on. The walk follows the origin's lane as it grows and
+never starts over on its own. An operator who wants one origin's history asked again sets its position back:
 
 ```sql{title="Ask an origin for its stream versions again" description="Sets one origin's walk back to its start, so its received events without a version are asked about once more" category="Operations" difficulty="INTERMEDIATE" tags=["Event store", "Stream order", "Origin position fill"]}
 UPDATE wh_origin_version_walk SET after_sequence = 0 WHERE origin_service_id = '<origin service id>';
 ```
-
-An origin that already runs this release when the walk reaches its events answers them the first time, so upgrading a
-service's origins before the service itself avoids that step.
 
 ## The repair is throttled {#the-repair-is-throttled}
 {verified: ReceivedStreamResequenceSqlTests.Resequence_ADeclaringRun_StopsAtItsCapOnRewinds_AndResumesThereAsync, ReceivedStreamResequenceSqlTests.DryRun_CountsTheRewindsItWouldDeclare_WhateverTheCap_AndChangesNothingAsync, ReceivedStreamResequenceStepTests.ADeclareMode_PassesTheCapOnRewinds_AndResumesWhereItStoppedAsync, ReceivedStreamResequenceStepTests.ADryRunMode_AsksForADryRun_AndCountsWhatItWouldDeclareAsync, ReceivedStreamResequenceStepTests.TheDefaults_DeclareTheRewinds_CappedPerPassAsync}
@@ -357,14 +416,15 @@ A rewound perspective replays its stream from the start, in version order
 
 ## What an operator sees {#what-an-operator-sees}
 
-Nothing has to be configured. The gate opens by itself once the rolling deploy has finished, the fill and the
-re-sequence run in the maintenance cycle, and the defaults repair.
+Nothing has to be configured, and a service and its origins can be upgraded in either order. The gate opens by itself
+once the rolling deploy has finished, the fill and the re-sequence run in the maintenance cycle, and the defaults
+repair.
 
 **To count before repairing**, set `Whizbang:ReceivedStreamResequence:Mode` to `DryRun` before deploying. Each pass
 then logs and counts the streams it would store and the rewinds it would declare. Setting the mode back to `Declare`
 repairs on the next lap.
 
-```json{title="Dry-run the re-sequence first" description="Count and log the streams the rule would reorder and the rewinds a repair would declare, without writing anything" category="Configuration" difficulty="BEGINNER" tags=["Operations","Configuration","Ordering"] tests=["ReceivedStreamResequenceStepTests.ADryRunMode_AsksForADryRun_AndCountsWhatItWouldDeclareAsync"]}
+```json{title="Dry-run the re-sequence first" description="Count and log the streams the rule would reorder and the rewinds a repair would declare, without writing anything" category="Configuration" difficulty="BEGINNER" tags=["Operations","Configuration","Ordering"] tests=["ReceivedStreamResequenceStepTests.TheTurnkeyPipeline_BindsTheOptionsFromConfiguration_AndValidatesThemAsync","ReceivedStreamResequenceStepTests.ADryRunMode_AsksForADryRun_AndCountsWhatItWouldDeclareAsync"]}
 {
   "Whizbang": {
     "ReceivedStreamResequence": {
@@ -381,20 +441,27 @@ repairs on the next lap.
 | `Whizbang:ReceivedStreamResequence:MaxRewindsPerPass` | `100` | The most perspective rewinds one maintenance pass declares in `Declare` mode. Zero or less declares none |
 | `Whizbang:StreamIntegrity:OriginPositionFill:StreamVersionBatchesPerCycle` | `10` | The requests one maintenance cycle sends for origin stream versions. Zero or less asks for none |
 
+{verified: ReceivedStreamResequenceStepTests.TheDefaults_DeclareTheRewinds_CappedPerPassAsync, ReceivedStreamResequenceStepTests.TheTurnkeyPipeline_BindsTheOptionsFromConfiguration_AndValidatesThemAsync, OriginPositionFillOptionsTests.OriginPositionFill_IsOnByDefault_WithTheDocumentedBoundsAsync, OriginPositionFillOptionsTests.OriginPositionFill_BindsFromItsSectionAsync}
+
+`Whizbang:StreamIntegrity:OriginPositionFill:LapPause` (default `00:30:00`), an existing key, is also how long an
+origin of an earlier release waits before its history is asked for versions again.
+
 | What to look at | Where |
 |---|---|
 | The rule in force | `SELECT wh_stream_order_rule();` answers 1 or 2 |
 | The gate | The `stream-order-gate` step logs `opened` once at Information, and a Warning each cycle while an instance of an earlier release is live after the switch |
-| How far each origin's history has been asked | `SELECT origin_service_id, after_sequence, asked, filled, updated_at FROM wh_origin_version_walk;` |
+| How far each origin's history has been asked, and whether an origin is waiting to be asked again | `SELECT origin_service_id, after_sequence, asked, filled, next_ask_at, updated_at FROM wh_origin_version_walk;` |
 | Versions asked for | Counter `whizbang.stream_integrity.origin_stream_versions_requested`, tagged by `origin`. Log: `Asked origin '{name}' ({id}) for the stream versions of {n} received event(s) stored without one (#2994)` |
-| Versions filled | Counter `whizbang.stream_integrity.origin_stream_versions_filled`, tagged by `origin`. Log: `Gave {n} received event(s) the origin stream version '{name}' ({id}) answered (#2994)` |
+| Versions filled | Counter `whizbang.stream_integrity.origin_stream_versions_filled`, tagged by `origin`. Log: `Gave {n} received event(s) the origin stream version '{name}' ({id}) answered (#2994). The received-stream re-sequence stores each stream whose order they change and rewinds its perspectives` |
+| An origin that cannot answer versions yet | Log at Information: `'{name}' ({id}) runs a release that answers no origin stream versions (#2994): its received history is asked for them again from {time}, and is ordered by commit sequence until it answers` |
 | Streams found out of order | Counter `whizbang.perspective.received_stream_resequence.out_of_order`, tagged `mode` = `declare` or `dry_run` |
 | Rewinds declared | Counter `whizbang.perspective.received_stream_resequence.declared` |
-| A pass that found something | Log at Information: `Received stream re-sequence ({Mode}): {n} stream(s) out of their origins' order, {n} perspective rewind(s)`, then `stopped at the cap of {N} rewind(s) a pass and resumes there` or `under the cap` |
+| A pass that found streams out of order, under its cap | Log at Information: `Received stream re-sequence ({Mode}): {n} stream(s) out of their origins' order, {n} perspective rewind(s), under the cap. A dry run stores and declares nothing: set Whizbang:ReceivedStreamResequence:Mode to Declare (the default) to store them and rewind their perspectives (#2994)` |
+| A pass that stopped at its cap | Log at Information: `Received stream re-sequence ({Mode}): {n} stream(s) out of their origins' order, {n} perspective rewind(s); stopped at the cap of {N} rewind(s) a pass (Whizbang:ReceivedStreamResequence:MaxRewindsPerPass) and resumes there on the next pass (#2994)` |
 
-History has been asked once `origin_stream_versions_requested` stops rising: an event received since arrives with its
-version, so the walk reads past it and asks nothing. The repair is done when a whole lap of the re-sequence then finds
-no stream out of order.
+History has been asked once `origin_stream_versions_requested` stops rising and no origin's `next_ask_at` is still
+ahead: an event received since arrives with its version, so the walk reads past it and asks nothing. The repair is
+done when a whole lap of the re-sequence then finds no stream out of order.
 
 ## Locked by a test {#locked-by-a-test}
 {verified: OriginVersionBeforeSequenceGuardTests.NoFunction_OrdersByAnOriginsCommitSequence_AheadOfAKnownOriginStreamVersion_InItsLatestDefinitionAsync, OriginVersionBeforeSequenceGuardTests.EveryFunctionThatDecidesAPositionByTheRuleInForce_ReadsTheSwitchAsync, OriginVersionBeforeSequenceGuardTests.NoRunnerOrDriver_OrdersAStreamByAnOriginsCommitSequence_OutsideTheRuleAsync}
@@ -423,6 +490,8 @@ Each choice on this page has its own test:
 | The rule in force is the highest every live instance has reached, latched one-way | The instances share a store, and an earlier release cannot be told the new rule | `StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync`, `StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync` |
 | A re-sequence plan names the rule it was made by | An earlier release that starts after the switch cannot store a stream back in rule 1's order | `ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync` |
 | History is asked for its versions, on a budget of its own | Only the origin knows them, and asking must not starve the fill of missing positions | `OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync` |
+| An origin of an earlier release is asked again later, not passed | Either service can be upgraded first, and no operator step is needed once the origin is upgraded | `OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync` |
+| An event without a version is never judged to follow the cursor under rule 2 | The cursor's marks cannot prove it: a versioned event not applied yet can sit between it and an applied event. The rewind decides | `CursorOriginMarksSqlTests.TheFollowsRule_UnderRuleTwo_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync` |
 | The fill declares no rewind; the re-sequence does, capped per pass | One place stores and rewinds, so one cap bounds the load on the workers | `OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync`, `ReceivedStreamResequenceSqlTests.Resequence_ADeclaringRun_StopsAtItsCapOnRewinds_AndResumesThereAsync` |
 
 ## Related
