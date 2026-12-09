@@ -165,6 +165,7 @@ Additional subsystem meters:
 | `Whizbang.Probes` | `ProbeCadenceMetrics` | Periodic probe ticks by worker and outcome (the idle footprint), suppressed duty attempts |
 | `Whizbang.OperatingMode` | `OperatingStateEngine`, `ExternalEffectGate`, `OperatingModeLocks` | The operating mode: transitions, restriction, held and denied capabilities, suppressed and substituted external effects, parked messages ([operating-mode](#operating-mode)) |
 | `Whizbang.AddressedDelivery` | `AddressedDeliveryMetrics` | Publish stamping by reason, the consumer directory's handshake, drift and retirements ([addressed-delivery](#addressed-delivery)) |
+| `Whizbang.Central` | `CentralMetrics` (Whizbang.Central) | The central service's key requests and keys served per calling service, and token exchanges by outcome ([central-service](#central-service)) |
 
 ## Configuration {#configuration}
 
@@ -816,6 +817,22 @@ Passive counters for the periodic probes that make up a service's idle footprint
 | `whizbang.probes.ticks` | Counter\<long\> | Probe ticks by worker and outcome; tags `probe` (`durable-signal-tail`, `instance-lifecycle`, `backlog-age`) and `outcome` (`work`, `idle`). Both series of every known probe are touched at zero from construction |
 
 {verified: ProbeCadenceMetricsTests.KnownProbes_HaveBothOutcomeSeriesAtZeroFromConstructionAsync, ProbeCadenceMetricsTests.RecordTick_IncrementsTheSeriesForTheOutcomeAsync, ProbeCadenceMetricsTests.Meter_IsNamedForTheProbeDomainAsync}
+
+## Whizbang.Central {#central-service}
+
+Meter name: `Whizbang.Central`
+
+Key access at the [central service](/v1.0.0/fundamentals/security/central-service#destroy-audit), counted per calling
+service rather than recorded per call. Created by a host that holds the central role (`AddWhizbangCentral`) and
+registers metering.
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.central.key_requests` | Counter\<long\> | Key requests; tags `caller` (the enrolled service, or `anonymous`), `operation` (`get-or-create`, `get`, `describe`, `destroy`, `index-keys`) and `outcome` (`ok`, `unauthenticated`, `forbidden`, `bad_request`, `operating_mode`) |
+| `whizbang.central.keys_served` | Counter\<long\> | Keys returned or destroyed; tags `caller` and `operation` |
+| `whizbang.central.token_exchanges` | Counter\<long\> | Token exchanges; tag `outcome` (`issued`, `refused`, `issuer_unavailable`) |
+
+{verified: CentralEndpointsTests.KeyAccess_IsCountedPerCallingService_AndTokenExchangesByOutcomeAsync}
 
 ## Whizbang.OperatingMode {#operating-mode}
 
