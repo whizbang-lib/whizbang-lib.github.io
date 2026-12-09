@@ -3253,7 +3253,7 @@
   },
   "_declinesInheritedGenerate": {
     "file": "src/Whizbang.Generators/StreamIdGenerator.cs",
-    "line": 334,
+    "line": 335,
     "symbol": "_declinesInheritedGenerate",
     "docs": "extending/attributes/generatestreamid"
   },
@@ -6235,13 +6235,13 @@
   },
   "ReferencedJsonPath": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectivePredicateSqlCompiler.cs",
-    "line": 27,
+    "line": 28,
     "symbol": "ReferencedJsonPath",
     "docs": "fundamentals/messaging/collective-events"
   },
   "CollectivePredicateSqlCompiler": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectivePredicateSqlCompiler.cs",
-    "line": 79,
+    "line": 102,
     "symbol": "CollectivePredicateSqlCompiler",
     "docs": "fundamentals/messaging/collective-events"
   },
@@ -10867,73 +10867,73 @@
   },
   "PerspectiveCursorCompletion": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 4641,
+    "line": 4646,
     "symbol": "PerspectiveCursorCompletion",
     "docs": "operations/workers/perspective-worker#rewind-failures"
   },
   "_fireTerminalStagesAndEndAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 5200,
+    "line": 5205,
     "symbol": "_fireTerminalStagesAndEndAsync",
     "docs": "fundamentals/lifecycle/lifecycle-coordinator#live-tracking"
   },
   "_establishSecurityContextAsync": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 5579,
+    "line": 5584,
     "symbol": "_establishSecurityContextAsync",
     "docs": "operations/workers/perspective-worker#security-context"
   },
   "PerspectiveStartupScanLog": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6231,
+    "line": 6236,
     "symbol": "PerspectiveStartupScanLog",
     "docs": "fundamentals/perspectives/rewind#startup-scan"
   },
   "UnregisteredPerspectiveCleanup": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6342,
+    "line": 6347,
     "symbol": "UnregisteredPerspectiveCleanup",
     "docs": "operations/workers/perspective-worker#rows-leased-without-a-failure"
   },
   "ReplayOrderCatchUp": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6359,
+    "line": 6364,
     "symbol": "ReplayOrderCatchUp",
     "docs": "fundamentals/perspectives/rewind#replay-order-catch-up"
   },
   "CollectiveLockBusyCountsAsFailure": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6375,
+    "line": 6380,
     "symbol": "CollectiveLockBusyCountsAsFailure",
     "docs": "fundamentals/messaging/collective-events"
   },
   "CollectivePredecessorWaitSeconds": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6390,
+    "line": 6395,
     "symbol": "CollectivePredecessorWaitSeconds",
     "docs": "fundamentals/messaging/collective-events#ordering-across-services"
   },
   "WriteMode": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6449,
+    "line": 6454,
     "symbol": "WriteMode",
     "docs": "fundamentals/perspectives/write-modes#selection"
   },
   "OrderGuarantee": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6461,
+    "line": 6466,
     "symbol": "OrderGuarantee",
     "docs": "fundamentals/perspectives/rewind#order-guarantee"
   },
   "WriteBehind": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6470,
+    "line": 6475,
     "symbol": "WriteBehind",
     "docs": "fundamentals/perspectives/write-modes#write-behind"
   },
   "DrainBatcher": {
     "file": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-    "line": 6544,
+    "line": 6549,
     "symbol": "DrainBatcher",
     "docs": "operations/workers/perspective-worker#sliding-window-drain-batching"
   },
@@ -11425,7 +11425,7 @@
   },
   "TransportConsumerWorkerGate": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerBuilderExtensions.cs",
-    "line": 547,
+    "line": 546,
     "symbol": "TransportConsumerWorkerGate",
     "docs": "operations/operating-mode/framework-behavior#consumers"
   },
@@ -24587,9 +24587,15 @@
     "symbol": "ComponentState",
     "docs": "resilience/managed-resource-health"
   },
+  "IsObservation": {
+    "file": "src/Whizbang.Core/Health/ComponentHealth.cs",
+    "line": 58,
+    "symbol": "IsObservation",
+    "docs": "resilience/managed-resource-health#slow-sources"
+  },
   "HealthProbe": {
     "file": "src/Whizbang.Core/Health/ComponentHealth.cs",
-    "line": 54,
+    "line": 70,
     "symbol": "HealthProbe",
     "docs": "resilience/managed-resource-health"
   },
@@ -24667,7 +24673,7 @@
   },
   "WhizbangHealthAggregator": {
     "file": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
-    "line": 23,
+    "line": 24,
     "symbol": "WhizbangHealthAggregator",
     "docs": "operations/startup/startup-status#startup-stages"
   },
@@ -24676,6 +24682,18 @@
     "line": 12,
     "symbol": "WhizbangHealthOptions",
     "docs": "resilience/managed-resource-health"
+  },
+  "SourceTimeout": {
+    "file": "src/Whizbang.Core/Health/WhizbangHealthOptions.cs",
+    "line": 41,
+    "symbol": "SourceTimeout",
+    "docs": "resilience/managed-resource-health#slow-sources"
+  },
+  "FaultAfter": {
+    "file": "src/Whizbang.Core/Health/WhizbangHealthOptions.cs",
+    "line": 63,
+    "symbol": "FaultAfter",
+    "docs": "resilience/managed-resource-health#slow-sources"
   },
   "WhizbangHealthServiceCollectionExtensions": {
     "file": "src/Whizbang.Core/Health/WhizbangHealthServiceCollectionExtensions.cs",
@@ -26557,25 +26575,25 @@
   },
   "WakeReason": {
     "file": "src/Whizbang.Core/Async/WakeSet.cs",
-    "line": 356,
+    "line": 366,
     "symbol": "WakeReason",
     "docs": "contributors/loop-waits"
   },
   "WakeSource": {
     "file": "src/Whizbang.Core/Async/WakeSet.cs",
-    "line": 391,
+    "line": 401,
     "symbol": "WakeSource",
     "docs": "contributors/loop-waits"
   },
   "ChannelWakeSource": {
     "file": "src/Whizbang.Core/Async/WakeSet.cs",
-    "line": 432,
+    "line": 442,
     "symbol": "ChannelWakeSource",
     "docs": "contributors/loop-waits"
   },
   "PermitWakeSource": {
     "file": "src/Whizbang.Core/Async/WakeSet.cs",
-    "line": 489,
+    "line": 516,
     "symbol": "PermitWakeSource",
     "docs": "contributors/loop-waits"
   },

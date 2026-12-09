@@ -8026,6 +8026,11 @@
         "testFile": "tests/Whizbang.Generators.Tests/ReceptorDiscoveryGeneratorTests.cs",
         "testMethod": "Generator_WithEventReturningReceptor_GeneratesCascadeToOutboxAsync",
         "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Routing/ExcludedEventTypeTagHookTests.cs",
+        "testMethod": "DefaultDiscardPolicy_AndExcludedEventTypeCheck_AgreeOnWhatATagHookKeepsAsync",
+        "linkSource": "XmlTag"
       }
     ],
     "WhizbangApplyStackQueries": [
@@ -13024,6 +13029,31 @@
       {
         "testFile": "tests/Whizbang.Generators.Tests/ReceptorDiscoveryGeneratorTests.cs",
         "testMethod": "Generator_WithTupleResponse_ExtractsEventsForCascadeAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Component.Tests/StreamIdExtractorsMethodLimitTests.cs",
+        "testMethod": "Generator_LargeMessageSet_EveryTypeStaysFarBelowTheClrMethodLimitAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Component.Tests/StreamIdExtractorsMethodLimitTests.cs",
+        "testMethod": "Generator_LargestExtractorType_DoesNotGrowWithTheMessageCountAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Component.Tests/StreamIdExtractorsMethodLimitTests.cs",
+        "testMethod": "Generator_LargeMessageSet_AssemblyLoadsAndEveryTypeResolvesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Component.Tests/StreamIdExtractorsMethodLimitTests.cs",
+        "testMethod": "Generator_LargeMessageSet_EveryMessageAnswersThroughEveryEntryPointAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Component.Tests/StreamIdExtractorsMethodLimitTests.cs",
+        "testMethod": "Generator_LargeMessageSet_GeneratedSourceDoesNotDependOnDeclarationOrderAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -27070,6 +27100,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATaskThatFails_WakesTheSet_AndLeavesNoUnobservedTaskExceptionAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AGateAlreadyOpen_IsReadyOnTheFirstPassAsync",
         "linkSource": "XmlTag"
       },
@@ -27081,6 +27116,16 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AStoppingTokenAlreadyCanceled_StopsTheFirstWaitAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "AStopThatLandsWhileThePassArmsItsSources_IsAStop_NotAWakeByAWaitItCanceledAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATimerThatFiresOnceTheStopIsRequested_EndsThePassAsAStop_NotATimeoutAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -31431,6 +31476,98 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/PerspectiveIndexSetupTests.cs",
         "testMethod": "AFieldComparedBothWaysGetsBothIndexesAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AnswersCollectiveFilter": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveJsonIndexUsageTests.cs",
+        "testMethod": "ACollectiveFilter_IsAnsweredByTheMembersIndexAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveJsonIndexUsageTests.cs",
+        "testMethod": "ACollectiveEquality_OfAGuidMemberWithAStrongId_BindsTheIdsGuidAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveJsonIndexUsageTests.cs",
+        "testMethod": "EveryIndexTheAnalyzerCounts_IsOverTheExpressionTheCompilerComparesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "AnEqualityOnAnUnindexedField_WarnsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "EveryPredicateShapeOnAnUnindexedField_WarnsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "MatchingOnAnyField_DoesNotAnswerACollectivePredicateAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "TheFieldsDeclarationIsTheAdditionalLocationAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "AnIndexedFieldOrARowColumn_DoesNotWarnAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "AModelThatIndexesEveryField_DoesNotWarnAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "OutsideACollectiveHandler_DoesNotWarnAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "APredicateOutsideAnyMethod_DoesNotWarnAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "ADataMemberOffAnotherType_DoesNotWarnAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "AHandlerGenericOverItsModel_DoesNotWarnAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "AReasonedSuppression_EndsTheWarningAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "ABlankReasonOnThePerspective_DoesNotSuppressAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "TheBuildProperty_TurnsTheWarningOffAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "AnyOtherValueOfTheBuildProperty_LeavesTheWarningOnAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/Analyzers/CollectivePredicateIndexAnalyzerTests.cs",
+        "testMethod": "TheDeclaredButUnsetProperty_LeavesTheWarningOnAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -40654,6 +40791,46 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "EveryMessageType_IncludingAnInheritingOne_GetsAnEntryAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "TheTable_DoesNotDependOnDeclarationOrderAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "ADerivedTypeInAnotherAssemblyWithItsOwnStreamId_UsesItsOwnPropertyAndPolicyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "ADerivedTypeInAnotherAssemblyWithNoStreamIdOfItsOwn_InheritsTheBasesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "AChainSpanningThreeAssemblies_ResolvesTheNearestLevelAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "AStreamIdFromOneInterface_ResolvesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "TwoInterfacesNamingTheSameProperty_ResolveAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "TwoInterfacesNamingDifferentProperties_GetNoEntryAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/OperatingStateSqlTests.cs",
         "testMethod": "PlaceOf_AConnectionWithoutAConnector_HasAnEmptyHostAsync",
         "linkSource": "XmlTag"
@@ -45542,14 +45719,148 @@
         "linkSource": "XmlTag"
       }
     ],
-    "_generateGenerationPolicyRegion": [
+    "_generateDispatchRegions": [
+      {
+        "testFile": "tests/Whizbang.Generators.Component.Tests/StreamIdExtractorsMethodLimitTests.cs",
+        "testMethod": "Generator_LargeMessageSet_EveryMessageAnswersThroughEveryEntryPointAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "_renderExtractorClass": [
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "EveryMessageType_IncludingAnInheritingOne_GetsAnEntryAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "TheTable_DoesNotDependOnDeclarationOrderAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "ADerivedTypeInAnotherAssemblyWithItsOwnStreamId_UsesItsOwnPropertyAndPolicyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "ADerivedTypeInAnotherAssemblyWithNoStreamIdOfItsOwn_InheritsTheBasesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "AChainSpanningThreeAssemblies_ResolvesTheNearestLevelAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "AStreamIdFromOneInterface_ResolvesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "TwoInterfacesNamingTheSameProperty_ResolveAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
+        "testMethod": "TwoInterfacesNamingDifferentProperties_GetNoEntryAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedCommandInANamespaceAfterTheBase_ResolvesAndSetsByItsOwnStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedCommandOverrideInANamespaceAfterTheBase_ResolvesAndSetsByTheOverrideAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedCommandInANamespaceBeforeTheBase_ResolvesAndSetsByItsOwnStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedCommandOverrideInANamespaceBeforeTheBase_ResolvesAndSetsByTheOverrideAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ThreeLevelsOfCommands_EachResolvesAndSetsByItsNearestStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedCommandWithoutItsOwnStreamId_StillResolvesAndSetsByTheBaseAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedEventInANamespaceAfterTheBase_ResolvesAndSetsByItsOwnStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedEventOverrideInANamespaceBeforeTheBase_ResolvesAndSetsByTheOverrideAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ThreeLevelsOfEvents_EachResolvesByItsNearestStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedTypesOwnGenerationPolicy_IsNotShadowedByTheBaseAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedTypeWithItsOwnStreamIdAndNoGenerateStreamId_DoesNotInheritTheBasesGenerateStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedOverrideWithNoGenerateStreamId_DoesNotInheritTheBasesClassLevelGenerateStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedTypeWithItsOwnStreamIdAndGenerateStreamId_UsesItsOwnGenerationPolicyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ADerivedTypeWithNoStreamIdOfItsOwn_InheritsTheBasesGenerateStreamIdAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ATypeWithNoStreamIdOfItsOwn_InheritsTheGenerationPolicyOfItsNearestBaseAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "ATypeWithItsOwnStreamId_DoesNotInheritAGenerateStreamIdFromAnyLevelAboveAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
+        "testMethod": "TypesAtTheSameDepth_AreDispatchedInNameOrderWhateverTheDeclarationOrderAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "_policyCases": [
       {
         "testFile": "tests/Whizbang.Generators.Tests/StreamIdDerivedFirstGeneratorTests.cs",
         "testMethod": "ADerivedTypeWithItsOwnStreamIdAndNoGenerateStreamId_DoesNotInheritTheBasesGenerateStreamIdAsync",
         "linkSource": "XmlTag"
       }
     ],
-    "_generateSetStreamIdRegion": [
+    "_setCases": [
       {
         "testFile": "tests/Whizbang.Generators.Tests/StrongIdStreamInheritanceGeneratorTests.cs",
         "testMethod": "ASourceOfTheSameStrongId_IsWrittenAsync",
@@ -45651,7 +45962,7 @@
         "linkSource": "XmlTag"
       }
     ],
-    "_generateStreamIdTypeRegion": [
+    "_streamIdTypeCases": [
       {
         "testFile": "tests/Whizbang.Generators.Tests/StrongIdStreamInheritanceGeneratorTests.cs",
         "testMethod": "GetStreamIdType_ReportsTheStrongIdOfEachMessageTypeAsync",
@@ -45665,48 +45976,6 @@
       {
         "testFile": "tests/Whizbang.Generators.Tests/StrongIdStreamInheritanceGeneratorTests.cs",
         "testMethod": "ADerivedGuidStreamIdInAnotherAssembly_IsNotReportedAsItsBasesStrongIdAsync",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "_generateTypeTableRegions": [
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "EveryMessageType_IncludingAnInheritingOne_GetsAnEntryAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "TheTable_DoesNotDependOnDeclarationOrderAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "ADerivedTypeInAnotherAssemblyWithItsOwnStreamId_UsesItsOwnPropertyAndPolicyAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "ADerivedTypeInAnotherAssemblyWithNoStreamIdOfItsOwn_InheritsTheBasesAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "AChainSpanningThreeAssemblies_ResolvesTheNearestLevelAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "AStreamIdFromOneInterface_ResolvesAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "TwoInterfacesNamingTheSameProperty_ResolveAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Generators.Tests/StreamIdTypeTableGeneratorTests.cs",
-        "testMethod": "TwoInterfacesNamingDifferentProperties_GetNoEntryAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -84186,6 +84455,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATaskThatFails_WakesTheSet_AndLeavesNoUnobservedTaskExceptionAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AGateAlreadyOpen_IsReadyOnTheFirstPassAsync",
         "linkSource": "XmlTag"
       },
@@ -84197,6 +84471,16 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AStoppingTokenAlreadyCanceled_StopsTheFirstWaitAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "AStopThatLandsWhileThePassArmsItsSources_IsAStop_NotAWakeByAWaitItCanceledAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATimerThatFiresOnceTheStopIsRequested_EndsThePassAsAStop_NotATimeoutAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -84326,6 +84610,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATaskThatFails_WakesTheSet_AndLeavesNoUnobservedTaskExceptionAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AGateAlreadyOpen_IsReadyOnTheFirstPassAsync",
         "linkSource": "XmlTag"
       },
@@ -84337,6 +84626,16 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AStoppingTokenAlreadyCanceled_StopsTheFirstWaitAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "AStopThatLandsWhileThePassArmsItsSources_IsAStop_NotAWakeByAWaitItCanceledAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATimerThatFiresOnceTheStopIsRequested_EndsThePassAsAStop_NotATimeoutAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -117695,6 +117994,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InProcessTrackerSweepWorkerTests.cs",
+        "testMethod": "SweepLoop_WhenItsTimerIsDisposed_EndsWithoutSweepingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InProcessTrackerSweepWorkerTests.cs",
         "testMethod": "SweepOnce_OnTheSystemClock_WithNothingStale_EndsNothingAsync",
         "linkSource": "XmlTag"
       },
@@ -117711,6 +118015,13 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InProcessTrackerSweepWorkerTests.cs",
         "testMethod": "SweepOnce_WhenTheSyncTrackerThrows_LogsWhatFailed_AndStillSweepsLifecycleAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SweepUntilStoppedAsync": [
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InProcessTrackerSweepWorkerTests.cs",
+        "testMethod": "SweepLoop_WhenItsTimerIsDisposed_EndsWithoutSweepingAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -155014,6 +155325,16 @@
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Routing/ExcludedEventTypeTagHookTests.cs",
         "testMethod": "AddTransportConsumer_HookRegisteredInCoreOptions_ExcludingTheTaggedType_FailsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Routing/ExcludedEventTypeTagHookTests.cs",
+        "testMethod": "DefaultDiscardPolicy_HookRegisteredInCoreOptions_ReceiveGateKeepsTheTaggedTypeAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Routing/ExcludedEventTypeTagHookTests.cs",
+        "testMethod": "DefaultDiscardPolicy_AndExcludedEventTypeCheck_AgreeOnWhatATagHookKeepsAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -242509,6 +242830,18 @@
         "linkSource": "XmlTag"
       }
     ],
+    "IsObservation": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "AnObservedConnectivityFailure_IsWindowedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "AFaultedAnswerThatIsNotAnObservation_IsFaultedAtOnceAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "HealthProbe": [
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorTests.cs",
@@ -242943,8 +243276,123 @@
     ],
     "WhizbangHealthAggregator": [
       {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ASourceThatDoesNotAnswer_IsDegraded_InsideTheFaultWindowAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ASourceThatHasNotAnsweredForTheFaultWindow_IsFaultedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "OneAnsweredProbe_ResetsTheWindowAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "TheWindowIsTime_NotProbeCount_ManyEvaluationsDoNotAdvanceItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ATimeoutAndAThrow_ShareOneWindowAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "AnObservedConnectivityFailure_IsWindowedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "AConnectivityFailureWithNoDetail_IsStillNamedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ALifecycleFault_IsFaultedAtOnceAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "AFaultedAnswerThatIsNotAnObservation_IsFaultedAtOnceAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "AnObservationFlagOnANonFaultedAnswer_IsAnAnswerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ASourceWithADegradedCeiling_IsNeverFaulted_EvenPastTheWindowAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ASourcesOwnAnswer_IsHeldToItsCeilingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "TheRolesAndAssignmentSources_DeclareADegradedCeilingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "TheSourceIsCanceledAtTheDeadlineAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "OneReportInFlight_ALaterProbeStartsNoSecondOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "AnUnansweredSourceWithNoEarlierAnswer_NamesNoLastAnswerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ACanceledCaller_IsCanceled_AndTheReportItStartedStopsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "FaultAfterZero_FaultsAtTheFirstObservedFailureAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ANegativeFaultAfter_IsRejectedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "FaultAfter_DefaultsTo30SecondsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Hosting.AspNet.Tests/SharedDependencySlowdownTests.cs",
+        "testMethod": "ABriefSlowdown_LeavesEveryInstanceReady_AndRecoveryIsHealthyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Hosting.AspNet.Tests/SharedDependencySlowdownTests.cs",
+        "testMethod": "ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Core.Component.Tests/Health/HealthProbeMustAlwaysAnswerTests.cs",
         "testMethod": "SeveralHangingSourcesDoNotAddUpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ANegativeFaultAfter_IsRejectedAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -243077,6 +243525,16 @@
         "testFile": "tests/Whizbang.Core.Component.Tests/Health/HealthProbeMustAlwaysAnswerTests.cs",
         "testMethod": "ASourceThatBlocksBeforeItReturnsIsTimedOutAsync",
         "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "TheSourceIsCanceledAtTheDeadlineAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "OneReportInFlight_ALaterProbeStartsNoSecondOneAsync",
+        "linkSource": "XmlTag"
       }
     ],
     "WhizbangHealthOptions": [
@@ -243088,6 +243546,18 @@
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorTests.cs",
         "testMethod": "StrictOverride_DoesNotAffectOtherComponentsAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "FaultAfter": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "FaultAfter_DefaultsTo30SecondsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+        "testMethod": "ASourceThatHasNotAnsweredForTheFaultWindow_IsFaultedAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -258399,6 +258869,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATaskThatFails_WakesTheSet_AndLeavesNoUnobservedTaskExceptionAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AGateAlreadyOpen_IsReadyOnTheFirstPassAsync",
         "linkSource": "XmlTag"
       },
@@ -258410,6 +258885,16 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "AStoppingTokenAlreadyCanceled_StopsTheFirstWaitAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "AStopThatLandsWhileThePassArmsItsSources_IsAStop_NotAWakeByAWaitItCanceledAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATimerThatFiresOnceTheStopIsRequested_EndsThePassAsAStop_NotATimeoutAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -258531,6 +259016,13 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
         "testMethod": "ATimeoutStartedBeforeTheWork_CountsTheWorkAgainstThePassAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "TaskWakeSource": [
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Async/WakeSetTests.cs",
+        "testMethod": "ATaskThatFails_WakesTheSet_AndLeavesNoUnobservedTaskExceptionAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -279087,7 +279579,7 @@
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
-        "testMethod": "Compile_IntEquality_BindsNumberAsTextAsync",
+        "testMethod": "Compile_IntEquality_ReadsTheMemberAsItsStoreTypeAndBindsTheNumberAsync",
         "testLine": 124,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
@@ -279102,105 +279594,105 @@
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_ValueFromStaticFieldPropertyChain_ResolvesViaMemberReadAsync",
-        "testLine": 153,
+        "testLine": 154,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_MethodCallValue_ThrowsNotSupportedAsync",
-        "testLine": 166,
+        "testLine": 167,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_ListInstanceContains_EmitsInClauseAsync",
-        "testLine": 178,
+        "testLine": 179,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_EmptyContainsSource_EmitsInNullAsync",
-        "testLine": 192,
+        "testLine": 193,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_ContainsWithCustomComparer_ThrowsNotSupportedAsync",
-        "testLine": 203,
+        "testLine": 204,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_ContainsItemNotAColumn_ThrowsNotSupportedAsync",
-        "testLine": 213,
+        "testLine": 214,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_NullContainsSource_ThrowsNotSupportedAsync",
-        "testLine": 221,
+        "testLine": 222,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_TwoArgInstanceContains_ThrowsUnsupportedShapeAsync",
-        "testLine": 236,
+        "testLine": 237,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_NestedCrossPerspectiveAny_ThrowsNotSupportedAsync",
-        "testLine": 248,
+        "testLine": 249,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_AnyOverNonOfSource_ThrowsNotSupportedAsync",
-        "testLine": 260,
+        "testLine": 261,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_StaticOfSource_ThrowsNotSupportedAsync",
-        "testLine": 274,
+        "testLine": 275,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_OfSourceWithoutSiblingTableSource_ThrowsNotSupportedAsync",
-        "testLine": 293,
+        "testLine": 294,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_AnyPredicateNotInlineLambda_ThrowsNotSupportedAsync",
-        "testLine": 303,
+        "testLine": 304,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_SystemColumnMemberChain_ThrowsNotSupportedAsync",
-        "testLine": 316,
+        "testLine": 317,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateSqlCompilerTests.cs",
         "testMethod": "Compile_MemberOnForeignParameter_ThrowsNotSupportedAsync",
-        "testLine": 325,
+        "testLine": 326,
         "testClass": "CollectivePredicateSqlCompilerTests",
         "linkSource": "Convention"
       }
@@ -286418,56 +286910,56 @@
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "EnterLocalInvocation_AtTopLevel_EntersNothingAsync",
-        "testLine": 28,
+        "testLine": 29,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "EnterLocalInvocation_AtTopLevel_AllocatesNothingAsync",
-        "testLine": 39,
+        "testLine": 40,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "EnterLocalInvocation_InsideAHandling_EntersItsOwnHandling_AnchoredOnTheNextLocalInvocationAsync",
-        "testLine": 52,
+        "testLine": 48,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "EnterLocalInvocation_NestedTwice_AnchorsOnTheInnerHandlingAsync",
-        "testLine": 82,
+        "testLine": 78,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "EnterLocalInvocation_UnderTheSharedScheme_EntersNothing_TheInnerSharesTheOuterHandlingAsync",
-        "testLine": 101,
+        "testLine": 97,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "EnterLocalInvocation_AnEndedOuterHandling_EntersNothingAsync",
-        "testLine": 117,
+        "testLine": 113,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "EnterLocalInvocation_AnOuterHandlingWithNoMessageId_EntersNothingAsync",
-        "testLine": 136,
+        "testLine": 132,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LocalReceptorHandlingTests.cs",
         "testMethod": "Scheme_ANonInboxHandling_RunsUnderTheCurrentSchemeAsync",
-        "testLine": 156,
+        "testLine": 152,
         "testClass": "LocalReceptorHandlingTests",
         "linkSource": "Convention"
       }
@@ -301360,7 +301852,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 36,
+        "sourceLine": 37,
         "sourceSymbol": "IsClassOrRecordWithBaseListCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -301733,7 +302225,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 36,
+        "sourceLine": 37,
         "sourceSymbol": "IsClassOrRecordWithBaseListCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -302106,7 +302598,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 36,
+        "sourceLine": 37,
         "sourceSymbol": "IsClassOrRecordWithBaseListCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -302479,7 +302971,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 36,
+        "sourceLine": 37,
         "sourceSymbol": "IsClassOrRecordWithBaseListCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -332663,6 +333155,273 @@
         "linkSource": "XmlTag"
       }
     ],
+    "CollectiveJsonIndexUsageTests.ACollectiveFilter_IsAnsweredByTheMembersIndexAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 225,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectiveJsonIndexUsageTests.ACollectiveEquality_OfAGuidMemberWithAStrongId_BindsTheIdsGuidAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 225,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectiveJsonIndexUsageTests.EveryIndexTheAnalyzerCounts_IsOverTheExpressionTheCompilerComparesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 225,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.AnEqualityOnAnUnindexedField_WarnsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.EveryPredicateShapeOnAnUnindexedField_WarnsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.MatchingOnAnyField_DoesNotAnswerACollectivePredicateAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.TheFieldsDeclarationIsTheAdditionalLocationAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.AnIndexedFieldOrARowColumn_DoesNotWarnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.AModelThatIndexesEveryField_DoesNotWarnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.OutsideACollectiveHandler_DoesNotWarnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.APredicateOutsideAnyMethod_DoesNotWarnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.ADataMemberOffAnotherType_DoesNotWarnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.AHandlerGenericOverItsModel_DoesNotWarnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.AReasonedSuppression_EndsTheWarningAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.ABlankReasonOnThePerspective_DoesNotSuppressAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.TheBuildProperty_TurnsTheWarningOffAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.AnyOtherValueOfTheBuildProperty_LeavesTheWarningOnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CollectivePredicateIndexAnalyzerTests.TheDeclaredButUnsetProperty_LeavesTheWarningOnAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs",
+        "sourceLine": 226,
+        "sourceSymbol": "AnswersCollectiveFilter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
+        "sourceLine": 44,
+        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "KeepSchemaObjectDiscoveryTests.EachPinnedObject_IsReadWithItsReasonAsync": [
       {
         "sourceFile": "src/Whizbang.Generators.Shared/Models/KeepSchemaObjectDiscovery.cs",
@@ -351355,15 +352114,15 @@
     "StrongIdStreamInheritanceGeneratorTests.ASourceOfTheSameStrongId_IsWrittenAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351378,15 +352137,15 @@
     "StrongIdStreamInheritanceGeneratorTests.APlainGuidSource_IsWrittenAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351401,15 +352160,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AGuidStreamIdSource_IsWrittenAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351424,15 +352183,15 @@
     "StrongIdStreamInheritanceGeneratorTests.ASourceOfAnotherStrongId_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351447,15 +352206,15 @@
     "StrongIdStreamInheritanceGeneratorTests.ASourceTheAttributeLists_IsWrittenAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351470,15 +352229,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AGuidTheStrongIdsFromRefuses_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351493,15 +352252,15 @@
     "StrongIdStreamInheritanceGeneratorTests.ThePlainSetter_TakesTheValueAsAPlainGuidAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351516,15 +352275,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AGuidStreamId_AcceptsASourceOfAnyTypeAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351539,22 +352298,22 @@
     "StrongIdStreamInheritanceGeneratorTests.GetStreamIdType_ReportsTheStrongIdOfEachMessageTypeAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 924,
-        "sourceSymbol": "_generateStreamIdTypeRegion",
+        "sourceLine": 764,
+        "sourceSymbol": "_streamIdTypeCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351569,15 +352328,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AStrongIdDiscoveredFromItsProperty_IsReportedAndWrittenAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351592,15 +352351,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AListedStrongIdDiscoveredFromAProperty_IsAcceptedAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351615,15 +352374,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AListedDiscoveredId_IsAcceptedByItsFullNameNotItsSimpleNameAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351638,15 +352397,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AListedTypeThatNoStrongIdDeclares_AddsNoAcceptClauseAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351661,15 +352420,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AStrongIdFromAReferencedAssembly_IsDetectedByItsInterfaceAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351684,22 +352443,22 @@
     "StrongIdStreamInheritanceGeneratorTests.ADerivedGuidStreamIdInAnotherAssembly_IsNotReportedAsItsBasesStrongIdAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 926,
-        "sourceSymbol": "_generateStreamIdTypeRegion",
+        "sourceLine": 766,
+        "sourceSymbol": "_streamIdTypeCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351714,15 +352473,15 @@
     "StrongIdStreamInheritanceGeneratorTests.AStrongIdWithNoFromFactory_IsReportedButNeverWrittenAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351737,15 +352496,15 @@
     "StrongIdStreamInheritanceGeneratorTests.GenerateStreamIdOnAnInitOnlyStrongId_ReportsWhiz013Async": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351760,15 +352519,15 @@
     "StrongIdStreamInheritanceGeneratorTests.CommandsOfEveryStreamIdKind_AreSetAndReportedByTheirOwnKindAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351783,15 +352542,15 @@
     "StrongIdStreamInheritanceGeneratorTests.StrongIdsDiscoveredFromTheirDeclarations_AreNamedAsTheStrongIdGeneratorNamesThemAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351806,22 +352565,22 @@
     "StrongIdStreamInheritanceGeneratorTests.AnAssemblyWithOnlyGuidStreamIds_ReportsGuidForEachAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 176,
+        "sourceLine": 177,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 854,
-        "sourceSymbol": "_generateSetStreamIdRegion",
+        "sourceLine": 716,
+        "sourceSymbol": "_setCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 925,
-        "sourceSymbol": "_generateStreamIdTypeRegion",
+        "sourceLine": 765,
+        "sourceSymbol": "_streamIdTypeCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351836,7 +352595,7 @@
     "StrongIdStreamIdGeneratorTests.GenericBaseWithAStrongIdStreamId_TheGeneratedCodeCompilesAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 324,
+        "sourceLine": 325,
         "sourceSymbol": "_isOpenGeneric",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -351845,15 +352604,22 @@
     "StreamIdDerivedFirstGeneratorTests.ADerivedTypeWithItsOwnStreamIdAndNoGenerateStreamId_DoesNotInheritTheBasesGenerateStreamIdAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 335,
+        "sourceLine": 336,
         "sourceSymbol": "_declinesInheritedGenerate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 522,
-        "sourceSymbol": "_generateGenerationPolicyRegion",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 699,
+        "sourceSymbol": "_policyCases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351882,8 +352648,15 @@
     "StreamIdDerivedFirstGeneratorTests.ADerivedOverrideWithNoGenerateStreamId_DoesNotInheritTheBasesClassLevelGenerateStreamIdAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 336,
+        "sourceLine": 337,
         "sourceSymbol": "_declinesInheritedGenerate",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351905,8 +352678,15 @@
     "StreamIdDerivedFirstGeneratorTests.ADerivedTypeWithItsOwnStreamIdAndGenerateStreamId_UsesItsOwnGenerationPolicyAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 337,
+        "sourceLine": 338,
         "sourceSymbol": "_declinesInheritedGenerate",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351928,8 +352708,15 @@
     "StreamIdDerivedFirstGeneratorTests.ADerivedTypeWithNoStreamIdOfItsOwn_InheritsTheBasesGenerateStreamIdAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 338,
+        "sourceLine": 339,
         "sourceSymbol": "_declinesInheritedGenerate",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351958,8 +352745,15 @@
     "StreamIdDerivedFirstGeneratorTests.ATypeWithNoStreamIdOfItsOwn_InheritsTheGenerationPolicyOfItsNearestBaseAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 339,
+        "sourceLine": 340,
         "sourceSymbol": "_declinesInheritedGenerate",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -351981,8 +352775,15 @@
     "StreamIdDerivedFirstGeneratorTests.ATypeWithItsOwnStreamId_DoesNotInheritAGenerateStreamIdFromAnyLevelAboveAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 340,
+        "sourceLine": 341,
         "sourceSymbol": "_declinesInheritedGenerate",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352004,15 +352805,22 @@
     "StreamIdTypeTableGeneratorTests.EveryMessageType_IncludingAnInheritingOne_GetsAnEntryAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352027,15 +352835,22 @@
     "StreamIdTypeTableGeneratorTests.TheTable_DoesNotDependOnDeclarationOrderAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352050,15 +352865,22 @@
     "StreamIdTypeTableGeneratorTests.ADerivedTypeInAnotherAssemblyWithItsOwnStreamId_UsesItsOwnPropertyAndPolicyAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352073,15 +352895,22 @@
     "StreamIdTypeTableGeneratorTests.ADerivedTypeInAnotherAssemblyWithNoStreamIdOfItsOwn_InheritsTheBasesAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352096,15 +352925,22 @@
     "StreamIdTypeTableGeneratorTests.AChainSpanningThreeAssemblies_ResolvesTheNearestLevelAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352119,15 +352955,22 @@
     "StreamIdTypeTableGeneratorTests.AStreamIdFromOneInterface_ResolvesAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352142,15 +352985,22 @@
     "StreamIdTypeTableGeneratorTests.TwoInterfacesNamingTheSameProperty_ResolveAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352165,15 +353015,22 @@
     "StreamIdTypeTableGeneratorTests.TwoInterfacesNamingDifferentProperties_GetNoEntryAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 352,
+        "sourceLine": 353,
         "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
-        "sourceLine": 952,
-        "sourceSymbol": "_generateTypeTableRegions",
+        "sourceLine": 645,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 783,
+        "sourceSymbol": "static",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
@@ -352185,7 +353042,66 @@
         "linkSource": "XmlTag"
       }
     ],
+    "StreamIdExtractorsMethodLimitTests.Generator_LargeMessageSet_EveryTypeStaysFarBelowTheClrMethodLimitAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 537,
+        "sourceSymbol": "List",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "StreamIdExtractorsMethodLimitTests.Generator_LargestExtractorType_DoesNotGrowWithTheMessageCountAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 537,
+        "sourceSymbol": "List",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "StreamIdExtractorsMethodLimitTests.Generator_LargeMessageSet_AssemblyLoadsAndEveryTypeResolvesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 537,
+        "sourceSymbol": "List",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "StreamIdExtractorsMethodLimitTests.Generator_LargeMessageSet_EveryMessageAnswersThroughEveryEntryPointAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 537,
+        "sourceSymbol": "List",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 593,
+        "sourceSymbol": "_generateDispatchRegions",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "StreamIdExtractorsMethodLimitTests.Generator_LargeMessageSet_GeneratedSourceDoesNotDependOnDeclarationOrderAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 537,
+        "sourceSymbol": "List",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedCommandInANamespaceAfterTheBase_ResolvesAndSetsByItsOwnStreamIdAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
@@ -352203,6 +353119,13 @@
     ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedCommandOverrideInANamespaceAfterTheBase_ResolvesAndSetsByTheOverrideAsync": [
       {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
         "sourceSymbol": "StreamIdInfo",
@@ -352218,6 +353141,13 @@
       }
     ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedCommandInANamespaceBeforeTheBase_ResolvesAndSetsByItsOwnStreamIdAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
@@ -352235,6 +353165,13 @@
     ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedCommandOverrideInANamespaceBeforeTheBase_ResolvesAndSetsByTheOverrideAsync": [
       {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
         "sourceSymbol": "StreamIdInfo",
@@ -352250,6 +353187,13 @@
       }
     ],
     "StreamIdDerivedFirstGeneratorTests.ThreeLevelsOfCommands_EachResolvesAndSetsByItsNearestStreamIdAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
@@ -352267,6 +353211,13 @@
     ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedCommandWithoutItsOwnStreamId_StillResolvesAndSetsByTheBaseAsync": [
       {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
         "sourceSymbol": "StreamIdInfo",
@@ -352282,6 +353233,13 @@
       }
     ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedEventInANamespaceAfterTheBase_ResolvesAndSetsByItsOwnStreamIdAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
@@ -352299,6 +353257,13 @@
     ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedEventOverrideInANamespaceBeforeTheBase_ResolvesAndSetsByTheOverrideAsync": [
       {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
         "sourceSymbol": "StreamIdInfo",
@@ -352314,6 +353279,13 @@
       }
     ],
     "StreamIdDerivedFirstGeneratorTests.ThreeLevelsOfEvents_EachResolvesByItsNearestStreamIdAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
@@ -352331,6 +353303,13 @@
     ],
     "StreamIdDerivedFirstGeneratorTests.ADerivedTypesOwnGenerationPolicy_IsNotShadowedByTheBaseAsync": [
       {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
         "sourceSymbol": "StreamIdInfo",
@@ -352346,6 +353325,13 @@
       }
     ],
     "StreamIdDerivedFirstGeneratorTests.TypesAtTheSameDepth_AreDispatchedInNameOrderWhateverTheDeclarationOrderAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/StreamIdGenerator.cs",
+        "sourceLine": 646,
+        "sourceSymbol": "_renderExtractorClass",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
       {
         "sourceFile": "src/Whizbang.Generators/StreamIdInfo.cs",
         "sourceLine": 29,
@@ -355459,141 +356445,6 @@
         "sourceLine": 268,
         "sourceSymbol": "PlacedIn",
         "sourceType": "Method",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.AnEqualityOnAnUnindexedField_WarnsAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.EveryPredicateShapeOnAnUnindexedField_WarnsAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.MatchingOnAnyField_DoesNotAnswerACollectivePredicateAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.TheFieldsDeclarationIsTheAdditionalLocationAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.AnIndexedFieldOrARowColumn_DoesNotWarnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.AModelThatIndexesEveryField_DoesNotWarnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.OutsideACollectiveHandler_DoesNotWarnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.APredicateOutsideAnyMethod_DoesNotWarnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.ADataMemberOffAnotherType_DoesNotWarnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.AHandlerGenericOverItsModel_DoesNotWarnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.AReasonedSuppression_EndsTheWarningAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.ABlankReasonOnThePerspective_DoesNotSuppressAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.TheBuildProperty_TurnsTheWarningOffAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.AnyOtherValueOfTheBuildProperty_LeavesTheWarningOnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "CollectivePredicateIndexAnalyzerTests.TheDeclaredButUnsetProperty_LeavesTheWarningOnAsync": [
-      {
-        "sourceFile": "src/Whizbang.Generators/Analyzers/CollectivePredicateIndexAnalyzer.cs",
-        "sourceLine": 44,
-        "sourceSymbol": "CollectivePredicateIndexAnalyzer",
-        "sourceType": "Class",
         "linkSource": "XmlTag"
       }
     ],
@@ -412532,7 +413383,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerBuilderExtensions.cs",
-        "sourceLine": 548,
+        "sourceLine": 547,
         "sourceSymbol": "TransportConsumerWorkerGate",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -412548,7 +413399,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerBuilderExtensions.cs",
-        "sourceLine": 548,
+        "sourceLine": 547,
         "sourceSymbol": "TransportConsumerWorkerGate",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -414543,7 +415394,7 @@
     "DapperCollectiveUnitTests.ReferencedJsonPaths_ScopeAndData_RecordsBothColumnsForOuterTableAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectivePredicateSqlCompiler.cs",
-        "sourceLine": 28,
+        "sourceLine": 29,
         "sourceSymbol": "ReferencedJsonPath",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -414552,7 +415403,7 @@
     "DapperCollectiveUnitTests.ReferencedJsonPaths_CrossPerspectiveAny_RecordsSiblingTableColumnAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectivePredicateSqlCompiler.cs",
-        "sourceLine": 29,
+        "sourceLine": 30,
         "sourceSymbol": "ReferencedJsonPath",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -414568,7 +415419,7 @@
     "DapperCollectiveUnitTests.ReferencedJsonPaths_ContainsInClause_RecordsTheColumnAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectivePredicateSqlCompiler.cs",
-        "sourceLine": 30,
+        "sourceLine": 31,
         "sourceSymbol": "ReferencedJsonPath",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -479158,6 +480009,22 @@
         "linkSource": "XmlTag"
       }
     ],
+    "InProcessTrackerSweepWorkerTests.SweepLoop_WhenItsTimerIsDisposed_EndsWithoutSweepingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InProcessTrackerSweepWorker.cs",
+        "sourceLine": 39,
+        "sourceSymbol": "InProcessTrackerSweepWorker",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InProcessTrackerSweepWorker.cs",
+        "sourceLine": 86,
+        "sourceSymbol": "SweepUntilStoppedAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "InProcessTrackerSweepWorkerTests.SweepOnce_OnTheSystemClock_WithNothingStale_EndsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InProcessTrackerSweepWorker.cs",
@@ -479177,7 +480044,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InProcessTrackerSweepWorker.cs",
-        "sourceLine": 90,
+        "sourceLine": 102,
         "sourceSymbol": "SweepOnce",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -491788,7 +492655,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6451,
+        "sourceLine": 6456,
         "sourceSymbol": "WriteMode",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -492639,7 +493506,7 @@
     "PerspectiveWorkerDrainModeTests.SetBased.IsLeaseExpiry_IsTheLeaseCanceledWhileTheWorkerRunsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.DrainGroups.cs",
-        "sourceLine": 877,
+        "sourceLine": 883,
         "sourceSymbol": "IsLeaseExpiry",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -493296,7 +494163,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6232,
+        "sourceLine": 6237,
         "sourceSymbol": "PerspectiveStartupScanLog",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -493312,7 +494179,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6234,
+        "sourceLine": 6239,
         "sourceSymbol": "PerspectiveStartupScanLog",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -494047,7 +494914,7 @@
     "PerspectiveWorkerDeepPathChannelTests.RewindFailure.Rewind_ThatThrows_FailsItsRowsForRetry_InsteadOfCompletingThemAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 4642,
+        "sourceLine": 4647,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494056,7 +494923,7 @@
     "PerspectiveWorkerDeepPathChannelTests.RewindFailure.Rewind_ThatThrows_LogsTheAttemptAtWarningWithItsExceptionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 4643,
+        "sourceLine": 4648,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494065,7 +494932,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.DrainMode_EveryProjectedEventsTracking_EndsOnceItsLifecycleCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5201,
+        "sourceLine": 5206,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494074,7 +494941,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.DrainMode_AnEventWaitingOnAPerspectiveThatHasNotReported_StaysTrackedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5202,
+        "sourceLine": 5207,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494083,7 +494950,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.DrainMode_APostAllPerspectivesReceptorThatThrows_StillEndsItsEventsTrackingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5203,
+        "sourceLine": 5208,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494092,7 +494959,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.FirePostLifecycle_CanceledMidBatch_EndsEveryReadyEventsTrackingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5204,
+        "sourceLine": 5209,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494101,7 +494968,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.FirePostLifecycle_AnEventWhoseTrackingEnded_IsNeitherRegisteredNorFiredAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5205,
+        "sourceLine": 5210,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494110,7 +494977,7 @@
     "PerspectiveWorkerDrainModeLifecycleTests.TrackingEnds.FirePostLifecycle_TwoBatchesWithTheSameReadyEvent_OnlyOneRunsItsTerminalStagesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5206,
+        "sourceLine": 5211,
         "sourceSymbol": "_fireTerminalStagesAndEndAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494119,7 +494986,7 @@
     "PerspectiveWorkerSecurityContextTests.ADetachedStage_InFlight_WorkerStopWaitsForItBeforeTheContainerIsDisposedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494128,14 +494995,14 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_WithSecurityProvider_EstablishesSecurityContextAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5581,
+        "sourceLine": 5586,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494144,7 +495011,7 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_WithoutSecurityProvider_StillInvokesLifecycleReceptorsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494153,7 +495020,7 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_SecurityProviderReturnsNull_DoesNotSetAccessorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494162,7 +495029,7 @@
     "PerspectiveWorkerSecurityContextTests.PostPerspectiveInline_WithSecurityProvider_EstablishesSecurityContextAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494171,7 +495038,7 @@
     "PerspectiveWorkerSecurityContextTests.MultipleEnvelopes_EstablishesContextForEachEnvelopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494180,7 +495047,7 @@
     "PerspectiveWorkerSecurityContextTests.PrePerspectiveDetached_WithoutMessageContextAccessor_StillInvokesLifecycleReceptorsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494189,14 +495056,14 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorSucceeds_ButEnvelopeHasNoScope_UsesExtractorResultForMessageContextAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5582,
+        "sourceLine": 5587,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494205,14 +495072,14 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorFails_FallsBackToEnvelopeGetCurrentScopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5583,
+        "sourceLine": 5588,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494221,7 +495088,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_SetsInitiatingContextOnScopeContextAccessorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494230,7 +495097,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorFailsButEnvelopeHasScope_InvokesCallbacksWithEnvelopeScopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494239,7 +495106,7 @@
     "PerspectiveWorkerSecurityContextTests.ImmutableScopeContext_FromScopeContext_HasPropagationEnabledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494248,7 +495115,7 @@
     "PerspectiveWorkerSecurityContextTests.FakeEventStore_GetEventsBetweenPolymorphic_ReturnsEnvelopesWithScopeInHopsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494257,7 +495124,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenEnvelopeHasScope_WrapsInImmutableScopeContextWithPropagationAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494266,7 +495133,7 @@
     "PerspectiveWorkerSecurityContextTests.EstablishSecurityContext_WhenExtractorSucceeds_DoesNotInvokeCallbacksTwiceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 5580,
+        "sourceLine": 5585,
         "sourceSymbol": "_establishSecurityContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -494275,7 +495142,7 @@
     "PerspectiveWorkerStartupAndMaintenanceTests.Startup_RewindScanBackgroundMode_DoesNotRepollAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6233,
+        "sourceLine": 6238,
         "sourceSymbol": "PerspectiveStartupScanLog",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -494284,7 +495151,7 @@
     "PerspectiveWorkerCollectiveSinkTests.CollectiveSink_BusyApplyLock_IsNotReportedAsAFailure_AndKeepsItsRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6376,
+        "sourceLine": 6381,
         "sourceSymbol": "CollectiveLockBusyCountsAsFailure",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494293,7 +495160,7 @@
     "PerspectiveWorkerCollectiveSinkTests.Predecessor.CollectiveSink_Predecessor_WaitDisabled_AppliesAtOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6391,
+        "sourceLine": 6396,
         "sourceSymbol": "CollectivePredecessorWaitSeconds",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494302,7 +495169,7 @@
     "PerspectiveWriteModesTests.WorkerOptions_DefaultToSetBasedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6450,
+        "sourceLine": 6455,
         "sourceSymbol": "WriteMode",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494318,7 +495185,7 @@
     "PerspectiveOrderGuaranteeTests.WorkerOptions_DefaultToRepairsAfterAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6462,
+        "sourceLine": 6467,
         "sourceSymbol": "OrderGuarantee",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494362,7 +495229,7 @@
     "PerspectiveWriteBehindOptionsTests.TheBounds_HaveNoDefault_AndTheIntervalAndBatchCapDoAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6471,
+        "sourceLine": 6476,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494378,7 +495245,7 @@
     "PerspectiveWriteBehindOptionsTests.NothingWritingBehind_NeedsNoBoundsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6471,
+        "sourceLine": 6476,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494394,7 +495261,7 @@
     "PerspectiveWriteBehindOptionsTests.TheServiceMode_WithoutBounds_NamesBothMissingBoundsAndTheFixAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6471,
+        "sourceLine": 6476,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494410,7 +495277,7 @@
     "PerspectiveWriteBehindOptionsTests.ADeclaredPerspective_WithoutBounds_IsNamedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6471,
+        "sourceLine": 6476,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494426,7 +495293,7 @@
     "PerspectiveWriteBehindOptionsTests.BoundsThatAreNotPositive_AreRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6471,
+        "sourceLine": 6476,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494442,7 +495309,7 @@
     "PerspectiveWriteBehindOptionsTests.AnIntervalBeyondHalfTheLeaseLessItsGrace_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6471,
+        "sourceLine": 6476,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -494458,7 +495325,7 @@
     "PerspectiveWriteBehindOptionsTests.ArgumentsAreRequiredAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/PerspectiveWorker.cs",
-        "sourceLine": 6471,
+        "sourceLine": 6476,
         "sourceSymbol": "WriteBehind",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -538213,6 +539080,31 @@
         "sourceLine": 14,
         "sourceSymbol": "HookedTagTypes",
         "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ExcludedEventTypeTagHookTests.DefaultDiscardPolicy_HookRegisteredInCoreOptions_ReceiveGateKeepsTheTaggedTypeAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Routing/HookedTagTypes.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "HookedTagTypes",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ExcludedEventTypeTagHookTests.DefaultDiscardPolicy_AndExcludedEventTypeCheck_AgreeOnWhatATagHookKeepsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Routing/HookedTagTypes.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "HookedTagTypes",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Routing/HookedTagTypes.cs",
+        "sourceLine": 22,
+        "sourceSymbol": "HashSet",
+        "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
@@ -657399,10 +658291,42 @@
         "linkSource": "Convention"
       }
     ],
+    "WhizbangHealthAggregatorFaultWindowTests.AnObservedConnectivityFailure_IsWindowedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/ComponentHealth.cs",
+        "sourceLine": 59,
+        "sourceSymbol": "IsObservation",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.AFaultedAnswerThatIsNotAnObservation_IsFaultedAtOnceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/ComponentHealth.cs",
+        "sourceLine": 60,
+        "sourceSymbol": "IsObservation",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "WhizbangHealthAggregatorTests.Faulted_FailsReadinessAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Health/ComponentHealth.cs",
-        "sourceLine": 55,
+        "sourceLine": 71,
         "sourceSymbol": "HealthProbe",
         "sourceType": "Enum",
         "linkSource": "XmlTag"
@@ -657417,7 +658341,7 @@
     "WhizbangHealthAggregatorTests.Faulted_StillAlive_NeverRestartsOnDependencyFaultAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Health/ComponentHealth.cs",
-        "sourceLine": 56,
+        "sourceLine": 72,
         "sourceSymbol": "HealthProbe",
         "sourceType": "Enum",
         "linkSource": "XmlTag"
@@ -657432,7 +658356,7 @@
     "WhizbangManagedHealthCheckTests.Liveness_Faulted_StaysHealthyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Health/ComponentHealth.cs",
-        "sourceLine": 57,
+        "sourceLine": 73,
         "sourceSymbol": "HealthProbe",
         "sourceType": "Enum",
         "linkSource": "XmlTag"
@@ -657934,10 +658858,225 @@
         "linkSource": "XmlTag"
       }
     ],
+    "WhizbangHealthAggregatorFaultWindowTests.ASourceThatDoesNotAnswer_IsDegraded_InsideTheFaultWindowAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.ASourceThatHasNotAnsweredForTheFaultWindow_IsFaultedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthOptions.cs",
+        "sourceLine": 65,
+        "sourceSymbol": "FaultAfter",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.OneAnsweredProbe_ResetsTheWindowAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.TheWindowIsTime_NotProbeCount_ManyEvaluationsDoNotAdvanceItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.ATimeoutAndAThrow_ShareOneWindowAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.AConnectivityFailureWithNoDetail_IsStillNamedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.ALifecycleFault_IsFaultedAtOnceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.AnObservationFlagOnANonFaultedAnswer_IsAnAnswerAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.ASourceWithADegradedCeiling_IsNeverFaulted_EvenPastTheWindowAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.ASourcesOwnAnswer_IsHeldToItsCeilingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.TheRolesAndAssignmentSources_DeclareADegradedCeilingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.TheSourceIsCanceledAtTheDeadlineAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 171,
+        "sourceSymbol": "_reportBoundedAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.OneReportInFlight_ALaterProbeStartsNoSecondOneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 172,
+        "sourceSymbol": "_reportBoundedAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.AnUnansweredSourceWithNoEarlierAnswer_NamesNoLastAnswerAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.ACanceledCaller_IsCanceled_AndTheReportItStartedStopsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.FaultAfterZero_FaultsAtTheFirstObservedFailureAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.ANegativeFaultAfter_IsRejectedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 91,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WhizbangHealthAggregatorFaultWindowTests.FaultAfter_DefaultsTo30SecondsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 50,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthOptions.cs",
+        "sourceLine": 64,
+        "sourceSymbol": "FaultAfter",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SharedDependencySlowdownTests.ABriefSlowdown_LeavesEveryInstanceReady_AndRecoveryIsHealthyAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "SharedDependencySlowdownTests.ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "WhizbangHealthAggregator",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "HealthProbeMustAlwaysAnswerTests.SeveralHangingSourcesDoNotAddUpAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
-        "sourceLine": 69,
+        "sourceLine": 90,
         "sourceSymbol": "WhizbangHealthAggregator",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -657946,7 +659085,7 @@
     "HealthProbeMustAlwaysAnswerTests.NoSourceRunsOnTheProbesOwnStackAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
-        "sourceLine": 131,
+        "sourceLine": 169,
         "sourceSymbol": "_reportBoundedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -657955,7 +659094,7 @@
     "HealthProbeMustAlwaysAnswerTests.ASourceThatBlocksBeforeItReturnsIsTimedOutAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs",
-        "sourceLine": 132,
+        "sourceLine": 170,
         "sourceSymbol": "_reportBoundedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -678606,7 +679745,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678636,7 +679775,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678666,7 +679805,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678696,7 +679835,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678726,7 +679865,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678756,7 +679895,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678786,7 +679925,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678816,7 +679955,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678846,7 +679985,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678876,14 +680015,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 208,
+        "sourceLine": 214,
         "sourceSymbol": "Dispose",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678913,7 +680052,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678950,7 +680089,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -678980,7 +680119,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679017,9 +680156,46 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WakeSetTests.ATaskThatFails_WakesTheSet_AndLeavesNoUnobservedTaskExceptionAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 45,
+        "sourceSymbol": "WakeSet",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 162,
+        "sourceSymbol": "ValueTask",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 175,
+        "sourceSymbol": "ValueTask",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 382,
+        "sourceSymbol": "struct",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 488,
+        "sourceSymbol": "TaskWakeSource",
+        "sourceType": "Class",
         "linkSource": "XmlTag"
       }
     ],
@@ -679047,7 +680223,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679077,7 +680253,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679107,7 +680283,67 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
+        "sourceSymbol": "struct",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WakeSetTests.AStopThatLandsWhileThePassArmsItsSources_IsAStop_NotAWakeByAWaitItCanceledAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 45,
+        "sourceSymbol": "WakeSet",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 162,
+        "sourceSymbol": "ValueTask",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 175,
+        "sourceSymbol": "ValueTask",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 382,
+        "sourceSymbol": "struct",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "WakeSetTests.ATimerThatFiresOnceTheStopIsRequested_EndsThePassAsAStop_NotATimeoutAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 45,
+        "sourceSymbol": "WakeSet",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 162,
+        "sourceSymbol": "ValueTask",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 175,
+        "sourceSymbol": "ValueTask",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679137,7 +680373,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679167,7 +680403,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679197,7 +680433,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679227,7 +680463,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679264,7 +680500,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679294,7 +680530,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679324,7 +680560,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679354,7 +680590,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679384,7 +680620,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679421,7 +680657,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679451,7 +680687,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 372,
+        "sourceLine": 382,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -679467,7 +680703,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 490,
+        "sourceLine": 517,
         "sourceSymbol": "PermitWakeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -679483,7 +680719,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 490,
+        "sourceLine": 517,
         "sourceSymbol": "PermitWakeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -679499,7 +680735,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 490,
+        "sourceLine": 517,
         "sourceSymbol": "PermitWakeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -679515,7 +680751,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 490,
+        "sourceLine": 517,
         "sourceSymbol": "PermitWakeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -679531,7 +680767,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 490,
+        "sourceLine": 517,
         "sourceSymbol": "PermitWakeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -679547,7 +680783,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 490,
+        "sourceLine": 517,
         "sourceSymbol": "PermitWakeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -679563,7 +680799,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Async/WakeSet.cs",
-        "sourceLine": 490,
+        "sourceLine": 517,
         "sourceSymbol": "PermitWakeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -704996,7 +706232,7 @@
         "linkSource": "Convention"
       }
     ],
-    "CollectivePredicateSqlCompilerTests.Compile_IntEquality_BindsNumberAsTextAsync": [
+    "CollectivePredicateSqlCompilerTests.Compile_IntEquality_ReadsTheMemberAsItsStoreTypeAndBindsTheNumberAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/Collective/CollectivePredicateSqlCompiler.cs",
         "sourceSymbol": "CollectivePredicateSqlCompiler",
@@ -728072,6 +729308,13 @@
     },
     {
       "kind": "assertionFree",
+      "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs",
+      "testMethod": "FaultAfter_DefaultsTo30SecondsAsync",
+      "sourceTag": "src/Whizbang.Core/Health/WhizbangHealthAggregator.cs:50",
+      "message": "FaultAfter_DefaultsTo30SecondsAsync contains no assertion"
+    },
+    {
+      "kind": "assertionFree",
       "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/DapperPostgresEventStore.RetryTests.cs",
       "testMethod": "SetupAsync",
       "sourceTag": "src/Whizbang.Core/Data/IJsonbPersistenceAdapter.cs:17",
@@ -728142,12 +729385,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-09T08:17:53.223Z",
+    "generated": "2026-12-09T17:54:04.912Z",
     "sourceFiles": 2914,
-    "testFiles": 5297,
-    "totalLinks": 32668,
-    "codeSymbols": 4870,
-    "testMethods": 27798,
-    "linkHealthFindings": 138
+    "testFiles": 5310,
+    "totalLinks": 32710,
+    "codeSymbols": 4876,
+    "testMethods": 27834,
+    "linkHealthFindings": 139
   }
 }
