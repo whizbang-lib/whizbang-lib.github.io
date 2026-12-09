@@ -268,7 +268,7 @@ Instances that stop heartbeating are automatically detected and cleaned up:
 - **Stale Cutoff**: 30 seconds without a heartbeat (a 5-minute definitive-dead cutoff bypasses the alive-lock guard for half-open TCP cases)
 - **Heartbeat Update**: `HeartbeatWorker` updates `last_heartbeat_at` on its own timer (30 s default)
 - **Liveness Signals**: The heartbeat row is corroborated by the LISTEN connection (`wh_live_instances` view) and a session advisory alive-lock
-- **Cleanup**: `record_heartbeat` opportunistically removes stale peers and releases their leases; `MaintenanceWorker` runs `cleanup_stale_instances` as a backstop
+- **Cleanup**: `record_heartbeat` opportunistically removes stale peers and releases their leases; the heartbeat's reap is the only caller of `cleanup_stale_instances`. The `MaintenanceWorker` runs a separate [safety sweep](/v1.0.0/fundamentals/work-coordinator/claim-loop#the-safety-sweep) that releases leases a release missed; it reaps no instance
 
 ### Partition Stability
 
