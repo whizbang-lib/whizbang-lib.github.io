@@ -73,6 +73,14 @@ while (true) {
   (`WakeSetTests.AnIdlePark_AllocatesNothingAsync`).
 - **It never throws for a source.** A faulted or canceled source is reported as having fired, as `WhenAny` did; a
   channel source's `LastWait` gives the wait's own answer or fault when awaited.
+- **A stop is a stop.** Once the loop's stopping token is canceled, a wait whose outcome is decided after that ends
+  as `Stopped`, whichever source or the timer completes it. A stop that lands while a pass arms its sources cancels the
+  waits armed after it, and a canceled wait is complete; before
+  [#2975](https://github.com/whizbang-lib/whizbang/issues/2975) that was reported as a source wake, so the loop ran one
+  more pass on a canceled token. A timer that fires once the stop is requested ends the wait as stopped, not as a
+  timeout. A source that fired before the stop was requested may still end that wait as a wake; the loop's next wait
+  then ends as stopped (`WakeSetTests.AStopThatLandsWhileThePassArmsItsSources_IsAStop_NotAWakeByAWaitItCanceledAsync`,
+  `WakeSetTests.ATimerThatFiresOnceTheStopIsRequested_EndsThePassAsAStop_NotATimeoutAsync`).
 
 ## Sources
 
