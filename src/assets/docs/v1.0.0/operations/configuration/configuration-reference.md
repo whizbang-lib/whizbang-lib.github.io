@@ -1191,7 +1191,8 @@ Maps managed-resource states to health per component. **Configure:** the health 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
 | `Default` | `HealthPolicy` | `Lenient` | `Whizbang__Health__Default` | Policy applied to any component without an explicit override |
-| `SourceTimeout` | `TimeSpan` | `00:00:02` | `Whizbang__Health__SourceTimeout` | How long one health source may take before it is reported as timed out |
+| `SourceTimeout` | `TimeSpan` | `00:00:02` | `Whizbang__Health__SourceTimeout` | How long one health source may take before the probe reports it as not answering; the source's token is canceled then |
+| `FaultAfter` | `TimeSpan` | `00:00:30` | `Whizbang__Health__FaultAfter` | How long an observed dependency failure (no answer, a throw, a failed connectivity probe) reads Degraded before it reads Faulted; one success resets it. `00:00:00` faults at once; negative is rejected. See [the fault window](../../resilience/managed-resource-health#the-fault-window) |
 | `Components:<name>` | `HealthPolicy` | — | `Whizbang__Health__Components__<name>` | Per-component override; adds to (or replaces) the entries code set |
 
 ### SignalBusOptions
