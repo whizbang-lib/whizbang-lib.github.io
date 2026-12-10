@@ -215,11 +215,14 @@ and generates no runner for it:
 
 | Rule | Why |
 |---|---|
-| The model has one `[StreamId]` and at least one `[RowKey]` | The table's key is the stream plus the row-key parts |
+| The model has a `[StreamId]` of type `Guid` and at least one `[RowKey]` | The table's key is the stream plus the row-key parts |
 | `[RowKey]` orders run 1, 2, 3 ... with no gap or repeat | The order is the primary key's column order |
 | A key part is a `Guid`, `string`, `int` or `long`, not nullable | A primary key column is never null, and the value binds as the column's scalar |
 | Each `IRouteOne` event has a `RowKey(TEvent)` returning the key parts' types in order | The runner calls it to pick the row |
 | The key properties can be set on a copy: the model is a record, or the properties are settable | The framework writes the key fields after `Apply` |
+| The model has an accessible parameterless constructor | A new row is created with defaults and its key fields |
+| The model declares no other `[PhysicalField]` or `[VectorField]` | Promoted fields beside the key parts are not written by the keyed store yet |
+| The perspective keys one model, and does not also implement `IPerspectiveFor`, `IPerspectiveWithActionsFor` or `IGlobalPerspectiveFor` | Every event of a keyed perspective has a route |
 
 ## Current limits {#limits}
 
@@ -227,7 +230,11 @@ and generates no runner for it:
   one-row versus many-row events, and the analyzer rules for routes and models arrive in later releases. A rewind
   request for a keyed perspective is refused with a clear error until then.
 - **Strongly typed ids and enumerations as key parts** arrive with the analyzer rules.
-- **EF Core Postgres only.** The keyed store is provided by the EF Core Postgres driver.
+- **EF Core Postgres only.** The keyed store, its table and its typed lookups are provided by the EF Core Postgres driver.
+- **No other promoted fields.** A keyed model's only columns besides the document are its key parts.
+- **Live writes take no ordering guard or partition fence yet.** The perspective worker hands a stream to one runner at a
+  time, in stream order, and a batch is one transaction; the guards an ordinary row write carries arrive with the
+  integrity work.
 - A many-row change's setters follow the [collective setter rules](../messaging/collective-events.md): a constant, or a
   comparison of a property with a value. A computed value such as a conditional is not translated.
 

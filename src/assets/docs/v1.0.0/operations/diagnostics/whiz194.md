@@ -44,12 +44,17 @@ The reason is one of:
 | Reason | Fix |
 |---|---|
 | The model has no `[StreamId]` property | Mark the property that holds the owning stream's id with `[StreamId]` |
+| The `[StreamId]` property is not a `Guid` | Make the stream id a `Guid` |
 | The model has no `[RowKey]` property | Mark each row-key part with `[RowKey(Order = n)]` |
 | The `[RowKey]` orders are not 1, 2, 3 ... | Number the parts from 1 with no gap or repeat |
 | A key part's type is not supported | Use a non-nullable `Guid`, `string`, `int` or `long` |
 | No `RowKey({Event})` method | Add `public <key> RowKey({Event} e)` beside the `IRouteOne` implementation |
 | `RowKey({Event})` returns the wrong type | Return the key part, or a tuple of the parts in `[RowKey]` order |
 | The key properties cannot be set | Make the model a record, or give the key properties a setter |
+| The model has no accessible parameterless constructor | Add one: a new row is created with defaults |
+| The model declares a `[PhysicalField]` or `[VectorField]` | Remove it: promoted fields beside the key parts are not supported on a keyed model yet |
+| The perspective keys more than one model | Split it into one perspective per model |
+| The perspective also implements `IPerspectiveFor`, `IPerspectiveWithActionsFor` or `IGlobalPerspectiveFor` | Route every event with `IRouteOne` or `IRouteMany` |
 
 ## How to Fix
 
