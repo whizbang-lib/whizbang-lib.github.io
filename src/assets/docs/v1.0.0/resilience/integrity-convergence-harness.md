@@ -253,7 +253,10 @@ gap. A guard fails when a row or a cell is missing, when a linked test does not 
 changes without the count being changed with it
 {verified: IntegrityEraMatrixGuardTests.TheGaps_AreTheOnesKnown_SoClosingOneLowersTheCountAndNoneIsAddedSilentlyAsync}.
 
-At the start, the matrix holds 22 eras and 8 mechanisms: 54 cells with a test (existing tests and the convergence
+17 of the 22 eras have a fixture, proven by its recognizer; the five without one (received events with no origin, the
+two superseding eras, ephemeral history before its declaration, and an origin's lane split by an earlier repair) need a
+declared catalog or a third service the harness does not build yet. At the start, the matrix holds 22 eras and 8
+mechanisms: 54 cells with a test (existing tests and the convergence
 scenarios), 35 that cannot occur, each with its reason, and 87 recorded gaps. The gaps are the program's backlog: most
 are in eras derived from the schema and the era-settling maintenance steps, which no test reached before.
 
