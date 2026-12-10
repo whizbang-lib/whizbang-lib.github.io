@@ -128,6 +128,7 @@ nav:
         - Exactly-Once Receptor Firing: fundamentals/receptors/exactly-once-firing.md
     - Perspectives:
         - Multi-Stream Perspectives: fundamentals/perspectives/multi-stream.md
+        - Keyed Perspectives: fundamentals/perspectives/keyed-perspectives.md
         - Perspectives Guide: fundamentals/perspectives/perspectives.md
         - Perspective Association Info: fundamentals/perspectives/association-metadata.md
         - Perspective Synchronization: fundamentals/perspectives/perspective-sync.md
