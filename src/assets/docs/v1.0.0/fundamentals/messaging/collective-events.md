@@ -69,6 +69,8 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Postgres/Collective/DapperCollectiveEventApplier.cs
   - src/Whizbang.Data.Postgres/Migrations/279_CollectiveApplyProgress.sql
 testReferences:
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveIndexUsageTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectivePhysicalCoalesceIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CollectiveAssociationRegistrationTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.UnreadableRows.cs
@@ -1020,8 +1022,13 @@ How the comparison is made, and why:
   `(r.Data.X ?? 0) < e.Y`. On a nullable member that is the author's own statement of what the
   absence means, and it is rewritten the same way as a declared default, so `X`'s index still
   answers it. A `??` over a member that already declares a default is ignored (the member is
-  never null), and a `??` over a [physical column](#physical-columns) compiles to
-  `COALESCE(column, @p)`.
+  never null). A `??` over a [physical column](#physical-columns) is rewritten the same way, over
+  the column itself: `(r.Data.Score ?? 0) < 5` on a `[PhysicalField]` member emits
+  `("score" < @p OR "score" IS NULL)`, so the column's index answers it, and the NULL rows are
+  added only when the fallback satisfies the comparison. Before
+  [#2987](https://github.com/whizbang-lib/whizbang/issues/2987) it compiled to
+  `COALESCE("score", @p)`, which no index is built over.
+  {verified: CollectivePredicateOrderingTests.Compile_CoalescedPhysicalColumn_ComparesTheColumnAndAddsItsNullsWhenTheFallbackSatisfiesAsync, CollectivePredicateOrderingTests.Compile_CoalescedPhysicalColumn_IsTheBareComparisonWhenTheFallbackDoesNotSatisfyAsync, CollectivePhysicalCoalesceIndexUsageTests.ACoalesceOverAPhysicalColumn_FindsTheNullsExactly_ThroughTheColumnsIndexAsync, DapperCollectiveIndexUsageTests.ACollectiveFilter_FindsExactlyItsRows_ThroughTheIndexAsync}
 - **A `char` member is compared as the character it is stored as.** C# compares two chars as
   their code points, so `r.Data.Letter == 'x'` carries `120`; the compiler binds `"x"` and reads
   the member as text, `data->>'Letter' = @p`, for `==`, `!=` and `Contains`. Before
@@ -1036,8 +1043,7 @@ How the comparison is made, and why:
   back out of step in the other direction.
 
 > **Index note.** An `[Indexed]` member's index answers every comparison above except one
-> under `!`, which reads the member through `COALESCE`. A `??` over a physical column still
-> compiles to `COALESCE` and does not use that column's index.
+> under `!`, which reads the member through `COALESCE`.
 
 The defaults are emitted by the perspective generator into `PerspectiveMemberDefaultRegistry`
 as a `[ModuleInitializer]`, the same turnkey path the physical columns take — nothing is

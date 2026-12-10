@@ -51,7 +51,7 @@ lastMaintainedCommit: '01f07906'
 - ✅ **Aspire Integration** - Auto-wired dashboard monitoring
 
 :::new
-**Managed-resource health**: beyond the `IHealthCheck` probes on this page, Whizbang ships a managed-resource health model. `AddWhizbangManagedHealth()` registers a `WhizbangHealthAggregator` that folds per-subsystem `IWhizbangHealthSource` contributions (`SchemaHealthSource`, `WorkerHealthSource`, `ConnectivityHealthSource`) into readiness/liveness statuses through a configurable `HealthPolicy`. The default is `HealthPolicy.Lenient` — intentional states (Starting, Connecting, Migrating, PausedByDesign, Draining) report **Degraded** for readiness (HTTP 200: bounded-timeout rollouts complete and the pod stays in rotation, while the state stays visible on dashboards), and liveness never fails on an intentional state or dependency fault, so pods aren't restarted mid-migration. Health endpoints (`/alive`, `/health`, `/version`) are exempt from database-availability request gating by default. See [Managed-Resource Health](../../resilience/managed-resource-health.md).
+**Managed-resource health**: beyond the `IHealthCheck` probes on this page, Whizbang ships a managed-resource health model. `AddWhizbangManagedHealth()` registers a `WhizbangHealthAggregator` that folds per-subsystem `IWhizbangHealthSource` contributions (`SchemaHealthSource`, `WorkerHealthSource`, `ConnectivityHealthSource`) into readiness/liveness statuses through a configurable `HealthPolicy`. The default is `HealthPolicy.Lenient`: intentional states (Starting, Connecting, Migrating, PausedByDesign, Draining) report **Degraded** for readiness (HTTP 200: bounded-timeout rollouts complete and the pod stays in rotation, while the state stays visible on dashboards), and liveness never fails on an intentional state or dependency fault, so pods aren't restarted mid-migration. A dependency failure every instance observes at once (a slow or unreachable database) reads Degraded for `Whizbang:Health:FaultAfter` (30 seconds by default) before readiness fails, so a brief slowdown does not take the whole fleet out of rotation; see [the fault window](../../resilience/managed-resource-health.md#the-fault-window). Health endpoints (`/alive`, `/health`, `/version`) are exempt from database-availability request gating by default. See [Managed-Resource Health](../../resilience/managed-resource-health.md).
 :::
 
 ---
@@ -325,6 +325,11 @@ readinessProbe:
   initialDelaySeconds: 5
   periodSeconds: 5
 ```
+
+The readiness probe's `failureThreshold` (default 3) times `periodSeconds` adds to Whizbang's fault window: with the
+values above and the default `FaultAfter` of 30 seconds, an instance whose database stays down leaves rotation after
+about 45 seconds. Keep the probe's `timeoutSeconds` above `Whizbang:Health:SourceTimeout` (2 seconds), so the probe
+always gets Whizbang's answer.
 
 ---
 
