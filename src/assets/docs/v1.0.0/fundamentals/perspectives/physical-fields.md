@@ -56,6 +56,7 @@ codeReferences:
     src/Whizbang.Data.EFCore.Postgres/QueryTranslation/WhizbangDbContextOptionsBuilderExtensions.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/StrongIdJsonIndexUsageTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveJsonIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/StreamIdPrimaryKeySqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamIdPrimaryKeyIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/PhysicalJsonbContainmentSqlTests.cs
@@ -355,6 +356,7 @@ framework stores as a scalar reaches one.
 | `float` | `((data ->> 'X')::real)` |
 | `double` | `((data ->> 'X')::double precision)` |
 | `bool` | `((data ->> 'X')::boolean)` |
+| `char`, nullable or not | `((data ->> 'X')::character(1))`, the cast Entity Framework compares a `char` through, so one index answers a lens query and a [collective filter](../messaging/collective-events.md) alike, for equality, `Contains` and a null test; a `char` is never ordered, because PostgreSQL orders `character(1)` by collation and C# orders chars by code point |
 | `Guid` | `((data ->> 'X')::uuid)` |
 | A strong id (`[WhizbangId]`), nullable or not | `((CASE WHEN (data ->> 'X') LIKE '{%' THEN jsonb_extract_path_text((data ->> 'X')::jsonb, 'Value') ELSE (data ->> 'X') END)::uuid)`, the read that finds it in either stored form, so equality, `Contains` and a null test all use the index |
 | `DateTime`, `DateTimeOffset` | `((data ->> 'X')::bigint)` over microseconds since the epoch |
@@ -362,7 +364,7 @@ framework stores as a scalar reaches one.
 | `TimeOnly` | `((data ->> 'X')::bigint)` over microseconds since midnight |
 | `TimeSpan` | `((data ->> 'X')::bigint)` over the tick count |
 
-{verified: JsonIndexUsageTests.TheGeneratedIndexExpression_IsTheOneAQueryUsesAsync, ContainmentTypeEligibilityProbeTests.AnExtractionCanCarryABtreeIndexOnlyWhenItsCastIsImmutableAsync, StrongIdJsonIndexUsageTests.Equality_IsAnsweredByTheStrongIdIndex_InEitherStoredFormAsync, StrongIdJsonIndexUsageTests.Contains_IsAnsweredByTheStrongIdIndex_AcrossBothStoredFormsAsync, StrongIdJsonIndexUsageTests.NullComparison_OnANullableStrongId_IsAnsweredByItsIndexAsync}
+{verified: JsonIndexUsageTests.TheGeneratedIndexExpression_IsTheOneAQueryUsesAsync, JsonIndexGenerationTests.ACharIsIndexedOverItsCharacterCastAsync, CollectiveJsonIndexUsageTests.ACollectiveFilter_IsAnsweredByTheMembersIndexAsync, ContainmentTypeEligibilityProbeTests.AnExtractionCanCarryABtreeIndexOnlyWhenItsCastIsImmutableAsync, StrongIdJsonIndexUsageTests.Equality_IsAnsweredByTheStrongIdIndex_InEitherStoredFormAsync, StrongIdJsonIndexUsageTests.Contains_IsAnsweredByTheStrongIdIndex_AcrossBothStoredFormsAsync, StrongIdJsonIndexUsageTests.NullComparison_OnANullableStrongId_IsAnsweredByItsIndexAsync}
 
 The date family is on that list because its **stored form** is a number, not because anything about
 the index rules moved. Stored as a rendering it could not be indexed at all: the cast from text to a
@@ -372,8 +374,17 @@ extraction became indexable. You write an ordinary `DateTime` property and see n
 stored document is what changed. See
 [JSONB Containment Queries](jsonb-containment.md) for the stored forms and what they cost.
 
-Declaring an index on a property with **no single scalar to extract** (a nested object, a collection,
-a `char`) is reported at build time as **WHIZ303** rather than skipped, because a declaration on a
+A `char` is stored as the one-character string it is, so it is indexed as a character, not as text:
+`[IndexAllFields]` covers `char` and `char?` members, and substring matching, case folding and search
+on a `char` are reported as [**WHIZ305**](../../operations/diagnostics/whiz305.md), the capabilities
+that only apply to text. Before [#2986](https://github.com/whizbang-lib/whizbang/issues/2986) a `char`
+could not carry an index at all, and a filter on one always read the whole table.
+
+{verified: JsonIndexGenerationTests.ACharIsIndexedOverItsCharacterCastAsync, JsonIndexDeclarationAnalyzerTests.AnIndexableType_IsNotReportedAsync, JsonIndexDeclarationAnalyzerTests.ACapabilityThatOnlyAppliesToText_IsReportedAsync}
+
+Declaring an index on a property with **no single scalar to extract** (a nested object, a collection)
+or no PostgreSQL type wide enough to hold it (an unsigned long) is reported at build time as
+[**WHIZ303**](../../operations/diagnostics/whiz303.md) rather than skipped, because a declaration on a
 specific field is a claim about that field and silence would leave you believing it is indexed.
 
 A declaration on a model whose document is stored as one serialized value is reported as
