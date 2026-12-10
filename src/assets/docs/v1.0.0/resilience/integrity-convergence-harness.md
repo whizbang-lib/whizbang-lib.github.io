@@ -61,8 +61,8 @@ flowchart LR
    one exported from a real system ([below](#exporting-a-snapshot)).
 2. **Run the cycle.** Each mechanism runs once through its own entry point: the maintenance worker's epoch closure,
    the checkpoint, the audit worker, the repair drain, the ledger re-check, the origin-position fill, verified
-   placement and the exclusion step, then, on both sides, every maintenance step that settles old data (written-here
-   restoration, misattributed-origin correction, the archived position index, the purge-marker backfill, the
+   placement and the exclusion step, then, on both sides, metadata distillation and every maintenance step that settles
+   old data (written-here restoration, misattributed-origin correction, the archived position index, the purge-marker backfill, the
    received-stream re-sequence, the superseding and ephemeral history steps, the lifecycle and id-lane backfills), the
    archive restore step and the stream disposition. Whatever a step sends travels the wire to the other side, where it
    is recorded in the integrity delivery queue and handled by that side's drain, as a deployed service handles it, until
@@ -72,7 +72,9 @@ flowchart LR
 3. **Repeat to a fixed point.** After each cycle the harness hashes both stores, table by table, into **progress**
    (an event stored, a position filled, a placement made, a ledger row opened or given up, the seal advanced) and
    **churn** (an attempt counter, an answer count, an ask's time, a walk's cursor). Columns that change every cycle by
-   design, such as a received checkpoint's time, are **heartbeat** and count as neither. A state the pair has been in
+   design, such as a received checkpoint's time or the time a position walk schedules its next lap, are **heartbeat**
+   and count as neither. A walk's cursor is churn: a walk that moves it without filling anything repeats without
+   progress. A state the pair has been in
    before is not progress either: a repair that gives up, is re-armed and gives up again returns the pair to where it
    was, and counts as churn. Two cycles in a row with
    neither progress nor churn: the pair is quiescent. A run that never goes quiet stops after 20 cycles and is judged
@@ -121,7 +123,10 @@ scenario asserts exactly that.
 - **RepeatedAsk**: the same ask (kind, range, cursor and subjects) sent in more than one of the last cycles. The
   audit's scheduled windowed ask is a heartbeat and does not count; drill-downs, position asks, redeliveries,
   narrowing and re-checks do.
-- **DuplicateAskWithinACycle**: the same request (origin, subjects, kind) sent more than once in one cycle (#3016).
+- **DuplicateAskWithinACycle**: the same request (origin, subjects, kind) sent more than once in one cycle (#3016). A
+  cycle's requests are counted kind by kind: manifest asks, redeliveries and position asks each past their own count
+  before the cycle. Counted from one combined list, earlier cycles' requests were read as new, and no scenario has sent
+  a request twice in a cycle since that was corrected.
 - **AskedPastTheBound**: an event asked of its origin more often than the unknown-answer bound allows. After
   `UnknownAnswersBeforeResolution` unknown answers, a run of N cycles may ask it at most log2(N) + 1 more times, which a
   limit or an exponential back-off satisfies and a daily re-ask does not (#3015).
@@ -147,10 +152,10 @@ harness converges on the set with the change, and did not without it.
 
 | Scenario | Shape | Converges once | Fails today because |
 |---|---|---|---|
-| `purged-before-positions-kept` | An origin purged item streams before it kept positions; one held event lies between neighbours of two epochs | #2967, #2979, #3014, #3015, #3016 | the seal passes an event nobody can position; that event is asked of the origin every day; the same position ask goes out several times a cycle |
-| `legacy-children-beside-an-excluded-duplicate` | A consumer holds a composite's children under ids it derived before #2266, and one of them as an excluded duplicate | #2962, #2991, #3015, #3016 | the held set names the excluded duplicate, so the children stay unplaced and are re-asked daily |
-| `legacy-children-placed-under-their-legacy-ids` | The same children placed at the origin's positions, still folding under their legacy ids | #2962, #2991, #3015, #3016 | the folds hash the legacy ids |
-| `stream-archived-before-its-history-arrived` | A consumer archived a stream while it lacked an origin event of it | #2993, #3016 | the repair is refused, given up, re-armed and given up again; the same redelivery goes out several times a cycle |
+| `purged-before-positions-kept` | An origin purged item streams before it kept positions; one held event lies between neighbours of two epochs | #2967, #2979, #3014, #3015 | the seal passes an event nobody can position (#3014); on develop the event is also escalated once per audit past the unknown-answer bound (#3015) |
+| `legacy-children-beside-an-excluded-duplicate` | A consumer holds a composite's children under ids it derived before #2266, and one of them as an excluded duplicate | #2962, #2991, #3015 | the held set names the excluded duplicate, so the children stay unplaced (#2991) |
+| `legacy-children-placed-under-their-legacy-ids` | The same children placed at the origin's positions, still folding under their legacy ids | #2962, #2991 | the folds hash the legacy ids |
+| `stream-archived-before-its-history-arrived` | A consumer archived a stream while it lacked an origin event of it | #2993 | the repair is refused, given up, re-armed and given up again |
 | `seal-re-answer-older-than-the-deduplication-window` | An epoch of 4,400 events, 1,200 missing at the consumer, every deduplication row of the rest past retention, at the default bulk threshold | #3007 | the 2,799 redelivered events the consumer already stored become dispatchable inbox work |
 | `seal-re-answer-at-a-lowered-bulk-threshold` | The same shape, small, with the bulk threshold lowered to its one missing event | #3007 | as above, for 9 events |
 
@@ -236,7 +241,11 @@ The owner's decision on #3010:
 
 `ConvergencePair.FromSnapshotAsync` loads an origin's and a consumer's snapshot into fresh, migrated stores, with
 triggers off so nothing is folded twice and every sequence moved past the rows that use it, and the pair consumes every
-type it holds from the origin. `ConvergenceRunner.RunAsync` then runs it like any scenario. A pair exported and
+type it holds from the origin. The replayed origin owns the namespaces of the types it wrote, as a live origin owns
+its contracts' namespace: an origin with owned domains reports only the types inside them, so an origin owning a
+namespace the snapshot's renamed types are not in would answer every window empty, and the consumer would seal what it
+never compared. Domain claims are not exported for the same reason; the origin's checkpoint announces them again on the
+first cycle. `ConvergenceRunner.RunAsync` then runs it like any scenario. A pair exported and
 replayed reaches the verdict it reached where it was taken
 {verified: ConvergenceSnapshotTests.APairExportedAndLoaded_ReachesTheVerdictItReachedWhereItWasTakenAsync}, and an
 export holds no payload or name while equal names alias equally on both sides
@@ -276,30 +285,31 @@ gap. A guard fails when a row or a cell is missing, when a linked test does not 
 changes without the count being changed with it
 {verified: IntegrityEraMatrixGuardTests.TheGaps_AreTheOnesKnown_SoClosingOneLowersTheCountAndNoneIsAddedSilentlyAsync}.
 
-17 of the 22 eras have a fixture, proven by its recognizer; the five without one (received events with no origin, the
-two superseding eras, ephemeral history before its declaration, and an origin's lane split by an earlier repair) need a
-declared catalog or a third service the harness does not build yet. Each era with a fixture is also run through the
-whole engine, every mechanism at once, and must converge
-{verified: IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync}; that run is the matrix's test
-for every cell of such an era that had no focused one. The matrix now holds 22 eras and 8 mechanisms: 35 cells that
-cannot occur, each with its reason, 36 recorded gaps (the five eras without a fixture), and a test for every other
-cell.
+Every one of the 22 eras has a fixture, proven by its recognizer. The two declaration eras run against a declared
+catalog (a type declared ephemeral, and a type declared superseding by the engine's registry) that the harness gives
+the pair, since a store does not hold the catalog's declarations. Each era is also run through the whole engine, every
+mechanism at once, and must converge {verified: IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync};
+that run is the matrix's test for every cell that had no focused one. The matrix holds 22 eras and 8 mechanisms: 35
+cells that cannot occur, each with its reason, no recorded gap, and a test for every other cell.
 
-Seven eras converge through the whole engine today. Ten do not, each red with its reason:
+The pair runs as a deployed one does: the origin's checkpoint worker sends real checkpoints, announcing the domains the
+origin owns, which the consumer's checkpoint receptor records for the misattribution correction; every event's first
+hop names the service that wrote it, and metadata distillation turns it into the route written-here restoration reads
+as its proof; and the consumer keeps one audit worker across cycles, so the opt-in checks come due on their count.
+
+Sixteen eras converge through the whole engine today, among them the misattributed origin, written-here and
+lane-split eras, once the pair ran as a host runs. Six do not, each red with its reason:
 
 | Era | Where the run ends |
 |---|---|
-| Streams archived before their history arrived; archived before cuts carried their digest | stopped at the missing event: the repair is refused and loops (#2993) |
-| Legacy composite-child ids | placed under the legacy ids, sealed past them (#2991, #3014) |
-| Purged before positions were kept | sealed, the unplaceable event asked every day and escalated each time (#3015, #3016) |
-| Integrity-excluded duplicates; received without an origin position | sealed, one event asked of the origin every day without end (#3015) |
-| Origin history only in its archive; object archives before positions were kept | stopped at the event the consumer never received, and nothing asks for it again |
-| Misattributed origin | stopped at the event held under the wrong origin; no fixed point |
-| Written here, stored under another origin | stopped: the origin's copy is held as received, the consumer's is unknown to it |
+| Streams archived before their history arrived; archived before cuts carried their digest | stopped at the missing event: the repair is refused, given up and re-armed, and the drill-down is asked again every audit (#2993) |
+| Legacy composite-child ids | placed under the legacy ids and sealed past them (#2991, #3014) |
+| Purged before positions were kept | sealed; on develop the unplaceable event is escalated to an operator once per audit instead of once (#3015) |
+| Origin history only in its archive; object archives before positions were kept | stopped at the event the consumer never received: the windowed stream comparison leaves archived history out, so the daily drill-down finds no stream to repair and nothing asks for the event |
 
-The last three may be the harness not yet configuring what their settling steps read (the owned domains of the
-misattribution correction, the archive read-through of the redelivery source); each is reported for investigation
-before it is called a defect.
+Three eras that once looked red (received events without an origin position, integrity-excluded duplicates, and the
+purged era above) were partly so because of the harness: the request count, and a position walk that schedules its
+next lap every day. A lap's time is heartbeat, as a checkpoint's is; the walk's cursor stays churn.
 
 ## Limits {#limits}
 
