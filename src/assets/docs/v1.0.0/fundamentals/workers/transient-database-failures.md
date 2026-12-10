@@ -533,6 +533,7 @@ flowchart TD
   the original `25006` surfaces unchanged, in a transaction or outside one. On a standby no transaction can be
   read-write, so the retry fails before the statement, the statement is never run twice, and the original failure
   surfaces.
+  {verified: ReadOnlySessionHealMatrixSqlTests.OutsideATransaction_ADatabaseDefault_IsLeftAsSet_AndTheFailureSurfacesAsync, ReadOnlySessionHealMatrixSqlTests.InATransaction_AStatementFailsOnce_AndOnlyASessionsDefaultIsHealedAsync}
 - **Counted and named.** Each heal is counted (`whizbang.db.read_only_session_heals`, on the `Whizbang.Database` meter),
   and the first heal of each server backend logs one Warning naming its process id, so the client that sets the default
   can be found and fixed.
