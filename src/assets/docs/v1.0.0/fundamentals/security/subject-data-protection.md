@@ -649,7 +649,8 @@ A destroy that removes at least one key appends one `SubjectErasure` (its sequen
 when) in the same transaction that removes them, so the store never holds one without the other. A dry run, and a
 destroy that matched nothing, append nothing. Sequences are gap-free and in commit order: a reader that has applied
 sequence `n` has seen every erasure at or below it. The key database keeps the feed in `wh_subject_erasures`; the
-central service serves the same feed over its API.
+central service serves the same feed over its API, and every key answer it gives carries the feed's head, which wakes
+the service's follower at once ([the central service's erasure feed](central-service#the-erasure-feed)).
 
 Every service follows the feed from a **cursor in its own database** (`wh_subject_erasure_cursor`), so a service that
 was down when a subject was erased catches up when it starts, and nothing is lost when a notification is missed.
