@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "48440662780",
-    "sha": "0c2c46283f5e81dab5f83167c14029295fb896c8",
+    "runId": "48477742401",
+    "sha": "0d295ff6b30e4d8fda2e249bf4dc1651578f3980",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2479",
-    "completedAt": "2026-12-10T00:45:15.548Z"
+    "libraryVersion": "0.4522.0-alpha.2499",
+    "completedAt": "2026-12-10T05:24:54.551Z"
   },
   "total": {
-    "passed": 52065,
+    "passed": 52183,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 6942,
+      "passed": 6962,
       "failed": 0,
       "skipped": 0
     },
@@ -31,6 +31,11 @@
       "passed": 671,
       "failed": 0,
       "skipped": 3
+    },
+    "postgres-central": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0
     },
     "postgres-dapper": {
       "passed": 2117,
@@ -63,7 +68,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 27715,
+      "passed": 27798,
       "failed": 0,
       "skipped": 8
     }
@@ -161,19 +166,43 @@
     },
     "Whizbang.CLI.Component.Tests": {
       "file": "Whizbang.CLI.Component.Tests.json",
-      "passed": 73,
+      "passed": 75,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.CLI.Tests": {
       "file": "Whizbang.CLI.Tests.json",
-      "passed": 74,
+      "passed": 80,
+      "failed": 0,
+      "skipped": 0
+    },
+    "Whizbang.Central.Client.Tests": {
+      "file": "Whizbang.Central.Client.Tests.json",
+      "passed": 55,
+      "failed": 0,
+      "skipped": 0
+    },
+    "Whizbang.Central.Component.Tests": {
+      "file": "Whizbang.Central.Component.Tests.json",
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0
+    },
+    "Whizbang.Central.Integration.Tests": {
+      "file": "Whizbang.Central.Integration.Tests.json",
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0
+    },
+    "Whizbang.Central.Tests": {
+      "file": "Whizbang.Central.Tests.json",
+      "passed": 20,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5472,
+      "passed": 5473,
       "failed": 0,
       "skipped": 0
     },
@@ -185,7 +214,7 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4655,
+      "passed": 4657,
       "failed": 0,
       "skipped": 0
     },
