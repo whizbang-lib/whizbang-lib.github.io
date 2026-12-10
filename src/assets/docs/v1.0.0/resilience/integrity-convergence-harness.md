@@ -72,9 +72,8 @@ flowchart LR
 3. **Repeat to a fixed point.** After each cycle the harness hashes both stores, table by table, into **progress**
    (an event stored, a position filled, a placement made, a ledger row opened or given up, the seal advanced) and
    **churn** (an attempt counter, an answer count, an ask's time, a walk's cursor). Columns that change every cycle by
-   design, such as a received checkpoint's time or the time a position walk schedules its next lap, are **heartbeat**
-   and count as neither. A walk's cursor is churn: a walk that moves it without filling anything repeats without
-   progress. A state the pair has been in
+   design, such as a received checkpoint's time, are **heartbeat** and count as neither. A position walk that rewrites
+   its row on a lap that asks nothing is churn, by the owner's ruling: a lap with nothing to do should leave no write. A state the pair has been in
    before is not progress either: a repair that gives up, is re-armed and gives up again returns the pair to where it
    was, and counts as churn. Two cycles in a row with
    neither progress nor churn: the pair is quiescent. A run that never goes quiet stops after 20 cycles and is judged
@@ -297,19 +296,19 @@ origin owns, which the consumer's checkpoint receptor records for the misattribu
 hop names the service that wrote it, and metadata distillation turns it into the route written-here restoration reads
 as its proof; and the consumer keeps one audit worker across cycles, so the opt-in checks come due on their count.
 
-Sixteen eras converge through the whole engine today, among them the misattributed origin, written-here and
-lane-split eras, once the pair ran as a host runs. Six do not, each red with its reason:
+Twelve eras converge through the whole engine today, among them the lane-split era once the pair ran as a host runs.
+Ten do not, each red with its reason:
 
 | Era | Where the run ends |
 |---|---|
 | Streams archived before their history arrived; archived before cuts carried their digest | stopped at the missing event: the repair is refused, given up and re-armed, and the drill-down is asked again every audit (#2993) |
 | Legacy composite-child ids | placed under the legacy ids and sealed past them (#2991, #3014) |
 | Purged before positions were kept | sealed; on develop the unplaceable event is escalated to an operator once per audit instead of once (#3015) |
-| Origin history only in its archive; object archives before positions were kept | stopped at the event the consumer never received: the windowed stream comparison leaves archived history out, so the daily drill-down finds no stream to repair and nothing asks for the event |
+| Received without an origin position; integrity-excluded duplicates; misattributed origin; written here, stored under another origin | sealed, but the consumer's position walk rewrites its row on every lap though it asks nothing, so the pair repeats without progress (#3015). The pair itself settles: the misattribution correction and written-here restoration both run, once the origin's owned domains arrive by its checkpoints and the writer's hop rides the envelope |
+| Origin history only in its archive; object archives before positions were kept | stopped at the event the consumer never received: the windowed stream comparison leaves archived history out, so the daily drill-down finds no stream to repair and nothing asks for the event (#3034) |
 
-Three eras that once looked red (received events without an origin position, integrity-excluded duplicates, and the
-purged era above) were partly so because of the harness: the request count, and a position walk that schedules its
-next lap every day. A lap's time is heartbeat, as a checkpoint's is; the walk's cursor stays churn.
+Some of what once held eras red was the harness's own: requests counted from one combined list read earlier cycles'
+position asks and redeliveries as new. Counted kind by kind, no era sends a request twice in a cycle.
 
 ## Limits {#limits}
 
