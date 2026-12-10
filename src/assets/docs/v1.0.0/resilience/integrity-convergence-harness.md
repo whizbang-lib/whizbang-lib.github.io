@@ -67,13 +67,17 @@ flowchart LR
 3. **Repeat to a fixed point.** After each cycle the harness hashes both stores, table by table, into **progress**
    (an event stored, a position filled, a placement made, a ledger row opened or given up, the seal advanced) and
    **churn** (an attempt counter, an answer count, an ask's time, a walk's cursor). Columns that change every cycle by
-   design, such as a received checkpoint's time, are **heartbeat** and count as neither. Two cycles in a row with
+   design, such as a received checkpoint's time, are **heartbeat** and count as neither. A state the pair has been in
+   before is not progress either: a repair that gives up, is re-armed and gives up again returns the pair to where it
+   was, and counts as churn. Two cycles in a row with
    neither progress nor churn: the pair is quiescent. A run that never goes quiet stops after 20 cycles and is judged
    by its last three.
 4. **Take the census.** An oracle over the two stores' rows, independent of the engine's own bookkeeping, matches every
    event the origin wrote (live, archived, or purged with its position kept) to what the consumer holds, by id, by
    legacy composite-child identity and by purge, and classifies everything above the seal that does not match. Below
    the seal it must find nothing: a difference there is a seal over a mismatch, the one outcome that is never allowed.
+   An event the census cannot position (purged before positions were kept, and never placed) that the seal has passed
+   anyway is listed as unsettled rather than blocking: the engine's own folds accounted for it, and the report says so.
 
 ## The verdict {#the-verdict}
 
@@ -129,9 +133,18 @@ describes, so the suite is green without the fix and fails the moment anything m
 turns the recorded verdict into "converges" in the same pull request. That is the definition of done for an integrity
 change: the harness converges on the set with the change, and did not without it.
 
-<!-- verdicts: filled from the first full run -->
-| Scenario | Shape | Issues | Verdict before the fix |
+| Scenario | Shape | Issues | Verdict recorded before the fix |
 |---|---|---|---|
+| `legacy-children-beside-an-excluded-duplicate` | A consumer holds a composite's children under ids it derived before #2266, and one of them as an excluded duplicate | #2962, #2991 | Stopped at LegacyChildUnplacedBesideExcludedDuplicate; repeats without progress, repeated asks, duplicate asks |
+| `legacy-children-placed-under-their-legacy-ids` | The same children placed at the origin's positions, still folding under their legacy ids | #2962, #2991 | Stopped at LegacyChildPlacedUnderItsLegacyId; repeats without progress, repeated asks, duplicate asks |
+| `stream-archived-before-its-history-arrived` | A consumer archived a stream while it lacked an origin event of it | #2993 | Stopped at MissingFromArchivedStream; the repair is refused, given up, re-armed and given up again |
+| `purged-before-positions-kept` | An origin purged item streams before it kept positions; one held event lies between neighbours of two epochs | #2967, #2979 | Sealed, but the event no placement can verify is asked of the origin every day, without end |
+| `seal-re-answer-older-than-the-deduplication-window` | The consumer stores the history a re-answer redelivers, its deduplication rows past retention | #3007 | Sealed, but the redelivered history became dispatchable inbox work |
+
+{verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}
+
+The seal re-answer scenario lowers the bulk-backfill threshold to its one missing event, so a deficit of one takes the
+path a deficit of thousands takes on a deployed system: the origin redelivers the whole window of the type.
 
 ## Exporting a snapshot {#exporting-a-snapshot}
 
@@ -211,7 +224,9 @@ gap. A guard fails when a row or a cell is missing, when a linked test does not 
 changes without the count being changed with it
 {verified: IntegrityEraMatrixGuardTests.TheGaps_AreTheOnesKnown_SoClosingOneLowersTheCountAndNoneIsAddedSilentlyAsync}.
 
-<!-- coverage: filled from the first full run -->
+At the start, the matrix holds 22 eras and 8 mechanisms: 54 cells with a test (existing tests and the convergence
+scenarios), 35 that cannot occur, each with its reason, and 87 recorded gaps. The gaps are the program's backlog: most
+are in eras derived from the schema and the era-settling maintenance steps, which no test reached before.
 
 ## Limits {#limits}
 
