@@ -38,6 +38,10 @@ is no pattern to match in a number, a boolean, an identifier or a date.
 downward fold. There is no case to fold in any of those either, and folding an extraction before
 casting it to a number would index a different value than any query produces.
 
+A `char` is one of those fields. It is indexed as a character, over `character(1)`, not as text, so
+substring matching, case folding and search on a `char` are reported here, and `[Indexed]` on its own
+is what it can carry.
+
 Both are dropped for such a field, which is the right thing to build. Saying so is the point of this
 diagnostic: the declaration reads as a claim either way, and the fix is a one-word edit.
 

@@ -37,7 +37,12 @@ could silently go stale, and PostgreSQL refuses to create it rather than allow t
 
 The cast is immutable for text, the integer family, numerics, booleans and identifiers. What this
 reports is a property whose stored form has no single scalar an immutable cast can reach: a nested
-object, a collection, a `char`.
+object, a collection, or an unsigned long, which no PostgreSQL integer holds in full.
+
+**A `char` used to be reported here and is not any more.** It is stored as the one-character string
+it is, and since [#2986](https://github.com/whizbang-lib/whizbang/issues/2986) it is indexed over
+`((data ->> 'X')::character(1))`, the cast Entity Framework compares a `char` through, so one index
+answers a lens query and a collective filter alike.
 
 **Dates used to be reported here and are not any more.** Not because the index rules changed, but
 because the stored form did. A date was stored as a rendering, and the cast from text to a timestamp
@@ -86,8 +91,8 @@ document is already answered from the GIN index as a containment test, so it nee
 
 ## Which types this reports
 
-A property with no single scalar to extract: a nested object, a collection, or a `char`. Everything
-the framework stores as a scalar can carry an index; see
+A property with no single scalar to extract, a nested object or a collection, and an unsigned long.
+Everything else the framework stores as a scalar can carry an index, a `char` included; see
 [the type table](../../fundamentals/perspectives/physical-fields.md#json-indexed).
 
 An enumeration is **not** reported, because it is stored as its underlying number and indexed as that
@@ -95,7 +100,7 @@ number's type. A nullable value is not reported either, for the same reason: it 
 extracted as its underlying type, and a null simply has no entry. Nor is any member of the date
 family, which is stored as a number and indexed as one.
 
-{verified: JsonIndexDeclarationAnalyzerTests.AnIndexableType_IsNotReportedAsync, JsonIndexDeclarationAnalyzerTests.AnEnumerationIsNotReportedAsync}
+{verified: JsonIndexDeclarationAnalyzerTests.ATypeThatCannotCarryAnIndex_IsReportedAsync, JsonIndexDeclarationAnalyzerTests.AnIndexableType_IsNotReportedAsync, JsonIndexDeclarationAnalyzerTests.AnEnumerationIsNotReportedAsync}
 
 ## Suppressing
 

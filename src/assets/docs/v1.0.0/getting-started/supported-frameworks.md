@@ -20,8 +20,12 @@ codeReferences:
   - global.json
   - docs/RELEASING.md
   - CHANGELOG.md
+  - Directory.Packages.props
+  - .github/scripts/Test-AnalyzerPackageLayout.ps1
 testReferences:
   - .github/scripts/tests/TestSuiteFrameworkLegs.Tests.ps1
+  - .github/scripts/tests/RoslynBuilds.Tests.ps1
+  - .github/scripts/tests/Test-AnalyzerPackageLayout.Tests.ps1
 lastMaintainedCommit: '346aba6df'
 ---
 
@@ -49,11 +53,44 @@ and the `net10.0` build keeps compiler-generated state machines. [Moving from .N
 11](../upgrading/dotnet-10-to-11.md) covers what that means for an application.
 
 The source generators and analyzers are `netstandard2.0` assemblies, as the compiler requires, and
-are the same for both frameworks. They are built against the .NET 10 SDK's compiler, so the .NET 10
-SDK or later builds an application that uses them.
+are the same for both frameworks. They come in one build per supported compiler; see
+[SDKs and compiler builds](#sdk-compiler-builds).
 
 An application on an older .NET, such as .NET 8 or .NET 9, cannot reference the packages: NuGet
 reports that the package is not compatible with the application's framework.
+
+## SDKs and compiler builds {#sdk-compiler-builds}
+
+Whizbang's analyzers and source generators run inside the C# compiler (Roslyn) of the SDK that builds
+the application, and a compiler cannot load an analyzer built against a newer Roslyn than its own. So
+each package carries two builds of them:
+
+| Folder in the package | Built against | Loaded by |
+|---|---|---|
+| `analyzers/dotnet/roslyn5.0/cs` | Roslyn 5.0, the compiler of the .NET 10.0.100 SDK | every .NET 10 SDK (10.0.1xx to 10.0.4xx, compiler versions 5.0 to 5.9) |
+| `analyzers/dotnet/roslyn5.12/cs` | Roslyn 5.12, the compiler of the .NET 11.0.100 SDK | the .NET 11 SDK and later |
+
+- **The SDK picks the build itself**: it loads the newest `roslynX.Y` folder its compiler can.
+  There is nothing to configure.
+- **Supported SDKs: .NET 10.0.100 or later.** An older SDK cannot build the `net10.0` libraries
+  anyway.
+- **IDEs** (Visual Studio, Rider, and Visual Studio Code with C# Dev Kit) load the build that matches
+  the compiler they host. An IDE whose compiler is older than Roslyn 5.0 loads neither.
+- **The wrong build can only load when an analyzer is copied by hand**, never through the package.
+  The symptom is warning `CS8032` ("An instance of analyzer ... cannot be created"), followed by an
+  error for every type the generators should have emitted. Reference the package instead; a hand-copied
+  analyzer that used to come from `analyzers/dotnet/cs` now lives in one of the two versioned folders.
+
+Why two builds rather than one: Whizbang itself is built on the .NET 11 SDK, and its generators are
+built and tested against that SDK's compiler, but a package carrying only that build would refuse to
+load on every .NET 10 SDK. Both builds are compiled from the same source on every build, development
+alphas included, rather than the .NET 10 build on releases only, because an alpha is also consumed by
+projects still on the .NET 10 SDK. The package check
+refuses a package whose analyzers are not in exactly those two folders, differ between them, or
+reference a Roslyn other than the one their folder names. Before
+[#2989](https://github.com/whizbang-lib/whizbang/issues/2989) the packages carried one build, against
+the .NET 10 SDK's compiler. [Building the analyzers and generators](../../contributors/roslyn-builds.md)
+covers how the two builds are made and tested.
 
 ## Support policy
 

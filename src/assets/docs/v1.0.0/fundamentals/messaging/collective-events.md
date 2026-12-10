@@ -104,6 +104,14 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveOrderingIntegrationTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveOrderingIntegrationTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateOrderingTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateStoreTypeTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateContainsNullTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/CollectivePredicateNegatedNullTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveContainsNullTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveNegatedNullTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveContainsNullTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveNegatedNullTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveJsonIndexUsageTests.cs
   - tests/Whizbang.Generators.Tests/PerspectiveRunnerPhysicalFieldRegistrationTests.cs
   - tests/Whizbang.Generators.Tests/CollectiveApplyShapeAnalyzerTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperArchivedCollectiveReplayTests.cs
@@ -1013,11 +1021,19 @@ How the comparison is made, and why:
 - **A comparison between two members honors both members' defaults.** A defaulted side is
   expanded, `(a = b OR (a IS NULL AND @default = b))`, and a member of a sibling perspective uses
   that perspective's own defaults.
-- **A nullable member's missing key, or a JSON `null`, compares as null**: the comparison is
-  false, exactly as a lifted C# comparison with a null operand is false. Under `!` it stays
-  that way: the compiler makes the comparison false before negating it
-  (`NOT (COALESCE(a < b, FALSE))`), so `!(r.Data.X < 5)` selects a row with a missing key in
-  SQL just as the in-memory replay does.
+- **A nullable member's missing key, or a JSON `null`, compares as C# compares a null.** An
+  ordering, and `==` against a value, are false for it. `!=` is true for it, so
+  `r.Data.X != v` emits `(x <> @p OR x IS NULL)`. Two members are equal when both are null:
+  `(a = b OR (a IS NULL AND b IS NULL))`, and `a != b` is `a IS DISTINCT FROM b`. Under `!`
+  the compiler makes the comparison false for a null before negating it
+  (`NOT (COALESCE(a < b, FALSE))`, and `NOT (COALESCE(x = @p, FALSE))` for an equality), and
+  two members under `!` compare with `IS NOT DISTINCT FROM`, so `!(r.Data.X < 5)`,
+  `!(r.Data.X == v)` and `!(a == b)` select a row with a missing key in SQL just as the
+  in-memory replay does. The row id and a member with a declared default never read as null
+  and compare as before. Before [#3000](https://github.com/whizbang-lib/whizbang/issues/3000)
+  `!=` and a negated equality compared a null as SQL does, as unknown, and those rows silently
+  left the cohort.
+  {verified: CollectivePredicateNegatedNullTests.AComparison_IsNullSafeWhereCSharpAndSqlDisagreeAboutANullAsync, CollectiveNegatedNullTests.AComparisonOnAMemberThatCanBeNull_SelectsTheReplaysRowsAsync, DapperCollectiveNegatedNullTests.AComparisonOnAMemberThatCanBeNull_SelectsTheReplaysRowsAsync}
 - **To have a nullable member's missing key count as a value**, coalesce it explicitly:
   `(r.Data.X ?? 0) < e.Y`. On a nullable member that is the author's own statement of what the
   absence means, and it is rewritten the same way as a declared default, so `X`'s index still
@@ -1031,16 +1047,35 @@ How the comparison is made, and why:
   {verified: CollectivePredicateOrderingTests.Compile_CoalescedPhysicalColumn_ComparesTheColumnAndAddsItsNullsWhenTheFallbackSatisfiesAsync, CollectivePredicateOrderingTests.Compile_CoalescedPhysicalColumn_IsTheBareComparisonWhenTheFallbackDoesNotSatisfyAsync, CollectivePhysicalCoalesceIndexUsageTests.ACoalesceOverAPhysicalColumn_FindsTheNullsExactly_ThroughTheColumnsIndexAsync, DapperCollectiveIndexUsageTests.ACollectiveFilter_FindsExactlyItsRows_ThroughTheIndexAsync}
 - **A `char` member is compared as the character it is stored as.** C# compares two chars as
   their code points, so `r.Data.Letter == 'x'` carries `120`; the compiler binds `"x"` and reads
-  the member as text, `data->>'Letter' = @p`, for `==`, `!=` and `Contains`. Before
+  the member as a character, for `==`, `!=` and `Contains`. Before
   [#2954](https://github.com/whizbang-lib/whizbang/issues/2954) it bound the text `"120"`, so
-  `==` matched nothing and `!=` matched everything. A `char` member has no `[Indexed]` cast and
-  cannot be ordered.
+  `==` matched nothing and `!=` matched everything. The member is read through `character(1)`,
+  `((data ->> 'Letter')::character(1)) = @p::character(1)`, the cast Entity Framework compares
+  a `char` through, so the one index `[Indexed]` builds on a `char` answers both a lens query
+  and a collective filter (`==`, `!=`, `Contains`, null tests). The bound value is cast too:
+  compared with plain text, PostgreSQL would compare the two as text and the index would go
+  unused. A `char` still cannot be ordered: PostgreSQL orders `character(1)` by collation and
+  C# orders chars by code point. Before
+  [#2986](https://github.com/whizbang-lib/whizbang/issues/2986) a `char` could not be indexed.
+  {verified: CollectivePredicateStoreTypeTests.CharEquality_BindsTheCharacterNotItsCodePointAsync, CollectivePredicateStoreTypeTests.CharContains_CastsEachBoundCharacterAsync, CollectivePredicateStoreTypeTests.CharIndexCandidate_IsTheCastTheIndexIsBuiltOverAsync, CollectivePredicateStoreTypeTests.CharOrdering_IsRefusedAsync, CollectiveJsonIndexUsageTests.ACollectiveFilter_IsAnsweredByTheMembersIndexAsync, CollectiveJsonIndexUsageTests.ANegatedCharFilter_FindsEveryOtherRowAsync, JsonIndexUsageTests.TheGeneratedIndexExpression_IsTheOneAQueryUsesAsync, DapperCollectiveIndexUsageTests.ACollectiveFilter_FindsExactlyItsRows_ThroughTheIndexAsync}
 - **`== null` and `!= null` compile to `IS NULL` and `IS NOT NULL`.** Binding null as a
   parameter would give `x = NULL`, which is `NULL` for every row, so the test could never
   hold. A **missing key and an explicit JSON `null` are the same thing** here and
   deliberately indistinguishable: `->>` reads both as SQL `NULL`, which is the collapse
   deserialization makes, so separating them in SQL alone would put the apply and the replay
   back out of step in the other direction.
+- **A null in a `Contains` list is a null test.** `IN` never matches a NULL, so
+  `wanted.Contains(r.Data.Note)` with a null in `wanted` emits
+  `(data->>'Note' IN (@p0) OR data->>'Note' IS NULL)` (or `data->>'Note' IS NULL` when the
+  null is all the list holds), which the member's index answers. The same holds for a `char`
+  read through its `character(1)` cast and for a physical column. A member with a declared
+  default is never null, so a listed null matches nothing there, exactly as in the replay.
+  Under `!` the membership is made false before it is negated,
+  `NOT (COALESCE(<membership>, FALSE))`, so `!wanted.Contains(x)` keeps a row whose member is
+  null and unlisted, and `!empty.Contains(x)` keeps every row. Before
+  [#2998](https://github.com/whizbang-lib/whizbang/issues/2998) the null was bound into the
+  list and those rows silently left the cohort.
+  {verified: CollectivePredicateContainsNullTests.ANullBesideAValue_IsANullTestBesideTheListAsync, CollectivePredicateContainsNullTests.OnlyANull_IsTheNullTestAloneAsync, CollectivePredicateContainsNullTests.UnderNot_TheMembershipIsMadeFalseBeforeItIsNegatedAsync, CollectivePredicateContainsNullTests.UnderNot_AnEmptyList_SelectsEveryRowAsync, CollectivePredicateContainsNullTests.ADefaultedMember_IgnoresTheNull_AndAddsItsAbsentKeysForTheDefaultAsync, CollectivePredicateContainsNullTests.ACharMember_CastsTheListAndTestsTheCastForNullAsync, CollectivePredicateContainsNullTests.APhysicalColumn_TestsTheColumnForNullAsync, CollectiveContainsNullTests.AContainsOverAListHoldingANull_SelectsTheReplaysRows_ThroughTheIndexAsync, DapperCollectiveContainsNullTests.AContainsOverAListHoldingANull_SelectsTheReplaysRows_ThroughTheIndexAsync}
 
 > **Index note.** An `[Indexed]` member's index answers every comparison above except one
 > under `!`, which reads the member through `COALESCE`.
@@ -1059,6 +1094,14 @@ microsecond count against a timestamp).
 The live apply and the in-memory replay select the same rows; both drivers are held to it by
 tests that apply live and replay against the same rows, including the text-ordering trap,
 a JSON null and a missing key with and without `!` and `??`.
+
+Making a null compare as C# compares it costs no index use. A positive `==` against a value is
+unchanged and is the form an index answers; no inequality is answered by a btree index in any
+form (`<>`, `(x <> @p OR x IS NULL)` or `IS DISTINCT FROM`), before or after, which is measured
+against a real plan rather than assumed. Inside `q.Of<T>().Any(...)` a `!` around the `Any`
+does not reach the inner predicate, because `EXISTS` is never unknown, so the inner comparison
+keeps its index under `NOT EXISTS`.
+{verified: CollectiveNegatedNullTests.OnlyAPositiveEquality_IsAnsweredByTheIndexAsync, CollectivePredicateNegatedNullTests.AComparison_IsNullSafeWhereCSharpAndSqlDisagreeAboutANullAsync}
 
 ### Cross-perspective cohorts (`ICollectiveQuery`)
 
