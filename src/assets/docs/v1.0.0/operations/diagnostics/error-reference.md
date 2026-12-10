@@ -247,17 +247,17 @@ A derived-id collision was refused at {Store}, not deduplicated: {Refusal}
 
 ### Events answered unknown by their origin wait for an operator {#unknown-answers-await-an-operator}
 
-{verified: OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WithNoOriginCopyInItsStream_WaitsForAnOperatorAsync}
+{verified: OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WithNoOriginCopyInItsStream_WaitsForAnOperatorAsync, OriginPositionFillSqlTests.AnswerReceptor_EscalatesAnEventOnce_WithOneWarningAndOneCount_HoweverOftenItIsAnsweredAsync}
 
 ```text
-{Count} event(s) received from '{OriginServiceName}' ({OriginServiceId}) were answered unknown by it {Answers} times and their stream holds no copy of theirs from it: their windows stay undecided until an operator excludes them (selection: OriginServiceId = {OriginServiceId}, Unresolved = UnknownAnswers) (#2818)
+{Count} event(s) received from '{OriginServiceName}' ({OriginServiceId}) were answered unknown by it {Answers} times and their stream holds no copy of theirs from it: their windows stay undecided until an operator excludes them (selection: OriginServiceId = {OriginServiceId}, Unresolved = UnknownAnswers). Each event is reported once; the origin is asked about it again only on a backoff (#2818, #3015)
 ```
 
 **Source**: The origin-position answer receptor (`OriginPositionReceptors`), a Warning.
 
 **Trigger**: The origin answered *unknown* for these received events `OriginPositionFill:UnknownAnswersBeforeResolution` times (3 by default), and their streams hold no positioned copy from that origin with the same type and body, so the framework cannot exclude them by rule ([an event the origin never stored is resolved](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved)).
 
-**What happens next**: Nothing changes; the windows that hold the events stay undecided, so the origin's seal on this service does not advance past them.
+**What happens next**: The windows that hold the events stay undecided, so the origin's seal on this service does not advance past them. Each event is reported once (and counted once on `whizbang.stream_integrity.origin_positions_escalated`); it stays on the `whizbang.stream_integrity.origin_positions_awaiting_operator` gauge until it is settled, and the origin is asked about it again on an [exponential backoff](../../resilience/stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off), in case it comes to know it.
 
 **Fix**: Check whether the events are genuine (the origin lost them) or copies the origin never wrote. Then exclude them with the selection the message names ([integrity exclusions](../../resilience/integrity-exclusions#selections)), or repair the origin.
 
@@ -954,6 +954,19 @@ Whizbang:StreamIntegrity:OriginPositionFill:MaxPlacementAsksPerCycle must be at 
 **Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions) or [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
 
 **Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000, 10 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
+
+### An origin position fill backoff factor that does not grow the wait {#origin-position-fill-backoff-factor-not-above-one}
+{verified: OriginPositionFillOptionsTests.OriginPositionFill_ABackoffFactorThatDoesNotGrowTheWait_FailsNamingTheKeyAsync}
+
+```text
+Whizbang:StreamIntegrity:OriginPositionFill:UnknownRecheckBackoffFactor must be a finite number greater than 1 (was 1); it is how fast the wait grows between asks about an event its origin keeps answering unknown, and a factor of 1 or less asks it again every recheck interval without end (#3015).
+```
+
+**Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
+
+**Trigger**: [`OriginPositionFill:UnknownRecheckBackoffFactor`](../../resilience/stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off) set to 1 or less, to `NaN`, or to infinity.
+
+**Fix**: Set a finite number greater than 1, or remove the key to take the default of 2 (the wait doubles with each unknown answer past the bound).
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}
