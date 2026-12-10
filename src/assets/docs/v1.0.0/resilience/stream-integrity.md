@@ -1481,6 +1481,47 @@ answers "nothing settled above" over its archived history; a consumer on this re
 down file is lossy: the recorded positions are dropped, and history removed before a downgrade is again counted only
 through sealed epochs.
 
+#### A window counts archived history at stream level {#a-window-counts-archived-history-at-stream-level}
+{verified: ArchivedHistoryStreamWindowSqlTests.Origin_AStreamArchivedToTheTable_IsCountedInTheWindow_WhereTheLiveFoldLeavesItOutAsync, IntegrityManifestReceptorTests.TheConsumer_GivenAnAnswerCountingArchivedHistory_FoldsItsOwn_AndComparesNoStreamItCannotFoldAsync, IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync}
+
+An origin archives a whole stream once its own seal covers it, and by default does not wait for its consumers
+([`CutWaitsForConsumers`](#a-cut-waits-for-the-seal) is off). A consumer that never received one event of the stream
+holds the rest of it. Its audit mismatches the window at type level, because a sealed epoch keeps what a cut removed
+([above](#archived-history-settles-its-window)), and drills down to stream level. Until
+[#3034](https://github.com/whizbang-lib/whizbang/issues/3034) the stream-level fold read live history only on both
+sides: the archived stream was not named, the drill-down found no stream to repair, and the consumer's seal stayed below
+the epoch for good, so the archive read-through that resends archived history was never reached.
+
+Now a stream-level window counts each side's archived history at its positions:
+
+- **The origin** (`wh_compute_stream_digests_window_archived`, migration 1221) counts, beside its live events, the
+  stream's events in its archive table, folded by the same eligibility rule as every digest fold, and the positions an
+  object store's index keeps, for a stream whose index holds exactly as many events of each (tenant, type) as its cut
+  carried, so no event the digests leave out is ever counted.
+- **The consumer** counts the origin's events it holds in its archive table at their origin positions.
+- **A stream either side cannot fold by window is compared by neither**: one with a superseding event in its archive (a
+  superseding event counts as its key's slot, which an archive row cannot say), and, on the consumer, one it archived to
+  an object store, whose received events keep no position index.
+
+Once the drill-down names the archived stream's deficit, repair asks for the missing event and the origin resends it
+from its archive.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The consumer asks only when it counts its own archived history the same way. | An answer it could not fold the same way would read every stream it archived as missing. | {verified: IntegrityManifestReceptorTests.ADrillDown_AsksTheOriginToCountArchivedHistory_OnlyWhenThisStoreCountsItsOwnAsync} |
+| The origin counts archived history only when asked, and says so in its answer. | A consumer on an earlier release compares live history only. | {verified: IntegrityManifestReceptorTests.TheOrigin_NotAskedToCountArchivedHistory_AnswersLiveHistory_AsBeforeAsync, IntegrityManifestReceptorTests.TheOrigin_AskedToCountArchivedHistory_FoldsItAndSaysSoAsync} |
+| The consumer folds archived history only on the echo. | An origin on an earlier release answered live history only. | {verified: IntegrityManifestReceptorTests.TheConsumer_GivenAnAnswerThatCountsNoArchivedHistory_FoldsLiveHistory_AsBeforeAsync} |
+| An archived event the digests leave out is never counted. | The fold's rule is every digest fold's. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_ArchivedEventsTheDigestsLeaveOut_AreNotCountedAsync, ArchivedHistoryStreamWindowSqlTests.Origin_AnObjectArchiveWhoseIndexHoldsAnEventTheCutDidNotCarry_IsNotCountedAsync} |
+| A superseding archived stream is counted live only. | Its archive rows cannot say the slot it counts as. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_AStreamWithASupersedingEventInItsArchive_IsCountedLiveOnly_AsBeforeAsync} |
+
+**Why not wait for consumers by default instead.** Gating every cut on every consumer's seal
+(`CutWaitsForConsumers`) would only stop new streams from reaching this shape: history already archived ahead of a
+consumer would still never be repaired, and one stalled consumer would hold every cut of its origin. It stays an opt-in.
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The fold runs only for a stream-level drill-down page whose
+asker asked for it, and reads the window's range of the asked types through the archive indexes a redelivery answer
+already uses; no index is added.
+
 #### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
 
