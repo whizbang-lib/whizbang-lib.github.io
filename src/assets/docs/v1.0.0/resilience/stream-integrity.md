@@ -7978,6 +7978,62 @@ It runs only when the new field is absent; with it, the correspondence alone dec
 **Rolling deploys.** An origin on an earlier release ignores the field and answers as before; an asker on an earlier
 release does not send it and gets the earlier answer.
 
+##### A placed child folds under the origin's id {#a-placed-child-folds-under-the-origins-id}
+{verified: PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync, PlacedChildOriginIdSqlTests.AFill_IntoASealedEpoch_RefoldsItUnderTheOriginsId_AtCommitAsync, PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync, PlacedChildOriginIdSqlTests.AnExcludedPurgedArchivedOrRepositionedChild_StopsBeingCorrected_WithNothingToUndoAsync, PlacedChildOriginIdSqlTests.TheFold_IsAFunctionOfTheRows_NotOfHowOftenTheCorrectionIsReadOrRecordedAsync, PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_SoItsPathsReportTheStreamAsync, PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync, PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
+
+A child placed by correspondence keeps the legacy id it is held under. Every windowed fold hashes the event id
+(`_wh_digest_lane`, combined per bucket by XOR), while the origin folds its own copy's id at that position, so the
+receiver's windowed type fold never equaled the origin's and its seal never advanced past a placed child
+([#2991](https://github.com/whizbang-lib/whizbang/issues/2991), migration 1192).
+
+**The fix.** The origin answers each child it placed by correspondence (or by the older recompute) with its copy's own
+id, `OriginPosition.OriginEventId`. The receiver:
+
+1. **Records it, never re-keys.** The fill writes the position and, in the same transaction, records the legacy id, the
+   origin, the origin's id and the answered position in `wh_placed_child_origin_ids`
+   (`wh_record_placed_child_origin_ids`). It also touches the sealed epochs those positions sit in, so the commit
+   refolds them with the record in place.
+2. **Corrects through one helper.** `_wh_placed_child_corrections` reads the record joined to the event row and returns,
+   per tenant, type and stream of a range of the lane, the XOR that turns each child's four digest lanes from its legacy
+   id into the origin's id, with a count of 0. The epoch fold (`_wh_epoch_buckets`), the epoch-served type fold's open
+   window (`compute_type_digests_epoch`), the windowed type fold's live ranges (`compute_type_digests_epoch_window`; its
+   sealed run is the epochs' own folds) and both windowed stream folds add it to their own fold.
+3. **Derives every removal.** The helper counts a child only while its row is still at the answered position of that
+   lane, counts no superseding key and is digest-eligible, under the fold's own type filter, settle cutoff and streams.
+   An excluded, purged, archived or moved child stops being corrected with nothing to undo, and a fold is a function of
+   the current rows, however often the correction is read or recorded.
+
+```mermaid
+flowchart LR
+  A["Origin answers position + its own id"] --> F["Fill: position written"]
+  F --> R["Record: legacy id, origin id, position (same transaction)"]
+  R --> T["Touch sealed epochs"]
+  T --> C["Commit refold reads the helper"]
+  R --> W["Windowed folds read the helper"]
+  C --> S["Window equals the origin's; the seal passes"]
+  W --> S
+```
+
+| Choice | Why | Verified |
+|---|---|---|
+| Record the origin's id beside the position; never re-key the event. | The id the event is stored under is what the inbox's dedup, the perspectives, the archive and every other reader of the row know it by. Re-keying would rewrite all of them; a correction leaves every one as it is. | {verified: PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync} |
+| The record and the fill are one transaction. | A position without its origin's id folds the legacy id, and an id recorded for a position never written corrects nothing; neither half may outlive the other. | {verified: PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync} |
+| A correction derived from the rows, not a bookkept adjustment. | A stored adjustment would have to be undone by every path that excludes, purges, archives or moves the event. Joined to the row on every read, it simply stops applying. | {verified: PlacedChildOriginIdSqlTests.AnExcludedPurgedArchivedOrRepositionedChild_StopsBeingCorrected_WithNothingToUndoAsync, PlacedChildOriginIdSqlTests.TheFold_IsAFunctionOfTheRows_NotOfHowOftenTheCorrectionIsReadOrRecordedAsync} |
+| One helper, and every windowed fold reads it. | The folds that hash an event id over a window of origin positions were found by machine; a fold that skipped the correction would disagree with the others. A guard fails if one stops reading it, or if anything else reads the record. | {verified: PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync} |
+| The epoch fold reads it, though a drain write can reach the epoch fold. | A write that lands in a sealed epoch refolds that epoch at commit ([what keeps a seal true](#what-keeps-a-seal-true)), and the refold must keep the correction or it would undo it. The read is one range of the record's index, bounded by the lane and the epoch, once per fold of the epoch however many rows the drain stores, and nothing is written: with the record empty or populated the chain writes exactly what it wrote before, and with it empty the refold is the plain fold of the epoch's events. The emit, claim and inbox store paths never read the record. | {verified: PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync} |
+
+**Mixed versions.** The field is optional in both directions. An origin on an earlier release answers no id: the
+receiver places the child as before, records nothing, and the child folds under its own id, so its window is reported
+and never sealed over. A receiver on an earlier release ignores the field.
+{verified: PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
+
+**Known limit.** The stored per-stream digest (`wh_stream_digests`) is kept by the event store's own fold under the id
+each event is held under, and is not corrected. The paths that read it, the table-level manifest an older peer asks
+for and the [stored-digest heal of a stream archived here](#a-repair-given-up-on-is-asked-again-on-a-back-off), still
+see the legacy ids: they report a stream holding placed children, and never seal over it. Correcting it would reach
+every writer of that table, on the emit and inbox paths among them, so it was left out.
+{verified: PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_SoItsPathsReportTheStreamAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync}
+
 #### An origin answers every request {#an-origin-answers-every-request}
 {verified: RedeliveryRequestReceptorTests.Receptor_ARequestForATypeItDoesNotOwn_IsAnsweredWithAnEmptyBundleNamingItNotServedAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedAndUnownedTypes_ShipsTheOwned_AndNamesTheRestOnTheLastBundleAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedTypesOnly_NamesNothingNotServedAsync, RedeliveryRequestReceptorTests.Receptor_EmptySelection_AnswersWithOneEmptyBundleAsync, RedeliveryRequestReceptorTests.Receptor_AnAnswerThatSelectsNothing_EndsWithOneEmptyBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AnAnswerThatCarriedNothing_PublishesOneEmptyLastBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AfterBundles_NamesTheTypesNotServedOnTheLastBundleOnlyAsync, RedeliveryReconcilerNotServedTests.Reconcile_AnAnswerNamingATypeNotServed_ForgetsThatOriginsRowsOfItAloneAsync, RedeliveryReconcilerNotServedTests.NotServedEventTypes_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync}
 
