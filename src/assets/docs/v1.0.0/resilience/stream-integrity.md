@@ -6814,6 +6814,20 @@ What does not change, and why it is safe:
 
 Watch `origin_positions_unfilled` fall and `origin_positions_requested` rise while a cycle logs that it is catching up.
 
+**The catch-up waits for the rewinds it causes** (#3008). An answer that fills positions and so reorders a stream flags a
+rewind, a full replay, for every perspective cursor on that stream, and those rewinds land on the perspective drain,
+which is not throttled against the fill. At the catch-up pace a large unpositioned history flagged tens of thousands of
+full replays in a few hours, and the drain fell behind. So a catching-up cycle first counts the cursors waiting for a
+rewind, up to `CatchUpMaxPendingRewinds` (default 1,000), in one bounded read of the flagged cursors' index; at the
+ceiling it sends the base budget (`MaxBatchesPerCycle`) instead and logs one Information line saying so, and it catches
+up again once the drain has worked the rewinds down. A cycle that is not catching up reads nothing more. The catch-up is
+safe at its default pace; lowering `CatchUpMaxBatchesPerCycle` is no longer the way to recover.
+{verified: OriginPositionFillSqlTests.Step_ACatchingUpCycle_KeepsToTheBaseBudget_WhileTheRewindsItCausedWaitAsync}
+
+| Key (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
+|---|---|---|
+| `CatchUpMaxPendingRewinds` | `1000` | The perspective rewinds that may wait before a catching-up cycle keeps to the base budget. At least 1, checked at host start. |
+
 ##### Events archived to an object store keep their position {#events-archived-to-an-object-store-keep-their-position}
 
 {verified: ArchivedEventPositionsTests.PositionsOf_AnEventArchivedThroughTheManifest_AnswersItsPositionAndBucketAsync, ArchivedEventPositionsTests.PositionsOf_APrefixArchivedThroughTheManifest_AnswersTheArchivedAndTheHotEventsAsync, ArchivedEventPositionsTests.Restore_AndDelete_ForgetTheArchivedPositions_WithTheirManifestRowsAsync, ArchivedEventPositionsTests.Index_ObjectsArchivedBeforeTheIndex_AreIndexedFromTheObjects_OnceAsync, ArchivedEventPositionsTests.Index_KeepsOnlyEventsWrittenHereWithAPosition_AndMarksTheObjectIndexedAnywayAsync, ArchivedEventPositionsTests.Index_AnObjectRemovedBeforeItIsRecorded_RecordsNothingAsync, ArchivedEventPositionsTests.Index_ReadsOnlyObjectsOfTheConfiguredLocation_AndNothingWhereThisDatabaseNeverWroteAsync, ArchivedEventPositionsTests.Step_IndexesThroughTheRegisteredCoordinator_AndDoesNothingWithTheTableStoreAsync, ArchivedEventPositionsTests.Step_OneCycle_ReadsBatchAfterBatchUntilCaughtUp_AndTheOriginPlacesEveryEventAsync, ArchivedEventPositionsTests.Step_ACycleThatSpentItsBudget_Stops_AndTheNextCycleContinuesFromTheCursorAsync, ArchivedEventPositionsTests.Step_AllUnreadable_EndsTheCycleAfterOnePass_CountingEachOnceAsync, ArchivedEventPositionsTests.Index_AnUnreadableObject_IsCounted_NotMarkedIndexed_DoesNotHoldBackTheRest_AndIsReadAgainNextLapAsync, ArchivedPositionIndexOptionsTests.ArchivedPositionIndex_SpendsAtMostTenSecondsPerCycle_ByDefaultAsync}
@@ -7228,7 +7242,7 @@ bundle's commit, not inside the store path, so live delivery pays nothing for it
 
 ### Events deduplication remembers but the store lost {#remembered-but-missing}
 
-{verified: RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_DeduplicationRemembers_TheStoreLost_IsRestored_AndTheBucketHealsAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_IsStillDropped_EvenAsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_OnAStreamWhoseEarlierHistoryWasTruncated_IsRefused_AndReportedAsync, RedeliveryReconcilerTests.Reconcile_ARestoreTheStoreRefused_MarksTheBucketUnhealableOnce_NamingTheReasonAsync, RedeliveredMissingEventRestoreSqlTests.ARestoredEvent_IsStoredStateOnly_SoTriggerReceptorsThatRanOnItsFirstArrivalDoNotRunAgainAsync, InboxDispatchWorkerCoverageTests.StateOnlyDelivery_IsStored_ButRunsNoTriggerReceptorAsync, InboxDispatchWorkerCoverageTests.OrdinaryDelivery_RunsItsTriggerReceptorsAsync}
+{verified: RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_DeduplicationRemembers_TheStoreLost_IsRestored_AndTheBucketHealsAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_IsStillDropped_EvenAsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_WhoseDeduplicationRowWasPurged_IsStillDropped_AsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_OnAStreamWhoseEarlierHistoryWasTruncated_IsRefused_AndReportedAsync, RedeliveryReconcilerTests.Reconcile_ARestoreTheStoreRefused_MarksTheBucketUnhealableOnce_NamingTheReasonAsync, RedeliveredMissingEventRestoreSqlTests.ARestoredEvent_IsStoredStateOnly_SoTriggerReceptorsThatRanOnItsFirstArrivalDoNotRunAgainAsync, InboxDispatchWorkerCoverageTests.StateOnlyDelivery_IsStored_ButRunsNoTriggerReceptorAsync, InboxDispatchWorkerCoverageTests.OrdinaryDelivery_RunsItsTriggerReceptorsAsync}
 
 Inbox deduplication (`wh_message_deduplication`) records a message id when the message is received. The
 event-store row can be lost afterwards: a fan-out that failed or rolled back in an older version, manual
@@ -7245,9 +7259,18 @@ For repair traffic, deduplication is checked against the event store instead of 
 |---|---|---|---|
 | new | n/a | n/a | Stored, as for any arrival |
 | remembered | yes | n/a | Dropped as a duplicate, as before |
+| new (its deduplication row was purged) | yes | n/a | **Dropped as a duplicate** (#3007) |
 | remembered | no | yes (still pending) | Left alone: the pending row stores it on its next claim |
 | remembered | no | no | **Stored again, state only**, and the bucket heals once it is copied |
 | remembered | no | no, and the stream's earlier history was truncated here | **Refused**: stored settled with the reason, reported once |
+
+Deduplication rows are purged after the retention window (`dedup_retention_days`, 30 days by default), so history
+older than it arrives as a first observation again. A seal's re-answer for an early range, or a bulk backfill of a whole
+window, is exactly that traffic: thousands of events the consumer already stores. Such a child was stored as pending,
+dispatchable inbox work, each one claimed and dispatched only to find its event stored, and the held set crowded out
+other work. Since migration 1230 a redelivery child whose id the event store holds is dropped as a duplicate whatever
+deduplication remembers; the arrival is still counted, so deduplication remembers the id again. The check is one
+primary-key probe, made only for a redelivery child on its first observation.
 
 A restored event is stored **state only**: it is appended and projected, but trigger receptors (the PreInbox
 and PostInbox stages) do not run. Deduplication remembers the message, so the reactions to it already had their

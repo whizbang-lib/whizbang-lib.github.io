@@ -843,6 +843,15 @@ acquisition's two expired lanes, and the claim's expired guard) walk every held 
 each reads only the leases that ran out, in the order it takes them. The table keeps its index count. The renewal
 locks its rows `SKIP LOCKED`, so it never waits on a drain completing a row or a peer acquiring one.
 
+**A perspective row its claimer still holds is not charged either** (#3008, the owner's decision). The perspective
+acquisition re-takes an instance's own lapsed rows, and since migration 1231 it does so without another attempt: a row
+whose holder is the claimer keeps its count, while a row another holder or no holder leased is charged as before. A
+set-based drain batch held its pairs' rows until its slowest pair ended, so rows that had finished or never started
+outlived their lease behind it, and each re-take charged them; rows ended with attempts 5 to 9 and failures 0, none of
+which had failed. A lapse never dead-letters (dead-lettering counts failures), so the charge bought only a misleading
+count. The holder is read from the row the claim already writes; nothing is added to the claim.
+{verified: ClaimOrphanedAttemptsIncrementSqlTests.ClaimOrphanedPerspectiveEvents_ItsOwnLapsedLease_IsRetakenWithoutAnotherAttemptAsync, ClaimOrphanedAttemptsIncrementSqlTests.ClaimOrphanedPerspectiveEvents_LeaseExpiredOnOtherInstance_BumpsAttemptsAsync, ClaimMapModeExpiredLeaseSqlTests.WhileTheSweepRuns_TheClaimersOwnLapsedLease_IsStillTaken_ChargedAndStampedAsync}
+
 ## The perspective drain's calls are priced by their batch {#perspective-calls-priced-by-the-batch}
 {verified: PerspectiveWorkQueueBacklogCostSqlTests.AcquireOrphanedPerspectiveWork_ReadsWhatItLeases_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.LeaseClaimedStreams_ReadsWhatItsBatchHolds_NotTheLedgerAsync, PerspectiveWorkQueueBacklogCostSqlTests.GetStreamEvents_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CompletePerspective_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CleanupCompletedStreams_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CleanupCompletedStreams_EvictsOnlyStreamsWithNoPendingWorkAsync}
 
