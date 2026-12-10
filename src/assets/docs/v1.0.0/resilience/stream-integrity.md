@@ -6744,6 +6744,7 @@ What the fill keeps consistent:
 | `whizbang.stream_integrity.origin_positions_not_filled` | Counter, per `origin` and `answer` | `not_yet_stamped` (asked again next lap) or `unknown` (asked again after `UnknownRecheckAfter`, [backing off](#an-event-the-origin-keeps-answering-unknown-backs-off) from the resolution bound on) |
 | `whizbang.stream_integrity.origin_positions_escalated` | Counter, per `origin` | Events escalated to an operator, each once ([#3015](#an-event-the-origin-keeps-answering-unknown-backs-off)) |
 | `whizbang.stream_integrity.origin_positions_awaiting_operator` | Gauge, per `origin_service_id` | Escalated events still held without a position and not placed |
+| `whizbang.stream_integrity.duplicate_requests_dropped` | Counter, per `kind` | Asks dropped before they were sent, as repeats of one the same cycle sent ([one request per cycle](#one-request-per-cycle)) |
 | `whizbang.stream_integrity.origin_position_rewinds` | Counter | Perspective cursors newly flagged to rewind because a fill changed their own replay order; a cursor already flagged is not counted again |
 | `whizbang.stream_integrity.origin_position_rewinds_skipped` | Counter | Rewinds a fill asked for and skipped, because nothing at or after the changed version that the perspective reads still has a body ([the reap floor](#a-rewind-never-reaches-below-the-reap-floor)) |
 
@@ -7026,6 +7027,41 @@ answers either consumer.
 `wh_settings` marker keeps a re-run from doing it again). Such an event is asked within two days, escalated once by that
 answer, and backs off from there, rather than jumping to a wait of years and never being escalated under the new rule.
 A deployment with a higher bound counts those rows up to it again before they resolve.
+
+##### A walk with nothing to ask parks {#a-walk-with-nothing-to-ask-parks}
+
+{verified: OriginPositionFillSqlTests.Ask_ALapThatAsksNothing_ParksTheWalk_WhichWritesNothingUntilANewlyHeldEventWakesItAsync, OriginPositionFillSqlTests.Ask_AParkedWalk_WakesWhenThePassedEventsBackoffComesDueAsync, OriginPositionFillSqlTests.Ask_AnOriginWithNothingLeftHeld_ParksItsWalk_AndALaterHeldEventWakesItAsync}
+
+Each origin's walk used to start a new lap after every `LapPause`, even when its last lap asked the origin nothing:
+the origin had nothing left held without a position, or every row the lap read was excluded, placed by verification, or
+waiting on its [backoff](#an-event-the-origin-keeps-answering-unknown-backs-off). The same rows were read and the walk's
+row written on every lap without end ([#3029](https://github.com/whizbang-lib/whizbang/issues/3029)).
+
+Since migration 1211, a lap that ends having asked nothing **parks** the walk. It records the origin's held set as it is
+then (the XOR of the digest lanes of its counted events held without a position, and their count, from the maintained
+totals and the unplaced carried events) and a wake time: the earliest backoff of an event the lap passed, never sooner
+than `LapPause`, or none when nothing waits on one. A parked walk is neither read nor written until either:
+
+- **its origin's held set changes**: an event joins it (newly held without a position, so it is asked at the next ask,
+  within one cycle) or leaves it (filled, placed, excluded); or
+- **its wake time comes**: the backed-off event is asked.
+
+Parking is one write, by the lap that parks. Waking reads the walk's origin's totals, one row per type and tenant, per
+ask. The signature of the ask is unchanged, so an instance of the previous release parks its walks too. The form
+without a recheck interval, which releases before migration 800 call, never parks: it cannot say when an unknown answer
+falls due, and a walk it parked would keep a later release from rechecking.
+
+##### One request per cycle {#one-request-per-cycle}
+
+{verified: OriginPositionFillSqlTests.Step_TheSameAskTwiceInOneCycle_IsSentOnce_AndTheRepeatIsDroppedAndCountedAsync, ConvergenceRunnerAskCountTests.OneRequestACycle_BesideTheAuditsManifestAsks_IsNeverReportedAsSentTwiceInACycleAsync}
+
+A maintenance cycle sends a position ask for given events of an origin at most once
+([#3016](https://github.com/whizbang-lib/whizbang/issues/3016)). When the walk starts a new lap inside the cycle (a
+`LapPause` shorter than the cycle takes) before the origin's answer to its first ask has arrived, its next batch names the
+same events again: that batch is dropped before it is sent, counted on
+`whizbang.stream_integrity.duplicate_requests_dropped` (tag `kind` `origin_positions`), and the cycle logs how many it
+dropped. The repair drain groups each tick's ledger rows by origin, tenant, type, window and kind, so it cannot name the
+same request twice in one tick, and needs no guard.
 
 ##### A rewind never reaches below the reap floor {#a-rewind-never-reaches-below-the-reap-floor}
 
