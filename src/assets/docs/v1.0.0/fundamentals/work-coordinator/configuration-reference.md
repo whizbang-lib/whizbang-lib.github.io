@@ -57,6 +57,7 @@ See [notifications-and-pgbouncer](notifications-and-pgbouncer.md) for sizing mat
 | `Whizbang:Workers:Claim:MaxOutboxRowsPerBatch` | int | 1000 | Outbox acquisition row bound per claim, independent of the stream window. A claim that fills it claims again at once. `0` restores the stream window as the bound. |
 | `Whizbang:Workers:Claim:OutboxRunLength` | int | 100 | Consecutive rows of one outbox stream a claim may lease (see [claim loop](claim-loop.md#outbox-streams-move-in-runs)). |
 | `Whizbang:Workers:Claim:MaxOutstandingOutboxRows` | int | 10000 | Ceiling on outbox rows an instance holds; bounds the immediate re-claims after full outbox acquisitions. |
+| `Whizbang:Workers:Claim:MinimumWorkShare` | double | 0.25 | The share of each inbox claim's row bound, and of the inbox dispatch consumers, that fresh work and re-taken work are each guaranteed (in the claim, unowned rows and rows under a lease that lapsed; in dispatch, rows by whether their claim charged a second attempt or later) while both have work; the rest goes in lane order, and re-taken work never takes the consumers reserved for fresh work. Above 0, at most 0.5; host start fails naming the key otherwise. See [claim loop](claim-loop.md#fresh-and-re-taken-work) and [inbox dispatch](inbox-dispatch.md#fresh-and-re-taken-work). |
 | `Whizbang:WorkCoordinator:PartitionCount` | int | 10000 | Modulo partition count. |
 | `Whizbang:WorkCoordinator:LeaseSeconds` | int | 300 | Lease duration on claimed work. |
 
