@@ -34,8 +34,10 @@ Before installing Whizbang, ensure you have:
   application's target framework. [Supported Frameworks](supported-frameworks.md) lists the current
   targets and the support policy.
 
-- **The SDK for your application's target framework**: the .NET 10 SDK or later for `net10.0`, the
-  .NET 11 SDK for `net11.0`.
+- **The SDK for your application's target framework**: the .NET 10 SDK (10.0.100) or later for
+  `net10.0`, the .NET 11 SDK for `net11.0`. Each package carries a build of the analyzers and source
+  generators for the .NET 10 SDK's compiler and one for the .NET 11 SDK's, and the SDK loads the one it
+  can; see [SDKs and compiler builds](supported-frameworks.md#sdk-compiler-builds).
   ```bash{title="Check the installed .NET SDKs" description="Lists the installed SDKs; one must match the application's target framework (10.0 or 11.0)." category="Configuration" difficulty="BEGINNER" tags=["Getting-started", "Bash", "SDK", "Target", "Framework"]}
   dotnet --list-sdks
   # Should list a 10.0.x SDK or later for net10.0, or an 11.0.x SDK for net11.0
