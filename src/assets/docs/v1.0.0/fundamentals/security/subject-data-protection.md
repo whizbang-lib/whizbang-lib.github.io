@@ -686,7 +686,9 @@ was down when a subject was erased catches up when it starts, and nothing is los
 
 ### The erasure cascade {#the-erasure-cascade}
 
-Every instance runs the **erasure follower**, a worker the key store registration hosts. Each poll drops the keys of
+Every instance runs the **erasure follower**, a worker the key store registration hosts. Its first poll waits until
+the key store is ready (the key database creates its tables in a startup step), so a starting service is never
+reported as failing to follow a feed that was only not there yet. Each poll drops the keys of
 every new erasure from the instance's cache. Then one instance per service, the one that holds the service's claim on
 the cursor, cascades each erasure the service has not cascaded yet, ringing the service's other instances first with a
 durable `SubjectErasedSignal` (its payload is the feed sequence, never a subject) so they drop the keys before anything
@@ -817,8 +819,16 @@ Rules worth knowing:
 - **Scheduling needs a storage driver.** The PostgreSQL drivers register the temporal engine and the list of pending
   erasures (read from the engine's own `wh_schedules`, so a listed erasure is exactly one that will fire). Without one,
   every scheduler operation throws `InvalidOperationException` and nothing is scheduled.
-- **A fired erasure is retried like any message** if the key store cannot be reached: unavailable is not erased, and an
-  erasure is idempotent, so a redelivered occurrence erases nothing more.
+- **A fired erasure that fails is tried again** (the key store cannot be reached, for example): unavailable is not
+  erased, the occurrence is not completed until its erasure succeeds, and an erasure is idempotent, so a second
+  delivery erases nothing more. Retries are bounded by the outbox's attempt limit, after which the occurrence is in
+  dead letters for an operator to see. See
+  [how an occurrence reaches its receptor](../temporal/temporal-engine#how-an-occurrence-reaches-its-receptor).
+- **It runs as the principal you named**, and an `IScheduleFireHook` is asked before it runs, so an application can
+  refuse an erasure whose approver has since lost the right to approve it. See
+  [the principal an occurrence runs as](../temporal/temporal-engine#the-principal-an-occurrence-runs-as).
+- **The service needs a transport.** A scheduled erasure is delivered where the outbox is drained, which runs only in a
+  service with a transport registered.
 
 ### Why an erasure ran {#erasure-origin}
 

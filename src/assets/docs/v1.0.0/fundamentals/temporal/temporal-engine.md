@@ -20,6 +20,13 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/579_TheOutboxDrainsInEmissionOrder.sql
   - src/Whizbang.Data.Postgres/Migrations/598_SchedulesWithNoLiveOwnerAreClaimed.sql
   - src/Whizbang.Data.Postgres/Migrations/626_ScheduleOccurrenceIdsAreTimeOrdered.sql
+  - src/Whizbang.Data.Postgres/Migrations/1178_AFiredOccurrenceCarriesAReadableEnvelope.sql
+  - src/Whizbang.Core/Workers/OutboxLifecycleReach.cs
+  - src/Whizbang.Core/Workers/OccurrenceRunAs.cs
+  - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
+  - src/Whizbang.Core/Temporal/IScheduleFireHook.cs
+  - src/Whizbang.Core/Temporal/ScheduleOccurrencePublishGate.cs
+  - src/Whizbang.Testing/Workers/DrainingOutboxTestHost.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Temporal/ScheduleWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Temporal/ScheduleWorkerOverdueTests.cs
@@ -29,6 +36,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PgScheduleClaimerIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PgScheduleDuePollSourceIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleOccurrenceIdSqlTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerCoverageTests.Occurrence.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerBranchCoverageTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HostedScheduleOccurrenceTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/HostedScheduledErasureTests.cs
 ---
 
 # Temporal Engine
@@ -53,6 +64,78 @@ take, the claim, in one transaction, locks the row, emits the occurrence into th
 other event, advances `next_fire_at` (applying the misfire policy and any end bound), and records a row in
 `wh_schedule_runs`. The database clock decides what is due, so clock skew between instances cannot fire a schedule
 early.
+
+## How an occurrence reaches its receptor {#how-an-occurrence-reaches-its-receptor}
+
+An occurrence is a message this service fires for itself. The engine writes it straight into the outbox, so nothing
+dispatched it and no receptor has seen it. The service receives it where the outbox is drained: the outbox drain worker
+hands a schedule occurrence to the receptors registered for its type at `PreOutboxInline`, which is where the built-in
+schedule receptors (scheduled erasure, scheduled prefix truncate, the scheduled integrity checks) register, and where
+your own receptor for an occurrence type registers too.
+
+```mermaid{caption="A fired occurrence's one delivery path: the claim writes it to the outbox, and the outbox drain asks the pre-fire hook, applies the run-as principal, and hands it to the receptor before the row is completed." tests=["HostedScheduleOccurrenceTests.AScheduledPrefixTruncate_AndAScheduledIntegrityCheck_AreDeliveredByTheHostedPipelineAsync", "HostedScheduledErasureTests.TheHostsScheduleWorker_FiresTheOccurrence_ThePipelineDeliversIt_AndTheSubjectIsErasedAsync", "HostedScheduledErasureTests.UnderShippedMessageSecurity_TheHookIsAskedFirst_ASkippedErasureNeverRuns_AndTheOtherRunsAsItsPrincipalAsync"]}
+flowchart LR
+  W[ScheduleWorker] -->|claim: due schedule| O[(Outbox: occurrence)]
+  O --> D[Outbox drain]
+  D -->|1. pre-fire hook| H{Proceed?}
+  H -->|skip or cancel| X[Completed, not delivered]
+  H -->|defer| L[Left for its new time]
+  H -->|proceed| P[2. run-as principal applied]
+  P --> R[3. receptor at PreOutboxInline]
+  R -->|succeeds| C[Row completed]
+  R -->|fails| F[Reported failed, tried again]
+```
+
+Three rules follow from that being the occurrence's **only** delivery:
+
+| Rule | What happens | Why |
+|---|---|---|
+| A failing receptor leaves the occurrence undelivered | The row is reported failed and not completed, so it is tried again | For a message that is also sent, the transport delivers it, so a failing pre-outbox receptor only records the failure. An occurrence has no other delivery: completing it would lose the work it was fired for |
+| Retries are bounded | Each failure charges an attempt; past `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts` (10 by default) the row is moved to dead letters, like any outbox row | A receptor that can never succeed must not retry forever |
+| Only occurrences are treated this way | Any other row with no destination (an event stored for the event store only) is passed over, as before, and its metadata is not parsed | Its receptors already ran when it was dispatched |
+
+{verified: OutboxDrainWorkerCoverageTests.OnlyARowWithADestination_OrADestinationlessScheduleOccurrence_ReachesTheOutboxStagesAsync, OutboxDrainWorkerCoverageTests.ADestinationlessOccurrence_IsHandedToTheReceptorsAtPreOutboxInlineAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsNotCompleted_AndIsReportedFailed_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsLeftOutOfTheBatch_WhileItsNeighborIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.ARowWithADestination_WhoseReceptorFails_IsStillPublishedAndCompleted_OnBothPaths_OccurrenceOrNotAsync, OutboxDrainWorkerBranchCoverageTests.AScheduleOccurrencePastTheAttemptLimit_IsDeadLettered_AndIsHandedToNoReceptorAgainAsync}
+
+The outbox drain runs only in a service that has a transport: a transport package registers the publish strategy the
+drain needs. A service with no transport logs that its outbox drain is disabled at startup, and its occurrences wait
+in the outbox. In a test host, `AddDrainingInMemoryOutbox` (in `Whizbang.Testing`, internal to this repository's
+tests) registers the in-memory wire and a publish strategy over it.
+
+### The pre-fire hook {#the-pre-fire-hook}
+
+Register an `IScheduleFireHook` to decide, immediately before an occurrence runs, whether it still should. The hook
+receives the schedule, the occurrence, the principal it runs as and the claims snapshot taken when the schedule was
+created, and answers:
+
+| Decision | Effect |
+|---|---|
+| `FireDecision.Proceed()` | The occurrence is delivered. Passing refreshed claims writes them back to the schedule for its later fires |
+| `FireDecision.Skip()` | This occurrence is dropped (logged in `wh_schedule_runs` as skipped); the schedule keeps its cadence |
+| `FireDecision.Cancel()` | This occurrence is dropped and the schedule is canceled |
+| `FireDecision.Defer(until)` | The same occurrence is tried again at `until` |
+
+The hook is asked before anything of the occurrence runs: before the security context is established and before any
+receptor. With no hook registered, every occurrence proceeds. A hook that throws does not drop the occurrence: it is
+logged and the occurrence proceeds.
+
+{verified: OutboxDrainWorkerCoverageTests.TheGate_IsAskedBeforeAnOccurrenceIsDelivered_AndADroppedOrDeferredOneReachesNoReceptor_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.TheGate_IsAskedOnTheBulkPath_AndOnlyAboutOccurrencesAsync, HostedScheduledErasureTests.UnderShippedMessageSecurity_TheHookIsAskedFirst_ASkippedErasureNeverRuns_AndTheOtherRunsAsItsPrincipalAsync}
+
+### The principal an occurrence runs as {#the-principal-an-occurrence-runs-as}
+
+A fire has no interactive user, so a schedule names the principal its occurrences run as
+(`ScheduleDefinition.AuthorityPrincipalId`, required when a schedule is created). When an occurrence is delivered, its
+receptor, and everything the receptor dispatches, runs under a security context whose **user is that principal**, in
+the **tenant of the scope the schedule was created with** (`ScheduleDefinition.ScopeJson`). It reads through
+`IScopeContextAccessor` like any caller's context.
+
+- A schedule stored with no principal (one created before the principal was required) runs as no one. The service's
+  [message security](/v1.0.0/fundamentals/security/message-security) then decides, as it does for any message with no
+  caller.
+- The **claims snapshot** (`AuthorityClaimsJson`) is your application's own shape, so it is not turned into roles or
+  permissions. It is handed to the [pre-fire hook](#the-pre-fire-hook), which is where a principal that has since been
+  deactivated, or lost a role, is refused.
+
+{verified: OutboxDrainWorkerCoverageTests.AnOccurrence_IsDeliveredUnderItsRunAsPrincipal_InTheSchedulesScope_AndOneWithNoPrincipalCarriesNoneAsync, HostedScheduledErasureTests.UnderShippedMessageSecurity_TheHookIsAskedFirst_ASkippedErasureNeverRuns_AndTheOtherRunsAsItsPrincipalAsync}
 
 ## Occurrence ids {#occurrence-ids}
 
