@@ -50,6 +50,7 @@ The reason is one of:
 | A key part's type is not supported | Use a non-nullable `Guid`, `string`, `int` or `long` |
 | No `RowKey({Event})` method | Add `public <key> RowKey({Event} e)` beside the `IRouteOne` implementation |
 | `RowKey({Event})` returns the wrong type | Return the key part, or a tuple of the parts in `[RowKey]` order |
+| The tuple's elements are not named after the parts | Name each element after its `[RowKey]` property, in order: `(Guid LevelId, Guid CriterionId)` |
 | The key properties cannot be set | Make the model a record, or give the key properties a setter |
 | The model has no accessible parameterless constructor | Add one: a new row is created with defaults |
 | The model declares a `[PhysicalField]` or `[VectorField]` | Remove it: promoted fields beside the key parts are not supported on a keyed model yet |

@@ -178,6 +178,54 @@ flowchart LR
   P -->|"end of batch: upsert"| F
 ```
 
+### Exactly once {#exactly-once}
+
+The cursor moves in a transaction of its own after the rows commit, so a worker that stops between the two claims the
+same events again. Each row records the last event that changed it, and the runner reads it before applying a one-row
+event, by the same rule an ordinary perspective row is read with:
+
+- An event the row already records is skipped.
+- When a row records an event **after** one of the batch's (an inversion, or the batch replayed after a crash), the
+  batch writes nothing and the stream's rows are derived again from its start, as an ordinary perspective rewinds.
+- A many-row change skips every row that already records its event or a later one, so replaying it neither changes a
+  row twice nor reaches a row that a later event changed.
+
+A batch also runs under the write fences an ordinary row write carries: the stream's partition is held at the epoch its
+work was claimed under, and a perspective that [never shows a stale order](rewind.md#order-guarantee) holds its cursor at
+the generation the worker read. Both are taken at the start of the batch's transaction and held until it commits, so a
+batch whose partition or cursor moved on writes nothing.
+
+## Rebuild and rewind {#rebuild-and-rewind}
+
+Rebuilding or rewinding one stream of a keyed perspective is one transaction: `DELETE ... WHERE id = @stream`, then the
+stream replayed from its first event. Readers see the old rows or the new ones, never a mix, and every event that ever
+touched a row is on the stream, so the result is exactly what live application wrote.
+
+- **Rebuild** (in place, of named streams, or of every stream) replaces each stream's rows this way. A blue-green rebuild
+  of a keyed perspective runs in place too, and the log says so; its streams are never written through the set-based
+  batch, which writes one row per stream.
+- **Rewind** for a late event replays the stream from its start. A keyed perspective keeps no snapshots, so there is no
+  later point to start from; the triggering event only says why.
+- A stream archived through a prefix has no snapshot to start from, so a rebuild skips it unless it may read the
+  archive, as it does for any perspective without a snapshot.
+
+```csharp{title="Rebuilding a keyed perspective's stream" description="The stream's rows are deleted and the stream replayed from its start, in one transaction" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Perspectives", "Keyed", "Rebuild"] tests=["KeyedPerspectiveRebuildIntegrationTests.RebuildingOneStream_ReproducesTheLiveRows_AndLeavesOtherStreamsAloneAsync"]}
+// One stream, or every stream of the perspective: each stream's rows are replaced whole.
+await rebuilder.RebuildStreamsAsync("MyApp.AssignmentRows", [ownerId]);
+await rebuilder.RebuildInPlaceAsync("MyApp.AssignmentRows");
+```
+
+## The reach catalog {#reach-catalog}
+
+Each generated keyed runner registers, for every event type its perspective routes, how far the route reaches: **one
+row** (`IRouteOne`) or **stream-wide** (`IRouteMany`, the whole stream's rows are touched). Events declare nothing; the
+catalog (`KeyedReachCatalog`) is built from the perspectives of the service.
+
+Maintenance reads it. An event type that a keyed perspective routes stream-wide is kept whole: it is stored without the
+superseding and ephemeral flags, so neither reaper deletes it, and the superseding history walk leaves the type alone. A
+perspective marked `[DangerouslyAllowManyRowRoutesOfReapedEvents]` opts its routes out, and the build refuses such a route
+without it ([WHIZ203](../../operations/diagnostics/whiz203)).
+
 ## Reading the rows {#reading}
 
 For each keyed model the generator emits typed lookups, by stream and by full key, on the keyed store and on a lens:
@@ -220,23 +268,28 @@ and generates no runner for it:
 | The model has a `[StreamId]` of type `Guid` and at least one `[RowKey]` | The table's key is the stream plus the row-key parts |
 | `[RowKey]` orders run 1, 2, 3 ... with no gap or repeat | The order is the primary key's column order |
 | A key part is a `Guid`, `string`, `int` or `long`, not nullable | A primary key column is never null, and the value binds as the column's scalar |
-| Each `IRouteOne` event has a `RowKey(TEvent)` returning the key parts' types in order | The runner calls it to pick the row |
+| Each `IRouteOne` event has a `RowKey(TEvent)` returning the key part, or a tuple whose elements are named after the parts and typed as them, in `[RowKey]` order | The runner calls it to pick the row; the names make two swapped parts of one type visible |
 | The key properties can be set on a copy: the model is a record, or the properties are settable | The framework writes the key fields after `Apply` |
 | The model has an accessible parameterless constructor | A new row is created with defaults and its key fields |
 | The model declares no other `[PhysicalField]` or `[VectorField]` | Promoted fields beside the key parts are not written by the keyed store yet |
 | The perspective keys one model, and does not also implement `IPerspectiveFor`, `IPerspectiveWithActionsFor` or `IGlobalPerspectiveFor` | Every event of a keyed perspective has a route |
 
+An analyzer checks what the routes do:
+
+| Diagnostic | Rule |
+|---|---|
+| [WHIZ199](../../operations/diagnostics/whiz199) (error) | An `Apply` or a many-row setter never assigns a `[StreamId]` or `[RowKey]` property: the framework writes them |
+| [WHIZ203](../../operations/diagnostics/whiz203) (error) | An `IRouteMany` event is not `[Superseding]` or ephemeral, unless the perspective is marked `[DangerouslyAllowManyRowRoutesOfReapedEvents]` |
+| [WHIZ204](../../operations/diagnostics/whiz204) (info) | A many-row predicate that does not filter the leading key part, with no `[Indexed]` field, reads every row of the stream |
+
 ## Current limits {#limits}
 
-- **Rebuild and rewind of a keyed perspective** (a per-stream delete and replay), the integrity engine's view of
-  one-row versus many-row events, and the analyzer rules for routes and models arrive in later releases. A rewind
-  request for a keyed perspective is refused with a clear error until then.
+- **The integrity engine** does not read the reach catalog yet: a stream-wide event is checked as any other event of
+  its stream.
 - **Strongly typed ids and enumerations as key parts** arrive with the analyzer rules.
-- **EF Core Postgres only.** The keyed store, its table and its typed lookups are provided by the EF Core Postgres driver.
+- **EF Core Postgres only.** The keyed store, its table and its typed lookups are provided by the EF Core Postgres driver;
+  a project that uses a Dapper driver is refused at build time ([WHIZ205](../../operations/diagnostics/whiz205)).
 - **No other promoted fields.** A keyed model's only columns besides the document are its key parts.
-- **Live writes take no ordering guard or partition fence yet.** The perspective worker hands a stream to one runner at a
-  time, in stream order, and a batch is one transaction; the guards an ordinary row write carries arrive with the
-  integrity work.
 - A many-row change follows the [collective rules](../messaging/collective-events.md). Its setters are a constant, or a
   comparison of a property with a value; a computed value such as a conditional is not translated. Its predicate is
   equality and ordering comparisons joined by `&&`, and `Contains`; a negation such as `!r.IsApproved` is not
