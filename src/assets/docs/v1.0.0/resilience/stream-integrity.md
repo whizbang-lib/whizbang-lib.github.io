@@ -6107,6 +6107,7 @@ floors of the types it consumes; with none, it adopts the new generation and kee
 | A log row recorded before types were kept counts as a rewrite without types. | It may have touched any. | {verified: OriginRewriteTypeScopeSqlTests.ARewriteRecordedBeforeTypesWereKept_CountsAsARewriteWithoutTypesAsync} |
 | An answer without the scope (an older origin) counts every rewrite. | An older origin says nothing about types. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutAScope_FromAnOlderOrigin_LowersToTheWholeFloorAsync} |
 | A refold that changes no bucket names no type. | Nothing a consumer verified moved. | {verified: OriginRewriteTypeScopeSqlTests.ARefoldThatChangesNoBucket_NamesNoTypeAsync} |
+| A rewrite of a type another service owns lowers no seal ([#3024](https://github.com/whizbang-lib/whizbang/issues/3024)). | The comparison ignores an origin's counts of a type another service owns ([#2032](#ownership-is-exchanged-on-the-checkpoint)), so its rewrite of that type changes nothing the consumer verified against it. An origin that held a few of another service's events in its own lane and rewrote them, one type at a time, lowered a consumer's seal to the epoch's start each time. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeTheOriginDoesNotOwn_KeepsTheSeal_AndAdoptsTheGenerationAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeTheOriginOwns_StillLowersTheSealAsync} |
 
 #### The audit that learns of a rewrite re-verifies at once {#the-audit-that-learns-of-a-rewrite-re-verifies-at-once}
 {verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_IsAskedAgainFromTheLoweredSeal_InTheSameDeliveryAsync, IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}
@@ -7177,6 +7178,47 @@ epochs and hints the width of one, so the origin answers the first as a shortene
 release that receives such an answer reads it as a capped type-level re-check: it heals no type lane, because its
 window does not reach the origin's head, and at most asks the next window of a walk once. An answer that names no
 outstanding ask (answered twice, or replaced by a newer ask) is dropped.
+
+##### A seal never passes an event nobody settled {#a-seal-never-passes-an-event-nobody-settled}
+{verified: VerifiedPlacementSqlTests.PlaceWindow_HeldEventsCompletingOneEpoch_ArePlacedThere_AndTheWindowFoldsTheOriginsDigestAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ThatNothingPlaces_LeaveTheWindowUnsealedAsync, ConvergenceScenarioTests.Scenario_NeverSealsPastAnEventNobodySettledAsync}
+
+A windowed type-level compare folds a window by origin position, which leaves out the events held without one, and places
+them by identity ([#2102](#events-held-without-an-origin-sequence)): when the window's fold with every such event of the
+bucket counted in equals the origin's, they belong in the window. Until
+[#3014](https://github.com/whizbang-lib/whizbang/issues/3014) that match sealed the window, and nothing recorded where
+those events stood: the seal passed events nobody had positioned, placed or excluded. An event of a stream the origin
+purged before it kept positions, whose positioned neighbours sit in two epochs, is one: verified placement cannot choose
+an epoch for it, yet the seal went past it.
+
+By the owner's decision (2A), sealing past such an event is sealing over a mismatch. Now a window that matches only with
+held events counted in seals only once they are placed in it:
+
+- **A window of one epoch places them.** The match is the proof verified placement records: the epoch's fold here with
+  the held events placed equals the origin's digest of the epoch. `wh_verified_placement_place_window` (migration 1220)
+  checks it again in one transaction, bucket by bucket, and records the placements with their epoch and reason, as
+  [above](#an-event-purged-before-its-position-was-kept-is-placed-by-verification). The window then folds the origin's
+  digest on its own evidence and seals.
+- **Only events the origin can no longer position.** Every held event of the bucket must have been answered unknown
+  `UnknownAnswersBeforeResolution` times. One the origin may still position is left to the origin-position fill, since a
+  placement would stop the fill asking for its real position; until then the window waits.
+- **All or nothing.** A window wider than one epoch, a bucket that does not verify, or a held set that is not wholly in
+  the window places nothing. The window is undecided and [narrows](#a-seal-advances-through-the-proven-prefix)
+  toward the epoch the held events complete. Held events spread across epochs that neither this nor verified placement
+  can place keep the seal before them, and are reported, until they are positioned, placed or excluded.
+
+| Choice | Why | Verified |
+|---|---|---|
+| A held-only match seals only once the held events are placed. | A seal never passes an event nobody settled (#3014). | {verified: IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ArePlacedInIt_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ThatNothingPlaces_LeaveTheWindowUnsealedAsync} |
+| Only a window of one epoch places. | A placement names an epoch. | {verified: VerifiedPlacementSqlTests.PlaceWindow_AWindowWiderThanOneEpoch_PlacesNothingAsync} |
+| The origin's digest must equal the epoch's fold with the held set placed. | The proof, checked again where it is recorded. | {verified: VerifiedPlacementSqlTests.PlaceWindow_AnOriginDigestTheHeldEventsDoNotComplete_PlacesNothingAsync, VerifiedPlacementSqlTests.PlaceWindow_ASecondHeldEventOfTheType_MakesTheWindowsProofTooSmall_AndPlacesNothingAsync} |
+| An event the origin may still position is not placed. | The fill gives it its real position. | {verified: VerifiedPlacementSqlTests.PlaceWindow_AHeldEventTheOriginMayStillPosition_PlacesNothingAsync} |
+| A store that cannot place leaves the window unsealed. | The safe default for any other provider. | {verified: WorkCoordinatorDefaultsTests.IntegrityPlaceHeldInWindowAsync_WithoutProviderSupport_PlacesNothingAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The placement reads the origin's held rows through their
+partial index and the one epoch's window fold, and runs only when a window matched with held events counted in.
+
+**Rolling deploys.** One function definition serves every instance. An instance of an earlier release never calls it and
+seals a held-only window as before; the origin is not changed.
 
 #### Events this service authored {#pre-stamp-history-first-hop}
 
