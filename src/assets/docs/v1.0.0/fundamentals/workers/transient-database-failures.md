@@ -478,9 +478,9 @@ pooler, every later transaction on that pooled server connection is read-only un
 write fails with SQLSTATE `25006` ("cannot execute ... in a read-only transaction"). The framework does not depend on
 session state surviving between its transactions, and it recovers when it inherits such a connection (#3019):
 
-- **One retry, healed in the same transaction.** A framework statement (every raw coordinator, worker and maintenance
-  statement goes through one command factory, `WhizbangCommand`) that meets `25006` on a connection that keeps its
-  session across borrowers runs once more, as one batch and so one transaction: `SET TRANSACTION READ WRITE`, then a
+- **One retry, healed in the same transaction.** A framework statement run through the framework's command factory
+  (`WhizbangCommand`: every Dapper call of the work coordinators, and the non-query and scalar statements the drivers
+  run on a factory command) that meets `25006` on a connection that keeps its session across borrowers runs once more, as one batch and so one transaction: `SET TRANSACTION READ WRITE`, then a
   reset of the session's read-only default, then the statement with its parameters. Heal and retry are one transaction
   because the pooler may hand the next transaction a different server connection. A connection
   [marked as behind a transaction-mode pooler](../../operations/configuration/configuration-reference#transaction-mode-poolers)
@@ -494,6 +494,10 @@ session state surviving between its transactions, and it recovers when it inheri
   and the first heal of each server backend logs one Warning naming its process id, so the client that sets the default
   can be found and fixed.
 - **Free when nothing is wrong.** Nothing is read or sent for a statement that succeeds.
+
+Not yet healed: a reader run through a command held as `NpgsqlCommand` (Npgsql hides `ExecuteReaderAsync` with a
+method of its own), a command built with `new NpgsqlCommand`, and EF Core's own commands. They fail with `25006` until a
+healed statement resets the shared session, and classify as `read_only_session`.
 
 A leaked session `statement_timeout` shows up as `57014` (`statement_canceled`), which is classified transient but not
 healed.
