@@ -61,8 +61,13 @@ flowchart LR
    one exported from a real system ([below](#exporting-a-snapshot)).
 2. **Run the cycle.** Each mechanism runs once through its own entry point: the maintenance worker's epoch closure,
    the checkpoint, the audit worker, the repair drain, the ledger re-check, the origin-position fill, verified
-   placement and the exclusion step. Whatever a step sends travels the wire to the other side's receptor, and its
-   answer comes back, until the wire is quiet. The clock moves a day per cycle, so every daily re-ask, back-off and
+   placement and the exclusion step, then, on both sides, every maintenance step that settles old data (written-here
+   restoration, misattributed-origin correction, the archived position index, the purge-marker backfill, the
+   received-stream re-sequence, the superseding and ephemeral history steps, the lifecycle and id-lane backfills), the
+   archive restore step and the stream disposition. Whatever a step sends travels the wire to the other side, where it
+   is recorded in the integrity delivery queue and handled by that side's drain, as a deployed service handles it, until
+   the wire is quiet. A side can archive to the table or to an in-memory object store through the engine's object
+   archive coordinator. The clock moves a day per cycle, so every daily re-ask, back-off and
    re-check falls due exactly when its cycle runs. Nothing waits on real time.
 3. **Repeat to a fixed point.** After each cycle the harness hashes both stores, table by table, into **progress**
    (an event stored, a position filled, a placement made, a ledger row opened or given up, the seal advanced) and
@@ -87,8 +92,11 @@ Each run ends in a verdict with four parts.
 |---|---|
 | Outcome | **Sealed** (the seal reached the origin's sealable head: the end of its closed epochs) or **Stopped** |
 | First blocker | for a stopped pair, the lowest blocking position's kind, from the table below |
-| Liveness | **NoFixedPoint**, **RepeatsWithoutProgress**, **RepeatedAsk**, **DuplicateAskWithinACycle**, **IntegrityTrafficBecameHandlerWork** |
-| Sealed over a difference | must be false |
+| Liveness | **NoFixedPoint**, **RepeatsWithoutProgress**, **RepeatedAsk**, **DuplicateAskWithinACycle**, **AskedPastTheBound**, **EscalatedMoreThanOnce**, **IntegrityTrafficBecameHandlerWork** |
+| Sealed over a difference | must be false: a difference below the seal, or an event the seal passed that nobody positioned, placed or excluded with a recorded reason (#3014) |
+
+A pair **converges** when it is sealed to the origin's head, nothing is sealed over, and liveness is clean. Every
+scenario asserts exactly that.
 
 ### Blocker kinds {#blocker-kinds}
 
@@ -113,7 +121,12 @@ Each run ends in a verdict with four parts.
 - **RepeatedAsk**: the same ask (kind, range, cursor and subjects) sent in more than one of the last cycles. The
   audit's scheduled windowed ask is a heartbeat and does not count; drill-downs, position asks, redeliveries,
   narrowing and re-checks do.
-- **DuplicateAskWithinACycle**: the same ask sent more than once in one cycle (#2992's duplicate follow-ups).
+- **DuplicateAskWithinACycle**: the same request (origin, subjects, kind) sent more than once in one cycle (#3016).
+- **AskedPastTheBound**: an event asked of its origin more often than the unknown-answer bound allows. After
+  `UnknownAnswersBeforeResolution` unknown answers, a run of N cycles may ask it at most log2(N) + 1 more times, which a
+  limit or an exponential back-off satisfies and a daily re-ask does not (#3015).
+- **EscalatedMoreThanOnce**: the same escalation to an operator raised in more than one cycle; an event escalates once
+  (#3015).
 - **IntegrityTrafficBecameHandlerWork**: a redelivered event the consumer already stored was queued as new,
   dispatchable inbox work (#3007).
 
@@ -128,23 +141,18 @@ sits next to the census's.
 ## The scenario set and the gate {#the-scenario-set}
 
 Each scenario reproduces, from synthetic data through real types, a shape deployed pairs were found stuck in, and
-records the verdict the harness reaches on it today. A scenario whose fix has not landed records the blocker its issue
-describes, so the suite is green without the fix and fails the moment anything moves the pair. The change that fixes it
-turns the recorded verdict into "converges" in the same pull request. That is the definition of done for an integrity
-change: the harness converges on the set with the change, and did not without it.
+asserts that the pair converges. A scenario whose fixes have not landed is red, by the owner's decision; the harness
+branch merges together with the fixes that turn it green. That is the definition of done for an integrity change: the
+harness converges on the set with the change, and did not without it.
 
-| Scenario | Shape | Issues | Verdict recorded before the fix |
+| Scenario | Shape | Converges once | Fails today because |
 |---|---|---|---|
-| `legacy-children-beside-an-excluded-duplicate` | A consumer holds a composite's children under ids it derived before #2266, and one of them as an excluded duplicate | #2962, #2991 | Stopped at LegacyChildUnplacedBesideExcludedDuplicate; repeats without progress, repeated asks, duplicate asks |
-| `legacy-children-placed-under-their-legacy-ids` | The same children placed at the origin's positions, still folding under their legacy ids | #2962, #2991 | Stopped at LegacyChildPlacedUnderItsLegacyId; repeats without progress, repeated asks, duplicate asks |
-| `stream-archived-before-its-history-arrived` | A consumer archived a stream while it lacked an origin event of it | #2993 | Stopped at MissingFromArchivedStream; the repair is refused, given up, re-armed and given up again |
-| `purged-before-positions-kept` | An origin purged item streams before it kept positions; one held event lies between neighbours of two epochs | #2967, #2979 | Sealed, but the event no placement can verify is asked of the origin every day, without end |
-| `seal-re-answer-older-than-the-deduplication-window` | The consumer stores the history a re-answer redelivers, its deduplication rows past retention | #3007 | Sealed, but the redelivered history became dispatchable inbox work |
-
-{verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}
-
-The seal re-answer scenario lowers the bulk-backfill threshold to its one missing event, so a deficit of one takes the
-path a deficit of thousands takes on a deployed system: the origin redelivers the whole window of the type.
+| `purged-before-positions-kept` | An origin purged item streams before it kept positions; one held event lies between neighbours of two epochs | #2967, #2979, #3014, #3015, #3016 | the seal passes an event nobody can position; that event is asked of the origin every day; the same position ask goes out several times a cycle |
+| `legacy-children-beside-an-excluded-duplicate` | A consumer holds a composite's children under ids it derived before #2266, and one of them as an excluded duplicate | #2962, #2991, #3015, #3016 | the held set names the excluded duplicate, so the children stay unplaced and are re-asked daily |
+| `legacy-children-placed-under-their-legacy-ids` | The same children placed at the origin's positions, still folding under their legacy ids | #2962, #2991, #3015, #3016 | the folds hash the legacy ids |
+| `stream-archived-before-its-history-arrived` | A consumer archived a stream while it lacked an origin event of it | #2993, #3016 | the repair is refused, given up, re-armed and given up again; the same redelivery goes out several times a cycle |
+| `seal-re-answer-older-than-the-deduplication-window` | An epoch of 4,400 events, 1,200 missing at the consumer, every deduplication row of the rest past retention, at the default bulk threshold | #3007 | the 2,799 redelivered events the consumer already stored become dispatchable inbox work |
+| `seal-re-answer-at-a-lowered-bulk-threshold` | The same shape, small, with the bulk threshold lowered to its one missing event | #3007 | as above, for 9 events |
 
 ## Exporting a snapshot {#exporting-a-snapshot}
 
@@ -153,7 +161,7 @@ indexes, purge records, digests and epochs, integrity tables, deduplication and 
 pairs you want to replay, each origin and each consumer, with the same salt:
 
 ```powershell{
-title: "Export one service's integrity state as a scrubbed snapshot"
+title: "Export one service's integrity state as an anonymized snapshot"
 description: "Runs the read-only export against one database; repeat for every service of the pairs, with the same salt."
 category: "Diagnostics"
 difficulty: "ADVANCED"
@@ -168,17 +176,38 @@ pwsh scripts/integrity/Export-ConvergenceSnapshot.ps1 -ConnectionString 'host=db
 ```
 
 - **Read-only.** The session is set read-only before anything runs; a read-only role is enough.
-- **Scrubbed.** Payload bodies are never exported. Type names, tenants, service and operator names, business keys and
+- **Scrubbed, in both modes.** Payload bodies are never exported. Type names, tenants, service and operator names, business keys and
   free text become aliases derived from the salt: equal names alias equally on every database exported with the same
   salt, so the two sides still compare, and an alias cannot be read back without the salt. Version suffixes of type
   names are kept, so version-free comparisons still hold.
 - **Refuses what it does not know.** A text or document column that `convergence-snapshot-tables.json` does not
   classify stops the export with an error naming it, so a column a later release adds can never leak a name.
-- **Ids are kept.** Event and stream ids are what integrity compares, and legacy composite-child ids are derived from
-  them. Keep a snapshot of a real system with the access you would give its database, never in a repository.
 
-The first line of a snapshot is its manifest: the format version, the service's id, a check of the salt (so two files
-exported with different salts are noticed) and the highest migration the database ran.
+The first line of a snapshot is its manifest: the format version, whether it is anonymized, the service's id, a check
+of the salt (so two files exported with different salts are noticed) and the highest migration the database ran.
+
+### Snapshot policy {#snapshot-policy}
+
+The owner's decision on #3010:
+
+- **Anonymized snapshots may be committed**, and only those. An anonymized export (the default) remaps every id (event,
+  stream, message, service) through one mapping derived from the salt, moves every time and the time inside every id by
+  one offset derived from the salt, aliases every name, drops every payload, and recomputes every stream digest over the
+  remapped ids. It holds no id of its source and replays to the verdict the source reaches
+  {verified: ConvergenceAnonymizedSnapshotTests.AnAnonymizedExport_ReplaysToTheVerdictOfTheRawOne_AndHoldsNoIdOfItsSourceAsync}.
+- **What no remap can recompute blocks it.** A digest is an XOR fold over a hash of each event id and the id's two halves,
+  so a fold over events the snapshot does not hold cannot be recomputed under new ids, and a single-event fold's id lanes
+  are the id itself. The anonymized export refuses, naming the tables and rows, when the database holds: carried folds
+  of cut, purged or archived history (`wh_stream_digests` carried lanes), stream buckets that fold events it does not
+  hold, sealed epochs and removed-history folds (`wh_digest_epochs`, `wh_digest_epoch_removed`), derived composite-child
+  ids (events sharing the first 80 bits of their id), and any other table with a fold or derived id the export does not
+  recompute {verified: ConvergenceAnonymizedSnapshotTests.AnAnonymizedExport_OfAShapeNoRemapCanRecompute_IsRefused_NamingWhatBlockedItAsync}.
+- **Those shapes are covered by synthetic scenarios**, built from real types with fresh ids: purged history, archived
+  history and legacy composite children each have one.
+- **A raw export stays possible for local diagnosis** (`-Raw`): the source's ids and times, names aliased, payloads
+  dropped. Its manifest says it must never be committed, the script refuses to write it inside a git repository, and a
+  guard fails if one is ever added to the repository
+  {verified: ConvergenceAnonymizedSnapshotTests.NoRawSnapshot_IsEverInTheRepository_AndEveryCommittedOneIsAnonymizedAsync}.
 
 ### Replaying a snapshot {#replaying-a-snapshot}
 
@@ -233,6 +262,6 @@ are in eras derived from the schema and the era-settling maintenance steps, whic
 - The database measures some waits on its own clock, which no injected clock moves. The harness zeroes the ones shorter
   than a cycle (the divergence report cooldown and the repair back-off), which on a day-long cycle is what the defaults
   give. Longer waits, such as the deduplication retention, are reached by the era fixtures.
-- The cycle does not yet run the integrity delivery queue, the stream disposition, the archive restore step, or the
-  steps that settle an era (the guard lists each, with why).
-- The harness has no object store, so the era of object-store archives before positions were kept has no fixture yet.
+- Sealed epochs are refused by the anonymized export as a whole, though only those that fold removed events strictly
+  need to be: telling the two apart needs the eligibility rule each epoch was folded under. A snapshot is therefore
+  best taken before its epochs close, or exported raw for local diagnosis.
