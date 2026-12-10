@@ -154,6 +154,29 @@ harness converges on the set with the change, and did not without it.
 | `seal-re-answer-older-than-the-deduplication-window` | An epoch of 4,400 events, 1,200 missing at the consumer, every deduplication row of the rest past retention, at the default bulk threshold | #3007 | the 2,799 redelivered events the consumer already stored become dispatchable inbox work |
 | `seal-re-answer-at-a-lowered-bulk-threshold` | The same shape, small, with the bulk threshold lowered to its one missing event | #3007 | as above, for 9 events |
 
+### An origin that rewrites its history {#an-origin-that-rewrites-its-history}
+
+A rewrite of an origin's folded history (a refold or a reclassification) changes its history generation and drops
+every consumer's seal to the lowest position it rewrote (#2262); the consumer then re-verifies from there, one audit a
+day, each audit at most `MaxAuditWindowsPerAudit` windows of `MaxAuditWindowSequences` positions (2,500,000 at the
+defaults). A deployed origin changed its generation twice in four hours. The harness models it at a scale where one
+audit re-verifies 50 positions of a 130-position history:
+
+| Day | Rewritten from | Seal after the day's audit |
+|---|---|---|
+| 1 | 0 and 65 | 0 of 130 |
+| 2 | 0 and 65 | 50 of 130 |
+| 3 | 0 and 65 | 0 of 130 |
+| 4 to 6 | 0 and 65 | 50, 0, 50 of 130 |
+
+With a rewrite before every audit the seal never reaches the head again: a history longer than one audit's reach
+cannot catch up while the origin rewrites its start at least once per audit interval. That is a blocker, and the
+scenario asserts the seal reaches the head between rewrites
+{verified: ConvergenceRewriteTests.AnOriginRewritingItsHistoryTwiceADay_LeavesTheConsumersSealAtTheHeadAfterEveryAuditAsync}.
+Once the origin stops, the seal returns in one audit more than the history needs: the first audit after a rewrite
+learns of it and drops the seal, and re-verification starts with the next
+{verified: ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}.
+
 ## Exporting a snapshot {#exporting-a-snapshot}
 
 A snapshot is one service database's integrity state as JSON lines: event stores, archives and their position
@@ -255,10 +278,28 @@ changes without the count being changed with it
 
 17 of the 22 eras have a fixture, proven by its recognizer; the five without one (received events with no origin, the
 two superseding eras, ephemeral history before its declaration, and an origin's lane split by an earlier repair) need a
-declared catalog or a third service the harness does not build yet. At the start, the matrix holds 22 eras and 8
-mechanisms: 54 cells with a test (existing tests and the convergence
-scenarios), 35 that cannot occur, each with its reason, and 87 recorded gaps. The gaps are the program's backlog: most
-are in eras derived from the schema and the era-settling maintenance steps, which no test reached before.
+declared catalog or a third service the harness does not build yet. Each era with a fixture is also run through the
+whole engine, every mechanism at once, and must converge
+{verified: IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync}; that run is the matrix's test
+for every cell of such an era that had no focused one. The matrix now holds 22 eras and 8 mechanisms: 35 cells that
+cannot occur, each with its reason, 36 recorded gaps (the five eras without a fixture), and a test for every other
+cell.
+
+Seven eras converge through the whole engine today. Ten do not, each red with its reason:
+
+| Era | Where the run ends |
+|---|---|
+| Streams archived before their history arrived; archived before cuts carried their digest | stopped at the missing event: the repair is refused and loops (#2993) |
+| Legacy composite-child ids | placed under the legacy ids, sealed past them (#2991, #3014) |
+| Purged before positions were kept | sealed, the unplaceable event asked every day and escalated each time (#3015, #3016) |
+| Integrity-excluded duplicates; received without an origin position | sealed, one event asked of the origin every day without end (#3015) |
+| Origin history only in its archive; object archives before positions were kept | stopped at the event the consumer never received, and nothing asks for it again |
+| Misattributed origin | stopped at the event held under the wrong origin; no fixed point |
+| Written here, stored under another origin | stopped: the origin's copy is held as received, the consumer's is unknown to it |
+
+The last three may be the harness not yet configuring what their settling steps read (the owned domains of the
+misattribution correction, the archive read-through of the redelivery source); each is reported for investigation
+before it is called a defect.
 
 ## Limits {#limits}
 
