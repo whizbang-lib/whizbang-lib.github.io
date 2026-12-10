@@ -41,7 +41,8 @@ cells keyed by two ids. The choices used to be one huge document per stream, a s
 events that carry whole collections. A **keyed perspective** is the fourth choice: one stream projects into **many
 rows**, and each row is addressed by the stream plus one or more **row-key parts** the model declares.
 
-Events stay plain `IEvent`s. All of the routing lives in the perspective.
+Events stay plain `IEvent`s, each carrying the owning stream's `[StreamId]` as every event does. All of the routing
+lives in the perspective.
 
 ## Where it fits {#where-it-fits}
 
@@ -135,7 +136,7 @@ public sealed class AssignmentRows :
 
   // Many rows removed: DELETE ... WHERE id = @stream AND (<predicate>)
   public RowsChange<AssignmentRow> Change(AssignmentsReset e) =>
-    RowsChange.Delete<AssignmentRow>(where: r => !r.IsApproved);
+    RowsChange.Delete<AssignmentRow>(where: r => r.IsApproved == e.Approved);
 }
 ```
 
@@ -150,7 +151,8 @@ public sealed class LevelCells : IRouteOne<LevelCell, CellWritten> {
 
 `RowKey` is found by name, beside the interface rather than on it, because no generic interface can declare a return
 type that is "the model's key". The generator reads it at build time and checks that it returns the key parts' types
-in order, so the call is typed and nothing is looked up at run time.
+in order, so the call is typed and nothing is looked up at run time. `RowKey` reads only the event, so it may be `static`;
+the runner calls an instance or a static `RowKey` alike.
 
 A single `Route(e)` returning either one key or a predicate, sharing one C# `Apply`, was rejected: a many-row route would
 then have to load and fold every matching row in memory.
@@ -235,8 +237,10 @@ and generates no runner for it:
 - **Live writes take no ordering guard or partition fence yet.** The perspective worker hands a stream to one runner at a
   time, in stream order, and a batch is one transaction; the guards an ordinary row write carries arrive with the
   integrity work.
-- A many-row change's setters follow the [collective setter rules](../messaging/collective-events.md): a constant, or a
-  comparison of a property with a value. A computed value such as a conditional is not translated.
+- A many-row change follows the [collective rules](../messaging/collective-events.md). Its setters are a constant, or a
+  comparison of a property with a value; a computed value such as a conditional is not translated. Its predicate is
+  equality and ordering comparisons joined by `&&`, and `Contains`; a negation such as `!r.IsApproved` is not
+  translated, so compare the field with a value instead.
 
 ## Further Reading
 
