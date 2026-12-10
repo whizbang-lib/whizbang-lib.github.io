@@ -6060,7 +6060,8 @@ Now a generation bump says **how far** history was rewritten:
    needed, never higher.
 5. **The consumer's guard lowers the seal only to the floor** (`wh_integrity_seal_guard`). A newer generation whose
    floor counts from the recorded generation or an earlier one keeps a seal at or below the floor and proceeds, and
-   lowers a seal above it to the floor and skips the round in flight (it was asked from the old seal). A known
+   lowers a seal above it to the floor and skips the round in flight (it was asked from the old seal); the audit's walk
+   goes on from the lowered seal at once ([below](#the-audit-that-learns-of-a-rewrite-re-verifies-at-once)). A known
    deficit's ledger row and its first sighting are left alone.
 
 | Case | Seal |
@@ -6106,6 +6107,28 @@ floors of the types it consumes; with none, it adopts the new generation and kee
 | A log row recorded before types were kept counts as a rewrite without types. | It may have touched any. | {verified: OriginRewriteTypeScopeSqlTests.ARewriteRecordedBeforeTypesWereKept_CountsAsARewriteWithoutTypesAsync} |
 | An answer without the scope (an older origin) counts every rewrite. | An older origin says nothing about types. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutAScope_FromAnOlderOrigin_LowersToTheWholeFloorAsync} |
 | A refold that changes no bucket names no type. | Nothing a consumer verified moved. | {verified: OriginRewriteTypeScopeSqlTests.ARefoldThatChangesNoBucket_NamesNoTypeAsync} |
+
+#### The audit that learns of a rewrite re-verifies at once {#the-audit-that-learns-of-a-rewrite-re-verifies-at-once}
+{verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_IsAskedAgainFromTheLoweredSeal_InTheSameDeliveryAsync, IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}
+
+The answer the guard skips was asked from the old seal, so it compares nothing. Until
+[#3024](https://github.com/whizbang-lib/whizbang/issues/3024) that was all the audit did with it: the first audit after
+a rewrite only learned of it and lowered the seal, and re-verification started with the next audit, one audit interval
+later. A history that needs N audits to re-verify took N + 1.
+
+Now the audit's walk goes on from the lowered seal in the same delivery (owner's decision, 2026-12-10): the skipped
+answer's window is charged to the walk's budget, since the origin folded it, and the next window is asked from the seal
+the guard just set, naming the generation it adopted, so its answer passes the guard. The walk then runs as any audit's
+walk does, through `MaxAuditWindowsPerAudit` windows of `MaxAuditWindowSequences` positions.
+
+| Choice | Why | Verified |
+|---|---|---|
+| Only the walk's own type-level answer re-asks. | A drill-down, a narrowing or a re-check belongs to a window the walk asks again. | {verified: IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.AStreamLevelAnswerTheGuardSkips_IsNotAskedAgainAsync} |
+| The skipped window counts against the budget. | The origin folded it; and an origin that rewrites between every ask and its answer cannot make one audit ask without end. | {verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.AnAnswerOfAnOriginThatEchoesNoWalk_CountsTheSkippedWindowByNumberAsync} |
+| A quiet answer the guard skips charges nothing. | It folded nothing. | {verified: IntegrityManifestReceptorTests.AQuietAnswerTheGuardSkips_IsAskedAgainFromTheLoweredSeal_ChargingNothingAsync} |
+
+The change is on the consumer alone: the ask is the walk's ordinary next-window ask, so an origin on any release
+answers it as before.
 
 ## Standards compliance (definition of done)
 
