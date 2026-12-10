@@ -25,9 +25,16 @@ codeReferences:
   - src/Whizbang.Data.Postgres/PostgresDeadlockRetry.cs
   - src/Whizbang.Data.Postgres/ReadOnlySessionHeal.cs
   - src/Whizbang.Data.Postgres/WhizbangCommand.cs
+  - src/Whizbang.Data.Postgres/WhizbangNpgsqlCommand.cs
+  - src/Whizbang.Data.EFCore.Postgres/Observability/WhizbangCommandCreationInterceptor.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransientDatabaseFailureTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ReadOnlySessionHealSqlTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/ReadOnlySessionRouteSqlTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/ReadOnlySessionHealMatrixSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadOnlySession/ReadOnlySessionEntityFrameworkTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadOnlySession/RawCommandGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadOnlySession/WhizbangCommandCreationInterceptorTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/WorkerLoopRecoveryTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DatabaseFailureEscalationTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DatabaseFailureEscalationOptionsTests.cs
@@ -476,28 +483,74 @@ Behind a transaction-mode pooler a session setting belongs to the server connect
 any client of the same database and login issues a session-level `SET default_transaction_read_only = on` through the
 pooler, every later transaction on that pooled server connection is read-only until the pooler recycles it, and every
 write fails with SQLSTATE `25006` ("cannot execute ... in a read-only transaction"). The framework does not depend on
-session state surviving between its transactions, and it recovers when it inherits such a connection (#3019):
+session state surviving between its transactions, and it recovers when it inherits such a connection (#3019).
 
-- **One retry, healed in the same transaction.** A framework statement run through the framework's command factory
-  (`WhizbangCommand`: every Dapper call of the work coordinators, and the non-query and scalar statements the drivers
-  run on a factory command) that meets `25006` on a connection that keeps its session across borrowers runs once more, as one batch and so one transaction: `SET TRANSACTION READ WRITE`, then a
-  reset of the session's read-only default, then the statement with its parameters. Heal and retry are one transaction
-  because the pooler may hand the next transaction a different server connection. A connection
+```mermaid
+flowchart TD
+  S["A framework statement fails with 25006"] --> P{"Session shared across borrowers?<br/>(No Reset On Close)"}
+  P -- no --> U["The failure surfaces unchanged"]
+  P -- yes --> R["Run once more, in one transaction:<br/>BEGIN, SET TRANSACTION READ WRITE, heal;<br/>the statement as written; COMMIT"]
+  R -- succeeds --> W["The write lands; the session's default is reset"]
+  R -- "fails: 25P02, inside a failed transaction" --> T["ROLLBACK, heal in a transaction of its own, BEGIN<br/>(the pooler cannot hand the session over between)"]
+  T --> F["The original 25006 surfaces; the caller's retry writes on a healed session"]
+  R -- "fails: a deliberate default, a standby" --> U
+```
+
+- **Every statement, every route.** Every statement the Postgres drivers send runs as a `WhizbangNpgsqlCommand`, the
+  framework's command: the factory (`CreateWhizbangCommand()`, `CreateCoordinatorCommand()`, a data source's
+  `CreateWhizbangCommand(sql)`) returns one, a driver that needs its own constructs one in place of `NpgsqlCommand`,
+  Dapper's commands are made by the connection the driver hands it, and every command Entity Framework Core runs on a
+  context configured with `UseWhizbangFunctions()` (its queries, `SaveChanges` and raw SQL) is created as one. A reader,
+  a scalar and a non-query are healed alike, synchronously or not, and whatever type the caller holds the command as:
+  Npgsql's own reader methods are not virtual, so the command hides them with ones that reach the heal.
+  {verified: ReadOnlySessionRouteSqlTests.AFactoryCommand_ReadThroughItsOwnType_IsHealedAsync, ReadOnlySessionRouteSqlTests.SynchronousStatements_AreHealedAsync, ReadOnlySessionRouteSqlTests.TheOperationLedger_AConstructedCommand_WritesOnAPoisonedSessionAsync, ReadOnlySessionRouteSqlTests.AConnectionsCreatedCommand_WritesOnAPoisonedSessionAsync, ReadOnlySessionRouteSqlTests.ADataSourceCommand_WritesOnAPoisonedSessionAsync, ReadOnlySessionRouteSqlTests.DapperOnTheDriversConnectionFactory_IsHealedAsync, ReadOnlySessionHealMatrixSqlTests.EveryWayACommandRuns_HealsAPoisonedSessionAsync, ReadOnlySessionEntityFrameworkTests.RawSqlOutsideATransaction_IsHealedWithinOneRetryAsync, ReadOnlySessionEntityFrameworkTests.SaveChanges_OfOneRow_IsHealedWithinOneRetryAsync, WhizbangCommandCreationInterceptorTests.OnAnNpgsqlConnection_TheCommandIsTheFrameworksAsync}
+- **Nothing can go around it.** The drivers compile against a banned-symbol list (`BannedSymbols.Npgsql.txt`) that
+  refuses Npgsql's command constructor, a connection's or data source's `CreateCommand`, batches, copies and Npgsql's
+  reader methods, and a test reads the compiled drivers, and the schema extensions the generator writes into your
+  project, call by call for any of them. The one copy the drivers run (the perspective loader's) falls back to
+  statements when it fails, and those are healed.
+  {verified: RawCommandGuardTests.TheDrivers_SendNoStatementAroundTheFrameworksCommandAsync, RawCommandGuardTests.TheGeneratedSchemaExtensions_SendNoStatementAroundTheFrameworksCommandAsync, RawCommandGuardTests.TheBannedSymbols_RefuseEveryRawRoute_InTheDriversAsync}
+- **Outside a transaction: one retry, healed in the same transaction.** A statement that meets `25006` on a connection
+  that keeps its session across borrowers runs once more in one transaction: one round trip begins it, sets it `READ
+  WRITE` and resets the session's read-only default; the statement then runs as it was written, with its parameters (a
+  command of several statements runs whole, and its results and per-statement row counts are its own); the transaction
+  commits after a non-query or a scalar, and as a reader closes. Heal and retry are one transaction because the pooler
+  hands a server connection to one client for a whole transaction, and may hand the next transaction a different one. A connection
   [marked as behind a transaction-mode pooler](../../operations/configuration/configuration-reference#transaction-mode-poolers)
   keeps its session across borrowers (`No Reset On Close`); a direct connection resets its session on every return, so
   its session is its own, and its `25006` surfaces as it is.
+  {verified: ReadOnlySessionRouteSqlTests.ACommandOfSeveralStatements_IsHealed_WithItsNamedParametersAsync}
+- **Inside a transaction: one failure, then a healed session.** A transaction that failed cannot run its statement
+  again, and a transaction sets itself read-write only before its first statement. So the session is healed while the
+  failed transaction still holds it (the transaction is rolled back, the default reset in a transaction of its own, and
+  an empty transaction begun in its place for the caller to roll back, all in one round trip), and the original `25006`
+  surfaces. It is transient (`read_only_session`), so a worker loop retries the unit of work on its next pass, and the
+  Entity Framework Core retrying strategy the framework generates retries it at once: the retry writes. (EF Core sends a
+  save of one row without a transaction, so that one is healed within its own retry.)
+  {verified: ReadOnlySessionRouteSqlTests.AStatementInATransaction_FailsOnce_AndTheSessionIsHealedBeforeAnyoneElseHasItAsync, ReadOnlySessionHealMatrixSqlTests.InATransaction_AStatementFailsOnce_AndOnlyASessionsDefaultIsHealedAsync, ReadOnlySessionEntityFrameworkTests.SaveChanges_OfSeveralRows_FailsOnce_AndTheRetryingStrategySavesOnTheHealedSessionAsync, ReadOnlySessionEntityFrameworkTests.SaveChanges_OfSeveralRows_WithoutARetryingStrategy_FailsOnce_AndTheNextSavesAsync}
 - **Only a session's default is reset.** The reset runs only when `pg_settings` names a session as the source of the
-  read-only default. A database-, role- or server-level default is deliberate: the batch fails as the statement did, and
-  the original `25006` surfaces unchanged. On a standby no transaction can be read-write, so the retry fails at once and
-  the original failure surfaces.
+  read-only default. A database-, role- or server-level default is deliberate: the heal fails as the statement did, and
+  the original `25006` surfaces unchanged, in a transaction or outside one. On a standby no transaction can be
+  read-write, so the retry fails before the statement, the statement is never run twice, and the original failure
+  surfaces.
 - **Counted and named.** Each heal is counted (`whizbang.db.read_only_session_heals`, on the `Whizbang.Database` meter),
   and the first heal of each server backend logs one Warning naming its process id, so the client that sets the default
   can be found and fixed.
-- **Free when nothing is wrong.** Nothing is read or sent for a statement that succeeds.
+- **Free when nothing is wrong.** A statement that succeeds is sent once, as itself: nothing is read or sent before it.
+  {verified: ReadOnlySessionRouteSqlTests.ASuccessfulStatement_IsSentOnce_AsItselfAsync}
 
-Not yet healed: a reader run through a command held as `NpgsqlCommand` (Npgsql hides `ExecuteReaderAsync` with a
-method of its own), a command built with `new NpgsqlCommand`, and EF Core's own commands. They fail with `25006` until a
-healed statement resets the shared session, and classify as `read_only_session`.
+If you configure an Entity Framework Core context of your own with a retrying strategy, add
+`ReadOnlySessionHeal.READ_ONLY_SQL_STATE` to the codes it retries, as the generated registration does:
+
+```csharp{title="Retry a save that met a read-only session" description="A context of your own retries 25006 as the framework's do" category="Configuration" difficulty="INTERMEDIATE" tags=["EF Core", "Resilience"]}
+options.UseNpgsql(dataSource, npgsql => {
+  npgsql.UseWhizbangFunctions();
+  npgsql.EnableRetryOnFailure(
+    maxRetryCount: 3,
+    maxRetryDelay: TimeSpan.FromSeconds(5),
+    errorCodesToAdd: [ReadOnlySessionHeal.READ_ONLY_SQL_STATE]);
+});
+```
 
 A leaked session `statement_timeout` shows up as `57014` (`statement_canceled`), which is classified transient but not
 healed.
