@@ -89,6 +89,29 @@ per-stream statement the framework already runs (a purge, a rebuild of one strea
 unchanged.
 :::
 
+### Key part types {#key-part-types}
+
+A row-key part is a `Guid`, `string`, `int` or `long`, an enumeration, or a strongly typed id over one of those
+scalars. An enumeration's column holds its underlying number; a strongly typed id's column holds the value it wraps, and
+Entity Framework converts through its `Value` and `From`. A `[WhizbangId]` is a strongly typed id over a `Guid`.
+
+```csharp{title="Strongly typed id and enumeration key parts" description="The column holds the scalar; the model and the lookups keep the types" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Perspectives", "Keyed"] tests=["KeyedPerspectiveKeyTypesIntegrationTests.AStronglyTypedIdAndAnEnumPart_AreStoredAsTheirScalars_AndKeyTheRowAsync"]}
+[WhizbangId]
+public readonly partial struct SeatId;
+
+public enum SlotKind { Morning = 1, Evening = 2 }
+
+public sealed record Seat {
+  [StreamId]          public Guid OwnerId { get; init; }
+  [RowKey(Order = 1)] public SeatId SeatId { get; init; }   // uuid column
+  [RowKey(Order = 2)] public SlotKind Kind { get; init; }   // integer column
+  public int Uses { get; init; }
+}
+
+// The typed lookups take the part types:
+Seat? seat = await store.GetAsync(ownerId, seatId, SlotKind.Morning);
+```
+
 ## Routing an event {#routing}
 
 A keyed perspective implements one interface per event, the way `IPerspectiveFor` and `[CollectiveApplyFor]` are
@@ -267,7 +290,7 @@ and generates no runner for it:
 |---|---|
 | The model has a `[StreamId]` of type `Guid` and at least one `[RowKey]` | The table's key is the stream plus the row-key parts |
 | `[RowKey]` orders run 1, 2, 3 ... with no gap or repeat | The order is the primary key's column order |
-| A key part is a `Guid`, `string`, `int` or `long`, not nullable | A primary key column is never null, and the value binds as the column's scalar |
+| A key part is a `Guid`, `string`, `int`, `long`, an enumeration, or a strongly typed id over one of them (a `[WhizbangId]`, or a type with a public `Value` and a static `From`), not nullable | A primary key column is never null and holds a scalar: an enumeration is stored as its number and a strongly typed id as the value it wraps |
 | Each `IRouteOne` event has a `RowKey(TEvent)` returning the key part, or a tuple whose elements are named after the parts and typed as them, in `[RowKey]` order | The runner calls it to pick the row; the names make two swapped parts of one type visible |
 | The key properties can be set on a copy: the model is a record, or the properties are settable | The framework writes the key fields after `Apply` |
 | The model has an accessible parameterless constructor | A new row is created with defaults and its key fields |
@@ -286,7 +309,6 @@ An analyzer checks what the routes do:
 
 - **The integrity engine** does not read the reach catalog yet: a stream-wide event is checked as any other event of
   its stream.
-- **Strongly typed ids and enumerations as key parts** arrive with the analyzer rules.
 - **EF Core Postgres only.** The keyed store, its table and its typed lookups are provided by the EF Core Postgres driver;
   a project that uses a Dapper driver is refused at build time ([WHIZ205](../../operations/diagnostics/whiz205)).
 - **No other promoted fields.** A keyed model's only columns besides the document are its key parts.

@@ -47,7 +47,7 @@ The reason is one of:
 | The `[StreamId]` property is not a `Guid` | Make the stream id a `Guid` |
 | The model has no `[RowKey]` property | Mark each row-key part with `[RowKey(Order = n)]` |
 | The `[RowKey]` orders are not 1, 2, 3 ... | Number the parts from 1 with no gap or repeat |
-| A key part's type is not supported | Use a non-nullable `Guid`, `string`, `int` or `long` |
+| A key part's type is not supported | Use a non-nullable `Guid`, `string`, `int`, `long`, an enumeration, or a strongly typed id over one of them (a `[WhizbangId]`, or a public `Value` and a static `From`) |
 | No `RowKey({Event})` method | Add `public <key> RowKey({Event} e)` beside the `IRouteOne` implementation |
 | `RowKey({Event})` returns the wrong type | Return the key part, or a tuple of the parts in `[RowKey]` order |
 | The tuple's elements are not named after the parts | Name each element after its `[RowKey]` property, in order: `(Guid LevelId, Guid CriterionId)` |
@@ -58,6 +58,9 @@ The reason is one of:
 | The perspective also implements `IPerspectiveFor`, `IPerspectiveWithActionsFor` or `IGlobalPerspectiveFor` | Route every event with `IRouteOne` or `IRouteMany` |
 
 ## How to Fix
+
+For the tuple-naming reason, the code fix **Name the RowKey tuple after the key parts** names each element of the
+perspective's tuple-returning `RowKey` methods after its part. The other reasons need a decision, so they have no code fix.
 
 ### Before (causes WHIZ194)
 

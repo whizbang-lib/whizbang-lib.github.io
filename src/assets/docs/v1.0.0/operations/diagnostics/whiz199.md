@@ -42,7 +42,8 @@ Keyed perspective '{Perspective}' assigns '{Property}', a key property of '{Mode
 
 ## How to Fix
 
-Remove the assignment. To change which row an event reaches, change its `RowKey`. To move a row to another key, remove
+Remove the assignment; the code fix **Remove the key assignment** does it: it drops the entry from a `with` expression
+or an object initializer, removes an assignment statement, or removes the `SetProperty` call from a change's chain. To change which row an event reaches, change its `RowKey`. To move a row to another key, remove
 the old row (a many-row `RowsChange.Delete`) and write the new one with a one-row event.
 
 ### Before (causes WHIZ199)

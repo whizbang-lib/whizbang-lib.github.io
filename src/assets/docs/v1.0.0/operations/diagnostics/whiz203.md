@@ -45,6 +45,8 @@ Keyed perspective '{Perspective}' routes '{Event}', which is {[Superseding] | ep
 
 ## How to Fix
 
+There is no code fix: the three ways out are different decisions.
+
 - Make the event an ordinary (sourced, non-superseding) event, or
 - route it to one row with `IRouteOne` when it carries one row's whole state, or
 - when losing older changes on a replay is acceptable, mark the perspective
