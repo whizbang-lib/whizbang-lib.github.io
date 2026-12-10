@@ -6109,6 +6109,10 @@ floors of the types it consumes; with none, it adopts the new generation and kee
 
 ## Standards compliance (definition of done)
 
+- **Proven by the convergence harness and the era matrix (#3010).** An integrity change merges only when the
+  [convergence harness](./integrity-convergence-harness) converges on its scenario set with the change and did not
+  without it, and the [era matrix](./integrity-convergence-harness#the-era-matrix) has a row for every historical data
+  era the change touches.
 - **AOT / zero reflection.** Type sets, consumed-type derivations, and digest scopes come from the
   generated message-type catalog and the fingerprint registries — no runtime reflection anywhere.
   Digest arithmetic is SQL + plain code; new metadata rides existing generated carriers.
