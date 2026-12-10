@@ -262,7 +262,7 @@ folds in stored order and only the re-sequence puts the stream right.
 
 ## What a re-sequence changes {#what-a-re-sequence-changes}
 
-For each stream it re-sequences, in the same transaction as the renumbering (`wh_resequence_stream`):
+For each stream it re-sequences, in the same transaction as the renumbering (`wh_resequence_stream_by_rule`):
 
 - **The moved events' versions**, and nothing else about them.
 - **Snapshots.** Every snapshot of the stream is removed: each one holds a fold in the old order.
@@ -289,10 +289,15 @@ read.
 ### A plan made by another rule {#a-plan-made-by-another-rule}
 {verified: ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync, ReceivedStreamResequenceSqlTests.Apply_AnEarlierReleasesCall_WhichNamesNoRule_IsAppliedOnlyWhileRuleOneIsInForceAsync}
 
-`wh_resequence_stream` takes the stream order rule its caller planned by, as a trailing parameter that defaults to 1.
-This release names the rule it read; a call from an earlier release names none, which is rule 1. When the rule named is
-not the rule in force, the function answers `rule_changed` and writes nothing: no version, no snapshot, no rewind. The
-run reports the stream as `Changed`, and the next run plans it again by the rule then in force.
+This release applies a plan with `wh_resequence_stream_by_rule`, which takes the stream order rule its caller planned
+by. `wh_resequence_stream`, the function an earlier release calls, keeps its argument list and applies the plan as one
+made by rule 1. When the rule named is not the rule in force, the function answers `rule_changed` and writes nothing:
+no version, no snapshot, no rewind. The run reports the stream as `Changed`, and the next run plans it again by the
+rule then in force.
+
+The rule travels in a function of its own name, not in one more parameter of `wh_resequence_stream`: a second
+argument list for one name is a second function beside the first, and a replay of an earlier migration that defines
+the name would leave both.
 
 This is what keeps a mixed fleet to one stored order. While rule 1 is in force every instance, of either release, plans
 and stores the same thing. Once rule 2 is in force, an instance of an earlier release that started late still plans by
