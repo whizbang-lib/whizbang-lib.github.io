@@ -11,7 +11,7 @@ description: >-
   (dedicated, or inside an application service), enrolling services with key-pair credentials or cloud identities,
   service tokens, per-operation grants, the destroy audit, why an unavailable central service never reads as an erased
   key, and how it behaves under an operating mode.
-tags: 'security, central-service, subject-keys, key-store, service-tokens, jwt, es256, enrollment, grants, workload-identity, gdpr, crypto-shredding, audit'
+tags: 'security, central-service, erasure-feed, subject-keys, key-store, service-tokens, jwt, es256, enrollment, grants, workload-identity, gdpr, crypto-shredding, audit'
 codeReferences:
   - src/Whizbang.Central/CentralServiceCollectionExtensions.cs
   - src/Whizbang.Central/CentralEndpoints.cs
@@ -22,6 +22,8 @@ codeReferences:
   - src/Whizbang.Central/CentralTrustedIssuers.cs
   - src/Whizbang.Central/PostgresCentralDirectory.cs
   - src/Whizbang.Central/CentralMetrics.cs
+  - src/Whizbang.Central/ICentralKeyDestroyer.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs
   - src/Whizbang.Central.Client/CentralClientServiceCollectionExtensions.cs
   - src/Whizbang.Central.Client/CentralClientOptions.cs
   - src/Whizbang.Central.Client/CentralSubjectKeyStore.cs
@@ -45,6 +47,7 @@ testReferences:
   - tests/Whizbang.Central.Tests/CentralSigningKeysTests.cs
   - tests/Whizbang.Central.Tests/CentralEnrollmentRulesTests.cs
   - tests/Whizbang.Central.Component.Tests/CentralEndpointsTests.cs
+  - tests/Whizbang.Central.Component.Tests/CentralErasureFeedTests.cs
   - tests/Whizbang.Central.Integration.Tests/CentralServiceTests.cs
   - tests/Whizbang.Central.Integration.Tests/CentralDirectoryTests.cs
   - tests/Whizbang.CLI.Tests/Central/CentralCommandTests.cs
@@ -63,8 +66,8 @@ It is optional. A deployment without it either registers another key store (such
 Whizbang depends on it.
 
 :::new
-This page describes the central service as it stands: hosting, enrollment, tokens, grants, the destroy audit and the
-client. The erasure feed that tells every service about a destroy is next; see [What is planned](#what-is-planned).
+This page describes the central service as it stands: hosting, enrollment, tokens, grants, the destroy audit, the
+erasure feed every service follows through it, and the client.
 :::
 
 ## The short version {#the-short-version}
@@ -131,6 +134,8 @@ host's own), and speak HTTP/2 with JSON through source-generated serializers, so
 | `POST /whizbang/central/keys/describe` | `keys:describe` | The refs a selector matches, without key material |
 | `POST /whizbang/central/keys/destroy` | `keys:destroy` | Destroys what a selector matches, with dry run; audited |
 | `POST /whizbang/central/keys/index-keys` | `keys:read` | The index keys hashed lookups use, created on first use |
+| `GET /whizbang/central/keys/erasures/sequence` | `keys:read` | The [erasure feed's](#the-erasure-feed) head: the sequence of the last erasure |
+| `GET /whizbang/central/keys/erasures?after=&max=` | `keys:read` | The erasures after a cursor, oldest first, at most `max` (default 100, capped at 1000) |
 
 A fully open selector is refused (`400`) for a get and for a destroy: handing out, or destroying, every key the central
 service holds is never what a caller meant. Keys return to authorized callers unwrapped, over TLS; callers encrypt and
@@ -248,11 +253,58 @@ Revoking stops new tokens immediately; a token already issued works until it exp
 
 {verified: CentralEndpointsTests.Enrollment_EnrollsRevokesAndMapsIdentities_AndARevokedCredentialGetsNoNewTokenAsync, CentralEnrollmentRulesTests.OnlyAPemP256PublicKey_IsEnrolled_AsItsSubjectPublicKeyInfoAsync, CentralServiceTests.ARevokedCredential_StopsNewTokens_AndAMissingGrantIsRefusedAsync}
 
+## The erasure feed {#the-erasure-feed}
+
+Every destroy that removes a key appends an erasure to the key store's [erasure feed](subject-data-protection#the-erasure-feed),
+in the same transaction that removes the keys. The central service serves that feed to every service, and each service's
+erasure follower reads it through its client exactly as it would read a local key store: it drops the erased keys from
+its cache and runs its own [cascade](subject-data-protection#the-erasure-cascade) from the cursor in its own database.
+
+- **The head rides on every answer.** Every key response carries the feed's head (`erasureSequence`). The client hands
+  it to the service's follower (`SubjectErasureFollower.SequenceSeen`), and a head above any the follower knows wakes it
+  at once, so a service learns of an erasure with its next key call instead of at its next poll. The poll
+  (`Whizbang:DataProtection:Erasure:PollInterval`) stays the fallback for a service that makes no key calls.
+- **A service that was down catches up.** Its cursor lives in its own database, so when it starts its follower reads
+  every erasure after the cursor and cascades each one before the service accepts commands.
+- **Unavailable is not erased, for the feed too.** A feed the central service does not answer for is
+  `CentralServiceUnavailableException`, never an empty feed: the follower changes nothing, keeps its cursor and tries
+  again; the service's health shows the stalled follower as degraded.
+- **`keys:read` reads the feed.** Every service that reads protected data must follow the feed to drop and cascade what
+  was erased, and the feed holds references, never key material, so it takes the grant those services already hold. A
+  revoked credential gets no token, and so no feed.
+
+In the hosted shape, the service that holds the role follows the same feed in process: its key store is the key
+database, so its follower reads the feed with no HTTP call.
+
+```mermaid{caption="An erasure through one service reaches every other: the destroy appends to the feed, each key answer carries the head, and each follower pulls and cascades from its own cursor." tests=["CentralErasureFeedTests.AKeyAnswerCarryingAHigherHead_MakesTheFollowerCascadeAtOnce_WithNoPollIntervalPassingAsync", "CentralServiceTests.AnErasureThroughOneService_ReachesAnother_AndAServiceThatWasDownCatchesUpWhenItStartsAsync"]}
+sequenceDiagram
+    participant P as Privacy service
+    participant C as Central service
+    participant K as Key database
+    participant B as Billing service
+    P->>C: POST /keys/destroy (keys:destroy)
+    C->>K: delete the keys and append erasure n, naming the audit record (one transaction)
+    B->>C: any key call
+    C-->>B: the answer, with erasureSequence n
+    B->>B: follower woken: n is above its head
+    B->>C: GET /keys/erasures?after=cursor
+    C-->>B: erasure n
+    B->>B: drop the keys, cascade, move the cursor to n
+```
+
+{verified: CentralErasureFeedTests.AReader_FollowsTheFeedThroughTheCentralService_AndEveryKeyAnswerCarriesItsHeadAsync, CentralErasureFeedTests.TheFeed_NeedsKeysRead_AndAReadThatIsNotACursorAndACount_IsABadRequestAsync, CentralErasureFeedTests.AKeyAnswerCarryingAHigherHead_MakesTheFollowerCascadeAtOnce_WithNoPollIntervalPassingAsync, CentralServiceTests.AnErasureThroughOneService_ReachesAnother_AndAServiceThatWasDownCatchesUpWhenItStartsAsync, CentralServiceTests.AFollowerThatCannotReachTheCentralService_ChangesNothing_AndARevokedCredentialCannotReadTheFeedAsync, CentralServiceTests.AnApplicationServiceHoldingTheRole_FollowsTheFeedInProcessAsync, CentralSubjectKeyStoreTests.AFeedTheCentralServiceDoesNotAnswerFor_IsUnavailable_NeverNoErasuresAsync}
+
 ## The destroy audit {#destroy-audit}
 
 Every destroy is recorded in the key database, before it runs and again when it completes: the calling service, how it
-authenticated (`credential:<id>` or `external:<issuer>|<subject>`), the selector, and the keys removed. A destroy that
-fails part-way stays on record with no removed set. Dry runs are not recorded; they change nothing.
+authenticated (`credential:<id>` or `external:<issuer>|<subject>`), the selector, and the keys removed. Dry runs are not
+recorded; they change nothing.
+
+**The audit and the feed cannot disagree.** The destroy names its audit record in the erasure it appends, in the same
+transaction that removes the keys and appends the erasure. Reading the audit joins each record to that erasure, so a
+record whose completion was lost (the process stopped after the destroy committed) still reads the keys it removed, when,
+and the erasure's sequence (`ErasureSequence`). A record with no erasure removed nothing, or never ran.
+{verified: CentralDirectoryTests.ADestroysErasureNamesItsAuditRecord_SoARecordWhoseCompletionWasLost_StillReadsWhatItRemovedAsync, CentralErasureFeedTests.ADestroy_NamesItsAuditRecordInTheErasureItAppendsAsync}
 
 Key access is counted, not recorded per call: the `Whizbang.Central` meter counts key requests by calling service,
 operation and outcome (`whizbang.central.key_requests`), the keys served by service and operation
@@ -359,13 +411,13 @@ central service's signing keys.
 | A service registers both the central service and the client | `InvalidOperationException` at registration |
 | The client has no address | `InvalidOperationException` naming `Whizbang:Central:Client:Address` |
 | The central service has no key encryption key | `InvalidOperationException` naming the setting; signing keys are never stored unwrapped |
+| The feed is read while the central service does not answer | `CentralServiceUnavailableException`; the follower changes nothing and keeps its cursor |
+| The feed is read with `?after=` or `?max=` that is not a cursor and a positive count | `400` |
 
 ## What is planned {#what-is-planned}
 
 :::planned
-- **The erasure feed** (next): every destroy appends to an ordered log, every key response carries its sequence, and a
-  service that sees a newer one pulls the feed and runs its local cascade, so a service that was down catches up.
-- **Push for speed**: an optional broker notification that triggers the pull.
+- **Push for speed**: an optional broker notification that wakes idle services' followers; the feed stays the record.
 - **Key backends** behind the central service, such as Azure Key Vault.
 - Later, still optional, the same host carries central operating mode, feature flags and configuration.
 :::

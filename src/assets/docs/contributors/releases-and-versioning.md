@@ -100,4 +100,5 @@ The `Reproducible build` check builds a commit twice, on two runners and from ch
 ## Related
 
 - [Repository checks](repository-checks.md): the other guards the `Test · Pipeline scripts` job runs.
+- [Building the Analyzers and Generators](roslyn-builds.md): the two Roslyn builds each package carries and how a release tests both.
 - [Installation](../v1.0.0/getting-started/installation.md#version-numbers): what the numbers mean for a consumer choosing a package version.

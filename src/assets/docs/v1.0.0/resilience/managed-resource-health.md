@@ -27,6 +27,8 @@ codeReferences:
   - src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs
   - src/Whizbang.Core/Health/StartupPipelineHealthSource.cs
   - src/Whizbang.Core/Health/RoleAssignmentHealthSource.cs
+  - src/Whizbang.Core/Health/InstanceAssignmentHealthSource.cs
+  - src/Whizbang.Core/Configuration/ProcessWideOptionsBinding.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Health/HealthProbeMustAlwaysAnswerTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorTests.cs
@@ -42,8 +44,13 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventStoreHealthSourceIntegrationTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Health/RoleAssignmentHealthSourceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StartupHealthWhileMigratingTests.cs
-verifiedAgainstCommit: a64ba9a0
-verifiedDate: 2026-08-04
+  - tests/Whizbang.Core.Component.Tests/Health/WhizbangHealthAggregatorFaultWindowTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Health/HealthSourceCeilingTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorCoverageTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/SharedDependencySlowdownTests.cs
+  - tests/Whizbang.Core.Tests/Configuration/ProcessWideOptionsBindingTests.cs
+verifiedAgainstCommit: 08f4f694a
+verifiedDate: 2026-12-09
 ---
 
 # Managed-Resource Health
@@ -95,8 +102,9 @@ gate is closed, → `Degraded` during the fault-record window of a failed migrat
 the lifecycle settles in `Halted` — a warning-then-failure escalation), `WorkerHealthSource`
 (→ `PausedByDesign` while held, `Draining` on stop), and `ConnectivityHealthSource` — the reusable phase-aware reachability probe drivers
 wire for the **event-store DB, transport, and offload**. An `AlwaysRequired` resource (the DB) reports a
-failed probe as `Faulted` **even during a migration** (the migration needs it — the depended-on
-dependency is never masked); a `RequiredWhenRunning` resource (transport, offload) is only probed while
+failed probe as `Faulted` **even during a migration** (the migration needs it, so the depended-on
+dependency is never masked); the failure is an observation of a shared dependency, so readiness holds it at
+`Degraded` for the [fault window](#the-fault-window) before it counts; a `RequiredWhenRunning` resource (transport, offload) is only probed while
 `Running`. Register your own with `services.AddWhizbangHealthSource<T>()` — you never hand-roll a naive
 `SELECT count(*)` that a migration would make fail.
 
@@ -128,6 +136,10 @@ through its `HealthPolicy` and takes the worst status. The default policy is **L
 | Degraded | Healthy | Degraded |
 | Faulted | Healthy | Unhealthy |
 
+A `Faulted` that observes a shared dependency (a failed reachability probe, a source that does not answer, throws
+or is canceled) reads `Degraded` until the [fault window](#the-fault-window) has passed. A `Faulted` that is this
+instance's own state (a halted lifecycle, a failed blocking startup step) counts at once.
+
 Intentional startup states report **Degraded, not Healthy and not Unhealthy** — the honest middle.
 Unhealthy rolls deployments back: tooling that waits on readiness with a bounded timeout (helm's
 default is three minutes) times out on any migration longer than that, punishing exactly the
@@ -141,7 +153,8 @@ deployments back regardless of policy.
 
 Liveness never fails for an intentional state under any policy — an intentional or dependency-fault
 state must never restart the pod. A genuine `Faulted` (transport dropped while `Ready`, offload
-unreachable) still fails readiness — the policy never masks a real fault.
+unreachable) still fails readiness once it has lasted the fault window: the policy never masks a real fault, it only
+refuses to call a brief one an outage.
 
 ## Probes during a migration {#probes-during-a-migration}
 {verified: StartupHealthWhileMigratingTests.HeldInMigrate_LivenessIsHealthy_AndReadinessSaysNotReadyWithTheStageAsync}
@@ -221,6 +234,14 @@ Before that the tables it reads may not exist yet, so it reads nothing and repor
 state, that is HTTP 200 on readiness under the default policy and never fails liveness.
 {verified: RoleAssignmentHealthSourceTests.BeforeTheElectionStage_NothingIsRead_AndTheRolesAreDegradedAsync, RoleAssignmentHealthSourceTests.FromTheElectionStageOn_TheAssignmentsAreReadAsync, StartupStageWiringTests.TheRolesHealthComponent_ReadsNothingBeforeElectAsync}
 
+**Never `Faulted`, a timeout included** ([#2960](https://github.com/whizbang-lib/whizbang/issues/2960)). A role
+nobody validly holds is `Degraded`, and so is a read of the role assignments that fails: the database has its own
+component, and `roles` must not turn a database problem into a second, louder failure. The source declares
+`Degraded` as the worst state it can report (`IWhizbangHealthSource.WorstState`), and the aggregator holds it there
+even when the read does not answer in time, so a slow database read is `roles=Degraded`, never `roles=Faulted`. The
+`assignment` component declares the same. See [ceilings](#ceilings).
+{verified: HealthSourceCeilingTests.TheRolesAndAssignmentSources_DeclareADegradedCeilingAsync, WhizbangHealthAggregatorFaultWindowTests.ASourceWithADegradedCeiling_IsNeverFaulted_EvenPastTheWindowAsync, SharedDependencySlowdownTests.ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync}
+
 A role whose sole holder is stalled (past its lease and its progress window, kept only because no peer can take it)
 reads `Degraded` with the detail `role stalled: ...`; see
 [a lapse needs a successor](../operations/startup/capabilities-and-duties#a-lapse-needs-a-successor). A healthy sole
@@ -239,15 +260,78 @@ tombstones once instead of once per role (migration 1051), with the same answers
 ## A slow or blocked source {#slow-sources}
 
 The probe always answers. Each source is asked on its own thread-pool thread and given
-`WhizbangHealthOptions.SourceTimeout` (two seconds by default); a source that has not answered by then is
-reported `Faulted` and named in the result, and the others are unaffected. The deadlines run side by side,
-so several hanging sources cost one timeout, not one each. This holds even for a source that blocks inside
-`ReportAsync` before it returns a task: it never holds the caller's thread, so liveness keeps answering
+`WhizbangHealthOptions.SourceTimeout` (two seconds by default). A source that has not answered by then is never
+reported as healthy and is always named in the result: it is `Degraded` while it has been failing for less than the
+[fault window](#the-fault-window), and `Faulted` once the window has passed. The others are unaffected. The deadlines
+run side by side, so several hanging sources cost one timeout, not one each. This holds even for a source that
+blocks inside `ReportAsync` before it returns a task: it never holds the caller's thread, so liveness keeps answering
 and the pod is not restarted for it.
 
-The deadline is measured on the `TimeProvider` registered in the container (`TimeProvider.System` when
-none is), so a test can drive it with a fake clock.
-{verified: HealthProbeMustAlwaysAnswerTests.SeveralHangingSourcesDoNotAddUpAsync, HealthProbeMustAlwaysAnswerTests.ASourceThatBlocksBeforeItReturnsIsTimedOutAsync, HealthProbeMustAlwaysAnswerTests.ATimedOutSourceIsReportedAsFaultedAndNamedAsync}
+The source is handed a token that is canceled at its deadline, so a query that observes cancellation (an Npgsql
+command, a blob-client call) stops when the probe gives up on it, instead of adding load to a dependency that is
+already slow. While a source's report is still running, a later probe starts no second one: it waits, within its own
+deadline, for the running report, and when that does not answer either it names it (`its previous report, started 9s
+ago, is still running`) together with the source's last answer and its age (`last answer: Operational 19s ago`). A
+source that ignores cancellation therefore has at most one report in flight per instance, however often it is probed.
+
+The deadline and the window are measured on the `TimeProvider` registered in the container (`TimeProvider.System`
+when none is), so a test can drive both with a fake clock. A probe whose own caller gives up (the request is aborted)
+is canceled, and the report it started is stopped.
+{verified: HealthProbeMustAlwaysAnswerTests.SeveralHangingSourcesDoNotAddUpAsync, HealthProbeMustAlwaysAnswerTests.ASourceThatBlocksBeforeItReturnsIsTimedOutAsync, HealthProbeMustAlwaysAnswerTests.ATimedOutSourceIsNamed_DegradedInsideTheFaultWindow_AndFaultedAfterItAsync, WhizbangHealthAggregatorFaultWindowTests.TheSourceIsCanceledAtTheDeadlineAsync, WhizbangHealthAggregatorFaultWindowTests.OneReportInFlight_ALaterProbeStartsNoSecondOneAsync, WhizbangHealthAggregatorFaultWindowTests.ACanceledCaller_IsCanceled_AndTheReportItStartedStopsAsync}
+
+## Shared dependencies and the fault window {#the-fault-window}
+
+Every instance of a service reads the same database. When that database is slow, it is slow for every instance at
+the same moment, so a readiness check that turns one unanswered probe into not-ready takes the whole fleet out of
+rotation together. That moves no traffic anywhere: the load balancer has no ready instance left to send it to, and
+every request fails at the edge instead of waiting a second for a database that was about to answer.
+
+So an **observed dependency failure** reads `Degraded` (HTTP 200, visible, the instance stays in rotation) until the
+dependency has had no success for `WhizbangHealthOptions.FaultAfter` (default 30 seconds,
+`Whizbang:Health:FaultAfter`), and `Faulted` (not ready) after that. One success resets the window. A database that
+is truly down, whether it refuses connections or never answers at all, still turns every instance not-ready once the
+window has passed: the window delays an outage report, it never hides one.
+
+An observed dependency failure is any of:
+
+- a source that does not answer within `SourceTimeout`, throws, or is canceled (the aggregator decides this for every
+  source, with no code in the source);
+- a `ConnectivityHealthSource` whose reachability probe fails (the event-store database, the transport, the offload
+  store). The source marks that `Faulted` as an observation (`ComponentHealth.IsObservation`); a custom source can do
+  the same: `new ComponentHealth(ComponentState.Faulted, "…") { IsObservation = true }`.
+
+A `Faulted` that is this instance's own state is not windowed and counts at once: the lifecycle `Faulted` or
+`Halted`, schema initialization `Halted`, a blocking startup step that failed, and any source's own `Faulted` answer
+not marked as an observation. Those are not shared across the fleet, so there is nothing to absorb.
+
+The window is measured on the clock, not by counting failed probes: liveness, readiness and any other endpoint share
+one aggregator, so a count would advance at whatever rate the probes arrive. The detail says where in the window the
+component is: `health source did not answer within 2s; failing for 6s of a 30s fault window`, then
+`...; failing for 31s, past the 30s fault window`.
+
+The orchestrator's own threshold adds to the window. With the default 30 seconds and a readiness probe of
+`periodSeconds: 10, failureThreshold: 3`, an instance is taken out of rotation about a minute after its database
+stops answering. Set `FaultAfter` to `00:00:00` to report the first failure as `Faulted` (the earlier behavior); a
+negative value is rejected when the health aggregator is created.
+
+### Ceilings {#ceilings}
+
+A source can declare the worst state it ever reports, `IWhizbangHealthSource.WorstState` (default `Faulted`). The
+aggregator never reports the component worse than that, a timeout included. `roles` and `assignment` declare
+`Degraded`: a role nobody holds and an instance without its partition share are made visible, never a reason to take
+the instance out of rotation, and a slow read of either must not become a second fault beside the database's own
+`event-store` component.
+
+{verified: WhizbangHealthAggregatorFaultWindowTests.ASourceThatDoesNotAnswer_IsDegraded_InsideTheFaultWindowAsync, WhizbangHealthAggregatorFaultWindowTests.ASourceThatHasNotAnsweredForTheFaultWindow_IsFaultedAsync, WhizbangHealthAggregatorFaultWindowTests.OneAnsweredProbe_ResetsTheWindowAsync, WhizbangHealthAggregatorFaultWindowTests.TheWindowIsTime_NotProbeCount_ManyEvaluationsDoNotAdvanceItAsync, WhizbangHealthAggregatorFaultWindowTests.ATimeoutAndAThrow_ShareOneWindowAsync, WhizbangHealthAggregatorFaultWindowTests.AnObservedConnectivityFailure_IsWindowedAsync, WhizbangHealthAggregatorFaultWindowTests.ALifecycleFault_IsFaultedAtOnceAsync, WhizbangHealthAggregatorFaultWindowTests.AFaultedAnswerThatIsNotAnObservation_IsFaultedAtOnceAsync, WhizbangHealthAggregatorFaultWindowTests.ASourcesOwnAnswer_IsHeldToItsCeilingAsync, WhizbangHealthAggregatorFaultWindowTests.FaultAfterZero_FaultsAtTheFirstObservedFailureAsync, WhizbangHealthAggregatorFaultWindowTests.ANegativeFaultAfter_IsRejectedAsync, SharedDependencySlowdownTests.ABriefSlowdown_LeavesEveryInstanceReady_AndRecoveryIsHealthyAsync, SharedDependencySlowdownTests.ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync}
+
+**Why this design** (and the test that fails if it flips): a window measured in time absorbs the one kind of failure
+that takes every instance out together, a shared dependency that is briefly slow, while a dependency that stays down
+is still reported, so readiness keeps meaning "this instance can serve".
+`SharedDependencySlowdownTests.ABriefSlowdown_LeavesEveryInstanceReady_AndRecoveryIsHealthyAsync` fails if a brief
+slowdown un-readies the fleet again, and
+`SharedDependencySlowdownTests.ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync` fails if the
+window ever masks an outage. Whether a shared-dependency outage should un-ready every replica at all is a separate
+question ([#2988](https://github.com/whizbang-lib/whizbang/issues/2988)).
 
 ## Configuring / overriding
 
@@ -255,6 +339,19 @@ Switch a component (or everything) to the stricter posture — "not ready until 
 
 ```csharp{title="Strict policy override" description="Hold a component out of rotation until fully ready" category="Configuration" difficulty="INTERMEDIATE" tags=["Resilience","Health"] tests=["WhizbangHealthDiTests.AddWhizbangManagedHealth_AppliesPolicyConfigurationAsync"]}
 services.AddWhizbangManagedHealth(o => o.Components["schema"] = HealthPolicy.Strict);
+```
+
+Tune the deadline and the window in configuration (or the same lambda):
+
+```json{title="Health timing" description="Per-source deadline and the fault window for shared dependencies" category="Configuration" difficulty="INTERMEDIATE" tags=["Resilience","Health"] tests=["ProcessWideOptionsBindingTests.WhizbangHealthOptions_EveryKeyBindsAsync"]}
+{
+  "Whizbang": {
+    "Health": {
+      "SourceTimeout": "00:00:02",
+      "FaultAfter": "00:00:30"
+    }
+  }
+}
 ```
 
 The gate and the health check are independent: run-control decides *what is paused*; the health
