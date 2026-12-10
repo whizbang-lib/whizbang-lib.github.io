@@ -66,6 +66,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/DataProtection/PostgresPendingSubjectErasureCatalog.cs
   - src/Whizbang.Core/DataProtection/ISubjectRetentionSweeper.cs
   - src/Whizbang.Core/DataProtection/SubjectRetentionSweeper.cs
+  - src/Whizbang.Testing/Contracts/SubjectKeyStoreContractTests.cs
   - src/Whizbang.Core/DataProtection/SubjectRetentionOptions.cs
   - src/Whizbang.Core/DataProtection/SubjectRetentionWorker.cs
   - src/Whizbang.Core/DataProtection/SubjectDataProtectionMetrics.cs
@@ -105,6 +106,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamPrefixTruncatorCryptoShredTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectErasureSchedulerTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectRetentionSweeperTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreAgeBoundTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/SubjectDataProtectionMetricsTests.cs
   - tests/Whizbang.Core.Component.Tests/DataProtection/SubjectRetentionWorkerTests.cs
   - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ScheduledErasureTests.cs
@@ -869,6 +871,25 @@ one policy per (data class, purpose): two are refused at startup, since a key ha
 
 {verified: SubjectRetentionSweeperTests.APolicy_ErasesItsOwnPurposeOnly_AndNoPurposeMeansTheClassesDefaultKeyAsync, SubjectRetentionSweeperTests.TwoPoliciesForOneClassAndPurpose_AreRefused_AndAnEmptyPurposeIsTheDefaultKeyAsync}
 
+### An age bound is honored or refused {#an-age-bound-is-honored-or-refused}
+
+A retention sweep is only as safe as the key store's handling of the age bound: a store that dropped
+`CreatedBefore` would answer "every key of this class and purpose", and the sweep would erase all of them. So the bound
+**fails closed**. A provider applies it only when it says so (`ISubjectKeyStore.SupportsCreatedBefore`, `false` unless
+the provider overrides it). The store a service resolves refuses any selector that carries an age bound for a provider
+that does not support it, with `NotSupportedException`, before the provider is asked anything; and the sweep asks the
+same question before it reads or locks anything. A provider written before the bound existed therefore erases nothing
+under a retention policy, rather than everything. The key database supports the bound; the central service carries it
+with the selector and applies it in its own key database.
+
+*Reason for a capability the provider must claim, enforced where every provider is registered:* a check a provider
+has to remember to make is a check a new provider can forget. The default answer is "no", and the refusal sits in the
+one registration every provider goes through, so forgetting produces a refusal. A provider that claims support proves
+it by running the shared contract (`SubjectKeyStoreContractTests` in `Whizbang.Testing`), which also holds a provider
+that does not claim it to the refusal.
+
+{verified: SubjectKeyStoreAgeBoundTests.AProviderThatDoesNotSayItSupportsTheBound_IsNeverGivenOne_ByTheStoreAServiceResolvesAsync, SubjectKeyStoreAgeBoundTests.ARetentionSweep_OverAProviderThatCannotApplyTheBound_RefusesToRun_DryRunOrNotAsync, SubjectKeyStoreAgeBoundTests.AProviderThatSupportsTheBound_IsGivenIt_UnchangedAsync, PostgresSubjectKeyStoreContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, AgeBlindSubjectKeyStoreContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync}
+
 ### The sweep {#the-retention-sweep}
 
 The **retention worker** runs the sweep when the service starts accepting work and then every
@@ -1010,6 +1031,7 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | An erasure is scheduled for a time that has passed, or with no principal | `ArgumentOutOfRangeException` / `ArgumentException`; nothing is scheduled |
 | A scheduled erasure fires and the key store does not answer | The occurrence fails and is retried like any message; nothing is treated as erased |
 | A retention policy names no class or no positive period, or two policies cover the same (class, purpose) | Startup fails, naming the policy |
+| A selector with an age bound reaches a key store that does not apply one, or a retention sweep runs over such a store | `NotSupportedException`; nothing is read or erased. See [an age bound is honored or refused](#an-age-bound-is-honored-or-refused) |
 | A retention sweep finds another instance sweeping | It erases nothing (`HeldElsewhere`) and runs again at its next interval |
 | A retention sweep fails part way | Logged; the batches already erased stay erased, and the next sweep finds the rest |
 | A key is destroyed | Reads succeed; the member reads back as its type's default |
