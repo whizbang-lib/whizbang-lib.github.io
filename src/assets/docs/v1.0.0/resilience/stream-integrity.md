@@ -190,7 +190,11 @@ codeReferences:
   - src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs
   - src/Whizbang.Data.Postgres/OriginPositionStore.cs
   - src/Whizbang.Data.Postgres/Migrations/1204_ReceivedHistoryIsGivenItsOriginStreamVersion.sql
+  - src/Whizbang.Data.Postgres/Migrations/1275_AnEventAnotherServiceWroteStaysInItsLane.sql
+  - src/Whizbang.Data.Postgres/Migrations/1276_EventsAnotherServiceWroteLeaveTheLocalLaneTogether.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LaneReturnWriterSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceLaneSplitTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityEpochGridTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.EpochAligned.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.CutFloors.cs
@@ -7782,6 +7786,71 @@ this heals the history an earlier release split.
 
 **Rolling deploys.** The request and answer fields are new and optional. An origin on an earlier release answers no
 bucket, and an asker on one asks for none; both behave as before.
+
+##### Another service's events are never taken for this one's {#another-services-events-are-never-taken-for-this-ones}
+
+{verified: WrittenHereOriginRestorationSqlTests.RestoreProven_AnEventWhoseFirstHopNamesTheOrigin_StaysUnderItAsync, TwoServiceLaneSplitRealShapeTests.CopiesOfTheOriginsEvents_ItHoldsUnderTheConsumersLane_StayUnderTheOriginAsync}
+
+Both proofs above assume that an event the origin holds under the asker's lane was written by the asker. It is not
+always so ([#3047](https://github.com/whizbang-lib/whizbang/issues/3047)). A service that is both a consumer and an
+origin held another service's events under ids that service never stored as its own (a composite's children under the
+ids a receiver derived before [#2266](https://github.com/whizbang-lib/whizbang/issues/2266)), and a release before
+#2032 shipped them back, named as its own, so the writer stored the copies under the consumer's lane. The lane return
+then took them for the consumer's own: it moved them into the consumer's own lane, beside their siblings held under the
+writer, inside epochs the consumer had already sealed. Each move refolded those epochs and recorded a rewrite of the
+consumer's history ([a rewrite lowers only the seals of the types it touched](#a-rewrite-lowers-only-the-seals-of-the-types-it-touched)),
+one event type per answer, so the consumer's own consumers re-verified from far below the head.
+
+```mermaid{caption="The writer holds copies of its own events under the consumer's lane. The lane return used to take them for the consumer's own and rewrite its sealed history; their first hop names the writer, so they now stay where they are." tests=["WrittenHereOriginRestorationSqlTests.RestoreProven_AnEventWhoseFirstHopNamesTheOrigin_StaysUnderItAsync", "TwoServiceLaneSplitRealShapeTests.CopiesOfTheOriginsEvents_ItHoldsUnderTheConsumersLane_StayUnderTheOriginAsync"]}
+graph LR
+    subgraph Writer["Writer (the origin)"]
+        W1["X1: its own copy"]
+        W2["L1: a copy shipped back,<br/>held under the consumer's lane"]
+    end
+    subgraph Consumer["Consumer (an origin too)"]
+        C1["L1 under the writer's lane<br/>(first hop: the writer)"]
+        C2["Own lane, sealed epochs"]
+    end
+    W2 -. "held as received from the consumer" .-> C1
+    C1 -- "before: returned, a rewrite per type" --> C2
+    C1 -- "now: stays, its first hop names the writer" --> C1
+```
+
+**The first hop decides.** The event records who wrote it: its first hop, read wherever it is kept (the row, its
+route, its staged form; a fan-out child's only when the composite it derives from caused it), resolved to a known
+origin or a service that announced owned domains. An event whose first hop names a known service other than this one
+was written there, whatever lane another store keeps a copy in, and the return leaves it where it is
+(`wh_restore_proven_written_here`, which both proofs end in; migration 1275). An event whose first hop names this
+service, or no known service, is returned as before. A copy left under the writer is a copy of the writer's event,
+and is settled with its siblings by [the handling of composite children derived before #2266](#composite-children-derived-before-2266).
+
+##### Another service's events leave the local lane together {#another-services-events-leave-the-local-lane-together}
+
+{verified: WrittenHereOriginRestorationSqlTests.ReturnToWriters_MovesEveryLocalRowItsFirstHopSaysAnotherServiceWrote_InOneRewriteAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_ARowWrittenHereOrNamingNoKnownService_StaysAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_StopsAtItsLimit_LowestPositionFirstAsync, MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_OncePerOwnershipMapAsync, MisattributedOriginCorrectionSqlTests.Step_WithOnlyTheDatabaseRegistered_ReturnsAnotherServicesEventsAsync, ConvergenceLaneSplitTests.OriginEventsAnEarlierReleaseMovedIntoTheConsumersOwnLane_GoBackToTheOrigin_InOneRewriteAsync}
+
+What an earlier release's lane return already moved stays in the local lane until something files it under its writer.
+The [re-attribution walk](#re-attribution) would, but it walks forward from a cursor that had passed those rows, and
+starts over only when the ownership map changes, then one window of history per transaction: the rows would leave a
+few at a time, each window recording a rewrite of its own. Left alone, such rows would also keep the lane return and
+the walk taking them back and forth across lanes.
+
+So the [`misattributed-origin-correction` step](#misattributed-origin-correction) returns them together, once per
+ownership map:
+
+1. **The candidate types** are the local lane's types (from its closed epochs and its rows above them, or from its
+   stream buckets before any epoch closed) that another service owns, by the same rule the walk uses.
+2. **The rows** of those types in the local lane whose first hop names a known service other than this one move to
+   that service's lane, at most `ReattributionBatchSize` of them, lowest position first, in one transaction
+   (`wh_integrity_return_to_writers`, migration 1276), with the walk's bookkeeping: no origin position (the writer fills
+   it when asked), digests through the shared fold, a fan-out child marked as moved on its first hop's word, and both
+   lanes' ledger buckets re-armed.
+3. **One rewrite.** The store refolds each sealed epoch the rows left once, at commit, and records one rewrite of its
+   history, naming the moved types.
+4. **Once per map.** A pass that moves fewer rows than its bound records the ownership map's fingerprint in
+   `wh_settings` (`integrity_returned_to_writers_fingerprint`), and the step does nothing more until the map changes.
+   Each return is logged at Warning with its type and writer, and counted with the corrections.
+
+A row whose first hop names this service, or no known service, stays: it was written here, or nothing says otherwise.
 
 ### An origin that does not own the type {#an-origin-that-does-not-own-the-type}
 
