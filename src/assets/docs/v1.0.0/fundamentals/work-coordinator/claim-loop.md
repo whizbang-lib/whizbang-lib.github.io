@@ -1223,16 +1223,16 @@ The share is `Whizbang:Workers:Claim:MinimumWorkShare` (above 0, at most 0.5, de
 
 While the claim acquires inbox rows, the renewal of the instance's own lapsed leases renews at most what the bound has left after the acquisition, oldest lease first, still without an attempt. The acquisition already takes those rows as re-taken work within its share, so a claim leases at most its bound, whichever path took the rows; the rest wait for the next poll. While the claim does not acquire (its [working set is at its byte budget](#inbox-acquisition-pauses-while-the-working-set-is-full)) the renewal keeps the leases of rows the instance already holds and keeps its window, as before. A store call that asks for no share (`p_minimum_share` NULL or zero) claims exactly as it did before 1232.
 
-The share writes nothing, and the renewal writes at most a bound a poll where it wrote up to eight. Nothing more is read from the table: while the window holds both classes, the head-mode event lanes sort rows the window already holds, and the pick ranks its candidates once more. Measured against the definition it replaced (`HeldSetFairShareCostScenarioTests`, sixty thousand pending rows, median of five warm calls):
+The share writes nothing, and the renewal writes at most a bound a poll where it wrote up to eight. Nothing more is read from the table: each lane carries its rows' stream and class into the pick, while the window holds both classes the head-mode event lanes sort rows the window already holds, and the pick ranks its candidates once more. Measured against the definition it replaced (`HeldSetFairShareCostScenarioTests`, sixty thousand pending rows, median of five warm calls taken alternately) on a quiet build host, every build slot reserved, its 1-minute load 1.3 when the measurement started and 2.1 at its peak:
 
 | Window holds | Bound | Blocks before | Blocks after | Time before | Time after |
 |---|---|---|---|---|---|
-| both classes | 100 | 6,670 | 6,691 | 86.9 ms | 102.2 ms |
-| both classes | 1,000 | 44,681 | 43,650 | 170.0 ms | 213.8 ms |
-| fresh work only | 100 | 5,154 | 5,047 | 67.1 ms | 70.9 ms |
-| fresh work only | 1,000 | 43,455 | 42,840 | 243.7 ms | 281.7 ms |
+| both classes | 100 | 6,691 | 6,663 | 49.4 ms | 54.1 ms |
+| both classes | 1,000 | 45,216 | 44,450 | 162.7 ms | 206.3 ms |
+| fresh work only | 100 | 5,130 | 5,084 | 34.8 ms | 35.9 ms |
+| fresh work only | 1,000 | 43,386 | 43,173 | 127.6 ms | 144.2 ms |
 
-Blocks are the measure the scenario holds the claim to; time, taken on a shared build server, moves with the machine.
+The cost is CPU, not reads. Most of it is in the two-class case at a large bound, which is the case the share exists for: commands filled the bound before, so the old claim never evaluated the event lanes at all; now it evaluates them to find the re-taken rows' share.
 
 The outstanding budget counts only live leases: a row whose lease lapsed is no longer held by anyone, so it never closes the budget against the claims that would take it again ([lease-aware budget](/v1.0.0/operations/workers/claim-backpressure#lease-aware-budget)).
 
