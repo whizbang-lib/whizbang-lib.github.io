@@ -507,7 +507,7 @@ the shared key for that side, either way.
 | Key | Type | Default | Environment variable | Purpose |
 |-----|------|---------|----------------------|---------|
 | `Whizbang:Startup:AllowLossyRollback` | `bool` | `false` | `Whizbang__Startup__AllowLossyRollback` | Lets an older version roll back changes a newer version applied whose reversal discards data the newer version wrote (dropping a perspective table it created, rows included), on each side whose own key below is unset. Off, such a rollback stands down with an error naming each change. It never lets an irreversible change be rolled back. See [rolling back](../startup/rolling-upgrades#rolling-back) |
-| `Whizbang:Startup:Platform:AllowLossyRollback` | `bool` | unset (the shared key decides) | `Whizbang__Startup__Platform__AllowLossyRollback` | The lossy setting for a rollback of the W! migrations alone |
+| `Whizbang:Startup:Platform:AllowLossyRollback` | `bool` | unset (the shared key decides) | `Whizbang__Startup__Platform__AllowLossyRollback` | The lossy setting for a rollback of the W! migrations alone. It is also the setting that lets a release before the stream order switch roll the switch back: start that image once with it `true` ([rolling the image back after the switch](../../fundamentals/event-store/origin-version-order#rolling-the-image-back-after-the-switch)) |
 | `Whizbang:Startup:Application:AllowLossyRollback` | `bool` | unset (the shared key decides) | `Whizbang__Startup__Application__AllowLossyRollback` | The lossy setting for a rollback of the application's schema alone |
 
 Only `true` turns it on. A value that is not a boolean fails startup naming the key, rather than being read as off.

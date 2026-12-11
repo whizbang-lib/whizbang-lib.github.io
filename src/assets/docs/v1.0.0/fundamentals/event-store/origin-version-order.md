@@ -38,6 +38,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1203_TheResequenceStoresAStreamByTheRuleInForce.sql
   - src/Whizbang.Data.Postgres/Migrations/1204_ReceivedHistoryIsGivenItsOriginStreamVersion.sql
   - src/Whizbang.Data.Postgres/Migrations/1205_AFanOutsProducerOrderFollowsTheStreamOrderRuleInForce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1207_AReleaseBeforeTheStreamOrderSwitchStandsDownOnceItOpens.sql
   - src/Whizbang.Data.Postgres/Migrations/197_CommitSequenceInsertionOrder.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderVersionFirstTests.cs
@@ -49,6 +50,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/HeartbeatRequestStoredFormLevelTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamOrderGateSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamOrderGateSqlTests.Switch.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.AfterTheSwitchIsRolledBack.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveOrderVersioningSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.VersionFirst.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.VersionFirst.cs
@@ -259,7 +262,8 @@ The mechanism is the heartbeat marker that the
    registered by both Postgres drivers) calls `wh_open_stream_order_gate()` each cycle. It latches `wh_settings`
    `stream_order_rule` = `2` once at least one instance is [live](../workers/instance-liveness#liveness-rule) and every
    live instance records level 1 or higher (migration 1200).
-3. **One-way.** The latch is never cleared.
+3. **One-way.** Nothing in a running fleet clears the latch. Only rolling the schema back does
+   ([below](#rolling-the-image-back-after-the-switch)).
 4. **The switch.** Every SQL path that decides a position reads `_wh_stream_order_version_first()`. An instance reads
    it once per replay through `IStreamOrderRuleSource` (`PostgresStreamOrderRuleSource`): it asks the store before each
    replay until it has read rule 2, and never again. Every instance therefore switches at the latch without a restart,
@@ -297,7 +301,9 @@ sequenceDiagram
 has no earlier release to agree with, so every replay there folds by rule 2.
 {verified: StreamOrderRuleSourceTests.AHostWithNoRuleSource_TakesTheAcceptedRule_AndOneWithASourceTakesItsAnswerAsync}
 
-**An earlier release that starts after the switch cannot store a stream back.** This release applies a plan with
+**An earlier release that starts after the switch stands down** ([below](#rolling-the-image-back-after-the-switch)).
+One served anyway, with the [incompatibility override](../../operations/startup/rolling-upgrades#the-incompatibility-override),
+**cannot store a stream back.** This release applies a plan with
 `wh_resequence_stream_by_rule`, which takes the rule its caller planned by. `wh_resequence_stream`, the function an
 earlier release calls, keeps its argument list and applies the plan as one made by rule 1. A plan made by another rule
 than the one in force is not applied: the outcome is `rule_changed` and nothing is written.
@@ -311,6 +317,61 @@ To read the rule in force:
 ```sql{title="The stream order rule in force" description="Answers 1 while an instance of an earlier release is live, and 2 once the gate has latched" category="Operations" difficulty="BEGINNER" tags=["Event store", "Stream order", "Diagnostics"] tests=["StreamOrderGateSqlTests.Rule_IsOneUntilTheGateOpens_AndTwoAfterAsync"]}
 SELECT wh_stream_order_rule();
 ```
+
+## Rolling the image back after the switch {#rolling-the-image-back-after-the-switch}
+{verified: StreamOrderGateSqlTests.Gate_ClosedWhileAReleaseBeforeItIsLive_RecordsNothing_SoARollingDeployIsAsItWasAsync, StreamOrderGateSqlTests.Gate_Opening_RecordsTheSwitchAsAChangeOfTheReleaseThatApplied1200_Lossy_WhoseReverseScriptClearsItAsync, StreamOrderGateSqlTests.AfterTheSwitch_TheReleaseBeforeIt_StandsDown_NamingItself_TheReleaseThatSwitched_When_AndTheWaysOutAsync, StreamOrderGateSqlTests.AfterTheSwitch_WithItsLossyRollbackAllowed_TheReleaseBeforeIt_Rolls1207To1200Back_ClearsTheSwitch_AndServesAsync, StreamOrderGateSqlTests.Record_WithNoLedger_OrNo1200InIt_RecordsNothing_AndTheSwitchStillOpensAsync, ReceivedStreamResequenceSqlTests.AfterTheSwitchIsRolledBack_TheReleaseBeforeIt_StoresAStreamOrderedByRuleTwo_BackInItsOwnOrderAsync}
+
+**After the switch, an image rollback needs the schema rolled back first.** A release before rule 2 folds and stores by
+rule 1, and it cannot be told otherwise. Started after the switch, for example when the image is rolled back or a late
+replica comes up on the old tag, it would store streams in a different order from the instances on rule 2. So it does not
+serve. It stands down at startup through the [rollback gate](../../operations/startup/rolling-upgrades#the-rollback-gate)
+that every release already has, like any other schema a newer version changed.
+
+The call that latches the switch also records it in the migration ledger, in the same transaction (migration 1207,
+`_wh_record_stream_order_switch`). The record is one row of `wh_schema_migrations`:
+
+- **applied by the release that applied migration 1200**, so the gate names that release, the one to deploy;
+- **lossy**, so the release before it stands down unless the operator allows a lossy rollback of the W! migrations;
+- **with a reverse script that clears the switch**;
+- **named with what to do**, because that name is what the earlier release prints:
+  `0000_stream order switched to rule 2 at <UTC time>: deploy the release that switched it or newer, or start this image
+  once with Whizbang:Startup:Platform:AllowLossyRollback=true`. The `0000_` prefix sorts it before every other change
+  the gate names, so it is never left out.
+
+Nothing is recorded before the switch opens, so a rolling deploy works as it did before: the gate stays closed while an
+instance of the earlier release is live.
+
+What the release before the switch logs when it stands down (its own versions first, then the switch and the release
+that applied it):
+
+```text{title="A release before the switch stands down" description="The Assess reason of an instance of a release before rule 2, started after the switch" category="Operations" difficulty="INTERMEDIATE" tags=["Event store", "Stream order", "Rollback", "Startup"] tests=["StreamOrderGateSqlTests.AfterTheSwitch_TheReleaseBeforeIt_StandsDown_NamingItself_TheReleaseThatSwitched_When_AndTheWaysOutAsync"]}
+W! migrations: since this instance's version (library 1.4.0, application 7.2.0), 9 schema change(s) were applied by a
+newer version that this version did not make, and reversing 3 would discard data the newer version wrote: 0000_stream
+order switched to rule 2 at 2026-12-10 15:04Z: deploy the release that switched it or newer, or start this image once
+with Whizbang:Startup:Platform:AllowLossyRollback=true (applied by library 1.5.0, application 7.3.0), ...
+```
+
+The instance stands down and exits as a [stand-down](../../operations/startup/rolling-upgrades#standing-down) does. There are two
+ways out:
+
+1. **Deploy the release that switched, or a newer one.** Nothing is rolled back, and rule 2 stays in force.
+2. **Roll the schema back with the earlier release.** Start its image once with
+   `Whizbang:Startup:Platform:AllowLossyRollback=true` (`Whizbang__Startup__Platform__AllowLossyRollback=true`). Its
+   [rollback](../../operations/startup/rolling-upgrades#rolling-back) runs the reverse scripts the newer release stored
+   in the ledger, newest first: 1207 to 1200, then the switch's own row, which clears the switch. Every path then reads
+   rule 1, and the instance serves. Its own [re-sequence](../../operations/infrastructure/resequencing-received-streams)
+   then stores each stream that rule 2 had reordered back in commit sequence order, its rule, and rewinds that stream's
+   perspectives. Turn the key off afterwards.
+
+```bash{title="Roll the schema back with the release before the switch" description="One start of the earlier image with the platform's lossy rollback allowed" category="Operations" difficulty="INTERMEDIATE" tags=["Event store", "Stream order", "Rollback", "Configuration"] tests=["StreamOrderGateSqlTests.AfterTheSwitch_WithItsLossyRollbackAllowed_TheReleaseBeforeIt_Rolls1207To1200Back_ClearsTheSwitch_AndServesAsync", "ReceivedStreamResequenceSqlTests.AfterTheSwitchIsRolledBack_TheReleaseBeforeIt_StoresAStreamOrderedByRuleTwo_BackInItsOwnOrderAsync"]}
+# One instance of the earlier image, with the W! migrations' lossy rollback allowed:
+Whizbang__Startup__Platform__AllowLossyRollback=true
+# Once it has rolled the schema back and serves, remove the setting.
+```
+
+Rolling back discards what rule 2 wrote: the origin stream versions that the [version walk](#history-is-given-its-versions)
+filled stay on the events, but the walk itself is dropped, and the store's order goes back to rule 1. Deploying this
+release again later opens the switch again once every live instance has reached it.
 
 ## History is given its versions {#history-is-given-its-versions}
 {verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync, OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync}
@@ -489,6 +550,7 @@ Each choice on this page has its own test:
 | The commit sequence still places an event without a version | History received before versions travelled holds none, and a stream with no versions must order exactly as it did | `ReplayEventOrderVersionFirstTests.Order_AStreamWhoseEventsCarryNoOriginVersions_StillOrdersByTheOriginsSequenceAsync`, `ReplayEventOrderVersionFirstTests.Order_AMixedStream_VersionedEventsInVersionOrder_TheOthersPlacedAmongThemByTheirSequenceAsync` |
 | The store, the re-sequence and the replay share one order | Two orders for one stream would each rewind the other | `ReceiveOrderVersioningSqlTests.OverManyArrangementsWithRetroactiveStamps_TheStoredOrderIsTheReplaysOrder_UnderEachRuleAsync`, `ReceivedStreamOrderVersionFirstTests.OverManyRandomStreams_TheStoredOrderAfterAResequence_IsTheOrderAReplayFoldsAsync` |
 | The rule in force is the highest every live instance has reached, latched one-way | The instances share a store, and an earlier release cannot be told the new rule | `StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync`, `StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync` |
+| Opening the switch records it in the migration ledger as a lossy change of the release that applied 1200, named with what to do | A release before rule 2 started after the switch stands down through the gate it already has, and its message tells the operator to deploy that release or roll back with `Whizbang:Startup:Platform:AllowLossyRollback=true` (owner decision on #2994) | `StreamOrderGateSqlTests.Gate_Opening_RecordsTheSwitchAsAChangeOfTheReleaseThatApplied1200_Lossy_WhoseReverseScriptClearsItAsync`, `StreamOrderGateSqlTests.AfterTheSwitch_TheReleaseBeforeIt_StandsDown_NamingItself_TheReleaseThatSwitched_When_AndTheWaysOutAsync`, `StreamOrderGateSqlTests.AfterTheSwitch_WithItsLossyRollbackAllowed_TheReleaseBeforeIt_Rolls1207To1200Back_ClearsTheSwitch_AndServesAsync` |
 | A re-sequence plan names the rule it was made by | An earlier release that starts after the switch cannot store a stream back in rule 1's order | `ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync` |
 | History is asked for its versions, on a budget of its own | Only the origin knows them, and asking must not starve the fill of missing positions | `OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync` |
 | An origin of an earlier release is asked again later, not passed | Either service can be upgraded first, and no operator step is needed once the origin is upgraded | `OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync` |
