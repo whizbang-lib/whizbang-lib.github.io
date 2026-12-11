@@ -2330,6 +2330,7 @@ Connection retry, command timeout, and collective-apply bounds for the PostgreSQ
 | `MaxInFlightCommands` | `int` | `50` | `Whizbang__Postgres__<database>__MaxInFlightCommands` | Cap on concurrent work-coordinator calls per process; post-configured into `WorkCoordinatorGateOptions.MaxConcurrent` (see [WorkCoordinatorGateOptions](#workcoordinatorgateoptions)), so it is the effective gate cap whenever a Postgres driver is registered; 0 disables the gate |
 | `CollectiveApplyBatchSize` | `int` | `1000` | `Whizbang__Postgres__<database>__CollectiveApplyBatchSize` | Rows mutated per batched collective-apply UPDATE |
 | `CollectiveApplyStatementTimeoutSeconds` | `int?` | `null` | `Whizbang__Postgres__<database>__CollectiveApplyStatementTimeoutSeconds` | Server-side `statement_timeout` per collective-apply batch |
+| `CollectiveReplaySpecCacheCapacity` | `int` | `4096` | `Whizbang__Postgres__<database>__CollectiveReplaySpecCacheCapacity` | Collectives whose compiled specs one rebuild or rewind keeps for the rows after the first, least recently used out; `0` compiles every fold ([a replay compiles each collective once](../../fundamentals/messaging/collective-events#replay-compiles-each-collective-once)) |
 
 ## Security and Scope
 
