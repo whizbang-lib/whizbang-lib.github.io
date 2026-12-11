@@ -2521,7 +2521,7 @@ alike, whichever side cut.
 | The removed rows are their own table, not columns on `wh_digest_epochs`. | A refold deletes and rewrites an epoch's rows, and an epoch not sealed yet has none; the removed part has to outlive both. | {verified: CutsCarryTheirDigestSqlTests.Refold_OfAnEpochACutTouched_KeepsTheRemovedPartInTheSealAsync} |
 | The heal compares a bucket with its live fold plus its carried part, and keeps a bucket whose whole stream was cut. | Such a bucket is the stream's digest, not a phantom; an event lost without being carried is still drift. | {verified: CutsCarryTheirDigestSqlTests.Heal_FindsACarriedBucketTrue_AndStillFindsAnUnaccountedLossAsync, CutsCarryTheirDigestSqlTests.Heal_ABucketWhoseWholeStreamWasCut_IsKept_NotReportedAsAPhantomAsync} |
 | A truncate records the stream's floor (`truncated_through_version`). | Nothing at or below it is held here, so nothing is stored below it again. | {verified: CutsCarryTheirDigestSqlTests.Truncate_WritesTheStreamsFloorAsync} |
-| A restore takes its events back out of what their archive carried; a stream archived before carrying existed folds them back in, as before. | The restore leaves every digest and seal where it was. | {verified: CutsCarryTheirDigestSqlTests.ArchiveWhole_KeepsTheBucketCarried_AndARestoreTakesItBack_NothingBumpedAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync} |
+| A restore takes its events back out of what their archive carried, and out of their epochs' removed rows; a stream archived before carrying existed folds them back in, as before. A bucket whose carried detail [rolled off](#carried-detail-rests-then-rolls-off) carried them all the same: its digest and its cleared detail stay, and its epochs give the events back. | The restore leaves every digest and seal where it was. | {verified: CutsCarryTheirDigestSqlTests.ArchiveWhole_KeepsTheBucketCarried_AndARestoreTakesItBack_NothingBumpedAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamWhoseCarriedDetailRolledOff_GivesItsEventsBackAndLeavesTheBucketAsItWasAsync} |
 | A purged stream keeps its buckets, carried, and its purge marker is its tombstone: a redelivered event of it is refused at the inbox (`repair refused: stream purged`). | The purge removes deduplication too, so without the tombstone a resend would bring the stream back. | {verified: CutsCarryTheirDigestSqlTests.Purge_KeepsTheBucketCarried_AndARedeliveryOfThePurgedStreamIsRefusedAsync} |
 | The carried detail is never re-verifiable once its events are gone. | It is trusted like a sealed epoch, by design; the [seal gate](#a-cut-waits-for-the-seal) makes sure it was verified before it was removed. | {verified: CleanupIntegrityMatrixTests.CleanupAndIntegrity_Converge_AndAGenuineLossBesideTheCleanupIsStillRepairedAsync} |
 | A bucket whose carried detail [rolled off](#carried-detail-rests-then-rolls-off) still adds what its cut removed to a whole-history recompute: its stored digest without its live events. | The bucket is the origin's exact record of what it cut, and after the roll-off its only one. | {verified: CutsCarryTheirDigestCoordinatorTests.ARolledOffBucket_StillAddsWhatItsCutRemoved_SoAWholeHistoryComparisonFindsNoSurplusAsync, TwoServiceCutHistoryRealShapeTests.AWholeHistorySurplusRowAnEarlierAuditRecorded_IsHealedByTheRecheckAsync} |
@@ -2544,6 +2544,22 @@ from before the cut; with the earlier rule it fails, counting only the two survi
 it reads the epochs, which keep the removed part ([a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs)).
 Nothing to change on upgrade.
 {verified: CutsCarryTheirDigestCoordinatorTests.ARolledOffBucket_StillAddsWhatItsCutRemoved_SoAWholeHistoryComparisonFindsNoSurplusAsync, TwoServiceCutHistoryRealShapeTests.AWholeHistorySurplusRowAnEarlierAuditRecorded_IsHealedByTheRecheckAsync}
+:::
+
+:::updated
+**A restore after the carried detail rolled off ([#3037](https://github.com/whizbang-lib/whizbang/issues/3037), migration
+1255).** A restore used to read a bucket whose carried detail had rolled off as one that carried nothing, the shape of a
+stream archived before cuts carried their digest. It then folded the restored events into the bucket a second time
+(their hashes cancel, their count doubles), left them in their epochs' removed rows, refolded those epochs over both
+and bumped the origin generation. A consumer that restored such a stream to take a repair held every event, yet its
+type-level fold of the sealed epoch still mismatched the origin's while every stream matched: the drill-down named no
+stream, nothing more was asked, and its seal stayed below the epoch.
+
+**Now.** A bucket whose detail rolled off (`carried_lo` cleared, `carried_at` kept) is a carried bucket: the restore
+leaves its digest and its cleared detail as they are, takes the events out of their epochs' removed rows, refolds
+nothing and bumps nothing. Only a bucket with no carried detail and no `carried_at` (a stream archived before 460, its
+bucket removed outright) still folds its events back in. Nothing to change on upgrade.
+{verified: CutsCarryTheirDigestSqlTests.Restore_OfAStreamWhoseCarriedDetailRolledOff_GivesItsEventsBackAndLeavesTheBucketAsItWasAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync}
 :::
 
 ### A cut waits for the seal {#a-cut-waits-for-the-seal}
@@ -2871,7 +2887,8 @@ re-checked, for the `CarriedDetail` resting period of [operational retention](..
 the stream still answers as it did, and the epochs keep the removed part. The heal leaves a bucket whose detail rolled
 off alone: its events can no longer account for its digest. A whole-history recompute still adds the bucket's part:
 its stored digest without its live events, which is what the cut removed
-([the rule since #2927](#cuts-carry-their-digest)).
+([the rule since #2927](#cuts-carry-their-digest)). A restore of such a stream leaves the bucket as it is and gives its
+events back to their epochs (migration 1255, #3037).
 
 ### A cut that carried nothing is announced {#a-cut-that-carried-nothing-is-announced}
 
