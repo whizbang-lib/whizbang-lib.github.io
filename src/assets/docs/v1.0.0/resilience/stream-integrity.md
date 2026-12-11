@@ -6144,7 +6144,7 @@ floors of the types it consumes; with none, it adopts the new generation and kee
 | Choice | Why | Verified |
 |---|---|---|
 | A consumer of the rewritten type still lowers to the floor. | #2262's guarantee: a seal never covers a rewritten epoch it verified. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeItConsumes_LowersTheSealToThatTypesFloorAsync} |
-| A rewrite without types lowers every consumer. | A range of history may hold any type. Since [#3046](#a-rewrite-records-only-the-types-it-changed), only the part of a range above the origin's sealed epochs can be recorded without types. | {verified: OriginRewriteTypeScopeSqlTests.ARangeRewrite_IsRecordedWithoutTypes_AndLowersEveryConsumerAsync} |
+| A rewrite without types lowers every consumer. | A range of history may hold any type. Since [#3046](#a-rewrite-records-only-the-types-it-changed), every writer of the origin's own lane names its types; only the two one-time upgrade passes recorded a rewrite without them. | {verified: OriginRewriteTypeScopeSqlTests.ARangeRewrite_IsRecordedWithoutTypes_AndLowersEveryConsumerAsync} |
 | A log row recorded before types were kept counts as a rewrite without types. | It may have touched any. | {verified: OriginRewriteTypeScopeSqlTests.ARewriteRecordedBeforeTypesWereKept_CountsAsARewriteWithoutTypesAsync} |
 | An answer without the scope (an older origin) counts every rewrite. | An older origin says nothing about types. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutAScope_FromAnOlderOrigin_LowersToTheWholeFloorAsync} |
 | A refold that changes no bucket names no type. | Nothing a consumer verified moved. | {verified: OriginRewriteTypeScopeSqlTests.ARefoldThatChangesNoBucket_NamesNoTypeAsync} |
@@ -6162,7 +6162,7 @@ origin's own lane its rewrites reached, per type (migration 1250, `wh_integrity_
 | The rewrite | The range recorded |
 |---|---|
 | A sealed epoch refolded (`_wh_fold_digest_epoch`) | The epoch, `[epoch x width, (epoch + 1) x width)`, for each type whose bucket changed; none when no bucket changed |
-| A range of history (`_wh_refold_epochs_covering`, or `_wh_refold_epochs_covering_types` with the types the caller changed) | Its sealed part through the refold of each epoch it covers (above); only the part above the lane's sealed end, over the range itself, for the types the caller names, or for unknown types |
+| A range of history (`_wh_refold_epochs_covering`, or `_wh_refold_epochs_covering_types` with the types the caller changed) | Its sealed part through the refold of each epoch it covers (above); only the part above the lane's sealed end, over the range itself, for the types the caller names (none named: unknown types, which [no current writer of the origin's own lane](#a-rewrite-records-only-the-types-it-changed) records) |
 | A floor only (an older path's note) | From the floor, with no end known |
 
 The answer since a generation (`wh_integrity_history_rewrite_ranges`) merges the ranges per type, joining overlapping
@@ -6217,28 +6217,38 @@ release takes them. Nothing is trusted that a peer could not see.
 | An answer without ranges is guarded by the floor. | An origin that predates them says nothing about where a rewrite ended. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutRanges_FromAnOlderOrigin_IsGuardedByTheFloorAsync} |
 
 #### A rewrite records only the types it changed {#a-rewrite-records-only-the-types-it-changed}
-{verified: RewriteWriterTypeScopeSqlTests.Reclassification_RecordsOnlyTheTypesItReclassified_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.RetiredTypePurge_RecordsOnlyTheRetiredTypes_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.SealedEpochRefold_OfADriftedFold_RecordsOnlyTheDriftedTypeAsync, RewriteWriterTypeScopeSqlTests.LaneRepair_MovingOneTypesEventIntoASealedEpoch_RecordsOnlyItsTypeAsync, RewriteWriterTypeScopeSqlTests.TypeRename_HealedByTheRefold_RecordsTheOldAndNewNamesOnlyAsync, ConvergenceRewriteTests.RetiringATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync, ConvergenceRewriteTests.ReclassifyingATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync}
+{verified: RewriteWriterTypeScopeSqlTests.Reclassification_RecordsOnlyTheTypesItReclassified_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.RetiredTypePurge_RecordsOnlyTheRetiredTypes_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.SealedEpochRefold_OfADriftedFold_RecordsOnlyTheDriftedTypeAsync, RewriteWriterTypeScopeSqlTests.LaneRepair_MovingOneTypesEventIntoASealedEpoch_RecordsOnlyItsTypeAsync, RewriteWriterTypeScopeSqlTests.TypeRename_HealedByTheRefold_RecordsTheOldAndNewNamesOnlyAsync, RewriteWriterTypeScopeSqlTests.ArchiveRestore_OfAStreamArchivedBeforeCutsCarried_RecordsOnlyItsTypes_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.RedeliveryReconcile_AdoptingOneTypesEventsIntoTheirOrigin_RecordsOnlyItsTypeAsync, RewriteWriterTypeScopeSqlTests.Exclusion_AndItsReversal_OfAReceivedType_RecordNoRewriteOfThisServicesLaneAsync, RewriteNotesNameTheirTypesGuardTests.EveryRewriteOfThisServicesLane_NamesTheTypesItChangedAsync, ConvergenceRewriteTests.RetiringATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync, ConvergenceRewriteTests.ReclassifyingATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync, ConvergenceRewriteTests.RestoringAnArchivedStreamOfATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync}
 
-Ephemeral reclassification and the retired-type purge recorded a rewrite of every type although each knows which types it
-touched, so every consumer of the origin lowered its seal for history that had not changed
-([#3046](https://github.com/whizbang-lib/whizbang/issues/3046)). Every rewrite of sealed history now ends in the refold of
-each epoch it reached, which records exactly the types whose bucket changed; only the part of a range rewrite above the
-lane's sealed end, which no epoch fold describes, takes its types from the caller (migration 1250). Every writer of the
-origin's own history, and how it records:
+Ephemeral reclassification, the retired-type purge and the restore of a stream archived before cuts carried recorded a
+rewrite of every type although each knows which types it touched, so every consumer of the origin lowered its seal for
+history that had not changed ([#3046](https://github.com/whizbang-lib/whizbang/issues/3046)). Every rewrite of sealed
+history now ends in the refold of each epoch it reached, which records exactly the types whose bucket changed; only the
+part of a range rewrite above the lane's sealed end, which no epoch fold describes, takes its types from the caller
+(migration 1250), and every caller that rewrites the origin's own lane names them (migrations 1252 and 1253). Every writer
+of the origin's own history, and how it records:
 
 | Writer | Records |
 |---|---|
 | A write into a sealed epoch, refolded at commit (an event moved into the local lane, a late stamp) | The epoch, for the types whose bucket changed |
 | The drift heal and the seal re-check's refold | The epoch, for the types whose bucket changed |
 | Lane repair (origin correction, re-attribution, a return to the local lane) and placement | Through the refold of each sealed epoch it touched, as above |
-| The one-time mixed-lane recount (migration 988) | From its lowest position, with no end and unknown types; it ran once, when that migration applied |
 | Ephemeral reclassification | Sealed part as above; the part above the sealed end for the types it reclassified and those sharing a superseding key with them (migration 1252) |
 | The retired-type purge | Sealed part as above; the part above the sealed end for the retired types and those sharing a superseding key with them (migration 1252) |
-| An archive cut | No range: a cut carries its digest, so no bucket changes |
-| An archive restore, a stream's close, an exclusion, the redelivery reconciles | Sealed part as above; the part above the sealed end over its range, for unknown types |
+| An archive cut, a prefix truncate, a stream purge | No range: a cut carries its digest, so no bucket changes. (The prefix truncate was `close_stream` until migration 240.) |
+| An archive restore of a stream archived since cuts carried (460) | No range: the restore takes the events back out of what was carried |
+| An archive restore of a stream archived before 460 | Sealed part as above; the part above the sealed end for the types restored and those sharing a superseding key with them (migration 1253) |
+| The redelivery reconciles (an origin adopting events stored here without one) | The sealed epochs of this service's lane the events left, through their refold as above; the origin's lane they joined is not this service's |
+| An exclusion and its reversal | Nothing: they change received lanes only, since an exclusion refuses this service's own events |
 | A type rename (the rename tool) | Nothing when it runs; the drift heal's refold records the old and the new name over each sealed epoch |
+| The one-time upgrade passes: the at-most-once flagging (migration 214) and the mixed-lane recount (988) | For every type, from their lowest position. They stay so: each ran once, called only by its own migration while it applied, with that file's definition, so a later definition would never run |
 
 The stream re-sequence changes stream versions, which no digest reads, and records nothing.
+
+No other writer records a range of unknown types, and none can start to unnoticed: a guard reads every function's latest
+definition and fails one that calls the range refold or the floor note without types (`_wh_refold_epochs_covering`,
+`_wh_note_origin_rewrite`) unless it is listed with why it never rewrites the origin's own lane that way; the list holds
+the redelivery reconciles, the exclusions and the two upgrade passes above. A new writer calls
+`_wh_refold_epochs_covering_types` with the types it changed (`_wh_rewritten_types_of` names them from the events).
 
 #### The audit that learns of a rewrite re-verifies at once {#the-audit-that-learns-of-a-rewrite-re-verifies-at-once}
 {verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_IsAskedAgainFromTheLoweredSeal_InTheSameDeliveryAsync, IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}
