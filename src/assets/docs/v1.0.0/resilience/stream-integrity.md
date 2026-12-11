@@ -1497,7 +1497,15 @@ Now a stream-level window counts each side's archived history at its positions:
 - **The origin** (`wh_compute_stream_digests_window_archived`, migration 1221) counts, beside its live events, the
   stream's events in its archive table, folded by the same eligibility rule as every digest fold, and the positions an
   object store's index keeps, for a stream whose index holds exactly as many events of each (tenant, type) as its cut
-  carried, so no event the digests leave out is ever counted.
+  carried, so no event the digests leave out is ever counted. A bucket whose
+  [carried detail rolled off](#carried-detail-rests-then-rolls-off) still carries its stored count without its live
+  events (migration 1256, the [#2927 rule](#cuts-carry-their-digest)), so such a stream is still counted. Since
+  migration 1257 it also counts the positions a purge kept ([below](#an-event-the-origin-purged-is-a-recorded-loss)),
+  under the same rule.
+- **A named ask** (a [ledger re-check](#idle-ledger-recheck) names its rows' streams) that asks for archived history is answered
+  for those streams by the same fold (`wh_compute_stream_digests_window_archived_streams`, migration 1259), and the
+  re-check asks for it. Answered from live history only, the re-check read an archived or purged stream as holding
+  nothing and let its row go, and the next audit recorded it again.
 - **The consumer** counts the origin's events it holds in its archive table at their origin positions.
 - **A stream either side cannot fold by window is compared by neither**: one with a superseding event in its archive (a
   superseding event counts as its key's slot, which an archive row cannot say), and, on the consumer, one it archived to
@@ -1513,6 +1521,8 @@ from its archive.
 | The consumer folds archived history only on the echo. | An origin on an earlier release answered live history only. | {verified: IntegrityManifestReceptorTests.TheConsumer_GivenAnAnswerThatCountsNoArchivedHistory_FoldsLiveHistory_AsBeforeAsync} |
 | An archived event the digests leave out is never counted. | The fold's rule is every digest fold's. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_ArchivedEventsTheDigestsLeaveOut_AreNotCountedAsync, ArchivedHistoryStreamWindowSqlTests.Origin_AnObjectArchiveWhoseIndexHoldsAnEventTheCutDidNotCarry_IsNotCountedAsync} |
 | A superseding archived stream is counted live only. | Its archive rows cannot say the slot it counts as. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_AStreamWithASupersedingEventInItsArchive_IsCountedLiveOnly_AsBeforeAsync} |
+| A rolled-off bucket is still carried. | The roll-off clears the carried count, not what the cut removed; counted as nothing, an object-archived stream was left out and its missing event was never named. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_AnObjectArchiveWhoseCarriedDetailRolledOff_IsStillCountedByItsIndexedPositionsAsync} |
+| A named re-check counts archived history when asked. | It compares the windows the drill-down recorded, counted the same way. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_ANamedAskCountingArchivedHistory_CountsTheNamedStreamsAloneAsync} |
 
 **Why not wait for consumers by default instead.** Gating every cut on every consumer's seal
 (`CutWaitsForConsumers`) would only stop new streams from reaching this shape: history already archived ahead of a
@@ -1521,6 +1531,49 @@ consumer would still never be repaired, and one stalled consumer would hold ever
 **Cost.** Nothing on the emit, claim, inbox or apply path. The fold runs only for a stream-level drill-down page whose
 asker asked for it, and reads the window's range of the asked types through the archive indexes a redelivery answer
 already uses; no index is added.
+
+#### An event the origin purged is a recorded loss {#an-event-the-origin-purged-is-a-recorded-loss}
+{verified: ConvergencePurgedBeforeReceiptTests.AnEventTheOriginPurgedBeforeTheConsumerReceivedIt_IsRecorded_AndNotAskedForEveryCycleAsync, PurgedStreamRecordedLossSqlTests.RecordedLoss_AccountsForAWindowsMismatch_OnlyWhenItsUnhealableRowsExplainAllOfItAsync}
+
+An origin can purge a stream (an operator's purge, or the stream's disposition at the end of its life) before a consumer
+received all of it. The purge [carries the stream's digest](#cuts-carry-their-digest) and
+[keeps each event's position](#a-purged-event-keeps-its-position), so the origin's sealed epochs still count the event the
+consumer never got. Nobody can redeliver it. Until [#3052](https://github.com/whizbang-lib/whizbang/issues/3052) the
+consumer's audit mismatched the window at type level every time, its stream-level drill-down named no stream (the
+origin's window did not count purged history), nothing was recorded, and the same drill-down and warning repeated
+forever.
+
+Now the loss is found once, recorded once, and left alone:
+
+1. **Found.** The origin's stream-level window counts the positions a purge kept (migration 1257), under the rule its
+   archived history is counted by ([above](#a-window-counts-archived-history-at-stream-level)), so the drill-down names
+   the purged stream as a deficit and the consumer records it in its repair ledger.
+2. **Answered.** The repair asks for the stream. The origin's answer, which always ends with a bundle
+   ([an origin answers every request](#an-origin-answers-every-request)), names on its last bundle the requested streams
+   it reached none of that it purged (`RedeliveryComposite.PurgedStreamIds`).
+3. **Recorded.** The consumer marks its deficit rows of those streams as ones
+   [repair cannot change](#unhealable-buckets), and as final losses (`wh_integrity_ledger.lost_at`, migration 1258). One
+   Warning per row names the type, tenant, stream and origin.
+4. **Left alone.** While a row stays marked, the [ledger re-check](#idle-ledger-recheck) neither re-checks nor re-arms it: re-armed,
+   it was asked of the origin again and given up again forever (#3015). And a window whose type-level difference the
+   recorded losses of the (tenant, type) account for exactly (both hash lanes and the count, over their windows) is not
+   drilled down again.
+
+The consumer's seal still stops before the lost event: a loss is recorded, never sealed over.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The origin names a purged stream only when its answer reached none of the stream's events. | A stream it still holds events of is answered with them, and judged by what they change. | {verified: RedeliveryRequestReceptorTests.Receptor_ARequestNamingAStreamItPurged_NamesItOnTheLastBundle_AskingOnlyOfTheUnreachedAsync, PurgedStreamRecordedLossSqlTests.PurgedStreams_NamesOnlyTheStreamsAPurgeRecorded_ByMarkerOrKeptPositionAsync} |
+| A purge for one perspective is not a stream purge. | Its events are still held and can be redelivered. | {verified: PurgedStreamRecordedLossSqlTests.PurgedStreams_NamesOnlyTheStreamsAPurgeRecorded_ByMarkerOrKeptPositionAsync} |
+| Only deficit rows of that origin are marked, each reported once. | A surplus, another stream or another origin's row is not this loss. | {verified: PurgedStreamRecordedLossSqlTests.MarkPurgedStreams_MarksThatOriginsDeficitRowsOfThoseStreams_EachOnceAsync, RedeliveryReconcilerPurgedTests.Reconcile_AnAnswerNamingAPurgedStream_MarksItsRows_AndReportsEachOnceAsync} |
+| A final loss is neither re-checked nor re-armed while marked; a changed digest still lifts the mark. | The origin said no answer will bring it; a change on either side is a fresh incident. | {verified: PurgedStreamRecordedLossSqlTests.ClaimLedgerRecheck_ARowMarkedAsAFinalLoss_IsNeitherRecheckedNorReArmed_UntilTheMarkIsLiftedAsync} |
+| A window is spared the drill-down only when the recorded losses are its whole difference. | Any other gap beside them is still found and repaired. | {verified: PurgedStreamRecordedLossSqlTests.RecordedLoss_AccountsForAWindowsMismatch_OnlyWhenItsUnhealableRowsExplainAllOfItAsync} |
+| The field is optional on the wire. | An older consumer ignores it and an older origin sends none: either keeps the earlier behavior, no worse. | {verified: RedeliveryReconcilerPurgedTests.PurgedStreamIds_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The origin reads its purge records once per answer that left a
+named stream unreached, through the indexes migration 1257 adds on the kept positions; the consumer marks once per such
+answer, and asks whether a mismatch is a recorded loss once per mismatched (tenant, type) of a windowed comparison,
+through the ledger's primary key.
 
 #### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
