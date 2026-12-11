@@ -566,7 +566,10 @@ stream lock it already holds, the way a [sealed stream refuses](stream-end-of-li
 `NewGeneration` needs a snapshot at the event every parked cursor names; without one it acts as `AutoRestore` (see
 [a new generation](#new-generation)).
 
-A repair redelivery to a stream archived under `Refuse` is settled with `repair refused: stream archived`, not
+A repair redelivery of history an archived stream never had restores the stream whatever its type's policy: it waits
+`AwaitingRestore` and is stored once the stream is back
+([a repair into an archived stream waits for its restore](../../resilience/stream-integrity#a-repair-into-an-archived-stream-waits-for-its-restore)).
+A repair of an event the database archive already holds is settled with `repair refused: stream archived`, not
 dead-lettered ([an archived stream is healed by its stored digest](../../resilience/stream-integrity#an-archived-stream-is-healed-by-its-stored-digest)).
 
 ```csharp{
