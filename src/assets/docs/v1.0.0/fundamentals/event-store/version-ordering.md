@@ -8,9 +8,10 @@ category: Fundamentals
 order: 1
 description: >-
   A stream's version is its position, and an id is never one. The event store numbers a stored batch in the order its
-  events were emitted and a received stream in its origin's order (commit sequence, then origin stream version), and
-  every read, claim and worker hands a stream on by the position each event or message carries.
-tags: 'event-store, stream-order, versions, emission-order, receive-order, dispatch-order, StreamOrder, uuidv7, origin-stream-version, precedence, event-categories'
+  events were emitted and a received stream in its origin's order (origin stream version, and the commit sequence where
+  an event carries no version), and every read, claim and worker hands a stream on by the position each event or message
+  carries.
+tags: 'event-store, stream-order, versions, emission-order, receive-order, dispatch-order, StreamOrder, uuidv7, origin-stream-version, precedence, StreamOrderRule, event-categories'
 codeReferences:
   - src/Whizbang.Core/Messaging/StreamOrder.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
@@ -30,6 +31,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/913_AReceivedEventIsPlacedByItsOriginStreamVersion.sql
   - src/Whizbang.Data.Postgres/Migrations/922_QueuedPerspectiveWorkCarriesItsStreamVersion.sql
   - src/Whizbang.Data.Postgres/Migrations/923_APerspectiveClaimFollowsItsStreamsVersions.sql
+  - src/Whizbang.Core/Perspectives/StreamOrderRule.cs
+  - src/Whizbang.Data.Postgres/Migrations/1201_AReceivedStreamIsStoredInItsOriginsVersionOrder.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EmissionOrderVersioningSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveOrderVersioningSqlTests.cs
@@ -57,6 +60,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkStreamVersionSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/SequencingByEventCategoryTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderVersionFirstTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.VersionFirst.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/OriginVersionBeforeSequenceGuardTests.cs
 ---
 
 # Stream version ordering
@@ -86,7 +92,7 @@ flowchart LR
 | Where | Position it orders by | Section |
 |---|---|---|
 | Storing a batch the producer wrote | The event's place in the batch | [Emission order](#emission-order) |
-| Storing a received stream | The origin's commit sequence, then its stream version, dealt into arrival slots | [Receive order](#receive-order), [the precedence](#the-precedence) |
+| Storing a received stream | The origin's stream version, and its commit sequence where an event carries no version, dealt into arrival slots | [Receive order](#receive-order), [the precedence](#the-precedence) |
 | Claiming a stream's perspective work | The stream version each queued row carries | [Claiming perspective work](#claiming-perspective-work) |
 | The perspective reads | The stored version | [Reads](#reads) |
 | The inbox and outbox fetches, and the workers | The position each row or envelope carries | [Dispatch order](#dispatch-order) |
@@ -121,13 +127,16 @@ inserted more than one event.
 A stream a service receives from other services is versioned **in its origin's order** (migration 574), the same order
 a replay folds a received stream in, so the store and the replay agree:
 
-1. **Each origin's events in the origin's order:** the commit sequence each event carries from the service that wrote
-   it.
+1. **Each origin's events in the origin's order:** by the positions each event carries from the service that wrote it,
+   in [the precedence](#the-precedence) of the stream order rule in force. Under rule 2 that is the origin stream
+   version for two events that both carry one, and the commit sequence where either lacks a version (migration 1201).
+   Under rule 1, the rule of every earlier release, it is the commit sequence first.
 2. **Between origins, by arrival:** each origin's events are dealt into the arrival slots that origin holds in the
-   batch, so one origin never jumps another's earlier arrival.
-3. **An event with no origin commit sequence** (published before its stamp, a fan-out child, or a redelivery that lost
-   it) goes before the first of its origin's positioned events that it precedes: by its origin stream version when both
-   carry one, by id only when neither position exists. See [the precedence](#the-precedence).
+   batch, so one origin never jumps another's earlier arrival. This is the same under both rules.
+3. **An event that lacks the position the rule reads first** (received before versions travelled, published before its
+   stamp, a fan-out child, or a redelivery that lost it) goes before the first of its origin's events that it precedes
+   by the next position both carry, and by id only when no position can compare them. See
+   [the precedence](#the-precedence).
 
 **The hold-back uses the same order.** A claim that does not hold an earlier event of the stream
 ([received streams keep the producer's order](../events/event-store#received-stream-order)) compares that head with its
@@ -138,11 +147,15 @@ that waits holds back every row after it in receive order, whatever the ids.
 Between two positioned events it is judged against the origin's latest event at or below the cursor's version, by
 origin position, never by id. When either event has no origin position, it is judged against every applied event of
 the origin by the replay's own rule (#2788, migrations 901 and 903), read from the cursor's
-[origin marks](../perspectives/rewind#origin-marks) ([rewind detection](../perspectives/rewind#detection)).
-{verified: ReconcileRewindDeclarationSqlTests.InboxEmitChain_LateEventBelowCursor_DeclaresRewindOnTheCursorAsync, ReconcileRewindDeclarationSqlTests.InboxEmitChain_EventAboveCursor_DoesNotDeclareRewindAsync, UnpositionedStragglerDeclarationSqlTests.UnpositionedLateEvent_WhoseIdSortsBetweenTheAppliedEvents_DeclaresTheRewindAsync, CursorOriginMarksSqlTests.TheMarks_DeclareExactlyWhenTheReplayNeedsIt_AndAs898sWalkDoesAsync}
+[origin marks](../perspectives/rewind#origin-marks) ([rewind detection](../perspectives/rewind#detection)). Under rule 2,
+with every applied event of the origin versioned, a versioned newcomer is late exactly when an applied version is after
+its own, whatever the commit sequences say (migration 1201).
+{verified: ReconcileRewindDeclarationSqlTests.InboxEmitChain_LateEventBelowCursor_DeclaresRewindOnTheCursorAsync, ReconcileRewindDeclarationSqlTests.InboxEmitChain_EventAboveCursor_DoesNotDeclareRewindAsync, UnpositionedStragglerDeclarationSqlTests.UnpositionedLateEvent_WhoseIdSortsBetweenTheAppliedEvents_DeclaresTheRewindAsync, CursorOriginMarksSqlTests.TheMarks_DeclareExactlyWhenTheReplayNeedsIt_AndAs898sWalkDoesAsync, CursorOriginMarksSqlTests.UnderRuleTwo_AnUpdateArrivingAfterItsCreatingEvent_IsNoStraggler_ThoughItsSequenceIsLowerAsync, CursorOriginMarksSqlTests.UnderRuleTwo_TheMarks_DeclareWhenTheReplayNeedsIt_AndExactlyThatWhenEveryEventIsVersionedAsync}
 
 **One definition, tested against the other.** A test stores many arrangements of origins, positions and arrivals, and
-fails when the stored order differs from the order the replay (`ReplayEventOrder`) folds the same events in.
+fails when the stored order differs from the order the replay (`ReplayEventOrder`) folds the same events in. A second
+does the same under each rule, over streams whose commit sequences run against their versions.
+{verified: ReceiveOrderVersioningSqlTests.OverManyArrangements_TheStoredOrderIsTheReplaysOrder_SoTheTwoDefinitionsCannotDriftAsync, ReceiveOrderVersioningSqlTests.OverManyArrangementsWithRetroactiveStamps_TheStoredOrderIsTheReplaysOrder_UnderEachRuleAsync, ReceiveOrderVersioningSqlTests.OneClaim_ACreatingEventStampedAfterItsUpdate_IsStoredFirst_OnceRuleTwoIsInForceAsync}
 
 ## The precedence {#the-precedence}
 {verified: ReplayEventOrderOriginVersionTests.Order_EventsPublishedBeforeTheirStamp_ArePlacedByTheirOriginVersion_NoIdInvolvedAsync, ReplayEventOrderOriginVersionTests.Order_AnEventPublishedAheadOfItsStreamsEarlierEvents_TakesItsPlaceAmongThemByVersionAsync, ReplayEventOrderOriginVersionTests.Order_WhenPositionsDisagreeWithIds_PositionsWinAsync, ReplayEventOrderOriginVersionTests.Order_AnOlderProducersEventWithoutAVersion_StillOrdersByIdAsync, ReplayEventOrderOriginVersionTests.Order_UnpositionedEventsBeforeTheSamePositionedEvent_PutThoseWithoutAVersionFirst_ThenByVersionAsync, ReplayEventOrderOriginVersionTests.Order_AnotherOriginsVersions_NeverPlaceThisOriginsEventsAsync, ReplayEventOrderOriginVersionTests.Order_OverManyRandomBatches_EqualsTheRuleAsWrittenAsync, ReceiveOriginVersionSqlTests.OneClaim_UnstampedEventsOfACascade_AreVersionedByTheirOriginVersion_NotByIdAsync, ReceiveOriginVersionSqlTests.OneClaim_AnUnstampedEvent_TakesItsPlaceAmongStampedOnesByVersionAsync, ReceiveOriginVersionSqlTests.AnUnstampedCascadeArrivingInItsOriginsOrder_DeclaresNoRewind_WhateverItsIdsAsync, ReceiveOriginVersionSqlTests.AnEventArrivingAfterALaterVersionWasApplied_DeclaresTheRewindAsync, EnvelopeOriginVersionWireTests.AnEventPublishedBeforeItsStamp_CarriesItsOriginVersion_ThroughEveryShapeAsync, EnvelopeOriginVersionWireTests.AnOlderProducer_WithoutTheVersion_IsReceivedWithNoneAsync, OutboxOriginVersionSqlTests.Fetch_AnEventWrittenHere_ReturnsItsStreamVersion_StampedOrNotAsync, OutboxOriginVersionSqlTests.Fetch_AReceivedEventForwardedFromHere_ReturnsItsOriginsVersion_NotThisStoresAsync}
@@ -163,7 +176,49 @@ wrote it:
 | Origin commit sequence | `sseq` | by the origin's commit-order stamper, after the commit | the event was stamped before it was published |
 | Origin stream version | `sver` | in the transaction that appended the event | always, from a producer of this release |
 
-Within one origin, an event's place is decided by the first of these that both events carry:
+Within one origin, which of the two decides first is the **stream order rule** in force
+([origin version order](origin-version-order), [#2994](https://github.com/whizbang-lib/whizbang/issues/2994)):
+
+| Rule | In force | Precedence within one origin |
+|---|---|---|
+| 2, `StreamOrderRule.VersionFirst` | Once every live instance of the service has reached it ([the rule version](origin-version-order#the-rule-version)) | Origin stream version, then origin commit sequence, then event id |
+| 1, `StreamOrderRule.SequenceFirst` | Until then. The rule of every earlier release | Origin commit sequence, then origin stream version, then event id |
+
+### Rule 2: the origin stream version first {#rule-2}
+{verified: ReplayEventOrderVersionFirstTests.Order_ACreatingEventStampedAfterItsUpdate_ReplaysFirst_ByItsOriginVersionAsync, ReplayEventOrderVersionFirstTests.Order_AStreamWhoseEventsCarryNoOriginVersions_StillOrdersByTheOriginsSequenceAsync, ReplayEventOrderVersionFirstTests.Order_AMixedStream_VersionedEventsInVersionOrder_TheOthersPlacedAmongThemByTheirSequenceAsync, ReplayEventOrderVersionFirstTests.Order_TwoOriginsOnOneStream_KeepTheirInterleaving_EachInItsOwnVersionOrderAsync, ReplayEventOrderVersionFirstTests.Order_OverManyRandomStreams_EqualsTheRuleAsWrittenAsync}
+
+| Precedence | Compares | Used for |
+|---|---|---|
+| 1 | Origin stream version | two events that both carry one: every event from a producer of this release, and history that was [given its version](origin-version-order#history-is-given-its-versions) |
+| 2 | Origin commit sequence | when either event lacks a version: history received before versions travelled |
+| 3 | Event id | when no position can compare the two |
+
+```mermaid{caption="Rule 2, within one origin: two events that both carry an origin stream version are ordered by it, the commit sequence decides only when either lacks a version, and the id only when no position can compare them." tests=["ReplayEventOrderVersionFirstTests.Order_OverManyRandomStreams_EqualsTheRuleAsWrittenAsync", "ReplayEventOrderVersionFirstTests.Order_ACreatingEventStampedAfterItsUpdate_ReplaysFirst_ByItsOriginVersionAsync"]}
+flowchart TD
+  A[Two events of one origin] --> B{both carry an<br/>origin stream version?}
+  B -- yes --> C[order by origin stream version]
+  B -- no --> D{both carry a<br/>commit sequence?}
+  D -- yes --> E[order by commit sequence]
+  D -- no --> F[order by event id]
+```
+
+**The two positions can disagree.** The stamper has stamped a stream in version order since migration 197. Commit
+sequences stamped before it, history stamped after the fact included, can be inverted within a stream: a creating event
+at version 1 holding a higher sequence than an update at version 49. Rule 1 read the sequence first, so the update was
+stored and replayed ahead of the event that creates its row. The version is the order the origin wrote the stream in,
+so rule 2 reads it first.
+
+The origin's versioned events are the backbone, in version order. An event without a version keeps, among the others
+without one, the order rule 1 gives it, and goes before the first backbone event it precedes: by commit sequence when
+both carry one, by id otherwise, and after the backbone when it precedes none. So a stream with no versions orders
+exactly as before, a fully versioned stream is in pure version order, and a mixed stream has one total order.
+[Origin version order](origin-version-order#the-rule) has the worked example, what is deliberately not changed, and
+the reason for each choice.
+
+### Rule 1: the commit sequence first {#rule-1}
+
+The rule in force while an instance of an earlier release is live, and the order rule 2 keeps for the events without
+a version. An event's place is decided by the first of these that both events carry:
 
 | Precedence | Compares | Used for |
 |---|---|---|
@@ -171,7 +226,7 @@ Within one origin, an event's place is decided by the first of these that both e
 | 2 | Origin stream version | an event published before its stamp (the default bounded hold ran out, or `SequenceIntegrity.None`) |
 | 3 | Event id | history from before positions, and a producer that sends no version |
 
-```mermaid{caption="Within one origin, two events are compared by the first position both carry: the commit sequence, then the origin stream version, and the id only when neither is there." tests=["ReplayEventOrderOriginVersionTests.Order_OverManyRandomBatches_EqualsTheRuleAsWrittenAsync", "ReplayEventOrderOriginVersionTests.Order_WhenPositionsDisagreeWithIds_PositionsWinAsync"]}
+```mermaid{caption="Rule 1, within one origin: two events are compared by the first position both carry: the commit sequence, then the origin stream version, and the id only when neither is there." tests=["ReplayEventOrderOriginVersionTests.Order_OverManyRandomBatches_EqualsTheRuleAsWrittenAsync", "ReplayEventOrderOriginVersionTests.Order_WhenPositionsDisagreeWithIds_PositionsWinAsync"]}
 flowchart TD
   A[Two events of one origin] --> B{both carry a<br/>commit sequence?}
   B -- yes --> C[order by commit sequence]
@@ -180,19 +235,31 @@ flowchart TD
   D -- no --> F[order by event id:<br/>history before positions]
 ```
 
-The two positions never disagree: the stamper stamps a stream in version order. An event without a commit sequence goes
-before the first stamped event of its origin that it precedes (by version when both carry one, by id otherwise); events
-placed before the same stamped event go those without a version first, then by version, then by id. Another origin's
-versions never place this origin's events. `SequenceIntegrity` decides only when an event is published, never whether it
-has a position.
+An event without a commit sequence goes before the first stamped event of its origin that it precedes (by version when
+both carry one, by id otherwise); events placed before the same stamped event go those without a version first, then by
+version, then by id.
 
-The same rule is applied by the receive chain (the version a received event is stored at, migration 913), the replay
-(`ReplayEventOrder`), the straggler check that declares a rewind (the cursor keeps each origin's highest applied version
-beside its [origin marks](../perspectives/rewind#origin-marks)), the received-stream
-[re-sequence](../../operations/infrastructure/resequencing-received-streams#the-order) and the origin-position fill
-(migration 914), the fan-out refile (915, 920), archived history (921) and coalesced composite children. A guard test
-fails any store, receive or replay path, in SQL or C#, that orders a stream by id or compares two ids as positions, and
-fails an allowed id fallback that is not preceded by the commit sequence and the version.
+### Under either rule {#under-either-rule}
+
+Another origin's versions never place this origin's events. `SequenceIntegrity` decides only when an event is
+published, never whether it has a position. Origin commit sequences are never renumbered.
+
+Every place that decides a stream position takes the rule in force: the receive chain (the version a received event is
+stored at, migrations 913 and 1201), the replay (`ReplayEventOrder`), the straggler check that declares a rewind (the
+cursor keeps each origin's highest applied version beside its [origin marks](../perspectives/rewind#origin-marks)), the
+received-stream [re-sequence](../../operations/infrastructure/resequencing-received-streams#the-order), the
+origin-position fill (migration 914) and the fan-out late-apply check. The full list, with the code and the test for
+each, is [every place that decides a position](origin-version-order#every-place-that-decides-a-position). Archived and
+restored history (921) and coalesced composite children are ordered by the same positions. The fan-out refile (920),
+which moves events from several streams onto one, keeps the commit sequence first: it is the only position events of
+different streams share ([what is not changed](origin-version-order#what-is-not-changed)).
+
+Two guard tests hold this. One fails any store, receive or replay path, in SQL or C#, that orders a stream by id or
+compares two ids as positions, and fails an allowed id fallback that is not preceded by the commit sequence and the
+version. The other fails a path that orders by an origin commit sequence ahead of a known origin stream version, or
+that decides a position without reading the rule in force
+([locked by a test](origin-version-order#locked-by-a-test)).
+{verified: OriginVersionBeforeSequenceGuardTests.NoFunction_OrdersByAnOriginsCommitSequence_AheadOfAKnownOriginStreamVersion_InItsLatestDefinitionAsync, OriginVersionBeforeSequenceGuardTests.EveryFunctionThatDecidesAPositionByTheRuleInForce_ReadsTheSwitchAsync, OriginVersionBeforeSequenceGuardTests.NoRunnerOrDriver_OrdersAStreamByAnOriginsCommitSequence_OutsideTheRuleAsync}
 
 **Across origins.** Two services write a shared stream independently, and there is no true order between their writes.
 A receiver keeps the order it received the origins' events in: each origin's events are dealt, in that origin's order,
@@ -213,7 +280,9 @@ same event delivered live. Before, a repaired event arrived without it and was p
 **Rolling deploys.** A producer of an older release sends no version: its events order by commit sequence and then by
 id, exactly as before. A consumer of an older release ignores `sver`. Either side can be upgraded first. The same holds
 for a redelivery bundle: one from an older origin carries no versions and its events are placed as before, and an older
-receiver ignores them.
+receiver ignores them. Which rule a service's own instances order by is settled within the service: all of them keep
+rule 1 until every live instance has reached rule 2, so one store never holds a stream in two orders
+([the rule version](origin-version-order#the-rule-version)).
 
 ### Claiming a stream's perspective work {#claiming-perspective-work}
 {verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.AnEventBehindALeasedEarlierVersion_IsNotClaimed_ThoughItsIdSortsFirstAsync, PerspectiveClaimStreamOrderSqlTests.WorkQueuedWithoutAVersion_IsClaimedBeforeTheStreamsVersionedWorkAsync, PerspectiveClaimStreamOrderSqlTests.WorkQueuedWithoutAVersion_IsClaimedAmongItselfByIdAsync, PerspectiveClaimStreamOrderSqlTests.TheRowBound_TakesAPrefixOfEachStream_NeverALaterEventWithoutAnEarlierOneAsync, PerspectiveClaimStreamOrderSqlTests.AnAppliedEarlierRow_DoesNotBlock_EvenWithItsLeaseStillLiveAsync, PerspectiveWorkStreamVersionSqlTests.TheOutboxChain_QueuesEachEventsWork_AtTheVersionTheEventIsStoredAtAsync, PerspectiveWorkStreamVersionSqlTests.TheInboxChain_QueuesEachReceivedEventsWork_AtTheVersionTheEventIsStoredAtAsync, PerspectiveWorkStreamVersionSqlTests.TheResequence_MovesTheQueuedCopies_WithTheVersionsItRenumbersAsync, PerspectiveWorkStreamVersionSqlTests.TheRefile_RenumbersTheQueuedCopiesOfTheEventsItLeavesBehindAsync, QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.EveryFunctionThatQueuesPerspectiveWork_WritesItsEventsStreamVersionAsync, QueuedPerspectiveWorkCarriesItsStreamVersionGuardTests.EveryFunctionThatRenumbersEvents_KeepsTheQueuedCopiesOfTheirVersionsAsync}
@@ -443,7 +512,12 @@ Notes:
 
 - **`MessageOrderingExtensions` is removed.** Order a stream with `StreamOrder.InStreamOrder`, or keep the order the
   read returned. See the [upgrade guide](../../upgrading/upgrade-guide#stream-order).
-- **Stored streams keep their versions.** Nothing is renumbered.
+- **Stored streams keep their versions.** Nothing is renumbered by the upgrade itself.
+- **Origin version order takes effect by itself.** Once every live instance of a service runs this release, rule 2 is
+  in force. Received history is then asked for its origin stream versions, and each received stream the rule reorders
+  is stored in its version order and its perspectives rewound, a bounded number per maintenance pass. Nothing has to be
+  configured, a service and its origins can be upgraded in either order, and a dry run is available first
+  ([what an operator sees](origin-version-order#what-an-operator-sees)).
 - **A mixed deploy.** A stream written after the upgrade by a producer still on the previous release is versioned in
   the order its batches are listed.
 - **Inbox rows already queued** take their arrival position once, during the migration, in the order they were
@@ -451,6 +525,7 @@ Notes:
 
 ## Related
 
+- [Origin version order](origin-version-order): the rule within one origin's stream, its version, and its repair
 - [Event store: stream versions](../events/event-store#stream-versions)
 - [Event ordering invariant](../../extending/internals/event-ordering-invariant): the rule in the workers and runners
 - [Perspective rewind: one order for a stream](../perspectives/rewind#one-order-for-a-stream)

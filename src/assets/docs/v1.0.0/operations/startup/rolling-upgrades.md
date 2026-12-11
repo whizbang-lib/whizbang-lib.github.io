@@ -48,7 +48,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/SchemaRollback.cs
   - src/Whizbang.Data.Postgres/StoredFormApplier.cs
   - src/Whizbang.Data.Postgres/MigrationReversal.cs
+  - src/Whizbang.Data.Postgres/StreamOrderGate.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamOrderGateSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/AssessStartupStepTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/StartupAssessmentSourceTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/StartupStandDownTests.cs
@@ -640,6 +642,16 @@ change and the versions (`AllowLossyRollback` does not lift it). Three kinds of 
 The [incompatibility override](#the-incompatibility-override) still applies to a refused rollback as it always did: the
 instance starts as `Current` and serves the schema as it is, with nothing rolled back.
 
+**An image rollback after the stream order switch rolls the schema back first.** Once a fleet has switched to
+[origin version order](../../fundamentals/event-store/origin-version-order#rolling-the-image-back-after-the-switch)
+(rule 2), the switch is recorded in the ledger as a lossy change of the release that applied migration 1200. Its name
+says what to do. An instance of a release before rule 2 therefore stands down at startup, naming its own versions, the
+switch with the time it opened, and the release that applied it. Either deploy that release or a newer one, or start
+the earlier image once with `Whizbang:Startup:Platform:AllowLossyRollback=true`: it reverses migrations 1207 to 1200
+and the switch with the reverse scripts the newer release stored, then serves on rule 1. Before the switch opens
+nothing is recorded, so a rolling deploy is unaffected.
+{verified: StreamOrderGateSqlTests.Gate_ClosedWhileAReleaseBeforeItIsLive_RecordsNothing_SoARollingDeployIsAsItWasAsync, StreamOrderGateSqlTests.AfterTheSwitch_TheReleaseBeforeIt_StandsDown_NamingItself_TheReleaseThatSwitched_When_AndTheWaysOutAsync, StreamOrderGateSqlTests.AfterTheSwitch_WithItsLossyRollbackAllowed_TheReleaseBeforeIt_Rolls1207To1200Back_ClearsTheSwitch_AndServesAsync}
+
 ```json{title="Allow a rollback that discards data" description="Off by default. Lets an older version drop what a newer one added, rows included" category="Configuration" difficulty="ADVANCED" tags=["Startup","RollingUpgrades","Rollback","Configuration"] tests=["UpgradeOrderTests.TheLossyRollbackKey_IsOffUnlessItSaysTrue_AndRefusedLoudlyWhenItIsNotABooleanAsync","SchemaRollbackTests.ALossyChange_IsReversedOnlyWhenAllowedAsync"]}
 {
   "Whizbang": {
@@ -654,7 +666,7 @@ Only `true` turns it on; a value that is not a boolean fails startup naming the 
 
 | Behavior | Why | Verified by |
 |---|---|---|
-| The newer version stores each reverse in the ledger when it applies the change, and the older version runs what is stored. | An older binary cannot know a newer migration any other way (owner decision). | {verified: RollbackGateTests.TheLedger_RecordsHowEachChangeIsReversed_AndAssessReadsItAsync, DapperSchemaRollbackTests.AnOwedRollback_RunsTheStoredReverseScripts_ThenThePassMigratesAsync} |
+| The newer version stores each reverse in the ledger when it applies the change, and the older version runs what is stored. | An older binary cannot know a newer migration any other way (owner decision). | {verified: RollbackGateTests.TheLedger_RecordsHowEachChangeIsReversed_AndAssessReadsItAsync, RollbackGateTests.ThePass_RecordsHowEachLibraryMigrationIsReversed_AsItsHeaderDeclaresAsync, DapperSchemaRollbackTests.AnOwedRollback_RunsTheStoredReverseScripts_ThenThePassMigratesAsync} |
 | A rollback runs by itself only when every change since is reversible and nothing newer is online; a lossy change needs the operator's key; an irreversible one always stands down. | Losing data the newer version wrote is the operator's call, never the library's; a change that cannot be undone is an outage with an error that names why (owner decision). | {verified: RollbackGateTests.EveryChangeSinceReversible_MigratesWithARollbackOwed_NamingWhatItReversesAsync, RollbackGateTests.ALossyChange_StandsDown_UnlessTheOperatorAllowsItAsync, RollbackGateTests.AReversibleChange_StillStandsDown_WhileANewerVersionIsOnlineAsync, UpgradeOrderTests.WhenEveryChangeSinceIsReversible_NothingRefusesTheRollbackAsync, UpgradeOrderTests.AChangeWhoseReversalIsNotRecorded_IsIrreversibleAsync} |
 | Newest first, in one transaction under the schema lock, each reversed change leaving the ledger; a failing script undoes the whole rollback and names the change. | A half-reversed schema matches no version; one transaction leaves either the newer schema or this version's, and the pass that follows starts from what this version knows. | {verified: SchemaRollbackTests.EveryChangeSince_IsReversedNewestFirst_InOneTransaction_AndLeavesTheLedgerAsync, SchemaRollbackTests.AReverseScriptThatFails_RollsBackTheWholeRollback_NamingItAsync} |
 | It decides again under the lock: nothing left runs nothing; a newer version online, or an irreversible change, refuses. | The verdict was read without a lock, and another instance may have moved the database since. | {verified: SchemaRollbackTests.NothingAppliedSince_ReversesNothingAsync, SchemaRollbackTests.ANewerVersionOnlineUnderTheLock_IsRefusedAsync, SchemaRollbackTests.AnIrreversibleChangeUnderTheLock_IsRefused_NamingItAndTheVersionsAsync, SchemaRollbackTests.ARequestWithoutWhatItNeeds_IsRefusedAsync} |
@@ -846,6 +858,14 @@ bypassed (`Whizbang:Startup:OverrideIncompatibility`) and instances started with
 |---|---|---|---|
 | [Trimmed stored metadata](../../data/event-store.md#trim-gate) | 1 | `metadata-trim-gate` | an earlier release cannot read new rows |
 | [Packed vectors](../../data/event-store.md#packing-gate) | 2 | `vector-packing-gate` | journaled as `stored-form:wh_event_body:packed-vectors`, so an older library [stands down](#the-rollback-gate) at Assess, naming it |
+
+**An ordering rule waits for the fleet the same way.** The rule that orders one origin's events within a received
+stream has a version, and a store shared by instances of two releases must hold each stream in one order. Each
+heartbeat of this release records `stream_order_level` 1, and the `stream-order-gate` step latches the rule that orders
+by origin stream version once every live instance records it; until then every instance keeps the earlier rule. The
+latch is one-way, and an instance of an earlier release that starts after it is named by a Warning each cycle until it
+is replaced. See [origin version order](../../fundamentals/event-store/origin-version-order.md#the-rule-version).
+{verified: StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync, StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync}
 
 ## Verification
 
