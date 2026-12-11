@@ -75,6 +75,10 @@ lastMaintainedCommit: '01f07906'
 - Partition key extracted from events identifies the model
 - Example: `CustomerStatisticsPerspective` - aggregates order events from many order streams into one customer model
 
+**Keyed Perspective** (`IRouteOne<TModel, TEvent>` / `IRouteMany<TModel, TEvent>`):
+- One stream → Many rows, each keyed by the stream plus row-key parts the model declares
+- See [Keyed Perspectives](keyed-perspectives.md#where-it-fits) for which of these to use when
+
 ```mermaid{caption="Single-stream perspectives map one stream to one model instance; multi-stream (global) perspectives fold events from many streams into one model per partition key." tests=["IGlobalPerspectiveForTests.GlobalPerspective_EventsFromDifferentStreams_UpdateSamePartitionAsync"]}
 flowchart TB
     subgraph Single["Single-Stream (IPerspectiveFor)"]
@@ -551,6 +555,9 @@ A fan-out is declared by the **consuming** perspective, not by the producer. The
 `CustomerRenamed` it always wrote; the order perspective says which of its rows that event targets and how they
 change. It is the same set-based update a [collective event](../messaging/collective-events) makes, with the scope
 declared by the consumer instead of carried on the event.
+
+A fan-out reaches many rows from **another** stream's event. When one stream's **own** events address many rows of
+its own, use a [keyed perspective](keyed-perspectives.md) instead.
 
 ```mermaid{caption="One CustomerRenamed on stream c-1 changes every OrderSummary row whose CustomerId is c-1, in the event's tenant; rows of other customers are not targeted." tests=["FanOutCollectiveDispatchTests.ScopeFilter_MatchesTheRowsWhoseKeyIsTheStream_InTheEventsTenantOnlyAsync"]}
 flowchart LR
@@ -1120,6 +1127,7 @@ public class CustomerStatisticsPerspectiveTests {
 
 **Core Concepts**:
 - [Perspectives](perspectives.md) - Single-stream perspectives (IPerspectiveFor)
+- [Keyed Perspectives](keyed-perspectives.md) - One stream projected into many rows (IRouteOne, IRouteMany)
 - [Lenses](../lenses/lenses.md) - Query interfaces for read models
 - [StreamId Attribute](../../extending/attributes/streamid.md) - Stream identification
 
