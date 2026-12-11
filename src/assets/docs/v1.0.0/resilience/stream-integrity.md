@@ -1509,7 +1509,11 @@ Now a stream-level window counts each side's archived history at its positions:
 - **The consumer** counts the origin's events it holds in its archive table at their origin positions.
 - **A stream either side cannot fold by window is compared by neither**: one with a superseding event in its archive (a
   superseding event counts as its key's slot, which an archive row cannot say), and, on the consumer, one it archived to
-  an object store, whose received events keep no position index.
+  an object store, whose received events keep no position index, and one whose archive holds an event with neither an
+  origin nor a position: a prefix truncate's archive before migration 1277 kept nothing of an event's place, and no
+  record holds it ([a truncate's archive keeps each event's place](../fundamentals/events/event-streams#a-truncates-archive-keeps-each-events-place),
+  #3054). The origin's folds leave such a row of its own out, since its position is unknown.
+  {verified: ArchivedHistoryStreamWindowSqlTests.Consumer_AStreamWhoseArchiveHoldsAnEventWithNeitherOriginNorPosition_IsNamedUnfoldableAsync}
 
 Once the drill-down names the archived stream's deficit, repair asks for the missing event and the origin resends it
 from its archive.
