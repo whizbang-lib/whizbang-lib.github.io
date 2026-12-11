@@ -23,7 +23,8 @@ description: >-
   loop and what does not, why the drain linger polls on every host, why the
   short-circuit and the guards ask only for work the claim could take now, why
   a claim plans its holder reads per call, and how lapsed leases are recovered
-  from one release function and a slow safety sweep.
+  from one release function and a slow safety sweep, and how fresh and
+  re-taken inbox work each get a share of every claim.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
   - src/Whizbang.Core/Workers/ClaimWorker.cs
@@ -843,6 +844,15 @@ acquisition's two expired lanes, and the claim's expired guard) walk every held 
 each reads only the leases that ran out, in the order it takes them. The table keeps its index count. The renewal
 locks its rows `SKIP LOCKED`, so it never waits on a drain completing a row or a peer acquiring one.
 
+**A perspective row its claimer still holds is not charged either** (#3008, the owner's decision). The perspective
+acquisition re-takes an instance's own lapsed rows, and since migration 1231 it does so without another attempt: a row
+whose holder is the claimer keeps its count, while a row another holder or no holder leased is charged as before. A
+set-based drain batch held its pairs' rows until its slowest pair ended, so rows that had finished or never started
+outlived their lease behind it, and each re-take charged them; rows ended with attempts 5 to 9 and failures 0, none of
+which had failed. A lapse never dead-letters (dead-lettering counts failures), so the charge bought only a misleading
+count. The holder is read from the row the claim already writes; nothing is added to the claim.
+{verified: ClaimOrphanedAttemptsIncrementSqlTests.ClaimOrphanedPerspectiveEvents_ItsOwnLapsedLease_IsRetakenWithoutAnotherAttemptAsync, ClaimOrphanedAttemptsIncrementSqlTests.ClaimOrphanedPerspectiveEvents_LeaseExpiredOnOtherInstance_BumpsAttemptsAsync, ClaimMapModeExpiredLeaseSqlTests.WhileTheSweepRuns_TheClaimersOwnLapsedLease_IsStillTaken_ChargedAndStampedAsync}
+
 ## The perspective drain's calls are priced by their batch {#perspective-calls-priced-by-the-batch}
 {verified: PerspectiveWorkQueueBacklogCostSqlTests.AcquireOrphanedPerspectiveWork_ReadsWhatItLeases_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.LeaseClaimedStreams_ReadsWhatItsBatchHolds_NotTheLedgerAsync, PerspectiveWorkQueueBacklogCostSqlTests.GetStreamEvents_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CompletePerspective_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CleanupCompletedStreams_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CleanupCompletedStreams_EvictsOnlyStreamsWithNoPendingWorkAsync}
 
@@ -1184,6 +1194,48 @@ A command (`is_event = FALSE`) is a request someone is waiting on; an event is a
 
 Ordering *within* a class is unchanged and per-stream FIFO is preserved: a command still waits behind earlier rows of its own stream.
 
+## Fresh and re-taken work each get a share {#fresh-and-re-taken-work}
+{verified: HeldSetFairShareClaimSqlTests.BothBusy_FreshCommandsRankingFirst_ReTakenEventsStillGetTheirMinimumAsync, HeldSetFairShareClaimSqlTests.BothBusy_OlderReTakenEventsInTheSameLane_FreshEventsStillGetTheirMinimumAsync, HeldSetFairShareClaimSqlTests.ReTakenWorkIdle_FreshWorkTakesTheWholeBoundAsync, HeldSetFairShareClaimSqlTests.FreshWorkIdle_ReTakenWorkTakesTheWholeBoundAsync, HeldSetFairShareClaimSqlTests.TheMinimumShare_IsTheCallersAsync, HeldSetFairShareClaimSqlTests.AClaimOfTheShapeAnOlderBuildSends_StillResolves_AndIsSharedByTheDefaultAsync, HeldSetStarvationVolumeSqlTests.AHeldSetThatOutrunsItsLeases_AndFreshCommandsArrivingBesideIt_NeitherStarvesTheOtherAsync}
+
+The lanes above give the inbox acquisition an **order**: interactive streams, then commands, then standard events, then background, each in arrival order. An order is not a share. When a set of rows outran its lease (a handler slower than the lease, thousands of rows deep) the two kinds of work starved each other:
+
+- while interactive commands kept arriving they took every row of every claim, so the rows whose lease had lapsed were taken again only when no command was waiting;
+- inside one lane, a set of older re-taken events took every row ahead of fresh events, because arrival order puts them first;
+- and the [renewal of the instance's own lapsed leases](#an-owner-renews-the-leases-it-let-run-out) renewed every one it found in a window eight bounds deep, so the lapsed set was leased again eight bounds a poll whatever the bound said. The [outstanding budget](/v1.0.0/operations/workers/claim-backpressure) filled with it and every later claim's bound fell to one row.
+
+Each claim's row bound is now shared between two classes, told apart by the window the acquisition read the row through, so nothing more is read:
+
+- **fresh work**: an unowned row;
+- **re-taken work**: a row under a lease that lapsed.
+
+While both classes have rows, each is guaranteed its minimum share of the bound, `ceil(MinimumWorkShare × bound)` rows, taken in the lane order above. The rest of the bound goes in the lane order as before. A class with no rows leaves its share to the other, so with one class present the claim takes exactly what it took before. A stream is re-taken work when any row of it the claim considers is, so a stream's rows are never split across the two classes; its earlier rows still go with it ([a held-back stream is claimed whole](#a-held-back-stream-is-claimed-whole)). The background lane keeps its floor of every batch.
+
+```mermaid
+flowchart LR
+  B["the claim's row bound"] --> F["fresh work: at least its share"]
+  B --> R["re-taken work: at least its share"]
+  B --> L["the rest: lane order"]
+  F -. "no re-taken rows" .-> W["fresh work takes the whole bound"]
+  R -. "no fresh rows" .-> X["re-taken work takes the whole bound"]
+```
+
+The share is `Whizbang:Workers:Claim:MinimumWorkShare` (above 0, at most 0.5, default 0.25), checked at host start. The claim carries it to the store as `p_minimum_share` (migration 1232); a store call that passes none is shared by the same default, so an older instance claiming beside a newer one during a rolling deploy is shared the same way, and both take rows under the same row locks. The same share divides the [inbox dispatch](inbox-dispatch.md#fresh-and-re-taken-work) consumers.
+
+While the claim acquires inbox rows, the renewal of the instance's own lapsed leases renews at most what the bound has left after the acquisition, oldest lease first, still without an attempt. The acquisition already takes those rows as re-taken work within its share, so a claim leases at most its bound, whichever path took the rows; the rest wait for the next poll. While the claim does not acquire (its [working set is at its byte budget](#inbox-acquisition-pauses-while-the-working-set-is-full)) the renewal keeps the leases of rows the instance already holds and keeps its window, as before. A store call that asks for no share (`p_minimum_share` NULL or zero) claims exactly as it did before 1232.
+
+The share writes nothing, and the renewal writes at most a bound a poll where it wrote up to eight. Nothing more is read from the table: each lane carries its rows' stream and class into the pick, while the window holds both classes the head-mode event lanes sort rows the window already holds, and the pick ranks its candidates once more. Measured against the definition it replaced (`HeldSetFairShareCostScenarioTests`, sixty thousand pending rows, median of five warm calls taken alternately) on a quiet build host, every build slot reserved, its 1-minute load 1.1 when the measurement started, 1.6 at its peak and 1.4 after:
+
+| Window holds | Bound | Blocks before | Blocks after | Time before | Time after |
+|---|---|---|---|---|---|
+| both classes | 100 | 6,714 | 6,728 | 52.9 ms | 59.9 ms |
+| both classes | 1,000 | 45,248 | 44,831 | 156.1 ms | 206.7 ms |
+| fresh work only | 100 | 5,161 | 5,146 | 34.7 ms | 40.9 ms |
+| fresh work only | 1,000 | 43,386 | 43,418 | 127.8 ms | 152.7 ms |
+
+The cost is CPU, not reads: blocks are level in every case. Most of it is in the two-class case at a large bound, the case the share exists for. Two cheaper orderings were measured the same way and kept nothing: running each lane's stream tests only on as many heads as each class's reserve needs, and taking each class's heads with its own bounded sort. So the time is not in those tests or in that sort.
+
+The outstanding budget counts only live leases: a row whose lease lapsed is no longer held by anyone, so it never closes the budget against the claims that would take it again ([lease-aware budget](/v1.0.0/operations/workers/claim-backpressure#lease-aware-budget)).
+
 ## Claim latency feeds the adaptive window
 {verified: AdaptiveClaimWindowLatencyTests.ObserveLatency_AClaimFarSlowerThanTheLearnedNorm_HalvesTheWindowAsync, AdaptiveClaimWindowLatencyTests.ObserveLatency_NormalClaims_LeaveTheWindowAloneAsync, AdaptiveClaimWindowLatencyTests.ObserveLatency_BeforeANormExists_DoesNotReactAsync, AdaptiveClaimWindowLatencyTests.ObserveLatency_SlowButStillFast_DoesNotReactAsync, AdaptiveClaimWindowLatencyTests.ObserveLatency_NeverBelowTheFloorAsync}
 
@@ -1485,6 +1537,7 @@ The claim loop does not wait for the `AcceptingCommands` write to land before it
 | `AdaptiveOutstandingBudget` | true | Bound the total outstanding inbox rows across claims (per category, row-bound). `false` falls back to the churn-based claim window alone. |
 | `MaxOutstandingInboxRows` | 10 000 | Ceiling on the acquisition row bound. |
 | `MaxPerspectiveDrainBacklog` | 2 000 | Perspective drain channel backlog above which new perspective leases pause; `0` disables the cap. |
+| `MinimumWorkShare` | 0.25 | The share of each inbox claim's row bound, and of the inbox dispatch consumers, that fresh and re-taken work are each guaranteed while both have work. Above 0, at most 0.5; checked at host start. See [fresh and re-taken work](#fresh-and-re-taken-work). |
 
 ## Observability
 

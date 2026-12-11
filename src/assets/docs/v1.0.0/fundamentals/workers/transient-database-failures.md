@@ -23,8 +23,11 @@ codeReferences:
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Data.Postgres/PostgresDeadlockRetry.cs
+  - src/Whizbang.Data.Postgres/ReadOnlySessionHeal.cs
+  - src/Whizbang.Data.Postgres/WhizbangCommand.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransientDatabaseFailureTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/ReadOnlySessionHealSqlTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/WorkerLoopRecoveryTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DatabaseFailureEscalationTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DatabaseFailureEscalationOptionsTests.cs
@@ -77,6 +80,7 @@ aggregates the way the stored-form classifier does.
 | `55P03` | `lock_timeout` | A lock could not be taken within the lock timeout | {verified: TransientDatabaseFailureTests.ASqlStateThatPasses_ClassifiesByItsReasonAsync} |
 | `08xxx`, `57P01`–`57P03` | `connection_lost` | The connection was lost or refused, or the server is going away | {verified: TransientDatabaseFailureTests.ASqlStateThatPasses_ClassifiesByItsReasonAsync} |
 | `53xxx` | `insufficient_resources` | The server ran out of memory, disk, connections or another resource | {verified: TransientDatabaseFailureTests.ASqlStateThatPasses_ClassifiesByItsReasonAsync} |
+| `25006` | `read_only_session` | A write ran in a read-only transaction: most often a pooled session another client left read-only, which the Postgres driver [heals once](#a-read-only-session) | {verified: TransientDatabaseFailureTests.ASqlStateThatPasses_ClassifiesByItsReasonAsync} |
 | (none) | `command_timeout` | The provider wrapped a `TimeoutException`: the command's timeout elapsed on the client | {verified: TransientDatabaseFailureTests.ACommandTimeoutWrappedByTheProvider_IsACommandTimeoutAsync} |
 | (none) | `connection_lost` | The provider wrapped an `IOException` or `SocketException`: the socket went away mid-command | {verified: TransientDatabaseFailureTests.ALostSocketBeneathTheProvider_IsALostConnectionAsync} |
 | (any other) | `provider_transient` | No SQLSTATE this class names, but `DbException.IsTransient` is set | {verified: TransientDatabaseFailureTests.AProviderTransientFlag_PassesWithoutAKnownSqlStateAsync} |
@@ -463,6 +467,40 @@ protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
 
 Take `DatabaseFailureEscalationOptions` as a constructor parameter to get the bound value; `AddWhizbangWorkers`
 registers it.
+
+## A session another client left read-only {#a-read-only-session}
+
+{verified: ReadOnlySessionHealSqlTests.APooledSessionLeftReadOnly_IsHealed_AndTheWriteSucceeds_WithinOneRetryAsync, ReadOnlySessionHealSqlTests.APositionalCommand_AndAScalar_AreHealedTooAsync, ReadOnlySessionHealSqlTests.ARetryOnASessionThatIsNotReadOnly_RunsTheStatement_AndCountsNoHealAsync, ReadOnlySessionHealSqlTests.ADatabaseLevelReadOnlyDefault_IsNeverOverridden_AndSurfacesUnchangedAsync, ReadOnlySessionHealSqlTests.ARoleLevelReadOnlyDefault_IsNeverOverridden_AndSurfacesUnchangedAsync, ReadOnlySessionHealSqlTests.AConnectionThatResetsItsSession_IsNotHealed_AndTheFailureSurfacesAsync}
+
+Behind a transaction-mode pooler a session setting belongs to the server connection, not to the client that set it. If
+any client of the same database and login issues a session-level `SET default_transaction_read_only = on` through the
+pooler, every later transaction on that pooled server connection is read-only until the pooler recycles it, and every
+write fails with SQLSTATE `25006` ("cannot execute ... in a read-only transaction"). The framework does not depend on
+session state surviving between its transactions, and it recovers when it inherits such a connection (#3019):
+
+- **One retry, healed in the same transaction.** A framework statement run through the framework's command factory
+  (`WhizbangCommand`: every Dapper call of the work coordinators, and the non-query and scalar statements the drivers
+  run on a factory command) that meets `25006` on a connection that keeps its session across borrowers runs once more, as one batch and so one transaction: `SET TRANSACTION READ WRITE`, then a
+  reset of the session's read-only default, then the statement with its parameters. Heal and retry are one transaction
+  because the pooler may hand the next transaction a different server connection. A connection
+  [marked as behind a transaction-mode pooler](../../operations/configuration/configuration-reference#transaction-mode-poolers)
+  keeps its session across borrowers (`No Reset On Close`); a direct connection resets its session on every return, so
+  its session is its own, and its `25006` surfaces as it is.
+- **Only a session's default is reset.** The reset runs only when `pg_settings` names a session as the source of the
+  read-only default. A database-, role- or server-level default is deliberate: the batch fails as the statement did, and
+  the original `25006` surfaces unchanged. On a standby no transaction can be read-write, so the retry fails at once and
+  the original failure surfaces.
+- **Counted and named.** Each heal is counted (`whizbang.db.read_only_session_heals`, on the `Whizbang.Database` meter),
+  and the first heal of each server backend logs one Warning naming its process id, so the client that sets the default
+  can be found and fixed.
+- **Free when nothing is wrong.** Nothing is read or sent for a statement that succeeds.
+
+Not yet healed: a reader run through a command held as `NpgsqlCommand` (Npgsql hides `ExecuteReaderAsync` with a
+method of its own), a command built with `new NpgsqlCommand`, and EF Core's own commands. They fail with `25006` until a
+healed statement resets the shared session, and classify as `read_only_session`.
+
+A leaked session `statement_timeout` shows up as `57014` (`statement_canceled`), which is classified transient but not
+healed.
 
 ## Retrying one operation {#deadlock-retry}
 
