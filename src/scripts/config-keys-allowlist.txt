@@ -23,3 +23,4 @@ Whizbang:PerspectiveTable                     # an EF Core model annotation name
 Whizbang:ReceivedStreamResequence:Mode  # TEMPORARY: read by the whizbang pull request for #2994; remove once it merges
 Whizbang:ReceivedStreamResequence:MaxRewindsPerPass  # TEMPORARY: read by the whizbang pull request for #2994; remove once it merges
 Whizbang:StreamIntegrity:OriginPositionFill:StreamVersionBatchesPerCycle  # TEMPORARY: read by the whizbang pull request for #2994; remove once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:UnknownRecheckBackoffFactor  # TEMPORARY: read by the #3015 fix (whizbang branch fix/integrity-liveness-3015-3016); remove once it merges

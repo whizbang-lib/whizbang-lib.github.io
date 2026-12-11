@@ -6802,6 +6802,8 @@ again from {time}, and is ordered by commit sequence until it answers`.
 | `MaxBatchesPerCycle` | `10` | Requests one maintenance cycle sends |
 | `LapPause` | `00:30:00` | The wait before a finished walk starts over, and before an origin of an earlier release is asked for its stream versions again |
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
+| `UnknownAnswersBeforeResolution` | `3` | Unknown answers after which an event is resolved: excluded by rule, or escalated to an operator once ([why](#an-event-the-origin-never-stored-is-resolved)). At least 1, checked at host start |
+| `UnknownRecheckBackoffFactor` | `2` | From the resolution bound on, the wait between asks grows by this factor with each unknown answer ([why](#an-event-the-origin-keeps-answering-unknown-backs-off)). Greater than 1 and finite, checked at host start |
 | `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize` |
 | `StreamVersionBatchesPerCycle` | `10` | Requests one maintenance cycle sends for the origin stream versions of received events stored without one, beside `MaxBatchesPerCycle` and never out of it. Zero or less asks for none ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)) |
 
@@ -6812,7 +6814,10 @@ again from {time}, and is ordered by commit sequence until it answers`.
 | `whizbang.stream_integrity.origin_positions_filled` | Counter, per `origin` | Positions filled |
 | `whizbang.stream_integrity.origin_stream_versions_requested` | Counter, per `origin` | Received events named in requests for their origin stream version (#2994) |
 | `whizbang.stream_integrity.origin_stream_versions_filled` | Counter, per `origin` | Received events given the origin stream version an origin's answer carried (#2994) |
-| `whizbang.stream_integrity.origin_positions_not_filled` | Counter, per `origin` and `answer` | `not_yet_stamped` (asked again) or `unknown` (not asked again) |
+| `whizbang.stream_integrity.origin_positions_not_filled` | Counter, per `origin` and `answer` | `not_yet_stamped` (asked again next lap) or `unknown` (asked again after `UnknownRecheckAfter`, [backing off](#an-event-the-origin-keeps-answering-unknown-backs-off) from the resolution bound on) |
+| `whizbang.stream_integrity.origin_positions_escalated` | Counter, per `origin` | Events escalated to an operator, each once ([#3015](#an-event-the-origin-keeps-answering-unknown-backs-off)) |
+| `whizbang.stream_integrity.origin_positions_awaiting_operator` | Gauge, per `origin_service_id` | Escalated events still held without a position and not placed |
+| `whizbang.stream_integrity.duplicate_requests_dropped` | Counter, per `kind` | Asks dropped before they were sent, as repeats of one the same cycle sent ([one request per cycle](#one-request-per-cycle)) |
 | `whizbang.stream_integrity.origin_position_rewinds` | Counter | Perspective cursors newly flagged to rewind because a fill changed their own replay order; a cursor already flagged is not counted again |
 | `whizbang.stream_integrity.origin_position_rewinds_skipped` | Counter | Rewinds a fill asked for and skipped, because nothing at or after the changed version that the perspective reads still has a body ([the reap floor](#a-rewind-never-reaches-below-the-reap-floor)) |
 
@@ -6988,7 +6993,9 @@ An *unknown* answer is not always final: an origin can come to place an event it
 maintenance step indexed [an object it archived before](#events-archived-to-an-object-store-keep-their-position). So an
 unknown answer stands for `UnknownRecheckAfter` (one day by default), after which the walk asks for the event once more
 and restarts the wait. A still-unknown event is therefore asked once per interval, never on every lap, and a consumer
-that recorded unknown answers before an origin could place them fills them within a day of the origin catching up.
+that recorded unknown answers before an origin could place them fills them within a day of the origin catching up. From
+the [resolution bound](#an-event-the-origin-never-stored-is-resolved) on, the interval
+[grows with each answer](#an-event-the-origin-keeps-answering-unknown-backs-off).
 
 **Design choice: re-ask on an interval, rather than clear the recorded answers on upgrade.** Clearing them once would
 re-ask every event at the moment of the upgrade, before the origin's maintenance step has indexed its older objects, and
@@ -7014,20 +7021,120 @@ Each repeated unknown answer is now counted (migration 910; an answer recorded b
   operator makes ([integrity exclusions](integrity-exclusions#the-past-everything-unresolved-before-a-time)), with `marked_by` `integrity (by rule)` and a reason
   naming the count, and logged at Information (`Excluded {Count} event(s) from integrity by rule: ...`).
 - **Reported for an operator** otherwise: a Warning names the origin and the selection to use
-  (`OriginServiceId = {id}, Unresolved = UnknownAnswers`), and the event is left as it is.
+  (`OriginServiceId = {id}, Unresolved = UnknownAnswers`), and the event is left as it is. It is reported once, and
+  asked again only on a [backoff](#an-event-the-origin-keeps-answering-unknown-backs-off) (#3015).
 
 ```mermaid{caption="An event the origin keeps answering unknown is counted; at the bound it is excluded by rule when its stream holds the origin's copy, and reported for an operator otherwise." tests=["OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WhoseStreamHoldsTheOriginsCopy_IsExcludedByRuleAsync", "OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WithNoOriginCopyInItsStream_WaitsForAnOperatorAsync"]}
 flowchart TD
   A[Origin answers unknown] --> B[count one more answer]
   B --> C{answers at least<br/>UnknownAnswersBeforeResolution?}
   C -- no --> D[asked again after UnknownRecheckAfter]
+  C -- yes, after this --> H[asked again on a backoff]
   C -- yes --> E{stream holds a positioned event<br/>of the same origin and type<br/>with the same body?}
   E -- yes --> F[excluded by rule<br/>marked_by: integrity by rule]
-  E -- no --> G[Warning naming the origin<br/>and the selection; left for an operator]
+  E -- no --> G[Warning naming the origin<br/>and the selection, once; left for an operator]
 ```
 
 The eligibility rule does not change: [version 2](#one-eligibility-rule) already leaves an excluded event out. Only
 which events are marked does.
+
+##### An event the origin keeps answering unknown backs off {#an-event-the-origin-keeps-answering-unknown-backs-off}
+
+{verified: OriginPositionUnknownBackoffTests.AnEventTheOriginKeepsAnsweringUnknown_IsAskedOnABackoff_AndEscalatedOnce_FromWhatTheStoreKeepsAsync, OriginPositionFillSqlTests.Ask_PastTheBound_WaitsTheRecheckTimesTheFactorToThePowerOfTheAnswersPastIt_AndWithoutTheBoundAsBeforeAsync, OriginPositionFillSqlTests.Backoff_IsOneBelowTheBound_TheFactorToThePowerPastIt_AndCappedAsync, OriginPositionFillSqlTests.Resolve_EscalatesAnEventLeftForAnOperatorOnce_AndAgainOnlyOnceItsRowIsGoneAsync, OriginPositionFillSqlTests.AnswerReceptor_EscalatesAnEventOnce_WithOneWarningAndOneCount_HoweverOftenItIsAnsweredAsync}
+
+An event [left for an operator](#an-event-the-origin-never-stored-is-resolved) used to be asked of its origin again every
+`UnknownRecheckAfter`, without end, and every answer reported it to the operator again
+([#3015](https://github.com/whizbang-lib/whizbang/issues/3015)). Since migration 1210, from the resolution bound on:
+
+- **The asks back off exponentially.** An event answered unknown *n* times, *n* at or past
+  `UnknownAnswersBeforeResolution`, waits `UnknownRecheckAfter` × `UnknownRecheckBackoffFactor`^(*n* − bound + 1) since it
+  was last asked. At the defaults (a day, a bound of 3, a factor of 2) an event first asked on day 1 is asked on days 1,
+  2 and 3, then 5, 9, 17, 33: about log2 of the days that pass, never one a day.
+- **It is escalated once.** The answer that first leaves the event for an operator escalates it: one Warning
+  ([the message](../operations/diagnostics/error-reference#unknown-answers-await-an-operator)), one count on
+  `whizbang.stream_integrity.origin_positions_escalated`, and the event joins the
+  `whizbang.stream_integrity.origin_positions_awaiting_operator` gauge. Later answers on the backoff report nothing new.
+- **It is kept in the store.** The answer count and the escalation (`escalated_at`) are columns of the event's
+  `wh_origin_position_unknown` row, so a restart or another instance continues where the last left off, and an audit pass
+  touches neither.
+- **New information clears it.** A position the origin answers fills the event, and the held set's trigger deletes its
+  row; an exclusion, by rule or by an operator, deletes the row too; a [verified placement](#an-event-purged-before-its-position-was-kept-is-placed-by-verification)
+  settles the event, which is never asked again and leaves the gauge. An event that comes back after its row went (an
+  exclusion reversed) is resolved from scratch, and escalated afresh if it reaches the bound again.
+
+```mermaid{caption="Past the bound, each unknown answer doubles the wait before the next ask; the answer that reaches the bound escalates the event once." tests=["OriginPositionUnknownBackoffTests.AnEventTheOriginKeepsAnsweringUnknown_IsAskedOnABackoff_AndEscalatedOnce_FromWhatTheStoreKeepsAsync", "OriginPositionFillSqlTests.Resolve_EscalatesAnEventLeftForAnOperatorOnce_AndAgainOnlyOnceItsRowIsGoneAsync"]}
+flowchart LR
+  A[asked] --> B[answered unknown<br/>n times]
+  B --> C{n at or past<br/>the bound?}
+  C -- no --> D[wait UnknownRecheckAfter]
+  C -- yes --> E{escalated_at set?}
+  E -- no --> F[escalate once:<br/>Warning, counter, gauge]
+  E -- yes --> G[nothing new reported]
+  F --> H[wait UnknownRecheckAfter x factor^n-bound+1]
+  G --> H
+  D --> A
+  H --> A
+```
+
+| Setting (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
+| --- | --- | --- |
+| `UnknownRecheckBackoffFactor` | `2` | How much the wait between asks grows with each unknown answer from the bound on. Must be a finite number greater than 1 (checked at host start): a factor of 1 would ask every interval without end |
+
+| Instrument | Kind | Meaning |
+| --- | --- | --- |
+| `whizbang.stream_integrity.origin_positions_escalated` | Counter, per `origin` | Events escalated to an operator; each event once |
+| `whizbang.stream_integrity.origin_positions_awaiting_operator` | Gauge, per `origin_service_id` | Escalated events still held without a position and not placed, read each maintenance cycle |
+
+**Design choice: an exponential backoff, rather than a hard limit.** A limit would stop asking for good, so an origin
+that comes to know the event later (a newer build that places it, an archive it finished indexing, history an operator
+restored) would never be asked again, and the event would wait for an operator although the engine could now settle it.
+A doubling wait still asks such an origin, at a cost that grows with the logarithm of the time that passes: over a
+year, about nine asks of an event, against 365 before. The escalation, not the asking, is what is bounded to once.
+
+**Mixed fleets.** The backoff lives in the asking service's call: an instance of the previous release calls the ask
+without the bound and keeps asking once per `UnknownRecheckAfter`, and reads only the columns of the resolution it knew,
+so it keeps reporting as before. The origin's side and the messages are unchanged, so an origin on either release
+answers either consumer.
+
+**Existing state.** Migration 1210 counts a row answered more than three times (the default bound) as three, once (a
+`wh_settings` marker keeps a re-run from doing it again). Such an event is asked within two days, escalated once by that
+answer, and backs off from there, rather than jumping to a wait of years and never being escalated under the new rule.
+A deployment with a higher bound counts those rows up to it again before they resolve.
+
+##### A walk with nothing to ask parks {#a-walk-with-nothing-to-ask-parks}
+
+{verified: OriginPositionFillSqlTests.Ask_ALapThatAsksNothing_ParksTheWalk_WhichWritesNothingUntilANewlyHeldEventWakesItAsync, OriginPositionFillSqlTests.Ask_AParkedWalk_WakesWhenThePassedEventsBackoffComesDueAsync, OriginPositionFillSqlTests.Ask_AnOriginWithNothingLeftHeld_ParksItsWalk_AndALaterHeldEventWakesItAsync}
+
+Each origin's walk used to start a new lap after every `LapPause`, even when its last lap asked the origin nothing:
+the origin had nothing left held without a position, or every row the lap read was excluded, placed by verification, or
+waiting on its [backoff](#an-event-the-origin-keeps-answering-unknown-backs-off). The same rows were read and the walk's
+row written on every lap without end ([#3029](https://github.com/whizbang-lib/whizbang/issues/3029)).
+
+Since migration 1211, a lap that ends having asked nothing **parks** the walk. It records the origin's held set as it is
+then (the XOR of the digest lanes of its counted events held without a position, and their count, from the maintained
+totals and the unplaced carried events) and a wake time: the earliest backoff of an event the lap passed, never sooner
+than `LapPause`, or none when nothing waits on one. A parked walk is neither read nor written until either:
+
+- **its origin's held set changes**: an event joins it (newly held without a position, so it is asked at the next ask,
+  within one cycle) or leaves it (filled, placed, excluded); or
+- **its wake time comes**: the backed-off event is asked.
+
+Parking is one write, by the lap that parks. Waking reads the walk's origin's totals, one row per type and tenant, per
+ask. The signature of the ask is unchanged, so an instance of the previous release parks its walks too. The form
+without a recheck interval, which releases before migration 800 call, never parks: it cannot say when an unknown answer
+falls due, and a walk it parked would keep a later release from rechecking.
+
+##### One request per cycle {#one-request-per-cycle}
+
+{verified: OriginPositionFillSqlTests.Step_TheSameAskTwiceInOneCycle_IsSentOnce_AndTheRepeatIsDroppedAndCountedAsync, ConvergenceRunnerAskCountTests.OneRequestACycle_BesideTheAuditsManifestAsks_IsNeverReportedAsSentTwiceInACycleAsync}
+
+A maintenance cycle sends a position ask for given events of an origin at most once
+([#3016](https://github.com/whizbang-lib/whizbang/issues/3016)). When the walk starts a new lap inside the cycle (a
+`LapPause` shorter than the cycle takes) before the origin's answer to its first ask has arrived, its next batch names the
+same events again: that batch is dropped before it is sent, counted on
+`whizbang.stream_integrity.duplicate_requests_dropped` (tag `kind` `origin_positions`), and the cycle logs how many it
+dropped. The repair drain groups each tick's ledger rows by origin, tenant, type, window and kind, so it cannot name the
+same request twice in one tick, and needs no guard.
 
 ##### A rewind never reaches below the reap floor {#a-rewind-never-reaches-below-the-reap-floor}
 
