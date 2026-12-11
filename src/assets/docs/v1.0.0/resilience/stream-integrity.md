@@ -1302,7 +1302,8 @@ origin, the first window included. The rules:
   echoes it (`RequestIntegrityManifest.WindowNumber`, `IntegrityManifest.WindowNumber`), so the bound holds without
   any state on the consumer. An answer from an origin that predates the field reads as window 1.
 - **A window that does not verify is never sealed.** The seal stays at the first such window, and the next audit
-  starts again from there.
+  starts again from there; the rest of its walk goes past it
+  ([an audit walks past a window it cannot seal](#an-audit-walks-past-a-window-it-cannot-seal)).
 - **The walk does not stop at it.** The windows after an unverified one are still compared in the same audit, and
   their deficits are recorded and repaired, so one stuck difference does not hide a gap behind it until the stuck one
   heals.
@@ -1326,6 +1327,46 @@ store in a few daily audits without turning one audit into a scan of the whole s
 behind a stuck difference or to catch up faster; lower it to bound one audit's load more tightly. Both settings must be
 at least 1, and host start fails naming the key otherwise: a window below one sequence covers nothing, so no seal
 could ever advance, and an audit is at least its first window.
+
+#### An audit walks past a window it cannot seal {#an-audit-walks-past-a-window-it-cannot-seal}
+{verified: AuditWalkPastStuckSealSqlTests.AWindowVerifiedAboveTheSeal_IsKept_AndTheSealTakesItOnceItReachesItAsync, AuditWalkPastStuckSealSqlTests.WindowsKeptSideBySide_MergeIntoOneRangeAsync, AuditWalkPastStuckSealSqlTests.AWindowVerifiedAgainstAnotherGeneration_IsNotKeptAsync, AuditWalkPastStuckSealSqlTests.AWalkPastAWindowThatDidNotSeal_GoesOnFromTheLastWalksCursor_PastEveryKeptRangeAsync, AuditWalkPastStuckSealSqlTests.AWalkWhoseWindowSealed_GoesOnFromTheSeal_NotTheCursorAsync, AuditWalkPastStuckSealSqlTests.ACursorTakenUnderAnotherGeneration_IsNotFollowedAsync, AuditWalkPastStuckSealSqlTests.AWalkThatReachedTheHead_ClearsTheCursorAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWindowVerifiedAboveTheSeal_IsKeptBesideIt_AndTheSealHoldsAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkPastAStuckWindow_GoesOnWhereTheStoreSaysAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatSpendsItsBudget_LeavesWhereItStoppedAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatReachesTheHead_StartsTheNextOneOverAsync, ConvergenceCapabilityTests.ABlockerNeverHoldsBackTheRepairOfAGapAboveIt_InAnotherTenantOrItsOwnAsync}
+
+An event that cannot be repaired (the origin purged its stream before this service received it, so nobody can redeliver
+it) stops the seal for good, until an operator excludes it. Every audit asks from the seal, and its walk covers at most
+`MaxAuditWindowsPerAudit` windows. Before migration 1280 every audit therefore walked the same windows above the stuck
+one, and a gap further up, in any tenant, was never compared or repaired. Now two things sit beside the seal, which keeps
+its meaning (every position below it verified against the origin's current generation):
+
+1. **A window that verifies on its own above the seal is kept** (`wh_integrity_keep_verified`), in the same verified
+   ranges a rewrite leaves ([a seal keeps what a rewrite did not reach](#a-seal-keeps-what-a-rewrite-did-not-reach)),
+   when the origin's answer names the generation the seal row records. The window must pass everything a sealing window
+   passes (every bucket matched, one chunk, nothing undecided). The seal takes it once it reaches it, and no walk asks for
+   it again meanwhile.
+2. **A walk past a window that did not seal goes on from where the last audit's walk stopped**
+   (`wh_integrity_seals.walk_resume_from`, read by `wh_integrity_walk_from`), when that lies further up, and past every
+   kept range. A walk that spends its budget leaves where it stopped; one that reaches the origin's settled head clears
+   it, so the next walk starts over above the seal.
+
+So each audit asks the window at the seal (the blocker, which may have healed) and spends the rest of its budget on
+history the last audit did not reach. However many windows do not verify, every position above the seal is compared
+within about `(history above the seal) / ((MaxAuditWindowsPerAudit - 1) x MaxAuditWindowSequences)` audits, a gap found
+there is repaired, and the next walk verifies and keeps it. A walk whose window sealed goes on from the seal, never from
+the cursor, so a seal that is catching up still advances a whole budget per audit.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The seal stays at the blocker; verified windows above it are kept beside it. | The seal is one sound claim that everything below it was verified; a kept range claims only itself. | {verified: AuditWalkPastStuckSealSqlTests.AWindowVerifiedAboveTheSeal_IsKept_AndTheSealTakesItOnceItReachesItAsync} |
+| Nothing is kept against another generation, or from an answer without one. | A rewrite since the compare may have reached the window; without a generation nothing says it did not. | {verified: AuditWalkPastStuckSealSqlTests.AWindowVerifiedAgainstAnotherGeneration_IsNotKeptAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWindowVerifiedAboveTheSeal_FromAnOriginWithoutAGeneration_IsNotKeptAsync} |
+| The window at the seal is asked every audit; the rest of the budget goes from the cursor. | The blocker may heal, and it costs one window, so no number of stuck windows spends the whole budget. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AWalkPastAStuckWindow_GoesOnWhereTheStoreSaysAsync} |
+| A cursor taken under another generation is not followed. | A rewrite may have reached the history it would skip. | {verified: AuditWalkPastStuckSealSqlTests.ACursorTakenUnderAnotherGeneration_IsNotFollowedAsync} |
+| The cursor is written only when it changes. | An audit whose walk reaches the head writes nothing. | {verified: AuditWalkPastStuckSealSqlTests.ACursorAtOrBelowTheSeal_IsNotKept_AndAnUnchangedOneIsNotRewrittenAsync} |
+
+With `MaxAuditWindowsPerAudit` at 1 the walk is the window at the seal alone, so nothing above a blocker is reached;
+keep it at 2 or more where a blocker may stop a seal.
+
+**Mixed releases.** A consumer instance on an earlier release neither keeps windows nor follows the cursor: it walks from
+the seal as before. Its advance leaves the kept ranges for the next advance on this release, and its guard drops every
+kept range above a rewrite's floor. Nothing is trusted that a peer could not see.
 
 #### A window is answered in one chunk {#a-window-is-answered-in-one-chunk}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_ATypeLevelWindowThatWouldTakeTwoChunks_IsShortenedToOne_AndSaysItWasCappedAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowFarTooRichForOneChunk_IsHalvedUntilItFitsAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowThatReachedTheSettledHead_IsShortenedToo_AndThenSaysItWasCappedAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowThatFitsOneChunk_IsAnsweredAsAskedAsync, IntegrityManifestReceptorTests.RequestReceptor_OnlyTheTypesTheOriginOwnsCount_TowardsOneChunkAsync, IntegrityManifestReceptorTests.RequestReceptor_AnEngineThatCannotFoldTheShorterWindow_AnswersTheWindowItHadAsync, IntegrityManifestReceptorTests.RequestReceptor_AShorterWindowWithNothingSettled_KeepsTheWindowItHadAsync, IntegrityManifestReceptorTests.RequestReceptor_AOnePositionWindowCannotBeShortened_AndGoesOutInItsChunksAsync, IntegrityManifestReceptorTests.AnOriginWithManyTypes_AndAConsumerAtSealZero_SealsTheShortenedWindow_AndWalksOnAsync}
