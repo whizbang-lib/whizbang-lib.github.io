@@ -25,6 +25,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceSnapshotSpecGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/IntegrityEraMatrixGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/IntegrityEraFixtureTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceCapabilityTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceWarningsTests.cs
 ---
 
 # Integrity convergence harness
@@ -93,11 +95,12 @@ Each run ends in a verdict with four parts.
 |---|---|
 | Outcome | **Sealed** (the seal reached the origin's sealable head: the end of its closed epochs) or **Stopped** |
 | First blocker | for a stopped pair, the lowest blocking position's kind, from the table below |
-| Liveness | **NoFixedPoint**, **RepeatsWithoutProgress**, **RepeatedAsk**, **DuplicateAskWithinACycle**, **AskedPastTheBound**, **EscalatedMoreThanOnce**, **IntegrityTrafficBecameHandlerWork** |
+| Liveness | **NoFixedPoint**, **RepeatsWithoutProgress**, **RepeatedAsk**, **DuplicateAskWithinACycle**, **AskedPastTheBound**, **EscalatedMoreThanOnce**, **WarnsWithoutProgress**, **IntegrityTrafficBecameHandlerWork** |
 | Sealed over a difference | must be false: a difference below the seal, or an event the seal passed that nobody positioned, placed or excluded with a recorded reason (#3014) |
+| Capability findings | what a run's [capabilities](#capabilities) found; none without them |
 
-A pair **converges** when it is sealed to the origin's head, nothing is sealed over, and liveness is clean. Every
-scenario asserts exactly that.
+A pair **converges** when it is sealed to the origin's head, nothing is sealed over, liveness is clean and no capability
+found anything. Every scenario asserts exactly that.
 
 ### Blocker kinds {#blocker-kinds}
 
@@ -131,6 +134,8 @@ scenario asserts exactly that.
   limit or an exponential back-off satisfies and a daily re-ask does not (#3015).
 - **EscalatedMoreThanOnce**: the same escalation to an operator raised in more than one cycle; an event escalates once
   (#3015).
+- **WarnsWithoutProgress**: the same warning logged in two or more cycles that moved nothing
+  ([the repeated-warning detector](#the-repeated-warning-detector)).
 - **IntegrityTrafficBecameHandlerWork**: a redelivered event the consumer already stored was queued as new,
   dispatchable inbox work (#3007).
 
@@ -180,6 +185,108 @@ scenario asserts the seal reaches the head between rewrites
 Once the origin stops, the seal returns in one audit more than the history needs: the first audit after a rewrite
 learns of it and drops the seal, and re-verification starts with the next
 {verified: ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}.
+
+## Capabilities {#capabilities}
+
+A replayed history is static: once the pair is built, nothing writes, restarts or upgrades. A deployed pair converges
+while all of that happens. A **capability** adds one such condition to any era or scenario, through hooks the runner
+calls around each cycle and each step. It disturbs the pair in the run's first cycles only, and those cycles never count
+toward quiescence; the runner then runs the pair to its fixed point as usual, so convergence is judged on the state the
+disturbance left. Each capability is deterministic: its schedule is fixed by cycle and its choices by a seed.
+
+| Capability | What it does | A run must reach |
+|---|---|---|
+| `live-traffic` | Before the consumer's audit in each of the first 6 cycles, the origin writes 12 events (entries on streams its history holds, entries on streams of its own, short-lived item streams) and delivers them live with their position and stream version; the consumer writes 4 events of its own | convergence, and no live event redelivered or asked for by position |
+| `earlier-origin`, `earlier-consumer` | One side runs the release before the convergence round for the whole run | convergence, or a stop at a named blocker; never a seal over a difference, never a loop |
+| `rolling-deploy` | Both sides start on the release before the round; this build joins the origin in cycle 3, the earlier origin instance stops in cycle 5, this build joins the consumer in cycle 5, the earlier consumer instance stops in cycle 7 | convergence; each store on rule 1 while an earlier instance is live on it, and on rule 2 once none is |
+| `tenants` | Three tenants: a broken one whose middle event the consumer never received and the origin then purged, and two healthy ones each missing one event, written past the audit's reach from the broken one | the healthy tenants repaired, the broken one recorded somewhere an operator sees it; nothing sealed over, no loop |
+| `clock-skew` | The origin's clock runs two days ahead of the consumer's for cycles 1 to 3, then two days behind for the rest | convergence |
+| `restarts` | Each side restarts at the first manifest ask, manifest answer, repair request, redelivery, positions ask and positions answer in flight to it, and between two steps of a cycle; the bus is durable, so the restarted process receives the message, and each side's object store outlives it, as storage outside a service does | convergence |
+| `lost-in-flight` | The first manifest answer, repair request, redelivery, positions answer and backfill window answer is lost on the wire | convergence: a lost answer is asked again |
+
+Every era and scenario runs with every capability, one test per capability so each is a slice of its own
+{verified: ConvergenceCapabilityTests.EachShape_WithLiveTraffic_ReachesWhatItAcceptsAsync}, except the tenants capability
+on the 4,000-wide volume scenario, where placing the healthy tenants past the audit's reach would add 20,000 events to a
+shape the small ones already cover; a guard keeps one test per capability
+{verified: ConvergenceCapabilityTests.TheMatrix_RunsEveryCapability_ByATestOfItsOwnAsync}. The whole matrix, 223 runs,
+takes about twelve minutes on one machine, so nothing is sampled. Each run prints what its capability did, passing or
+not, because a disturbance that never fired proves nothing. Each capability is also proven on a pair that converges
+without it: the traffic is written and stored as it is written, and one seed writes one traffic
+{verified: ConvergenceCapabilityTests.LiveTraffic_TheSameSeed_WritesTheSameTrafficAsync}; the restarts and losses fire
+{verified: ConvergenceCapabilityTests.Restarts_RestartEachSideMidAuditAndMidRepair_AndThePairStillConvergesAsync};
+an earlier instance beside a current one keeps the stream order gate closed until it stops
+{verified: ConvergenceCapabilityTests.AnEarlierReleaseInstance_BesideACurrentOne_KeepsTheStreamOrderGateClosed_UntilItStopsAsync};
+and the census names each blocker's tenant
+{verified: ConvergenceCapabilityTests.Tenants_WriteABrokenTenantAndTwoHealthyOnes_TheCensusNamesEachBlockersTenantAsync}.
+
+A capability's own findings join the verdict as a fifth part:
+
+| Finding | Meaning |
+|---|---|
+| LiveTrafficBecameRepair | An event delivered live, with its position, was named by a redelivery request or a position ask, or a stream only traffic wrote was asked to be redelivered. A live event that rides along in the redelivery of a stream repaired for another reason is reported, not found. |
+| SealFellBehindTheMovingHead | From the third traffic cycle on, the seal stopped short of the sealable head with nothing in the stores to explain it, and the pair sealed once traffic stopped. |
+| GateOpenedBesideAnEarlierRelease | A store latched stream order rule 2 while an instance of the earlier release was live on it (#2994). |
+| GateNeverOpened | Every earlier instance had stopped, yet a store never latched rule 2. |
+| HealthyTenantBlocked | A healthy tenant still has a blocker at the end: one tenant held the others back. |
+| BrokenTenantNotReported | The broken tenant's blocker is in the census, yet the engine recorded nothing about it: no ledger row covering it, no unknown answer, no warning naming it. |
+
+### Where the capability runs end {#where-the-capability-runs-end}
+
+Most runs end where the same shape ends without the capability, so the capability adds nothing to fix. What follows is
+what the capabilities found besides.
+
+| Capability | Found | Issue |
+|---|---|---|
+| `live-traffic` | Nothing new: every shape ends as it does without traffic. On the lane-split era, two live events ride along in the redelivery of the era's stream, which is reported. | |
+| `restarts`, `lost-in-flight` | Nothing new: each restart and loss fired (mid-audit in every shape, mid-repair and mid-positions in about half), and every shape ends as it does without them. Nothing held in memory is needed to converge, and a lost answer is asked again. | |
+| `clock-skew` | Nothing new. | |
+| `rolling-deploy` | The stream order gate held rule 1 on each store while an earlier instance was live there and latched rule 2 once none was, in every shape. The legacy composite-child shapes stop at the children instead of sealing over them, as with an earlier peer below. | #2994 |
+| `earlier-origin`, `earlier-consumer` | With either side on the earlier release, the legacy composite-child shapes stop at `LegacyChildPlacedUnderItsLegacyId` (correctly, without sealing over), because the origin id of a placed child (#2991) is neither sent nor read. But they do not stop quietly: the consumer drills down into the same window, records the same mismatch and logs the same divergence warning every audit, with nothing to repair. | #2991, #3015 |
+| `tenants` | The broken tenant holds the seal, and every divergence more than one audit's reach above it is never compared, so the healthy tenants are never repaired. The broken tenant is not recorded either: the stream drill-down of the window holding the purged event finds no stream, and the same drill-down and its warning repeat every audit. Where an unwindowed stream comparison runs (the lane-split and purged-before-positions eras), the healthy tenants are repaired and the broken one gets a ledger row, which is then given up and re-armed without end. | new |
+
+Each finding has a run that reproduces it on a pair that converges without it:
+`Tenants_OneBrokenTenant_DoesNotHoldTheHealthyTenantsBackAsync` and
+`AnEventTheOriginPurgedBeforeTheConsumerReceivedIt_IsRecorded_AndNotAskedForEveryCycleAsync`; the earlier-peer finding is
+the legacy composite-child scenarios' runs with `earlier-origin`. They stay red until fixed.
+
+### What the earlier release is {#the-earlier-release}
+
+The earlier release is the one before the convergence round: develop at the round's merge base. Its profile is derived
+from the round's diff of the wire messages, the heartbeat and the engine's steps, so it is exactly what an instance of
+that release does differently at the boundaries the harness can see:
+
+- **Simulated.** Its origin-position answers carry no stream version and no origin id for a placed child, and it ignores
+  both when it receives them (#2994, #2991). Its heartbeat, written through the same registry function, has no stream
+  order marker, so the stream order gate counts it as an instance that orders by commit sequence. It runs no stream order
+  gate step.
+- **Not simulated.** Its own code for the steps both releases have: the side runs this build's audit, repair, fill and
+  maintenance code, over the one schema both releases share. For the re-sequence that is exact while rule 1 is in force,
+  because migration 1203 keeps the function an earlier release calls equal to this build's apply of a rule 1 plan. After
+  the switch an earlier instance is refused at startup (migration 1207, option A on the round), and that scenario is
+  pending in this branch until 1207 is merged into it.
+
+### What else is not simulated {#capability-limits}
+
+- **Events in flight while the consumer audits.** Traffic is delivered as it is written. A delivery that lags the audit
+  is protected by the settle window, which the database measures on its own clock; the harness sets it to zero, so a lag
+  would ask for events a deployed consumer would wait for.
+- **A skewed database clock.** Both stores live on one database server, so `NOW()` is one clock; only the services'
+  clocks are skewed.
+- **A crash inside a receptor.** A restart happens between two messages or two steps, never while a receptor is handling
+  one; a delivery the old process recorded and did not handle is handled by the new one, which registers every
+  integrity receptor at startup as a host does.
+
+### The repeated-warning detector {#the-repeated-warning-detector}
+
+A warning (or worse) the engine logs in two or more cycles in which the pair made no progress is a liveness finding,
+**WarnsWithoutProgress**, as a repeated write is: the engine says something is wrong and says it again with nothing
+changing. A warning repeated beside progress is not flagged, since the work it warns about is moving. Two lines are the
+same warning when they come from the same category and read the same once ids and numbers are masked, so a counter that
+climbs each cycle is still one warning
+{verified: ConvergenceWarningsTests.IdsAndNumbersAreMasked_SoAClimbingCounterIsOneWarningAsync}. Only a warning on the
+allowlist is exempt, and each entry names its category, its message and why it repeats by design
+{verified: ConvergenceWarningsTests.EveryAllowlistEntry_SaysWhyItRepeatsByDesignAsync}. The allowlist is empty: no
+warning the engine logs says that repeating is expected.
 
 ## Exporting a snapshot {#exporting-a-snapshot}
 
