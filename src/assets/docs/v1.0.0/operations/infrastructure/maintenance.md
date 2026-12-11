@@ -204,6 +204,22 @@ tests: ["RetentionSettingsBindingTests.MaintenanceRetention_BindsFromItsEnvironm
 }
 ```
 
+## A stuck inbox row takes its deduplication row {#a-stuck-inbox-row-takes-its-deduplication-row}
+
+{verified: MaintenanceTests.PerformMaintenance_PurgesAStuckInboxRowsDeduplicationRow_SoARedeliveryIsStoredAsNewAsync, MaintenanceTests.PerformMaintenance_PurgesStuckInboxMessages_OlderThanRetentionAsync, MaintenanceTests.PerformMaintenance_PreservesRecentStuckInboxMessages_WithinRetentionAsync}
+
+`purge_stuck_inbox` deletes inbox rows no claim took for `stuck_inbox_retention_days` (7 by default): rows never
+processed, so no event of them was stored and no handler ran. Since migration 1262 (#3044) it deletes their
+deduplication rows first, then the rows.
+
+Why: a message's deduplication row is written with its inbox row, and it is kept for `dedup_retention_days` (30 by
+default). Kept after its inbox row was purged, it made every redelivery of the message a duplicate for the rest of
+that time, although the message never ran: a deployed consumer held a deduplication row eight days old, with no stored
+event, no inbox row, no dead letter and no exclusion, and its integrity seal stopped at the event. Removed with the
+row, a redelivery is a first observation, stored as new work, so the message runs once. The deduplication rows go
+first, the order `store_inbox_messages` takes the two tables in, so a redelivery that races the purge waits for it
+instead of deadlocking against it.
+
 ## A failed task does not stop the cycle {#a-failed-task-does-not-stop-the-cycle}
 
 {verified: MaintenanceWorkerTaskIsolationTests.AFailedTask_IsLoggedByName_AndEveryLaterTaskStillRunsAsync, MaintenanceWorkerTaskIsolationTests.TheMaintenanceCallFailing_NamesItInTheWarningAsync, MaintenanceWorkerTaskIsolationTests.TheDestructionReadFailing_GivesTheReapNothing_AndTheCycleGoesOnAsync, MaintenanceWorkerTaskIsolationTests.ATaskTheDatabaseReportsFailed_IsLoggedAsAWarningByNameAsync, MaintenanceWorkerTaskIsolationTests.Cancellation_StillStopsTheCycleAsync, MaintenanceTests.PerformMaintenance_ATaskThatFails_IsReportedByName_AndTheTasksBeforeAndAfterItStillCommitAsync, MaintenanceTests.PerformMaintenance_TheDeduplicationTaskFailing_LeavesTheDeadLetterPurgeItsRetentionAsync}

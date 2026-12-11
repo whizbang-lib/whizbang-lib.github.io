@@ -1871,6 +1871,15 @@ WHERE es.stream_id = ANY(p_streams)
 The work coordinator's C# SQL reads the same text through `MigrationConstants.Apply("__DIGEST_ELIGIBLE__(es)")`, so it
 binds no list of its own.
 
+**Every count a comparison sets beside another reads the same constant (#3045).** The two rules differ by one test,
+the ephemeral one, and each comparison applies one of them to both of its sides and to everything it adds back: a
+digest comparison folds by `__DIGEST_ELIGIBLE_V2__` on both sides, and a continuity checkpoint counts by
+`__INTEGRITY_COUNTED_V2__` on both sides. The checkpoint's recount once added back the events the consumer holds
+without an origin position through the held fold, a digest, so it left out an ephemeral event the origin's count
+includes, and confirmed a complete window as a gap. It now adds those back too
+([below](#events-held-without-an-origin-sequence)), and the [position fill](#filling-missing-origin-positions) asks
+the position of every event either count includes.
+
 Before migration 453 the rule was copied by hand into each site, and five copies differed: the digest seed had no
 at-most-once test and no exempt filter, the consumer's checkpoint count had no at-most-once test, and the reclassify,
 at-most-once flagging, archive and purge unfolds had no exempt filter. Two paths could count one event differently,
@@ -6479,7 +6488,11 @@ Where it applies:
   the type deficit triggers is sized by what is missing beyond the held events, and a deficit the held events may
   fill triggers none.
 - **Checkpoint counts**, and the recount that confirms a pending gap, add the held sequence-less events of a type to
-  the window's count, read only when a bucket reads short.
+  the window's count, read only when a bucket reads short. The held fold is a digest, so it leaves out ephemeral
+  events, which the checkpoint counts; a bucket still short after it also adds the held events the checkpoint counts
+  and no digest folds (`wh_unsequenced_received_counted_outside_digests`, migration 1260, #3045), reading at most the
+  bucket's deficit of them. Before 1260 each ephemeral event published before its origin stamped it read short in every
+  window that held one, and the window was CONFIRMED as a gap although it was complete.
 - **Full-history comparisons** read nothing more: their folds already include every held event.
 
 Why each choice:
@@ -6687,11 +6700,13 @@ sequenceDiagram
    not asked again until [`UnknownRecheckAfter`](#an-unknown-answer-is-asked-again) has passed, and rewinds each perspective whose own replay order the fill changed. A not-yet answer changes nothing: the event is
    asked again on the next lap. One Information line per batch on each side says what it did.
 
-**Only events a comparison reads are asked about (#2862).** The fill asks an origin only about the received events the
-integrity [eligibility rule](#one-eligibility-rule) counts: not ephemeral, not delivered at most once, not excluded from
-integrity, and not of an exempt type (the [audit records](#audit-records-not-digested)). The position of any other event
-decides nothing, so it is never asked about, and the unknown answers recorded for such events before this change are
-forgotten by migration 976.
+**Only events a comparison reads are asked about (#2862, #3045).** The fill asks an origin only about the received
+events a count includes: the checkpoint's rule (`__INTEGRITY_COUNTED_V2__`, [the eligibility rule](#one-eligibility-rule)),
+so not delivered at most once, not excluded from integrity, and not of an exempt type (the
+[audit records](#audit-records-not-digested)). An ephemeral event is asked about: the digests leave it out, but the
+checkpoint counts it, so held without its position it read short in every recount until something positioned it, and
+once repair's attempts were spent nothing did (migration 1260; before it the fill asked by the digest rule). The
+position of any other event decides nothing, so it is never asked about.
 
 **A batch reads past what it does not ask about.** Each request carries up to `BatchSize` events. To fill it, a batch
 reads up to `MaxRowsReadPerBatch` held rows (default 2,000) in the walk's order, skipping rows answered unknown within
@@ -6704,7 +6719,7 @@ passed because no comparison reads them. A cycle with nothing due logs "nothing 
 answers never read as an empty backlog. The answer's line likewise counts events newly answered unknown apart from those
 answered unknown again.
 
-{verified: OriginPositionFillSqlTests.Ask_AsksOnlyEventsADigestCounts_AndPassesTheRestUnaskedAsync, OriginPositionFillSqlTests.Ask_ReadsPastRowsItDoesNotAsk_UpToItsReadBound_SoABatchIsNotSpentOnThemAsync, OriginPositionFillSqlTests.Ask_ABoundReachedBeforeAnyAskableRow_AdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.DropIneligibleUnknowns_ForgetsTheAnswersForEventsNoDigestCounts_AndKeepsTheRestAsync, OriginPositionFillSqlTests.Step_SaysWhatItPassed_SoRepeatedUnknownAnswersReadApartFromNothingToFillAsync, OriginPositionFillSqlTests.AnswerReceptor_SaysHowManyWereAnsweredUnknownAgain_ApartFromTheNewOnesAsync}
+{verified: OriginPositionFillSqlTests.Ask_AsksEveryEventTheCheckpointCounts_EphemeralOnesToo_AndPassesTheRestUnaskedAsync, UnsequencedCountedOutsideDigestsSqlTests.Count_CountsTheHeldEventsTheCheckpointCountsAndNoDigestFolds_OnlyAsync, UnsequencedCountedOutsideDigestsSqlTests.Count_ReadsNoMoreThanItsLimitAsync, OriginPositionFillSqlTests.Ask_ReadsPastRowsItDoesNotAsk_UpToItsReadBound_SoABatchIsNotSpentOnThemAsync, OriginPositionFillSqlTests.Ask_ABoundReachedBeforeAnyAskableRow_AdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.DropIneligibleUnknowns_ForgetsTheAnswersForEventsNoDigestCounts_AndKeepsTheRestAsync, OriginPositionFillSqlTests.Step_SaysWhatItPassed_SoRepeatedUnknownAnswersReadApartFromNothingToFillAsync, OriginPositionFillSqlTests.AnswerReceptor_SaysHowManyWereAnsweredUnknownAgain_ApartFromTheNewOnesAsync}
 
 What the fill keeps consistent:
 
@@ -7277,7 +7292,7 @@ bundle's commit, not inside the store path, so live delivery pays nothing for it
 
 ### Events deduplication remembers but the store lost {#remembered-but-missing}
 
-{verified: RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_DeduplicationRemembers_TheStoreLost_IsRestored_AndTheBucketHealsAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_IsStillDropped_EvenAsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_OnAStreamWhoseEarlierHistoryWasTruncated_IsRefused_AndReportedAsync, RedeliveryReconcilerTests.Reconcile_ARestoreTheStoreRefused_MarksTheBucketUnhealableOnce_NamingTheReasonAsync, RedeliveredMissingEventRestoreSqlTests.ARestoredEvent_IsStoredStateOnly_SoTriggerReceptorsThatRanOnItsFirstArrivalDoNotRunAgainAsync, InboxDispatchWorkerCoverageTests.StateOnlyDelivery_IsStored_ButRunsNoTriggerReceptorAsync, InboxDispatchWorkerCoverageTests.OrdinaryDelivery_RunsItsTriggerReceptorsAsync}
+{verified: RedeliveredEventJudgedByWhatIsHeldSqlTests.ARepairedEvent_TheStoreHolds_WhoseDeduplicationRowWasPurged_IsADuplicateAsync, RedeliveredEventJudgedByWhatIsHeldSqlTests.ARepairedEvent_ACutMovedIntoTheArchive_IsRefusedAsTruncated_WhateverDeduplicationRemembersAsync, RedeliveredEventJudgedByWhatIsHeldSqlTests.ARepairedEvent_OfAStreamArchivedWhole_KeepsItsOwnPathAsync, MaintenanceTests.PerformMaintenance_PurgesAStuckInboxRowsDeduplicationRow_SoARedeliveryIsStoredAsNewAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_DeduplicationRemembers_TheStoreLost_IsRestored_AndTheBucketHealsAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_IsStillDropped_EvenAsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_OnAStreamWhoseEarlierHistoryWasTruncated_IsRefused_AndReportedAsync, RedeliveryReconcilerTests.Reconcile_ARestoreTheStoreRefused_MarksTheBucketUnhealableOnce_NamingTheReasonAsync, RedeliveredMissingEventRestoreSqlTests.ARestoredEvent_IsStoredStateOnly_SoTriggerReceptorsThatRanOnItsFirstArrivalDoNotRunAgainAsync, InboxDispatchWorkerCoverageTests.StateOnlyDelivery_IsStored_ButRunsNoTriggerReceptorAsync, InboxDispatchWorkerCoverageTests.OrdinaryDelivery_RunsItsTriggerReceptorsAsync}
 
 Inbox deduplication (`wh_message_deduplication`) records a message id when the message is received. The
 event-store row can be lost afterwards: a fan-out that failed or rolled back in an older version, manual
@@ -7292,8 +7307,9 @@ For repair traffic, deduplication is checked against the event store instead of 
 
 | The child's id is | The store holds it | The inbox holds it | Outcome |
 |---|---|---|---|
-| new | n/a | n/a | Stored, as for any arrival |
-| remembered | yes | n/a | Dropped as a duplicate, as before |
+| new | no | n/a | Stored, as for any arrival |
+| new or remembered | yes | n/a | **Dropped as a duplicate**: deduplication may have forgotten it (#3007, migrations 1230 and 1261) |
+| new or remembered | no; a cut moved it into this side's archive | n/a | **Refused** as truncated, stored settled (migration 1261, #3044): an archived event is held, never stored live again |
 | remembered | no | yes (still pending) | Left alone: the pending row stores it on its next claim |
 | remembered | no | no | **Stored again, state only**, and the bucket heals once it is copied |
 | remembered | no | no, and the stream's earlier history was truncated here | **Refused**: stored settled with the reason, reported once |
@@ -7320,8 +7336,23 @@ is marked as one [repair cannot change](#unhealable-buckets): one Warning names 
 The [reconciliation diagram](#pre-stamp-history) shows where a restored or refused child sits beside origin
 adoption.
 
-The extra checks run only for a redelivery child whose id deduplication has already seen, by primary key and by
-the stream's version index; live delivery evaluates one flag.
+The extra checks run only for a redelivery child, by primary key (the event store's on a first observation, the
+archive's for a child the event store lacks) and by the stream's version index; live delivery evaluates one flag.
+
+**A deduplication row never outlives an event the engine never stored (#3044).** A message's deduplication row is
+written with its inbox row, in one transaction. An inbox row no claim took for `stuck_inbox_retention_days` is purged
+by [maintenance](../operations/infrastructure/maintenance#a-stuck-inbox-row-takes-its-deduplication-row) unprocessed,
+and since migration 1262 its deduplication row goes with it, so a redelivery of the message is a first observation,
+stored as new work, and its reactions run once, as they never did. Before 1262 the deduplication row stayed for
+`dedup_retention_days`: while the row waited, every repair of the event was dropped as a duplicate of a row that never
+ran, and afterwards a repair restored it state only, as an event whose reactions had their chance.
+
+**A stream that lost its first event is still read as truncated (#3044, open).** The truncation refusal reads the
+stream's lowest stored version, so a stream that lost its first event to a cause outside the engine (a lost write, a
+cleanup, a store restored apart from its deduplication) refuses every repair of it. Since migration 460 a cut records
+its floor (`wh_stream_lifecycle.truncated_through_version`) and archives what it removes, so the refusal could be
+decided by the recorded cut; a cut made before 460 recorded none, and telling the two apart is a decision still open.
+The [convergence harness](./integrity-convergence-harness#the-scenario-set) keeps the shape as a red scenario.
 
 ### Repaired events and receptors {#repaired-events-and-receptors}
 
