@@ -1545,11 +1545,24 @@ Now a stream-level window counts each side's archived history at its positions:
 - **The origin** (`wh_compute_stream_digests_window_archived`, migration 1221) counts, beside its live events, the
   stream's events in its archive table, folded by the same eligibility rule as every digest fold, and the positions an
   object store's index keeps, for a stream whose index holds exactly as many events of each (tenant, type) as its cut
-  carried, so no event the digests leave out is ever counted.
+  carried, so no event the digests leave out is ever counted. A bucket whose
+  [carried detail rolled off](#carried-detail-rests-then-rolls-off) still carries its stored count without its live
+  events (migration 1256, the [#2927 rule](#cuts-carry-their-digest)), so such a stream is still counted. Since
+  migration 1257 it also counts the positions a purge kept ([below](#an-event-the-origin-purged-is-a-recorded-loss)),
+  under the same rule.
+- **A named ask** (a [ledger re-check](#idle-ledger-recheck) names its rows' streams) that asks for archived history is answered
+  for those streams by the same fold (`wh_compute_stream_digests_window_archived_streams`, migration 1259), and the
+  re-check asks for it. Answered from live history only, the re-check read an archived or purged stream as holding
+  nothing and let its row go, and the next audit recorded it again.
 - **The consumer** counts the origin's events it holds in its archive table at their origin positions.
 - **A stream either side cannot fold by window is compared by neither**: one with a superseding event in its archive (a
   superseding event counts as its key's slot, which an archive row cannot say), and, on the consumer, one it archived to
-  an object store, whose received events keep no position index.
+  an object store, whose received events keep no position index, and one whose archive holds an event with neither an
+  origin nor a position: a prefix truncate's archive before migration 1277 kept nothing of an event's place, and no
+  record holds it ([a truncate's archive keeps each event's place](../fundamentals/events/event-streams#a-truncates-archive-keeps-each-events-place),
+  #3054). The origin's folds leave such a row of its own out, since its position is unknown, and name its stream as one
+  [it cannot compare](#a-stream-the-origin-cannot-compare).
+  {verified: ArchivedHistoryStreamWindowSqlTests.Consumer_AStreamWhoseArchiveHoldsAnEventWithNeitherOriginNorPosition_IsNamedUnfoldableAsync}
 
 Once the drill-down names the archived stream's deficit, repair asks for the missing event and the origin resends it
 from its archive.
@@ -1561,6 +1574,8 @@ from its archive.
 | The consumer folds archived history only on the echo. | An origin on an earlier release answered live history only. | {verified: IntegrityManifestReceptorTests.TheConsumer_GivenAnAnswerThatCountsNoArchivedHistory_FoldsLiveHistory_AsBeforeAsync} |
 | An archived event the digests leave out is never counted. | The fold's rule is every digest fold's. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_ArchivedEventsTheDigestsLeaveOut_AreNotCountedAsync, ArchivedHistoryStreamWindowSqlTests.Origin_AnObjectArchiveWhoseIndexHoldsAnEventTheCutDidNotCarry_IsNotCountedAsync} |
 | A superseding archived stream is counted live only. | Its archive rows cannot say the slot it counts as. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_AStreamWithASupersedingEventInItsArchive_IsCountedLiveOnly_AsBeforeAsync} |
+| A rolled-off bucket is still carried. | The roll-off clears the carried count, not what the cut removed; counted as nothing, an object-archived stream was left out and its missing event was never named. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_AnObjectArchiveWhoseCarriedDetailRolledOff_IsStillCountedByItsIndexedPositionsAsync} |
+| A named re-check counts archived history when asked. | It compares the windows the drill-down recorded, counted the same way. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_ANamedAskCountingArchivedHistory_CountsTheNamedStreamsAloneAsync} |
 
 **Why not wait for consumers by default instead.** Gating every cut on every consumer's seal
 (`CutWaitsForConsumers`) would only stop new streams from reaching this shape: history already archived ahead of a
@@ -1569,6 +1584,87 @@ consumer would still never be repaired, and one stalled consumer would hold ever
 **Cost.** Nothing on the emit, claim, inbox or apply path. The fold runs only for a stream-level drill-down page whose
 asker asked for it, and reads the window's range of the asked types through the archive indexes a redelivery answer
 already uses; no index is added.
+
+#### An event the origin purged is a recorded loss {#an-event-the-origin-purged-is-a-recorded-loss}
+{verified: ConvergencePurgedBeforeReceiptTests.AnEventTheOriginPurgedBeforeTheConsumerReceivedIt_IsRecorded_AndNotAskedForEveryCycleAsync, PurgedStreamRecordedLossSqlTests.RecordedLoss_AccountsForAWindowsMismatch_OnlyWhenItsUnhealableRowsExplainAllOfItAsync}
+
+An origin can purge a stream (an operator's purge, or the stream's disposition at the end of its life) before a consumer
+received all of it. The purge [carries the stream's digest](#cuts-carry-their-digest) and
+[keeps each event's position](#a-purged-event-keeps-its-position), so the origin's sealed epochs still count the event the
+consumer never got. Nobody can redeliver it. Until [#3052](https://github.com/whizbang-lib/whizbang/issues/3052) the
+consumer's audit mismatched the window at type level every time, its stream-level drill-down named no stream (the
+origin's window did not count purged history), nothing was recorded, and the same drill-down and warning repeated
+forever.
+
+Now the loss is found once, recorded once, and left alone:
+
+1. **Found.** The origin's stream-level window counts the positions a purge kept (migration 1257), under the rule its
+   archived history is counted by ([above](#a-window-counts-archived-history-at-stream-level)), so the drill-down names
+   the purged stream as a deficit and the consumer records it in its repair ledger.
+2. **Answered.** The repair asks for the stream. The origin's answer, which always ends with a bundle
+   ([an origin answers every request](#an-origin-answers-every-request)), names on its last bundle the requested streams
+   it reached none of that it purged (`RedeliveryComposite.PurgedStreamIds`).
+3. **Recorded.** The consumer marks its deficit rows of those streams as ones
+   [repair cannot change](#unhealable-buckets), and as final losses (`wh_integrity_ledger.lost_at`, migration 1258). One
+   Warning per row names the type, tenant, stream and origin.
+4. **Left alone.** While a row stays marked, the [ledger re-check](#idle-ledger-recheck) neither re-checks nor re-arms it: re-armed,
+   it was asked of the origin again and given up again forever (#3015). And a window whose type-level difference the
+   recorded losses of the (tenant, type) account for exactly (both hash lanes and the count, over their windows) is not
+   drilled down again.
+
+The consumer's seal still stops before the lost event: a loss is recorded, never sealed over.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The origin names a purged stream only when its answer reached none of the stream's events. | A stream it still holds events of is answered with them, and judged by what they change. | {verified: RedeliveryRequestReceptorTests.Receptor_ARequestNamingAStreamItPurged_NamesItOnTheLastBundle_AskingOnlyOfTheUnreachedAsync, PurgedStreamRecordedLossSqlTests.PurgedStreams_NamesOnlyTheStreamsAPurgeRecorded_ByMarkerOrKeptPositionAsync} |
+| A purge for one perspective is not a stream purge. | Its events are still held and can be redelivered. | {verified: PurgedStreamRecordedLossSqlTests.PurgedStreams_NamesOnlyTheStreamsAPurgeRecorded_ByMarkerOrKeptPositionAsync} |
+| Only deficit rows of that origin are marked, each reported once. | A surplus, another stream or another origin's row is not this loss. | {verified: PurgedStreamRecordedLossSqlTests.MarkPurgedStreams_MarksThatOriginsDeficitRowsOfThoseStreams_EachOnceAsync, RedeliveryReconcilerPurgedTests.Reconcile_AnAnswerNamingAPurgedStream_MarksItsRows_AndReportsEachOnceAsync} |
+| A final loss is neither re-checked nor re-armed while marked; a changed digest still lifts the mark. | The origin said no answer will bring it; a change on either side is a fresh incident. | {verified: PurgedStreamRecordedLossSqlTests.ClaimLedgerRecheck_ARowMarkedAsAFinalLoss_IsNeitherRecheckedNorReArmed_UntilTheMarkIsLiftedAsync} |
+| A window is spared the drill-down only when the recorded losses are its whole difference. | Any other gap beside them is still found and repaired. | {verified: PurgedStreamRecordedLossSqlTests.RecordedLoss_AccountsForAWindowsMismatch_OnlyWhenItsUnhealableRowsExplainAllOfItAsync} |
+| The field is optional on the wire. | An older consumer ignores it and an older origin sends none: either keeps the earlier behavior, no worse. | {verified: RedeliveryReconcilerPurgedTests.PurgedStreamIds_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The origin reads its purge records once per answer that left a
+named stream unreached, through the indexes migration 1257 adds on the kept positions; the consumer marks once per such
+answer, and asks whether a mismatch is a recorded loss once per mismatched (tenant, type) of a windowed comparison,
+through the ledger's primary key.
+
+#### A stream the origin cannot compare {#a-stream-the-origin-cannot-compare}
+
+{verified: ConvergenceUncomparableStreamTests.AStreamTheOriginCannotPlaceItsArchivedHistoryOf_IsRecordedOnce_AndNotDrilledIntoEveryCycleAsync, UncomparableStreamSqlTests.WindowMismatch_IsLearnedOnceTheDrillDownIsDone_AndForgottenWhenItChangesAsync}
+
+A prefix truncate with archive before migration 1277 kept nothing of an archived event's place
+([a truncate's archive keeps each event's place](../fundamentals/events/event-streams#a-truncates-archive-keeps-each-events-place)),
+and nothing else holds it. The origin's stream-level window leaves such an event out, while its sealed epochs keep it, so
+a consumer holding a copy read the stream as a divergence every audit: it warned, drilled the window down again every
+cycle, and nothing repair could do changed it (#3054).
+
+Now the stream is named once, recorded once and left alone:
+
+1. **Named.** The origin's stream-level answer names, on each chunk, the streams of that chunk whose archive holds a row
+   with neither an origin nor a commit sequence (`IntegrityManifest.UncomparableStreamIds`, migration 1278).
+2. **Recorded.** The consumer compares none of them. It records each once in its repair ledger as a row
+   [no repair changes](#unhealable-buckets), never a deficit, with `lost_at` set and `lost_reason` `uncomparable`, so the
+   paced drain never asks for it and the [ledger re-check](#idle-ledger-recheck) neither re-checks nor re-arms it. One
+   Warning per stream names the type, tenant, stream and origin.
+3. **Left alone.** Once the window's drill-down is done (no other stream row of the type still open in it, no walk of it
+   stopped part way), the consumer learns the type-level difference the stream leaves, and a window whose difference is
+   that one is not drilled down again. Any other difference forgets what was learned, so the window is drilled again and a
+   new gap in it is named and repaired.
+
+The window stays unsealed: a stream nobody can compare is recorded, never sealed over. An audit that reaches past a seal
+held this way continues beyond it.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The origin names a stream only for a row with neither an origin nor a position. | A received row without its origin's position is placed as every received event is; a row with a position is counted where it is. | {verified: UncomparableStreamSqlTests.UnplaceableArchivedStreams_NamesOnlyTheStreamsWhoseArchiveHoldsARowWithNeitherOriginNorPositionAsync} |
+| Each stream is recorded once, as a loss no repair changes, and never as a deficit. | Repair cannot change what the origin cannot place, and a deficit would be asked for. | {verified: UncomparableStreamSqlTests.RecordUncomparableStreams_RecordsEachStreamOnce_AsAFinalLossNoRepairAsksForAsync} |
+| The difference is learned only once the drill-down is done, and forgotten when it changes. | Learned earlier, it would hide a gap the walk had not reached; kept after a change, it would hide a new one. | {verified: UncomparableStreamSqlTests.WindowMismatch_IsLearnedOnceTheDrillDownIsDone_AndForgottenWhenItChangesAsync} |
+| The field is optional on the wire. | An older consumer ignores it and an older origin sends none: either keeps the earlier behavior, no worse. | {verified: UncomparableStreamIdsWireTests.UncomparableStreamIds_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsAnswerAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The origin reads its archive once per stream-level answer, by
+stream; the consumer records only for an answer that names such a stream, and asks whether a mismatch is one it learned
+once per mismatched (tenant, type) of a windowed comparison a recorded loss did not explain, through the ledger's primary
+key.
 
 #### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
@@ -2578,7 +2674,7 @@ alike, whichever side cut.
 | The removed rows are their own table, not columns on `wh_digest_epochs`. | A refold deletes and rewrites an epoch's rows, and an epoch not sealed yet has none; the removed part has to outlive both. | {verified: CutsCarryTheirDigestSqlTests.Refold_OfAnEpochACutTouched_KeepsTheRemovedPartInTheSealAsync} |
 | The heal compares a bucket with its live fold plus its carried part, and keeps a bucket whose whole stream was cut. | Such a bucket is the stream's digest, not a phantom; an event lost without being carried is still drift. | {verified: CutsCarryTheirDigestSqlTests.Heal_FindsACarriedBucketTrue_AndStillFindsAnUnaccountedLossAsync, CutsCarryTheirDigestSqlTests.Heal_ABucketWhoseWholeStreamWasCut_IsKept_NotReportedAsAPhantomAsync} |
 | A truncate records the stream's floor (`truncated_through_version`). | Nothing at or below it is held here, so nothing is stored below it again. | {verified: CutsCarryTheirDigestSqlTests.Truncate_WritesTheStreamsFloorAsync} |
-| A restore takes its events back out of what their archive carried; a stream archived before carrying existed folds them back in, as before. | The restore leaves every digest and seal where it was. | {verified: CutsCarryTheirDigestSqlTests.ArchiveWhole_KeepsTheBucketCarried_AndARestoreTakesItBack_NothingBumpedAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync} |
+| A restore takes its events back out of what their archive carried, and out of their epochs' removed rows; a stream archived before carrying existed folds them back in, as before. A bucket whose carried detail [rolled off](#carried-detail-rests-then-rolls-off) carried them all the same: its digest and its cleared detail stay, and its epochs give the events back. | The restore leaves every digest and seal where it was. | {verified: CutsCarryTheirDigestSqlTests.ArchiveWhole_KeepsTheBucketCarried_AndARestoreTakesItBack_NothingBumpedAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamWhoseCarriedDetailRolledOff_GivesItsEventsBackAndLeavesTheBucketAsItWasAsync} |
 | A purged stream keeps its buckets, carried, and its purge marker is its tombstone: a redelivered event of it is refused at the inbox (`repair refused: stream purged`). | The purge removes deduplication too, so without the tombstone a resend would bring the stream back. | {verified: CutsCarryTheirDigestSqlTests.Purge_KeepsTheBucketCarried_AndARedeliveryOfThePurgedStreamIsRefusedAsync} |
 | The carried detail is never re-verifiable once its events are gone. | It is trusted like a sealed epoch, by design; the [seal gate](#a-cut-waits-for-the-seal) makes sure it was verified before it was removed. | {verified: CleanupIntegrityMatrixTests.CleanupAndIntegrity_Converge_AndAGenuineLossBesideTheCleanupIsStillRepairedAsync} |
 | A bucket whose carried detail [rolled off](#carried-detail-rests-then-rolls-off) still adds what its cut removed to a whole-history recompute: its stored digest without its live events. | The bucket is the origin's exact record of what it cut, and after the roll-off its only one. | {verified: CutsCarryTheirDigestCoordinatorTests.ARolledOffBucket_StillAddsWhatItsCutRemoved_SoAWholeHistoryComparisonFindsNoSurplusAsync, TwoServiceCutHistoryRealShapeTests.AWholeHistorySurplusRowAnEarlierAuditRecorded_IsHealedByTheRecheckAsync} |
@@ -2601,6 +2697,22 @@ from before the cut; with the earlier rule it fails, counting only the two survi
 it reads the epochs, which keep the removed part ([a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs)).
 Nothing to change on upgrade.
 {verified: CutsCarryTheirDigestCoordinatorTests.ARolledOffBucket_StillAddsWhatItsCutRemoved_SoAWholeHistoryComparisonFindsNoSurplusAsync, TwoServiceCutHistoryRealShapeTests.AWholeHistorySurplusRowAnEarlierAuditRecorded_IsHealedByTheRecheckAsync}
+:::
+
+:::updated
+**A restore after the carried detail rolled off ([#3037](https://github.com/whizbang-lib/whizbang/issues/3037), migration
+1255).** A restore used to read a bucket whose carried detail had rolled off as one that carried nothing, the shape of a
+stream archived before cuts carried their digest. It then folded the restored events into the bucket a second time
+(their hashes cancel, their count doubles), left them in their epochs' removed rows, refolded those epochs over both
+and bumped the origin generation. A consumer that restored such a stream to take a repair held every event, yet its
+type-level fold of the sealed epoch still mismatched the origin's while every stream matched: the drill-down named no
+stream, nothing more was asked, and its seal stayed below the epoch.
+
+**Now.** A bucket whose detail rolled off (`carried_lo` cleared, `carried_at` kept) is a carried bucket: the restore
+leaves its digest and its cleared detail as they are, takes the events out of their epochs' removed rows, refolds
+nothing and bumps nothing. Only a bucket with no carried detail and no `carried_at` (a stream archived before 460, its
+bucket removed outright) still folds its events back in. Nothing to change on upgrade.
+{verified: CutsCarryTheirDigestSqlTests.Restore_OfAStreamWhoseCarriedDetailRolledOff_GivesItsEventsBackAndLeavesTheBucketAsItWasAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync}
 :::
 
 ### A cut waits for the seal {#a-cut-waits-for-the-seal}
@@ -2928,7 +3040,8 @@ re-checked, for the `CarriedDetail` resting period of [operational retention](..
 the stream still answers as it did, and the epochs keep the removed part. The heal leaves a bucket whose detail rolled
 off alone: its events can no longer account for its digest. A whole-history recompute still adds the bucket's part:
 its stored digest without its live events, which is what the cut removed
-([the rule since #2927](#cuts-carry-their-digest)).
+([the rule since #2927](#cuts-carry-their-digest)). A restore of such a stream leaves the bucket as it is and gives its
+events back to their epochs (migration 1255, #3037).
 
 ### A cut that carried nothing is announced {#a-cut-that-carried-nothing-is-announced}
 
