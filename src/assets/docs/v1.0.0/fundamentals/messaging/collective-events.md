@@ -584,6 +584,41 @@ own stream is not archived and would never be restored.
 | A rewind's collectives move neither the checkpoint nor the replay's frontier, and never anchor its catch-up read. | The frontier is the row's own position, and a collective is not one of the row's events. | {verified: CollectiveReplayRunnerTests.ARewindWithoutASnapshot_FoldsTheCollectivesFromTheStreamsStart_WithoutMovingTheCheckpointAsync, CollectiveReplayRebuildIntegrationTests.Rewind_WithoutASnapshot_FoldsTheCollectives_AndCheckpointsOnTheRowsOwnEventAsync, CollectiveReplayRunnerTests.ARewindsCatchUpPasses_FoldEachCollectiveOnce_AndNeverAnchorTheReadOnOneAsync} |
 | A collective the rebuild meets after the row's purge folds into nothing and still leaves the checkpoint on the stream's own event ([#1957](https://github.com/whizbang-lib/whizbang/issues/1957)). | A purged row has nothing to fold into, and the collective is still another stream's event, which may be archived. Before #1957 the rebuild took it as the row's last event and the completion's checkpoint named it. A collective is now recognized before the purged-row check, so it never reaches it. | {verified: CollectiveReplayRunnerTests.ARebuild_ACollectiveAfterAPurge_LeavesTheCheckpointOnTheStreamsOwnEventAsync} |
 
+#### A replay compiles each collective once {#replay-compiles-each-collective-once}
+
+{verified: CollectiveReplaySpecCacheTests.AReplay_CompilesEachCollectiveOnce_AndReusesIt_ForEveryRowAfterTheFirstAsync, CollectiveReplaySpecCacheTests.ARowOutsideTheCohort_IsCheckedByTheCompiledPredicate_WithoutBuildingTheSpecAgainAsync, CollectiveReplaySpecCacheTests.ADifferentCollective_OrADifferentModel_NeverReusesAnothersCompiledSpecAsync, CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync, CollectiveReplaySpecCacheTests.TheCache_KeepsTheMostRecentlyUsed_UpToItsCapacityAsync}
+
+A rebuild or rewind folds a collective into every row it replays, and the spec's `Where` and setters are expression
+trees: compiling them costs far more than running them. Compiled again for every row, one collective cost about 650
+microseconds per row on the JIT (about 11 CPU minutes per million rows), and about 95 on the interpreted path Native
+AOT takes. The replay now compiles each collective once and reuses it for every row after the first.
+
+| Fold, per (row, collective) | Before | After |
+|---|---|---|
+| Row outside the cohort (`Where` only), JIT | 650 us | 0.6 us |
+| Row in the cohort (`Where` and setters), JIT | 1,163 us | about 20 us |
+| Row outside the cohort, interpreted (Native AOT) | 95 us | 4.7 us |
+| Row in the cohort, interpreted (Native AOT) | 131 us | 36 us |
+
+A row in the cohort still costs more than a check: its handler builds the row's own spec, which is most of what is
+left, so the row folds the values of its own copy of the event (below).
+
+| Choice | Reason | Verified |
+|---|---|---|
+| A compiled spec is kept per apply (the `[CollectiveApplyFor]` entry or fan-out, which names the model) and per collective event id. | An event id names one immutable payload, and a pure handler builds the same spec from it every time. Two collectives, or two models' applies of one collective, never share a compiled spec. | {verified: CollectiveReplaySpecCacheTests.ADifferentCollective_OrADifferentModel_NeverReusesAnothersCompiledSpecAsync, CollectiveReplaySpecCacheTests.AFanOut_IsCompiledOnce_ForEveryRowItsKeyReachesAsync} |
+| A row outside the cohort is checked with the compiled predicate alone; the handler builds no spec for it. | The predicate needs nothing of the row's own copy of the event. | {verified: CollectiveReplaySpecCacheTests.ARowOutsideTheCohort_IsCheckedByTheCompiledPredicate_WithoutBuildingTheSpecAgainAsync} |
+| A row in the cohort builds its spec from its own copy of the event, and the compiled setters run with that spec's values. | The setters are compiled with the event's values lifted out, so two rows never share a list or an element the event carries, which a later apply of one row could change under the other. | {verified: CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync} |
+| Setters of another shape than the compiled ones are applied as the row's spec builds them. | Only a handler that is not pure builds two shapes for one event, and the row still folds what its spec says. | {verified: CollectiveReplaySpecCacheTests.AHandlerThatBuildsADifferentSpecForTheSameEvent_IsAppliedFromEachRowsOwnSpecAsync} |
+| The cache belongs to the scope's replay applier (one rebuild, or one drain group's rewinds), not to the process. | A compiled spec holds the handler instance its scope resolved, and must not outlive it. | {verified: CollectiveReplaySpecCacheTests.AReplay_CompilesEachCollectiveOnce_AndReusesIt_ForEveryRowAfterTheFirstAsync} |
+| It keeps at most `CollectiveReplaySpecCacheCapacity` collectives (default 4096), least recently used out; `0` keeps none and compiles every fold. | A rebuild across many tenants could meet any number of collectives, so memory is bounded: a kept spec takes about 5.5 KB (4 KB interpreted), about 22 MB at the default. Rows of one tenant reuse that tenant's collectives, the most recently used ones. | {verified: CollectiveReplaySpecCacheTests.TheCache_KeepsTheMostRecentlyUsed_UpToItsCapacityAsync, CollectiveReplaySpecCacheTests.ACapacityOfZero_CompilesEveryFoldAsync, CollectiveReplaySpecCacheTests.TheDefaultCapacity_Is4096Async} |
+| An event the replay applier did not read itself is compiled as it is folded. | Its id is known only from the read, and an unknown event has nothing to be kept under. | {verified: CollectiveReplaySpecCacheTests.ACollectiveTheReplayDidNotRead_IsFoldedAndCompiledEachTimeAsync} |
+
+A row folds its tenant's collectives in the same order every time, so a tenant with more collectives for one model than
+the capacity evicts each one before its next use and gains nothing. `whizbang.perspective.collective_replay.specs`
+([metrics](../../operations/observability/metrics#perspectives)) shows it: its `compiled` count keeps pace with
+`reused`. Raise `CollectiveReplaySpecCacheCapacity` under `Whizbang:Postgres` for such a host
+([configuration reference](../../operations/configuration/configuration-reference#postgresoptions)).
+
 Both drivers register this seam automatically:
 `AddCollectiveEventsEFCore` / `AddCollectiveEventsDapper` register the
 replay applier, and every `AddCollectiveExecutor{EFCore,Dapper}<TModel>`
