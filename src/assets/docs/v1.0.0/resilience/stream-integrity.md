@@ -1512,7 +1512,8 @@ Now a stream-level window counts each side's archived history at its positions:
   an object store, whose received events keep no position index, and one whose archive holds an event with neither an
   origin nor a position: a prefix truncate's archive before migration 1277 kept nothing of an event's place, and no
   record holds it ([a truncate's archive keeps each event's place](../fundamentals/events/event-streams#a-truncates-archive-keeps-each-events-place),
-  #3054). The origin's folds leave such a row of its own out, since its position is unknown.
+  #3054). The origin's folds leave such a row of its own out, since its position is unknown, and name its stream as one
+  [it cannot compare](#a-stream-the-origin-cannot-compare).
   {verified: ArchivedHistoryStreamWindowSqlTests.Consumer_AStreamWhoseArchiveHoldsAnEventWithNeitherOriginNorPosition_IsNamedUnfoldableAsync}
 
 Once the drill-down names the archived stream's deficit, repair asks for the missing event and the origin resends it
@@ -1578,6 +1579,44 @@ The consumer's seal still stops before the lost event: a loss is recorded, never
 named stream unreached, through the indexes migration 1257 adds on the kept positions; the consumer marks once per such
 answer, and asks whether a mismatch is a recorded loss once per mismatched (tenant, type) of a windowed comparison,
 through the ledger's primary key.
+
+#### A stream the origin cannot compare {#a-stream-the-origin-cannot-compare}
+
+{verified: ConvergenceUncomparableStreamTests.AStreamTheOriginCannotPlaceItsArchivedHistoryOf_IsRecordedOnce_AndNotDrilledIntoEveryCycleAsync, UncomparableStreamSqlTests.WindowMismatch_IsLearnedOnceTheDrillDownIsDone_AndForgottenWhenItChangesAsync}
+
+A prefix truncate with archive before migration 1277 kept nothing of an archived event's place
+([a truncate's archive keeps each event's place](../fundamentals/events/event-streams#a-truncates-archive-keeps-each-events-place)),
+and nothing else holds it. The origin's stream-level window leaves such an event out, while its sealed epochs keep it, so
+a consumer holding a copy read the stream as a divergence every audit: it warned, drilled the window down again every
+cycle, and nothing repair could do changed it (#3054).
+
+Now the stream is named once, recorded once and left alone:
+
+1. **Named.** The origin's stream-level answer names, on each chunk, the streams of that chunk whose archive holds a row
+   with neither an origin nor a commit sequence (`IntegrityManifest.UncomparableStreamIds`, migration 1278).
+2. **Recorded.** The consumer compares none of them. It records each once in its repair ledger as a row
+   [no repair changes](#unhealable-buckets), never a deficit, with `lost_at` set and `lost_reason` `uncomparable`, so the
+   paced drain never asks for it and the [ledger re-check](#idle-ledger-recheck) neither re-checks nor re-arms it. One
+   Warning per stream names the type, tenant, stream and origin.
+3. **Left alone.** Once the window's drill-down is done (no other stream row of the type still open in it, no walk of it
+   stopped part way), the consumer learns the type-level difference the stream leaves, and a window whose difference is
+   that one is not drilled down again. Any other difference forgets what was learned, so the window is drilled again and a
+   new gap in it is named and repaired.
+
+The window stays unsealed: a stream nobody can compare is recorded, never sealed over. An audit that reaches past a seal
+held this way continues beyond it.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The origin names a stream only for a row with neither an origin nor a position. | A received row without its origin's position is placed as every received event is; a row with a position is counted where it is. | {verified: UncomparableStreamSqlTests.UnplaceableArchivedStreams_NamesOnlyTheStreamsWhoseArchiveHoldsARowWithNeitherOriginNorPositionAsync} |
+| Each stream is recorded once, as a loss no repair changes, and never as a deficit. | Repair cannot change what the origin cannot place, and a deficit would be asked for. | {verified: UncomparableStreamSqlTests.RecordUncomparableStreams_RecordsEachStreamOnce_AsAFinalLossNoRepairAsksForAsync} |
+| The difference is learned only once the drill-down is done, and forgotten when it changes. | Learned earlier, it would hide a gap the walk had not reached; kept after a change, it would hide a new one. | {verified: UncomparableStreamSqlTests.WindowMismatch_IsLearnedOnceTheDrillDownIsDone_AndForgottenWhenItChangesAsync} |
+| The field is optional on the wire. | An older consumer ignores it and an older origin sends none: either keeps the earlier behavior, no worse. | {verified: UncomparableStreamIdsWireTests.UncomparableStreamIds_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsAnswerAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The origin reads its archive once per stream-level answer, by
+stream; the consumer records only for an answer that names such a stream, and asks whether a mismatch is one it learned
+once per mismatched (tenant, type) of a windowed comparison a recorded loss did not explain, through the ledger's primary
+key.
 
 #### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
