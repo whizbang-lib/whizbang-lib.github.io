@@ -6144,11 +6144,101 @@ floors of the types it consumes; with none, it adopts the new generation and kee
 | Choice | Why | Verified |
 |---|---|---|
 | A consumer of the rewritten type still lowers to the floor. | #2262's guarantee: a seal never covers a rewritten epoch it verified. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeItConsumes_LowersTheSealToThatTypesFloorAsync} |
-| A rewrite without types lowers every consumer. | A range of history may hold any type. | {verified: OriginRewriteTypeScopeSqlTests.ARangeRewrite_IsRecordedWithoutTypes_AndLowersEveryConsumerAsync} |
+| A rewrite without types lowers every consumer. | A range of history may hold any type. Since [#3046](#a-rewrite-records-only-the-types-it-changed), only the part of a range above the origin's sealed epochs can be recorded without types. | {verified: OriginRewriteTypeScopeSqlTests.ARangeRewrite_IsRecordedWithoutTypes_AndLowersEveryConsumerAsync} |
 | A log row recorded before types were kept counts as a rewrite without types. | It may have touched any. | {verified: OriginRewriteTypeScopeSqlTests.ARewriteRecordedBeforeTypesWereKept_CountsAsARewriteWithoutTypesAsync} |
 | An answer without the scope (an older origin) counts every rewrite. | An older origin says nothing about types. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutAScope_FromAnOlderOrigin_LowersToTheWholeFloorAsync} |
 | A refold that changes no bucket names no type. | Nothing a consumer verified moved. | {verified: OriginRewriteTypeScopeSqlTests.ARefoldThatChangesNoBucket_NamesNoTypeAsync} |
 | A rewrite of a type another service owns lowers no seal ([#3024](https://github.com/whizbang-lib/whizbang/issues/3024)). | The comparison ignores an origin's counts of a type another service owns ([#2032](#ownership-is-exchanged-on-the-checkpoint)), so its rewrite of that type changes nothing the consumer verified against it. An origin that held a few of another service's events in its own lane and rewrote them, one type at a time, lowered a consumer's seal to the epoch's start each time. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeTheOriginDoesNotOwn_KeepsTheSeal_AndAdoptsTheGenerationAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeTheOriginOwns_StillLowersTheSealAsync} |
+
+#### A rewrite re-verifies only the ranges it reached {#a-rewrite-re-verifies-only-the-ranges-it-reached}
+{verified: OriginRewriteRangeSqlTests.ASealedEpochRefold_RecordsTheEpochsRange_ForTheTypesItChangedAsync, OriginRewriteRangeSqlTests.ARangeAboveTheSealedEnd_IsRecordedFromItsStartToItsEnd_WithoutTypesAsync, OriginRewriteRangeSqlTests.TheAnswer_MergesTheRangesOfEveryGenerationSince_PerTypeAsync, OriginRewriteRangeSqlTests.ARowRecordedBeforeRangesWereKept_CountsAsItsFloorsWithNoEndAsync, ConvergenceRewriteTests.AnOriginRewritingItsHistoryTwiceADay_LeavesTheConsumersSealAtTheHeadAfterEveryAuditAsync}
+
+The floor says how low a rewrite reached, not where it ended, so a consumer re-verified everything above it, at most
+`MaxAuditWindowsPerAudit` x `MaxAuditWindowSequences` positions per audit. An origin that rewrote one epoch near the
+start of a long history once per audit interval kept every consumer's seal from ever reaching its head
+([#3024](https://github.com/whizbang-lib/whizbang/issues/3024)). Each generation now also records the ranges of the
+origin's own lane its rewrites reached, per type (migration 1250, `wh_integrity_origin_rewrites.rewritten_ranges`):
+
+| The rewrite | The range recorded |
+|---|---|
+| A sealed epoch refolded (`_wh_fold_digest_epoch`) | The epoch, `[epoch x width, (epoch + 1) x width)`, for each type whose bucket changed; none when no bucket changed |
+| A range of history (`_wh_refold_epochs_covering`, or `_wh_refold_epochs_covering_types` with the types the caller changed) | Its sealed part through the refold of each epoch it covers (above); only the part above the lane's sealed end, over the range itself, for the types the caller names, or for unknown types |
+| A floor only (an older path's note) | From the floor, with no end known |
+
+The answer since a generation (`wh_integrity_history_rewrite_ranges`) merges the ranges per type, joining overlapping
+and adjacent ones, and keeps at most 64 per type: past that a type's ranges become their span, which re-verifies more,
+never less. The manifest carries them in `IntegrityRewriteScope.Ranges` beside the floors, which keep their meaning for a
+consumer that predates the ranges. A log row recorded before migration 1250 has no ranges: it contributes its floors as
+ranges with no end known, so its consumers re-verify from them as they did when it was written.
+
+#### A seal keeps what a rewrite did not reach {#a-seal-keeps-what-a-rewrite-did-not-reach}
+{verified: SealKeptRangesSqlTests.ARewriteBelowTheSeal_LowersItToTheRangesStart_AndKeepsWhatLiesAboveAsync, SealKeptRangesSqlTests.OverlappingRewrites_LeaveOnlyWhatNeitherReached_VerifiedAsync, SealKeptRangesSqlTests.ARewriteReachingTheHead_LowersTheSeal_AndKeepsNothingAboveItAsync, SealKeptRangesSqlTests.ARewriteWhileARewriteIsReVerified_TrimsTheKeptRanges_AndProceedsAsync, SealKeptRangesSqlTests.TheFloorGuard_OfAnOlderRelease_DropsEveryKeptRangeAboveTheFloorAsync}
+
+**What the seal means is unchanged:** every position below `sealed_through` was verified against the origin's current
+generation. A consumer's guard (migration 1251, `wh_integrity_seal_guard_ranges`) takes the rewritten ranges it counts:
+those of a type it compares against the origin, and those of unknown types. It subtracts them from what it verified (the
+positions below the seal, and what it kept), so:
+
+1. **The seal falls to the first position a rewrite reached below it**, and to nothing lower. The round in flight is
+   skipped, and the audit's walk re-verifies from there at once
+   ([below](#the-audit-that-learns-of-a-rewrite-re-verifies-at-once)).
+2. **What the rewrites did not reach above that point is kept** (`wh_integrity_seals.verified_above_from` and
+   `verified_above_until`): ranges verified against the current generation that are not part of the seal's claim,
+   because positions below them must be verified again first.
+3. **An advance takes back what was kept** (`wh_integrity_advance_seal`): once the seal reaches a kept range, it moves to
+   the range's end, and on through every kept range it then reaches. The walk then goes on from the seal, not from the
+   end of the window it compared, so its budget is spent only on what the rewrites reached.
+4. **Every later rewrite is subtracted from what is kept too**, so a range a rewrite reached after it was kept is
+   verified again before the seal passes it. A rewrite above the seal changes nothing below it: the round in flight
+   stands.
+
+| Case | Seal | Kept |
+|---|---|---|
+| A range of a type the consumer compares reaches below the seal | Falls to the range's start | Whatever lay above, minus every range counted |
+| A range with no end known (a floor) | Falls to its start | Nothing above its start |
+| Only ranges above the seal | Kept; the round proceeds | Minus those ranges |
+| No range the consumer counts | Kept; the generation is adopted | Unchanged |
+| No usable answer (no since, a later since, a generation that went back) | Reset to 0, as before | Nothing |
+
+At most 64 ranges are kept per origin; past that the highest go, which re-asks them and never trusts more.
+
+**Mixed releases.** An origin on an earlier release answers without ranges, and an earlier consumer ignores them: either
+way the guard is 408's, whose definition is now the ranges guard with one range from the floor with no end, so the seal
+falls to the floor as it always did and every range kept above the floor is dropped. A consumer instance on an earlier
+release advances its seal with its own statement, which leaves the kept ranges where they are; the next advance on this
+release takes them. Nothing is trusted that a peer could not see.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The seal stays a prefix; kept ranges sit beside it. | Everything that reads the seal (the walk's start, a cut waiting for the seal, the seal a consumer reports to its origin) reads one sound claim; none of them has to learn about ranges. | {verified: SealKeptRangesSqlTests.ARewriteBelowTheSeal_LowersItToTheRangesStart_AndKeepsWhatLiesAboveAsync} |
+| A rewrite of what is still being re-verified changes nothing. | Those positions are below no claim yet. | {verified: SealKeptRangesSqlTests.ARewriteWhileARewriteIsReVerified_TrimsTheKeptRanges_AndProceedsAsync} |
+| The walk goes on from the seal after an advance took kept ranges. | The kept history is verified against the current generation; asking for it again spends the audit's budget on history no rewrite reached. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AWalkWhoseSealTookItsKeptRanges_GoesOnFromTheSealAsync} |
+| The whole window is re-verified for every consumed type, not only the rewritten one. | The seal is one prefix per origin; a type-level window costs the same whatever types it asks, and a range is small. | {verified: ConvergenceRewriteTests.AnOriginRewritingItsHistoryTwiceADay_LeavesTheConsumersSealAtTheHeadAfterEveryAuditAsync} |
+| An answer without ranges is guarded by the floor. | An origin that predates them says nothing about where a rewrite ended. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutRanges_FromAnOlderOrigin_IsGuardedByTheFloorAsync} |
+
+#### A rewrite records only the types it changed {#a-rewrite-records-only-the-types-it-changed}
+{verified: RewriteWriterTypeScopeSqlTests.Reclassification_RecordsOnlyTheTypesItReclassified_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.RetiredTypePurge_RecordsOnlyTheRetiredTypes_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.SealedEpochRefold_OfADriftedFold_RecordsOnlyTheDriftedTypeAsync, RewriteWriterTypeScopeSqlTests.LaneRepair_MovingOneTypesEventIntoASealedEpoch_RecordsOnlyItsTypeAsync, RewriteWriterTypeScopeSqlTests.TypeRename_HealedByTheRefold_RecordsTheOldAndNewNamesOnlyAsync, ConvergenceRewriteTests.RetiringATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync, ConvergenceRewriteTests.ReclassifyingATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync}
+
+Ephemeral reclassification and the retired-type purge recorded a rewrite of every type although each knows which types it
+touched, so every consumer of the origin lowered its seal for history that had not changed
+([#3046](https://github.com/whizbang-lib/whizbang/issues/3046)). Every rewrite of sealed history now ends in the refold of
+each epoch it reached, which records exactly the types whose bucket changed; only the part of a range rewrite above the
+lane's sealed end, which no epoch fold describes, takes its types from the caller (migration 1250). Every writer of the
+origin's own history, and how it records:
+
+| Writer | Records |
+|---|---|
+| A write into a sealed epoch, refolded at commit (an event moved into the local lane, a late stamp) | The epoch, for the types whose bucket changed |
+| The drift heal and the seal re-check's refold | The epoch, for the types whose bucket changed |
+| Lane repair (origin correction, re-attribution, a return to the local lane) and placement | Through the refold of each sealed epoch it touched, as above |
+| The one-time mixed-lane recount (migration 988) | From its lowest position, with no end and unknown types; it ran once, when that migration applied |
+| Ephemeral reclassification | Sealed part as above; the part above the sealed end for the types it reclassified and those sharing a superseding key with them (migration 1252) |
+| The retired-type purge | Sealed part as above; the part above the sealed end for the retired types and those sharing a superseding key with them (migration 1252) |
+| An archive cut | No range: a cut carries its digest, so no bucket changes |
+| An archive restore, a stream's close, an exclusion, the redelivery reconciles | Sealed part as above; the part above the sealed end over its range, for unknown types |
+| A type rename (the rename tool) | Nothing when it runs; the drift heal's refold records the old and the new name over each sealed epoch |
+
+The stream re-sequence changes stream versions, which no digest reads, and records nothing.
 
 #### The audit that learns of a rewrite re-verifies at once {#the-audit-that-learns-of-a-rewrite-re-verifies-at-once}
 {verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_IsAskedAgainFromTheLoweredSeal_InTheSameDeliveryAsync, IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}
