@@ -1210,7 +1210,7 @@ Each claim's row bound is now shared between two classes, told apart by the wind
 
 While both classes have rows, each is guaranteed its minimum share of the bound, `ceil(MinimumWorkShare × bound)` rows, taken in the lane order above. The rest of the bound goes in the lane order as before. A class with no rows leaves its share to the other, so with one class present the claim takes exactly what it took before. A stream is re-taken work when any row of it the claim considers is, so a stream's rows are never split across the two classes; its earlier rows still go with it ([a held-back stream is claimed whole](#a-held-back-stream-is-claimed-whole)). The background lane keeps its floor of every batch.
 
-```mermaid
+```mermaid{caption="The claim's row bound shared between fresh and re-taken work: each class gets at least its share while both have rows, and a class with none leaves its share to the other." tests=["HeldSetFairShareClaimSqlTests.BothBusy_FreshCommandsRankingFirst_ReTakenEventsStillGetTheirMinimumAsync", "HeldSetFairShareClaimSqlTests.ReTakenWorkIdle_FreshWorkTakesTheWholeBoundAsync", "HeldSetFairShareClaimSqlTests.FreshWorkIdle_ReTakenWorkTakesTheWholeBoundAsync"]}
 flowchart LR
   B["the claim's row bound"] --> F["fresh work: at least its share"]
   B --> R["re-taken work: at least its share"]

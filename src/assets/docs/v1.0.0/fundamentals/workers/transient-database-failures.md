@@ -485,7 +485,7 @@ pooler, every later transaction on that pooled server connection is read-only un
 write fails with SQLSTATE `25006` ("cannot execute ... in a read-only transaction"). The framework does not depend on
 session state surviving between its transactions, and it recovers when it inherits such a connection (#3019).
 
-```mermaid
+```mermaid{caption="How a statement that fails on a read-only pooled session is healed and run once more, and when the failure surfaces unchanged." tests=["ReadOnlySessionHealSqlTests.APooledSessionLeftReadOnly_IsHealed_AndTheWriteSucceeds_WithinOneRetryAsync", "ReadOnlySessionHealSqlTests.ADatabaseLevelReadOnlyDefault_IsNeverOverridden_AndSurfacesUnchangedAsync", "ReadOnlySessionHealSqlTests.AConnectionThatResetsItsSession_IsNotHealed_AndTheFailureSurfacesAsync"]}
 flowchart TD
   S["A framework statement fails with 25006"] --> P{"Session shared across borrowers?<br/>(No Reset On Close)"}
   P -- no --> U["The failure surfaces unchanged"]

@@ -6929,7 +6929,7 @@ key and touches only the buckets the bundle changed.
 
 #### Events held without an origin sequence {#events-held-without-an-origin-sequence}
 
-{verified: HeldWithoutOriginSequenceTests.PlacedFoldEqualToTheOrigin_MatchesAsync, HeldWithoutOriginSequenceTests.EventsHeldWithoutASequence_ThatCompleteTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.OnlySequencelessEventsHeld_ThatAreTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.MoreMissingThanTheSequencelessEventsCanCover_IsADeficit_WithTheHeldDigestAsync, HeldWithoutOriginSequenceTests.CountsThatFitButDigestsThatDiffer_AreUndecidedAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_ShortPlacedFold_IsADeficitAsBeforeAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_EqualOrLargerPlacedFold_DiffersAsBeforeAsync, IntegrityManifestReceptorTests.WindowedStream_EventsHeldWithoutAnOriginSequence_AreNoDeficit_AndTheFalseRowClearsAsync, IntegrityManifestReceptorTests.WindowedStream_AMissingEventBeyondTheHeldOnes_IsStillADeficit_WithTheHeldDigestAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBucket_IsNeitherReportedNorRepaired_AndItsRowIsDroppedAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBuckets_AreCountedOnTheUnplacedCounterAsync, IntegrityManifestReceptorTests.WindowedStream_MatchingBuckets_NeverAskForHeldEventsAsync, IntegrityManifestReceptorTests.UnwindowedStream_NeverAsksForHeldEventsAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_AdvanceTheSealAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitTheHeldEventsMayFill_IsNotBulkBackfilledAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitBeyondTheHeldEvents_IsBulkBackfilledByWhatIsMissingAsync, IntegrityCheckpointReceptorTests.AShortWindow_TheEventsHeldWithoutASequenceCanFill_IsNoGapAsync, IntegrityCheckpointReceptorTests.AFullWindow_NeverAsksForTheEventsHeldWithoutASequenceAsync, IntegrityCheckpointReceptorTests.AWindowShortByMoreThanTheEventsHeldWithoutASequence_IsStillAGapAsync, IntegrityCheckpointReceptorTests.APendingGap_TheEventsHeldWithoutASequenceFillOnTheRecount_HealsAndForgetsTheLaneAsync, UnsequencedReceivedDigestSqlTests.ByStream_FoldsOnlyTheOriginsSequencelessEventsOfTheNamedStreams_AsTheDigestFoldsDoAsync, UnsequencedReceivedDigestSqlTests.ByType_FoldsPerTenantAndType_AcrossStreamsAsync, UnsequencedReceivedDigestSqlTests.ByStream_UnderAGenericPlan_ReadsTheNamedStreamsRows_NotTheOriginsLaneAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.AWindow_TheEphemeralEventsHeldWithoutAPositionComplete_IsNoGapAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.APendingGap_TheEphemeralEventsHeldWithoutAPositionFillOnTheRecount_HealsAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.AWindowShortByMoreThanEveryHeldEvent_IsStillAGap_CountingWhatIsHeldAsync, UnsequencedCountedOutsideDigestsSqlTests.Count_CountsTheHeldEventsTheCheckpointCountsAndNoDigestFolds_OnlyAsync}
+{verified: HeldWithoutOriginSequenceTests.PlacedFoldEqualToTheOrigin_MatchesAsync, HeldWithoutOriginSequenceTests.EventsHeldWithoutASequence_ThatCompleteTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.OnlySequencelessEventsHeld_ThatAreTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.MoreMissingThanTheSequencelessEventsCanCover_IsADeficit_WithTheHeldDigestAsync, HeldWithoutOriginSequenceTests.CountsThatFitButDigestsThatDiffer_AreUndecidedAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_ShortPlacedFold_IsADeficitAsBeforeAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_EqualOrLargerPlacedFold_DiffersAsBeforeAsync, IntegrityManifestReceptorTests.WindowedStream_EventsHeldWithoutAnOriginSequence_AreNoDeficit_AndTheFalseRowClearsAsync, IntegrityManifestReceptorTests.WindowedStream_AMissingEventBeyondTheHeldOnes_IsStillADeficit_WithTheHeldDigestAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBucket_IsNeitherReportedNorRepaired_AndItsRowIsDroppedAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBuckets_AreCountedOnTheUnplacedCounterAsync, IntegrityManifestReceptorTests.WindowedStream_MatchingBuckets_NeverAskForHeldEventsAsync, IntegrityManifestReceptorTests.UnwindowedStream_NeverAsksForHeldEventsAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ArePlacedInIt_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ThatNothingPlaces_LeaveTheWindowUnsealedAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitTheHeldEventsMayFill_IsNotBulkBackfilledAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitBeyondTheHeldEvents_IsBulkBackfilledByWhatIsMissingAsync, IntegrityCheckpointReceptorTests.AShortWindow_TheEventsHeldWithoutASequenceCanFill_IsNoGapAsync, IntegrityCheckpointReceptorTests.AFullWindow_NeverAsksForTheEventsHeldWithoutASequenceAsync, IntegrityCheckpointReceptorTests.AWindowShortByMoreThanTheEventsHeldWithoutASequence_IsStillAGapAsync, IntegrityCheckpointReceptorTests.APendingGap_TheEventsHeldWithoutASequenceFillOnTheRecount_HealsAndForgetsTheLaneAsync, UnsequencedReceivedDigestSqlTests.ByStream_FoldsOnlyTheOriginsSequencelessEventsOfTheNamedStreams_AsTheDigestFoldsDoAsync, UnsequencedReceivedDigestSqlTests.ByType_FoldsPerTenantAndType_AcrossStreamsAsync, UnsequencedReceivedDigestSqlTests.ByStream_UnderAGenericPlan_ReadsTheNamedStreamsRows_NotTheOriginsLaneAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.AWindow_TheEphemeralEventsHeldWithoutAPositionComplete_IsNoGapAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.APendingGap_TheEphemeralEventsHeldWithoutAPositionFillOnTheRecount_HealsAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.AWindowShortByMoreThanEveryHeldEvent_IsStillAGap_CountingWhatIsHeldAsync, UnsequencedCountedOutsideDigestsSqlTests.Count_CountsTheHeldEventsTheCheckpointCountsAndNoDigestFolds_OnlyAsync}
 
 Until a redelivery fills it, an event that carries its origin but not the origin's commit sequence (the re-attributed
 history above) sits in no window. Windowed comparisons count a consumer's events by that sequence: the checkpoint
@@ -7216,7 +7216,7 @@ What the fill keeps consistent:
 
 **The fill also carries origin stream versions (#2994).** Within one origin's stream, two events that both carry an
 origin stream version are ordered by it, and the commit sequence decides only when either lacks one
-([origin version order](../fundamentals/event-store/origin-version-order)). Events received before versions travelled
+([origin version order](../fundamentals/event-store/origin-version-order)). Events received before versions traveled
 hold a commit sequence and no version, so the same exchange gives them one (migration 1204):
 
 - **The answer carries the version.** For an event the origin wrote and still holds, in its store or its database
@@ -7721,11 +7721,11 @@ count them. Every audit window holding them stays undecided and holds the seal
 Since migration 1176 the consumer places such an event in an epoch, on its own side, when three things are proven. No
 change to the origin or to the wire is involved.
 
-```mermaid{caption="An event answered unknown for good is placed only when its stream is proven, its neighbours bound it to one epoch, and the origin's digest of that epoch verifies the placement; otherwise nothing is placed and the epoch stays reported." tests=["TwoServiceVerifiedPlacementTests.AStreamTheOriginPurgedBeforeItKeptPositions_IsProvenPlacedAndVerified_AndTheSealPassesItAsync", "TwoServiceVerifiedPlacementTests.AnEpochTheConsumerIsShortIn_IsNotPlaced_AndStaysReportedAsync"]}
+```mermaid{caption="An event answered unknown for good is placed only when its stream is proven, its neighbors bound it to one epoch, and the origin's digest of that epoch verifies the placement; otherwise nothing is placed and the epoch stays reported." tests=["TwoServiceVerifiedPlacementTests.AStreamTheOriginPurgedBeforeItKeptPositions_IsProvenPlacedAndVerified_AndTheSealPassesItAsync", "TwoServiceVerifiedPlacementTests.AnEpochTheConsumerIsShortIn_IsNotPlaced_AndStaysReportedAsync"]}
 flowchart TD
   A[Held event answered unknown to the bound] --> B{Stream proven? its held events fold<br/>exactly to the origin's stored bucket}
   B -- no --> P[Ask the origin's stored buckets of the type:<br/>a table-level stream re-check]
-  B -- yes --> C{Positioned neighbours by stream version<br/>both in one epoch?}
+  B -- yes --> C{Positioned neighbors by stream version<br/>both in one epoch?}
   C -- no --> W[Not placed: waits as before]
   C -- yes --> D[Ask the origin's digest of that one epoch]
   D --> E{Epoch fold here with it placed<br/>equals the origin's digest?}
@@ -7740,9 +7740,9 @@ flowchart TD
    counts only while the stored bucket keeps the digest it was proven at.
 2. **The bound.** Within one stream the origin's commit order follows the stream's versions: its stamper numbers each
    stream from its lowest unstamped version, whatever the insert order. So an event's position lies strictly between
-   the positions of its positioned neighbours by version: the version the origin appended each at, when the consumer
+   the positions of its positioned neighbors by version: the version the origin appended each at, when the consumer
    holds it ([every event carries it](../fundamentals/event-store/version-ordering#the-precedence)), and otherwise the
-   version the consumer stored it at. When both neighbours sit in one epoch of the lane, that epoch is asked about. The
+   version the consumer stored it at. When both neighbors sit in one epoch of the lane, that epoch is asked about. The
    bound only chooses the epoch: an event placed in an epoch it does not belong to cannot make that epoch's fold equal
    the origin's, so the verification is what proves the placement.
 3. **The verification.** For each (tenant, type, epoch) of such events the step asks the origin's digest of exactly that
@@ -7770,8 +7770,8 @@ What a placement changes:
 
 | Choice | Why | Verified |
 |---|---|---|
-| Commit order follows stream version within a stream. | It is what makes the neighbours a bound. | {verified: VerifiedPlacementOrderSqlTests.Stamp_WithinOneStream_TheCommitOrderFollowsTheVersion_WhateverTheInsertOrderBatchingAndInterleavingAsync} |
-| Only an event of a proven stream, between positioned neighbours of one epoch, answered unknown to the bound, is a candidate. | Each condition rules out a way the event could belong elsewhere. | {verified: VerifiedPlacementSqlTests.Candidates_OfferOnlyAnEventOfAProvenStream_BetweenPositionedNeighboursOfOneEpoch_AnsweredUnknownToTheBoundAsync} |
+| Commit order follows stream version within a stream. | It is what makes the neighbors a bound. | {verified: VerifiedPlacementOrderSqlTests.Stamp_WithinOneStream_TheCommitOrderFollowsTheVersion_WhateverTheInsertOrderBatchingAndInterleavingAsync} |
+| Only an event of a proven stream, between positioned neighbors of one epoch, answered unknown to the bound, is a candidate. | Each condition rules out a way the event could belong elsewhere. | {verified: VerifiedPlacementSqlTests.Candidates_OfferOnlyAnEventOfAProvenStream_BetweenPositionedNeighboursOfOneEpoch_AnsweredUnknownToTheBoundAsync} |
 | A placement counts in the epoch fold and the aligned window, and leaves the held totals. | The window then folds exactly what the origin answers for the epoch. | {verified: VerifiedPlacementSqlTests.Settle_AVerifiedEpoch_PlacesTheEvent_InTheEpochFoldAndTheAlignedWindow_AndOutOfTheHeldTotalsAsync} |
 | A verification that fails has no side effects. | A placement that does not verify is not made; the epoch is never sealed over. | {verified: VerifiedPlacementSqlTests.Settle_AnEpochThatDoesNotVerify_ChangesNothing_AndIsReportedAsync} |
 | Only an answer over exactly the asked epoch verifies it. | Another window's digest says nothing of the epoch. | {verified: VerifiedPlacementSqlTests.Settle_AnAnswerOverAnotherWindow_IsNotVerified_AndAnUnknownRequestIsNoPlacementAskAsync} |
@@ -7818,7 +7818,7 @@ them by identity ([#2102](#events-held-without-an-origin-sequence)): when the wi
 bucket counted in equals the origin's, they belong in the window. Until
 [#3014](https://github.com/whizbang-lib/whizbang/issues/3014) that match sealed the window, and nothing recorded where
 those events stood: the seal passed events nobody had positioned, placed or excluded. An event of a stream the origin
-purged before it kept positions, whose positioned neighbours sit in two epochs, is one: verified placement cannot choose
+purged before it kept positions, whose positioned neighbors sit in two epochs, is one: verified placement cannot choose
 an epoch for it, yet the seal went past it.
 
 By the owner's decision (2A), sealing past such an event is sealing over a mismatch. Now a window that matches only with
@@ -8803,7 +8803,7 @@ id, `OriginPosition.OriginEventId`. The receiver:
    An excluded, purged, archived or moved child stops being corrected with nothing to undo, and a fold is a function of
    the current rows, however often the correction is read or recorded.
 
-```mermaid
+```mermaid{caption="A placed composite child: the fill records the origin's id beside its position, and every windowed fold and the epoch refold read the correction, so the window equals the origin's." tests=["PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync", "PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync", "PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync"]}
 flowchart LR
   A["Origin answers position + its own id"] --> F["Fill: position written"]
   F --> R["Record: legacy id, origin id, position (same transaction)"]
@@ -8860,7 +8860,7 @@ path. Its readers name the difference instead, exactly:
    a bucket whose stored digest equals the origin digest as it is or once the correction is applied, so a row of such a
    stream is closed.
 
-```mermaid
+```mermaid{caption="A stored digest compared with the origin's: a difference the placements explain exactly is known and healed, anything else is reported." tests=["PlacedChildStoredDigestSqlTests.TheStoredDigestHeal_ProvesAStreamExplainedByItsPlacements_AndNeverOneWithAnotherDifferenceAsync", "IntegrityPlacementExplanationTests.Explains_OnlyADigestEqualToTheOriginsOnceCorrected_WithTheSameCountAsync"]}
 flowchart LR
   O["Origin's stored digest"] --> C{"Equal to mine?"}
   M["My stored digest (legacy ids)"] --> C

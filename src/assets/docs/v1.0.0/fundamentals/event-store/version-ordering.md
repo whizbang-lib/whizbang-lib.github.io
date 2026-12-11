@@ -133,7 +133,7 @@ a replay folds a received stream in, so the store and the replay agree:
    Under rule 1, the rule of every earlier release, it is the commit sequence first.
 2. **Between origins, by arrival:** each origin's events are dealt into the arrival slots that origin holds in the
    batch, so one origin never jumps another's earlier arrival. This is the same under both rules.
-3. **An event that lacks the position the rule reads first** (received before versions travelled, published before its
+3. **An event that lacks the position the rule reads first** (received before versions traveled, published before its
    stamp, a fan-out child, or a redelivery that lost it) goes before the first of its origin's events that it precedes
    by the next position both carry, and by id only when no position can compare them. See
    [the precedence](#the-precedence).
@@ -190,7 +190,7 @@ Within one origin, which of the two decides first is the **stream order rule** i
 | Precedence | Compares | Used for |
 |---|---|---|
 | 1 | Origin stream version | two events that both carry one: every event from a producer of this release, and history that was [given its version](origin-version-order#history-is-given-its-versions) |
-| 2 | Origin commit sequence | when either event lacks a version: history received before versions travelled |
+| 2 | Origin commit sequence | when either event lacks a version: history received before versions traveled |
 | 3 | Event id | when no position can compare the two |
 
 ```mermaid{caption="Rule 2, within one origin: two events that both carry an origin stream version are ordered by it, the commit sequence decides only when either lacks a version, and the id only when no position can compare them." tests=["ReplayEventOrderVersionFirstTests.Order_OverManyRandomStreams_EqualsTheRuleAsWrittenAsync", "ReplayEventOrderVersionFirstTests.Order_ACreatingEventStampedAfterItsUpdate_ReplaysFirst_ByItsOriginVersionAsync"]}

@@ -69,7 +69,7 @@ a version, and the event id stays the last tie-break
 ([#2994](https://github.com/whizbang-lib/whizbang/issues/2994)).
 
 This page is the design record for that rule: why it replaced the earlier one, every place that applies it, how a
-service's instances agree on it during a rolling deploy, how history received before versions travelled is given its
+service's instances agree on it during a rolling deploy, how history received before versions traveled is given its
 versions, and how the streams the rule reorders are repaired without flooding the workers.
 
 ## The problem {#the-problem}
@@ -376,7 +376,7 @@ release again later opens the switch again once every live instance has reached 
 ## History is given its versions {#history-is-given-its-versions}
 {verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync, OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync}
 
-Rule 2 orders two events by their versions only when both carry one. Every event has travelled with its origin stream
+Rule 2 orders two events by their versions only when both carry one. Every event has traveled with its origin stream
 version since [#2800](https://github.com/whizbang-lib/whizbang/issues/2800). Events received before that hold none,
 and they are the ones whose commit sequences can be inverted. So that history has to be given its versions before the
 rule can repair it, and only the origin knows them.
@@ -547,7 +547,7 @@ Each choice on this page has its own test:
 | Choice | Why | Locked by |
 |---|---|---|
 | Two versioned events are ordered by their versions | The version is the order the origin wrote its stream in. A commit sequence stamped before migration 197 can be inverted within a stream | `ReplayEventOrderVersionFirstTests.Order_ACreatingEventStampedAfterItsUpdate_ReplaysFirst_ByItsOriginVersionAsync` |
-| The commit sequence still places an event without a version | History received before versions travelled holds none, and a stream with no versions must order exactly as it did | `ReplayEventOrderVersionFirstTests.Order_AStreamWhoseEventsCarryNoOriginVersions_StillOrdersByTheOriginsSequenceAsync`, `ReplayEventOrderVersionFirstTests.Order_AMixedStream_VersionedEventsInVersionOrder_TheOthersPlacedAmongThemByTheirSequenceAsync` |
+| The commit sequence still places an event without a version | History received before versions traveled holds none, and a stream with no versions must order exactly as it did | `ReplayEventOrderVersionFirstTests.Order_AStreamWhoseEventsCarryNoOriginVersions_StillOrdersByTheOriginsSequenceAsync`, `ReplayEventOrderVersionFirstTests.Order_AMixedStream_VersionedEventsInVersionOrder_TheOthersPlacedAmongThemByTheirSequenceAsync` |
 | The store, the re-sequence and the replay share one order | Two orders for one stream would each rewind the other | `ReceiveOrderVersioningSqlTests.OverManyArrangementsWithRetroactiveStamps_TheStoredOrderIsTheReplaysOrder_UnderEachRuleAsync`, `ReceivedStreamOrderVersionFirstTests.OverManyRandomStreams_TheStoredOrderAfterAResequence_IsTheOrderAReplayFoldsAsync` |
 | The rule in force is the highest every live instance has reached, latched one-way | The instances share a store, and an earlier release cannot be told the new rule | `StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync`, `StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync` |
 | Opening the switch records it in the migration ledger as a lossy change of the release that applied 1200, named with what to do | A release before rule 2 started after the switch stands down through the gate it already has, and its message tells the operator to deploy that release or roll back with `Whizbang:Startup:Platform:AllowLossyRollback=true` (owner decision on #2994) | `StreamOrderGateSqlTests.Gate_Opening_RecordsTheSwitchAsAChangeOfTheReleaseThatApplied1200_Lossy_WhoseReverseScriptClearsItAsync`, `StreamOrderGateSqlTests.AfterTheSwitch_TheReleaseBeforeIt_StandsDown_NamingItself_TheReleaseThatSwitched_When_AndTheWaysOutAsync`, `StreamOrderGateSqlTests.AfterTheSwitch_WithItsLossyRollbackAllowed_TheReleaseBeforeIt_Rolls1207To1200Back_ClearsTheSwitch_AndServesAsync` |
