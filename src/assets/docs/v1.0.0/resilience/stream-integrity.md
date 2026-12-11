@@ -7979,7 +7979,7 @@ It runs only when the new field is absent; with it, the correspondence alone dec
 release does not send it and gets the earlier answer.
 
 ##### A placed child folds under the origin's id {#a-placed-child-folds-under-the-origins-id}
-{verified: PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync, PlacedChildOriginIdSqlTests.AFill_IntoASealedEpoch_RefoldsItUnderTheOriginsId_AtCommitAsync, PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync, PlacedChildOriginIdSqlTests.AnExcludedPurgedArchivedOrRepositionedChild_StopsBeingCorrected_WithNothingToUndoAsync, PlacedChildOriginIdSqlTests.TheFold_IsAFunctionOfTheRows_NotOfHowOftenTheCorrectionIsReadOrRecordedAsync, PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_SoItsPathsReportTheStreamAsync, PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync, PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
+{verified: PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync, PlacedChildOriginIdSqlTests.AFill_IntoASealedEpoch_RefoldsItUnderTheOriginsId_AtCommitAsync, PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync, PlacedChildOriginIdSqlTests.AnExcludedPurgedArchivedOrRepositionedChild_StopsBeingCorrected_WithNothingToUndoAsync, PlacedChildOriginIdSqlTests.TheFold_IsAFunctionOfTheRows_NotOfHowOftenTheCorrectionIsReadOrRecordedAsync, PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_AndIsNeverRewrittenAsync, PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync, PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
 
 A child placed by correspondence keeps the legacy id it is held under. Every windowed fold hashes the event id
 (`_wh_digest_lane`, combined per bucket by XOR), while the origin folds its own copy's id at that position, so the
@@ -8027,12 +8027,91 @@ receiver places the child as before, records nothing, and the child folds under 
 and never sealed over. A receiver on an earlier release ignores the field.
 {verified: PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
 
-**Known limit.** The stored per-stream digest (`wh_stream_digests`) is kept by the event store's own fold under the id
-each event is held under, and is not corrected. The paths that read it, the table-level manifest an older peer asks
-for and the [stored-digest heal of a stream archived here](#a-repair-given-up-on-is-asked-again-on-a-back-off), still
-see the legacy ids: they report a stream holding placed children, and never seal over it. Correcting it would reach
-every writer of that table, on the emit and inbox paths among them, so it was left out.
-{verified: PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_SoItsPathsReportTheStreamAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync}
+**The stored digest.** The stored per-stream digest (`wh_stream_digests`) is kept by the event store's own fold under
+the id each event is held under, and is never rewritten: it differs from the origin's by exactly the placed children.
+Its readers name that difference as known ([below](#a-stored-digest-differing-only-by-placed-children-is-known)).
+{verified: PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_AndIsNeverRewrittenAsync}
+
+##### A stored digest differing only by placed children is known {#a-stored-digest-differing-only-by-placed-children-is-known}
+{verified: PlacedChildStoredDigestSqlTests.TheStoredDigest_DiffersOnlyByThePlacedChildren_AndTheStoredCorrectionSaysExactlyThatAsync, PlacedChildStoredDigestSqlTests.TheStoredDigestHeal_ProvesAStreamExplainedByItsPlacements_AndNeverOneWithAnotherDifferenceAsync, PlacedChildStoredDigestSqlTests.AStreamWithNoPlacement_IsHealedOnlyByItsOwnStoredDigest_AsBeforeAsync, IntegrityPlacementExplanationTests.Explains_OnlyADigestEqualToTheOriginsOnceCorrected_WithTheSameCountAsync, IntegrityPlacementExplanationTests.Record_CountsTheKnownBuckets_ByOriginAndLevel_AndNothingWhenThereAreNoneAsync, IntegrityPlacementExplanationTests.ForAsync_AWholeHistoryAnswer_ReadsTheCorrectionsOfTheBucketsThatDiffer_ByStreamAndByTypeAsync, IntegrityPlacementExplanationTests.ForAsync_AWindowedAnswer_NothingThatDiffers_OrNoStore_ExplainsNothingAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync}
+
+The windowed folds read a placed child under its origin's id, but the stored per-stream digest still folds the legacy
+id. Two paths read the stored digest: the comparison of a table-level manifest (the whole-history answer an older peer
+asks for, at the type level and the stream level), and the stored-digest heal that closes a ledger row whose bucket the
+stored digest proves ([an archived stream is healed by its stored digest](#an-archived-stream-is-healed-by-its-stored-digest),
+and its [re-check on a back-off](#a-repair-given-up-on-is-asked-again-on-a-back-off)). Until
+[#3035](https://github.com/whizbang-lib/whizbang/issues/3035) (migrations 1240 to 1242) both reported a stream holding
+placed children on every pass, and the heal never closed its rows.
+
+**The rule.** The stored digest is not re-keyed and no writer changes: every writer of it runs on the emit or inbox
+path. Its readers name the difference instead, exactly:
+
+1. **The correction.** `wh_placed_child_stored_corrections` returns, per bucket (by stream, or per tenant and type under
+   the empty stream), the XOR that reads each recorded child of the bucket under its origin's id in all four lanes,
+   count unchanged. It counts a child the stored digest still folds: one stored at its answered position, counting no
+   superseding key and digest-eligible, and one a cut removed and carried
+   ([below](#a-placed-child-archived-after-its-placement)).
+2. **Known, explained by placement.** A bucket whose stored digest equals the origin's once the correction is applied,
+   in both hash lanes and with the same count, differs from it only by the placements. The table-level comparison
+   (`IntegrityPlacementExplanation`) treats it as matched: nothing is reported, no stream is drilled down into, nothing
+   asks repair for it, and its ledger row is healed. It logs the buckets at Information and counts them in
+   `whizbang.stream_integrity.placement_explained_buckets`, tagged by origin and level.
+3. **The heal.** `_wh_integrity_local_matches_origin`, which every ledger heal comparing the stored digest reads, matches
+   a bucket whose stored digest equals the origin digest as it is or once the correction is applied, so a row of such a
+   stream is closed.
+
+```mermaid
+flowchart LR
+  O["Origin's stored digest"] --> C{"Equal to mine?"}
+  M["My stored digest (legacy ids)"] --> C
+  C -- yes --> K["Matched"]
+  C -- no --> X["Apply the placements' correction"]
+  X --> E{"Equal, lanes and count?"}
+  E -- yes --> N["Known, explained by placement: not reported, row healed"]
+  E -- no --> D["A difference: reported, repaired"]
+```
+
+| Choice | Why | Verified |
+|---|---|---|
+| Name the difference; never re-key the child or correct the stored digest. | Every writer of the stored digest would need the correction, most of them on the emit and inbox paths, where a per-row read of the record is not allowed, and a persisted correction would have to be undone by every path that excludes, purges, archives or moves the event. The readers are few and off the hot paths. | {verified: PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_AndIsNeverRewrittenAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync} |
+| The explanation is exact. | Equality after the correction, in both lanes and with the same count, leaves no room for anything else: a missing event, an extra one or a child the origin no longer counts is still reported. | {verified: PlacedChildStoredDigestSqlTests.TheStoredDigestHeal_ProvesAStreamExplainedByItsPlacements_AndNeverOneWithAnotherDifferenceAsync, IntegrityPlacementExplanationTests.Explains_OnlyADigestEqualToTheOriginsOnceCorrected_WithTheSameCountAsync} |
+| Read only when a bucket differs, and only for a whole-history answer. | A comparison where everything matches reads nothing more; a windowed answer needs nothing, since its folds already read each child under the origin's id. | {verified: IntegrityPlacementExplanationTests.ForAsync_AWindowedAnswer_NothingThatDiffers_OrNoStore_ExplainsNothingAsync} |
+| Counted and logged, never reported. | An operator can still see that a stream holds placed children, without an alarm or a ledger row that nothing could ever close. | {verified: IntegrityPlacementExplanationTests.Record_CountsTheKnownBuckets_ByOriginAndLevel_AndNothingWhenThereAreNoneAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync} |
+
+**Mixed versions.** The correction is read by this service, against any origin's answer: an older peer's table-level
+manifest request is answered as before, and its answer is compared with the correction. An instance of an earlier
+release compares without it and reports such a stream, as before.
+
+##### A placed child archived after its placement {#a-placed-child-archived-after-its-placement}
+{verified: PlacedChildStoredDigestSqlTests.AChildArchivedAfterPlacement_IsStillKnown_AndEveryEpochRefoldedAfterTheCutFoldsTheOriginsIdAsync, PlacedChildStoredDigestSqlTests.AChildArchivedInAnOpenEpoch_IsReadUnderTheOriginsId_ByTheOpenWindowAndTheWindowedFoldAsync, PlacedChildStoredDigestSqlTests.ARestoredStream_IsCorrectedByItsRowsAgain_AndRefoldsAsBeforeTheCutAsync, PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync}
+
+A cut ([cuts carry their digest](#cuts-carry-their-digest)) removes a placed child's row and carries its digest under the
+id it was held under: the stream's bucket keeps it, and the epoch it sat in records it in `wh_digest_epoch_removed`. The
+correction of 1192 is read from the row, which is gone, so an epoch refolded after the cut read the legacy id again and
+its window disagreed with the origin's for good.
+
+**The rule** (migration 1240). The record keeps each child's bucket (tenant, type, stream), written by the fill. A child
+with a record and no row, its bucket recorded and no exclusion mark, is one a cut carried: a cut carries only
+digest-eligible events. `_wh_placed_child_epoch_corrections` corrects it beside the children still stored, in one read
+of the record, and the type-level folds read it with the removed rows they count: the epoch fold for its epoch, the
+open window for the epochs above the frontier, and the windowed type fold for each removed row its window counts, and
+for nothing else. The stored-digest correction counts it too, so the stream stays known. A restore puts the row back
+and takes its part out of the removed row, and the child is corrected by its row again, never twice.
+
+**Known limit.** A child archived after migration 1192 and before 1240 has no bucket recorded, so it is not corrected:
+its window is reported, never sealed over.
+
+##### A placed child excluded after its placement {#a-placed-child-excluded-after-its-placement}
+{verified: PlacedChildStoredDigestSqlTests.AChildExcludedAfterPlacement_LeavesTheOriginsAnswerUnderTheOriginsId_AndIsCorrectedNoMoreAsync}
+
+An exclusion ([integrity exclusions](./integrity-exclusions#cross-service-agreement)) takes the event out of this side's
+folds, and the comparison removes the same event from the origin's answer by its lanes. Those were the mark's own id,
+the legacy id for a placed child, while the origin counts its copy under its own. The adjusted answer kept the copy and
+lost an id the origin never held, so every window holding the child was reported.
+
+**The rule** (migration 1241). `wh_integrity_exclusion_adjustment` removes a mark on a placed child under the origin's
+id the record names for the position the mark holds; any other mark under its own id. The excluded child leaves the
+stored digest and every fold, and stops being corrected.
 
 #### An origin answers every request {#an-origin-answers-every-request}
 {verified: RedeliveryRequestReceptorTests.Receptor_ARequestForATypeItDoesNotOwn_IsAnsweredWithAnEmptyBundleNamingItNotServedAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedAndUnownedTypes_ShipsTheOwned_AndNamesTheRestOnTheLastBundleAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedTypesOnly_NamesNothingNotServedAsync, RedeliveryRequestReceptorTests.Receptor_EmptySelection_AnswersWithOneEmptyBundleAsync, RedeliveryRequestReceptorTests.Receptor_AnAnswerThatSelectsNothing_EndsWithOneEmptyBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AnAnswerThatCarriedNothing_PublishesOneEmptyLastBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AfterBundles_NamesTheTypesNotServedOnTheLastBundleOnlyAsync, RedeliveryReconcilerNotServedTests.Reconcile_AnAnswerNamingATypeNotServed_ForgetsThatOriginsRowsOfItAloneAsync, RedeliveryReconcilerNotServedTests.NotServedEventTypes_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync}
@@ -8725,6 +8804,7 @@ silently unfireable.
 | `coverage_gaps_needing_operator` (tags `perspective`, `reason`) | Local coverage gaps reported for an operator and not auto-rebuilt: `state_based` (a rebuild refuses the stream) or `unchanged_after_rebuild` (an earlier auto-rebuild left the gap unchanged and the audit is backing off). See [auto-repair spends its budget on gaps a rebuild can fix](#coverage-gaps-needing-an-operator). |
 | `digest_buckets_verified`, `digest_drift_healed` (tag `kind`) | The trust-but-verify sweep: buckets checked, and drift it healed (an unaccounted write path — investigate `kind`). |
 | `unplaced_buckets` (tag `origin`) | Windowed stream buckets a comparison left undecided because this service holds some of their events without the origin's commit sequence. None is recorded or repaired; the full-history comparison decides those streams. Falls to zero as redeliveries fill the sequences. See [events held without an origin sequence](#events-held-without-an-origin-sequence). |
+| `placement_explained_buckets` (tags `origin`, `level`) | Buckets a whole-history comparison found differing only by composite children placed by correspondence: known, explained by their recorded placements, never reported or kept open. Stays as long as the stored digest holds such children, which is for good. See [a stored digest differing only by placed children is known](#a-stored-digest-differing-only-by-placed-children-is-known). |
 | `stream_digest_drift_corrected` (tag `kind`) | Stream digest buckets the [id-lane backfill](#id-lane-backfill) found disagreeing with their events and corrected (`drift_updated`, `drift_removed`, `drift_added`), each also a Warning with both values. Non-zero means a write path changed digests without [the shared fold](#one-digest-fold). |
 
 ### Reading a recovery
