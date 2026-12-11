@@ -586,7 +586,7 @@ own stream is not archived and would never be restored.
 
 #### A replay compiles each collective once {#replay-compiles-each-collective-once}
 
-{verified: CollectiveReplaySpecCacheTests.AReplay_CompilesEachCollectiveOnce_AndReusesIt_ForEveryRowAfterTheFirstAsync, CollectiveReplaySpecCacheTests.ARowOutsideTheCohort_IsCheckedByTheCompiledPredicate_WithoutBuildingTheSpecAgainAsync, CollectiveReplaySpecCacheTests.ADifferentCollective_OrADifferentModel_NeverReusesAnothersCompiledSpecAsync, CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync, CollectiveReplaySpecCacheTests.TheCache_KeepsTheMostRecentlyUsed_UpToItsCapacityAsync}
+{verified: CollectiveReplaySpecCacheTests.AReplay_CompilesEachCollectiveOnce_AndReusesIt_ForEveryRowAfterTheFirstAsync, CollectiveReplaySpecCacheTests.ARowOutsideTheCohort_IsCheckedByTheCompiledPredicate_WithoutBuildingTheSpecAgainAsync, CollectiveReplaySpecCacheTests.ADifferentCollective_OrADifferentModel_NeverReusesAnothersCompiledSpecAsync, CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync, CollectiveReplaySpecCacheTests.TheCache_KeepsTheMostRecentlyUsed_UpToItsCapacityAsync, CollectiveReplaySpecCacheTests.ACollectiveSettingOnlyImmutableValues_IsBuiltOnce_AndItsValuesFoldEveryRowAsync, CollectiveReplaySpecCacheTests.ACollectiveMixingAnImmutableAndAMutableValue_StillGivesEachRowItsOwnCopyAsync}
 
 A rebuild or rewind folds a collective into every row it replays, and the spec's `Where` and setters are expression
 trees: compiling them costs far more than running them. Compiled again for every row, one collective cost about 650
@@ -600,15 +600,25 @@ AOT takes. The replay now compiles each collective once and reuses it for every 
 | Row outside the cohort, interpreted (Native AOT) | 95 us | 4.7 us |
 | Row in the cohort, interpreted (Native AOT) | 131 us | 36 us |
 
-A row in the cohort still costs more than a check: its handler builds the row's own spec, which is most of what is
-left, so the row folds the values of its own copy of the event (below).
+A row in the cohort of a collective that sets a list, an element or any other value that could be changed in place
+still costs more than a check: its handler builds the row's own spec, which is most of what is left, so the row folds
+the values of its own copy of the event (below). A collective whose every value is immutable skips that too
+([#3055](https://github.com/whizbang-lib/whizbang/issues/3055)): every row folds the values of the one spec the replay
+compiled.
+
+| Row in the cohort, per (row, collective) | Each row builds its spec | Immutable values shared |
+|---|---|---|
+| JIT | about 20 us | about 2 us |
+| Interpreted (Native AOT) | 29 to 49 us | about 15 us |
 
 | Choice | Reason | Verified |
 |---|---|---|
 | A compiled spec is kept per apply (the `[CollectiveApplyFor]` entry or fan-out, which names the model) and per collective event id. | An event id names one immutable payload, and a pure handler builds the same spec from it every time. Two collectives, or two models' applies of one collective, never share a compiled spec. | {verified: CollectiveReplaySpecCacheTests.ADifferentCollective_OrADifferentModel_NeverReusesAnothersCompiledSpecAsync, CollectiveReplaySpecCacheTests.AFanOut_IsCompiledOnce_ForEveryRowItsKeyReachesAsync} |
 | A row outside the cohort is checked with the compiled predicate alone; the handler builds no spec for it. | The predicate needs nothing of the row's own copy of the event. | {verified: CollectiveReplaySpecCacheTests.ARowOutsideTheCohort_IsCheckedByTheCompiledPredicate_WithoutBuildingTheSpecAgainAsync} |
-| A row in the cohort builds its spec from its own copy of the event, and the compiled setters run with that spec's values. | The setters are compiled with the event's values lifted out, so two rows never share a list or an element the event carries, which a later apply of one row could change under the other. | {verified: CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync} |
-| Setters of another shape than the compiled ones are applied as the row's spec builds them. | Only a handler that is not pure builds two shapes for one event, and the row still folds what its spec says. | {verified: CollectiveReplaySpecCacheTests.AHandlerThatBuildsADifferentSpecForTheSameEvent_IsAppliedFromEachRowsOwnSpecAsync} |
+| A row in the cohort of a collective that sets any value that could be changed in place builds its spec from its own copy of the event, and the compiled setters run with that spec's values. | The setters are compiled with the event's values lifted out, so two rows never share a list or an element the event carries, which a later apply of one row could change under the other. | {verified: CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync} |
+| When every value the setters write is immutable, the rows after the first fold the values of the spec the replay compiled, and the handler is not asked to build it again ([#3055](https://github.com/whizbang-lib/whizbang/issues/3055)). Immutable means a string, a number, a Boolean, a `Guid`, an enum, a `DateTime`, `DateTimeOffset`, `TimeSpan`, `DateOnly` or `TimeOnly`, a strongly typed id, or a nullable of one. | A value that cannot be changed in place cannot be changed under another row, and building the spec again was most of what a row in the cohort cost. Replay results are identical either way. | {verified: CollectiveReplaySpecCacheTests.ACollectiveSettingOnlyImmutableValues_IsBuiltOnce_AndItsValuesFoldEveryRowAsync, CollectiveSetterValuesTests.AnImmutableType_IsSharedAsync, CollectiveSetterValuesTests.SettersOfOnlyImmutableValues_AreSharedAsync} |
+| One value of any other type keeps every row building its own spec: an `object`, a collection, an array, a record, a struct, or setters that are not a plain chain of `SetProperty` and `UpsertElement` calls (a helper, a conditional). | The decision reads only the static type of each value in the setters' expression tree, so it needs no reflection and holds under Native AOT; a type it cannot see into, such as a record, may hold something mutable, so it is treated as mutable. It is made once per collective, when the replay compiles it. | {verified: CollectiveReplaySpecCacheTests.ACollectiveMixingAnImmutableAndAMutableValue_StillGivesEachRowItsOwnCopyAsync, CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync, CollectiveSetterValuesTests.AnyOtherType_KeepsEachRowItsOwnCopyAsync, CollectiveSetterValuesTests.SettersBuiltThroughAHelper_KeepEachRowItsOwnCopyAsync, CollectiveSetterValuesTests.ConditionalSetters_KeepEachRowItsOwnCopyAsync} |
+| Setters of another shape than the compiled ones are applied as the row's spec builds them. | Only a handler that is not pure builds two shapes for one event, and the row still folds what its spec says. A collective whose values are all immutable is built once, so its handler, which must be pure, is not asked again. | {verified: CollectiveReplaySpecCacheTests.AHandlerThatBuildsADifferentSpecForTheSameEvent_IsAppliedFromEachRowsOwnSpecAsync} |
 | The cache belongs to the scope's replay applier (one rebuild, or one drain group's rewinds), not to the process. | A compiled spec holds the handler instance its scope resolved, and must not outlive it. | {verified: CollectiveReplaySpecCacheTests.AReplay_CompilesEachCollectiveOnce_AndReusesIt_ForEveryRowAfterTheFirstAsync} |
 | It keeps at most `CollectiveReplaySpecCacheCapacity` collectives (default 4096), least recently used out; `0` keeps none and compiles every fold. | A rebuild across many tenants could meet any number of collectives, so memory is bounded: a kept spec takes about 5.5 KB (4 KB interpreted), about 22 MB at the default. Rows of one tenant reuse that tenant's collectives, the most recently used ones. | {verified: CollectiveReplaySpecCacheTests.TheCache_KeepsTheMostRecentlyUsed_UpToItsCapacityAsync, CollectiveReplaySpecCacheTests.ACapacityOfZero_CompilesEveryFoldAsync, CollectiveReplaySpecCacheTests.TheDefaultCapacity_Is4096Async} |
 | An event the replay applier did not read itself is compiled as it is folded. | Its id is known only from the read, and an unknown event has nothing to be kept under. | {verified: CollectiveReplaySpecCacheTests.ACollectiveTheReplayDidNotRead_IsFoldedAndCompiledEachTimeAsync} |
@@ -616,7 +626,8 @@ left, so the row folds the values of its own copy of the event (below).
 A row folds its tenant's collectives in the same order every time, so a tenant with more collectives for one model than
 the capacity evicts each one before its next use and gains nothing. `whizbang.perspective.collective_replay.specs`
 ([metrics](../../operations/observability/metrics#perspectives)) shows it: its `compiled` count keeps pace with
-`reused`. Raise `CollectiveReplaySpecCacheCapacity` under `Whizbang:Postgres` for such a host
+`reused` and `shared`. Its `shared` count is the folds of collectives whose immutable values every row shares; its
+`reused` count is the folds that reused a compiled spec and, in the cohort, built the row's own values. Raise `CollectiveReplaySpecCacheCapacity` under `Whizbang:Postgres` for such a host
 ([configuration reference](../../operations/configuration/configuration-reference#postgresoptions)).
 
 Both drivers register this seam automatically:
