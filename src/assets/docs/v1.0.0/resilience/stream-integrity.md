@@ -5774,7 +5774,8 @@ startup audit and its retries).
 
 **Watching it.** `whizbang.stream_integrity.manifest_asks_skipped{origin}` counts skipped asks;
 `whizbang.stream_integrity.manifests_requested` carries `reason` (`nothing_remembered`, `moved`, `bound_reached`,
-`every_cycle` or `sweep`); on the origin, `whizbang.stream_integrity.manifest_answers_unchanged{level}` counts asks
+`every_cycle`, `sweep`, or `stream_starts` for an origin asked because it is due
+[stream start questions](#a-lost-first-event-is-told-from-a-cut), which an unchanged origin is asked all the same); on the origin, `whizbang.stream_integrity.manifest_answers_unchanged{level}` counts asks
 answered without a fold. Migration 459 adds the memo columns to `wh_integrity_seals` and `last_asked_at` to
 `wh_integrity_known_origins`.
 
@@ -7312,7 +7313,7 @@ For repair traffic, deduplication is checked against the event store instead of 
 | new or remembered | no; a cut moved it into this side's archive | n/a | **Refused** as truncated, stored settled (migration 1261, #3044): an archived event is held, never stored live again |
 | remembered | no | yes (still pending) | Left alone: the pending row stores it on its next claim |
 | remembered | no | no | **Stored again, state only**, and the bucket heals once it is copied |
-| remembered | no | no, and the stream's earlier history was truncated here | **Refused**: stored settled with the reason, reported once |
+| remembered | no | no, and a recorded cut explains the stream's missing start, or its start is still open | **Refused**: stored settled with the reason, reported once ([told from a lost start](#a-lost-first-event-is-told-from-a-cut), migration 1264) |
 
 A restored event is stored **state only**: it is appended and projected, but trigger receptors (the PreInbox
 and PostInbox stages) do not run. Deduplication remembers the message, so the reactions to it already had their
@@ -7324,8 +7325,9 @@ not a redelivery child, keeps relying on deduplication alone, so a live duplicat
 
 One case is refused. [Truncating a stream prefix](../fundamentals/events/event-streams#truncating-a-stream-prefix)
 keeps the truncated events' deduplication rows on purpose, so a redelivered copy is not stored again below the
-truncation point, and a lost event cannot be told apart from a truncated one. When the stream's lowest stored
-version is above 1, the child is stored already settled (processed, never claimed or copied) with
+truncation point. When the stream's lowest stored version is above 1 and a recorded cut explains it, or the stream's
+start is still open ([a lost first event is told from a cut](#a-lost-first-event-is-told-from-a-cut)), the child is
+stored already settled (processed, never claimed or copied) with
 `repair refused: stream prefix truncated` in `wh_inbox_state.error`. The redelivery's reconciliation
 (`wh_reconcile_redelivered_bundle_by_first_hop`, migration 253) counts it per bucket as
 `RedeliveredBucketPresence.RefusedTruncated`, apart from the [first-hop refusals](#pre-stamp-history-first-hop)
@@ -7347,12 +7349,46 @@ stored as new work, and its reactions run once, as they never did. Before 1262 t
 `dedup_retention_days`: while the row waited, every repair of the event was dropped as a duplicate of a row that never
 ran, and afterwards a repair restored it state only, as an event whose reactions had their chance.
 
-**A stream that lost its first event is still read as truncated (#3044, open).** The truncation refusal reads the
-stream's lowest stored version, so a stream that lost its first event to a cause outside the engine (a lost write, a
-cleanup, a store restored apart from its deduplication) refuses every repair of it. Since migration 460 a cut records
-its floor (`wh_stream_lifecycle.truncated_through_version`) and archives what it removes, so the refusal could be
-decided by the recorded cut; a cut made before 460 recorded none, and telling the two apart is a decision still open.
-The [convergence harness](./integrity-convergence-harness#the-scenario-set) keeps the shape as a red scenario.
+### A lost first event is told from a cut {#a-lost-first-event-is-told-from-a-cut}
+
+{verified: StreamStartSettlementSqlTests.ARepair_OfAStreamThatLostItsFirstEvent_WithNoCutRecorded_IsRestoredAsync, StreamStartSettlementSqlTests.ARepair_OfAStreamWhoseStartIsUnknown_IsRefusedUntilSettledAsync, StreamStartSettlementSqlTests.ARepair_IsRefusedOnlyWhenTheRecordedFloorExplainsTheMissingPrefixAsync, StreamStartSettlementSqlTests.Classify_AReceivedStreamWithNoTraceOfACut_IsMarkedUnknown_UnderItsOriginAsync, StreamStartSettlementSqlTests.SettleAnswers_RecordsEachOriginAnswer_AndReportsWhatNoneCanSettleOnceAsync, ConvergenceStreamStartTests.ALostFirstEvent_TheOriginHolds_IsSettledNotTruncated_AndRepairedAsync, ConvergenceStreamStartTests.ACutThatLeftItsArchive_StaysTruncated_FromLocalEvidenceAsync, ConvergenceStreamStartTests.ACutTheOriginMadeToo_IsSettledByTheOriginsFloorAsync, ConvergenceStreamStartTests.ACutNeitherSideRecorded_IsReportedOnce_AndSettledByTheOperatorAsync, ConvergenceStreamStartTests.AnOriginThatPredatesTheQuestion_LeavesTheStartUnknown_AndReportedOnceAsync}
+
+A consumer stream held from a version above 1 is missing its start, and the event store alone cannot say why: a cut
+removed it on purpose, or it was lost (a failed write, a cleanup, a store restored apart from its deduplication). Before
+#3044 the store read every such stream as truncated, so a repair of a lost first event was refused for good.
+
+Since migration 460 every cut records its floor (`wh_stream_lifecycle.truncated_through_version`). Since migration 1264
+the store refuses a repair child deduplication remembers and the store lost only when the stream's recorded floor
+reaches the version just below the lowest it holds (lowest <= floor + 1: the cut explains the whole missing start), or
+while the stream's start is **open**. With no floor, floor 0, or a floor below the gap, the start was lost, and the
+repair is stored again, state only, as any [remembered but missing](#remembered-but-missing) event is.
+
+A cut before 460 recorded no floor. Those streams are settled in three tiers, each through one function,
+`wh_settle_stream_start`, so a floor is recorded the same way whoever decides:
+
+| Tier | Who | Settles |
+|---|---|---|
+| 1 | The upgrade (migration 1263, once) | From local evidence: the archive's or an archive manifest's versions below what is held, the [uncarried cut record](#a-cut-that-carried-nothing-is-announced), a carried digest bucket or the engine's record of removing the first event. With no trace the start is left open, under the origin of the stream's lowest received event. |
+| 2 | The origin | The next type-level audit ask carries the open streams (`RequestIntegrityManifest.StreamStartQuestions`, at most 500, and an origin due them is asked even when nothing else moved). The origin answers on every chunk where it holds each from, live or archived, and how far it cut each (`IntegrityManifest.StreamStarts`). The consumer records the answer before it compares: held from version 1 is **not truncated** (floor 0, and the same audit repairs it); a recorded cut is **truncated** at the origin's floor. |
+| 3 | An operator | An origin that holds neither, or one that predates the question, leaves the start open; each is reported once with a Warning and settled with [`whizbang streams settle-start`](../operations/infrastructure/settling-stream-starts#runbook). |
+
+Never a guess: an answer without `StreamStarts` (an origin on an older release) leaves every start it was asked about
+open and reported, and an open start is asked about again a week later, so an origin upgraded since is heard. An older
+consumer never asks, and an older origin ignores the question; both directions of a rolling deploy stay correct.
+
+The upgrade's classification reads each lifecycle row's lowest version once, through the stream index. Measured on a
+development fleet of 18 service databases, it found no received durable stream held from above version 1 without a
+recorded floor: every such received stream held only ephemeral events (reaped by their time to live, never repaired),
+and every local one either recorded its floor or lost its first event to the superseding reaper.
+
+The convergence harness runs each tier through the whole engine (`ConvergenceStreamStartTests`, and the five stream start scenarios of `ConvergenceScenarios`).
+
+**Two rules stay as they are, by decision (#3044).** An ordinary transport redelivery of an id deduplication remembers
+is still dropped on deduplication alone; only repair traffic is judged against the store
+(`RedeliveredMissingEventRestoreSqlTests.OrdinaryTraffic_DeduplicationRemembers_TheStoreLost_IsDroppedAsBeforeAsync`).
+And the digest and checkpoint eligibility rules stay separate by design (an ephemeral event is checkpoint-counted and
+never digested); what keeps them honest is that every comparison reads one rule on both sides, never one rule on one
+side and the other on the other ([one eligibility rule](#one-eligibility-rule)).
 
 ### Repaired events and receptors {#repaired-events-and-receptors}
 
