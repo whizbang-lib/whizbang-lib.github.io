@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "48667339282",
-    "sha": "ff25282bc145bc518baab6913c73c8c13f6ea5a3",
+    "runId": "48724718346",
+    "sha": "96253d6857b198aa17619a112c9f23ce804d9e94",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2506",
-    "completedAt": "2026-12-10T23:00:05.535Z"
+    "libraryVersion": "0.4522.0-alpha.2523",
+    "completedAt": "2026-12-11T06:10:26.374Z"
   },
   "total": {
-    "passed": 52186,
+    "passed": 52316,
     "failed": 0,
     "skipped": 12
   },
@@ -48,7 +48,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 14148,
+      "passed": 14170,
       "failed": 0,
       "skipped": 0
     },
@@ -68,7 +68,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 27801,
+      "passed": 27909,
       "failed": 0,
       "skipped": 8
     }
@@ -232,13 +232,13 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 4178,
+      "passed": 4180,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2434,
+      "passed": 2466,
       "failed": 0,
       "skipped": 0
     },
@@ -256,7 +256,7 @@
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 14142,
+      "passed": 14164,
       "failed": 0,
       "skipped": 0
     },
@@ -310,7 +310,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4797,
+      "passed": 4871,
       "failed": 0,
       "skipped": 0
     },
