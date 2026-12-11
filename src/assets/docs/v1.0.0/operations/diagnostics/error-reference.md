@@ -1235,6 +1235,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ611 | Retired | [Channel Wait Raced in Task.WhenAny Is Never Released](whiz611.md) (retired in #2617: folded into WHIZ612, ID never reused) |
 | WHIZ612 | Error | [Wait Raced in Task.WhenAny by Hand Instead of on a WakeSet](whiz612.md) (repository check) |
 | WHIZ613 | Error | [A PeriodicTimer Tick's Answer Is Ignored, So a Stopped Timer Never Ends the Loop](whiz613.md) (repository check) |
+| WHIZ614 | Error | [Dapper Is Handed an NpgsqlConnection, So Its Commands Skip the Framework's Command](whiz614.md) (repository check) |
 | WHIZ701 | Info | [EF Core Perspective Discovery](whiz701.md) |
 | WHIZ702 | Info | [EF Core Migration Files Discovery](whiz702.md) |
 | WHIZ703 | Info | [No DbContext Found](whiz703.md) |
