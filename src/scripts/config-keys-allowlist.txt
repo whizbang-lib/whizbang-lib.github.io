@@ -20,12 +20,3 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
-
-# TEMPORARY, integrity round 10: keys the library reads once whizbang branch fix/integrity-round-10 merges. Remove
-# this whole block in one follow-up when it does (each key is already in that branch's configuration-keys.txt).
-Whizbang:ReceivedStreamResequence:Mode                                    # #2994: the received-stream re-sequence mode
-Whizbang:ReceivedStreamResequence:MaxRewindsPerPass                       # #2994: rewinds one re-sequence pass may ask for
-Whizbang:StreamIntegrity:OriginPositionFill:StreamVersionBatchesPerCycle  # #2994: origin stream version requests per cycle
-Whizbang:StreamIntegrity:OriginPositionFill:UnknownRecheckBackoffFactor   # #3015: back-off of an event answered unknown
-Whizbang:Workers:Claim:MinimumWorkShare                                   # #3007: fresh and re-taken work's minimum share of a claim
-# END TEMPORARY, integrity round 10
