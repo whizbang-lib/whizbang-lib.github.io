@@ -20,7 +20,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/579_TheOutboxDrainsInEmissionOrder.sql
   - src/Whizbang.Data.Postgres/Migrations/598_SchedulesWithNoLiveOwnerAreClaimed.sql
   - src/Whizbang.Data.Postgres/Migrations/626_ScheduleOccurrenceIdsAreTimeOrdered.sql
-  - src/Whizbang.Data.Postgres/Migrations/1178_AFiredOccurrenceCarriesAReadableEnvelope.sql
+  - src/Whizbang.Data.Postgres/Migrations/1307_AFiredOccurrenceCarriesAReadableEnvelope.sql
   - src/Whizbang.Core/Workers/OutboxLifecycleReach.cs
   - src/Whizbang.Core/Workers/OccurrenceRunAs.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
