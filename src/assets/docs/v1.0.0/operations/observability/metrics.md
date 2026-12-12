@@ -58,6 +58,7 @@ codeReferences:
   - src/Whizbang.Core/Observability/BacklogAgeWorker.cs
   - src/Whizbang.Core/Transports/ITrafficClassOpsRateSource.cs
   - src/Whizbang.Transports.AzureServiceBus/AsbTrafficClassOpsRateSource.cs
+  - src/Whizbang.Core/DataProtection/SubjectDataProtectionMetrics.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDrainModeTests.WriteBehind.cs
   - tests/Whizbang.Core.Tests/Observability/TableRewriteMetricsTests.cs
@@ -122,6 +123,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxHandlerWorkerQueueDepthTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerCollectiveSinkTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.UnreadableRows.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectDataProtectionMetricsTests.cs
 lastMaintainedCommit: 'bf8517ac'
 ---
 
@@ -808,6 +810,43 @@ The Active schedules overdue beyond `Whizbang:Temporal:OverdueWarningMillisecond
 | `whizbang.temporal.schedules.overdue.oldest_age_seconds` | ObservableGauge\<double\> | Seconds since the oldest overdue schedule was due; `0` when none is overdue, no value when the reading is unknown |
 
 {verified: ScheduleWorkerOverdueTests.CheckOverdue_AScheduleOverdueBeyondTheBound_WarnsOnce_AndPublishesItAsync, ScheduleWorkerOverdueTests.CheckOverdue_WhenTheOverdueSetClears_SaysSoOnceAsync, ScheduleWorkerOverdueTests.CheckOverdue_AnUnknownReading_LeavesTheGaugesEmptyAsync}
+
+## Whizbang.DataProtection {#subject-data-protection}
+
+Meter name: `Whizbang.DataProtection` (`SubjectDataProtectionMetrics`)
+
+Erasures and key activity of [subject data protection](/v1.0.0/fundamentals/security/subject-data-protection#metrics).
+Registered with the subject key store, so a service that registers one reports them with nothing more to wire. Every
+series exists at zero from construction. An erasure's **level** is read from its selector's shape (`subject`: one
+subject; `class`: one class of one subject; `purpose`: one purpose of one class of one subject; `selector`: anything
+wider, which includes every retention batch), and its **origin** is why it ran (`on_demand`, `scheduled`,
+`retention`). The erasure series are counted where the erasure is asked for; the cascade series are counted in each
+service for what that service's own cascade cleared, when the cascade completes, so an erasure cascaded again after a
+failure is counted once.
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `whizbang.data_protection.erasure.requests` | ObservableCounter\<long\> | Erasures requested, dry runs excluded; tags `level` and `origin`. An erasure that found its keys already gone is still a request |
+| `whizbang.data_protection.erasure.keys_destroyed` | ObservableCounter\<long\> | Subject keys destroyed; tag `origin` |
+| `whizbang.data_protection.cascade.streams_rebuilt` | ObservableCounter\<long\> | Perspective streams this service's cascade rebuilt redacted (one per perspective and stream) |
+| `whizbang.data_protection.cascade.rows_redacted` | ObservableCounter\<long\> | Perspective rows no rebuild reaches whose erased members were removed in place |
+| `whizbang.data_protection.cascade.rows_purged` | ObservableCounter\<long\> | Rows of ephemeral projections purged |
+| `whizbang.data_protection.cascade.snapshots_redacted` | ObservableCounter\<long\> | Perspective snapshots whose erased members were removed |
+| `whizbang.data_protection.cascade.hashes_cleared` | ObservableCounter\<long\> | Perspective rows whose keyed hashes under an erased key were removed |
+| `whizbang.data_protection.cascade.lag` | ObservableGauge\<long\> | Erasures in the key store's feed this service has not cascaded, as of this instance's last completed poll (the feed's head less the service's cursor); for a service with no ledger, the erasures whose keys this instance has not yet dropped |
+| `whizbang.data_protection.cascade.lag.age` | ObservableGauge\<double\> | Seconds since the key store committed the erasure whose cascade is failing in this instance; `0` when none is |
+| `whizbang.data_protection.cascade.stalled` | ObservableGauge\<int\> | `1` while an erasure's cascade is failing in this instance, `0` otherwise. The same condition the `subject-erasure` health component reports as Degraded |
+| `whizbang.data_protection.key_cache.hits` | ObservableCounter\<long\> | Keys an acquire found resident in this instance's key cache |
+| `whizbang.data_protection.key_cache.misses` | ObservableCounter\<long\> | Keys an acquire had to ask the key store for (found there or not) |
+| `whizbang.data_protection.key_fetch.waits` | ObservableCounter\<long\> | Synchronous document reads or writes that had to wait for the key store because the key was not cached; zero for a service whose drain and lens queries are asynchronous |
+
+{verified: SubjectDataProtectionMetricsTests.EveryErasureSeries_ExistsAtZero_BeforeAnythingIsErasedAsync, SubjectDataProtectionMetricsTests.AnErasure_CountsOneRequestAtItsLevelAndOrigin_AndTheKeysItDestroyedAsync, SubjectDataProtectionMetricsTests.ADryRun_CountsNothingAsync, SubjectDataProtectionMetricsTests.ACascade_CountsWhatItCleared_AndAFailedOneIsStalledUntilItSucceedsAsync, SubjectDataProtectionMetricsTests.TheLagGauge_ReportsTheLastPollsDistance_AndAServiceWithNoLedgerIsMeasuredByItsEvictionsAsync, SubjectDataProtectionMetricsTests.TheFollowersPoll_ReportsHowFarTheServiceIsBehindTheFeedAsync, SubjectDataProtectionMetricsTests.TheKeyCache_CountsAHitForAResidentKey_AndAMissForOneItFetchesAsync, SubjectDataProtectionMetricsTests.TheKeyFetchWaits_ReportTheLeasesBlockingFetchesAsync, ScheduledErasureTests.AScheduledErasure_SurvivesARestart_FiresOnceAtItsTime_AndErasesAsOneAskedForDirectlyDoesAsync, RetentionSweepTests.ADryRun_EqualsTheSweep_WhichErasesOnlyKeysOlderThanThePeriod_InBatches_RecordedAsRetentionAsync}
+
+What to alert on: `cascade.stalled` at `1` (a perspective cannot fold a redacted value, or a rebuild keeps failing: see
+[a stalled cascade](/v1.0.0/fundamentals/security/subject-data-protection#a-stalled-cascade)); `cascade.lag` that stays
+above zero; and `key_fetch.waits` that grows, which names synchronous lens queries over protected models. The lag and
+stalled gauges describe the instance that reports them: the lag is refreshed by each completed poll, so an instance
+whose polls fail keeps its last reading while `stalled` and the health component say why.
 
 ## Whizbang.Probes {#probes}
 
