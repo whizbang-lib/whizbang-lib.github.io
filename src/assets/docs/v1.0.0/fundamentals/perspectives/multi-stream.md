@@ -879,6 +879,10 @@ same. The sink applies received fan-outs in the order this service stored them; 
 its producer's order, a fan-out it already applied to the same key's rows, each row it reaches is rewound from its last
 own event before that fan-out, so the rewind folds both in the producer's order
 (`wh_rewind_fan_out_rows_applied_late`, migration 790, [#2651](https://github.com/whizbang-lib/whizbang/issues/2651)).
+The producer's order is that of the [stream order rule](../event-store/origin-version-order) in force: once every live
+instance of the service has reached rule 2, two fan-outs of one producer that both carry an origin stream version are
+compared by it, and by the commit sequence only when either lacks one (migration 1205).
+{verified: FanOutLateApplyRewindSqlTests.UnderRuleTwo_AFanOutStampedAfterTheOneItPrecedes_IsOrderedByItsOriginVersionAsync}
 
 **Why.** One order rule for received events, not two: a rename this service stored before an earlier one of the same
 producer folds in the producer's order, on a rebuild and on the live row alike. The check is one read of the key's

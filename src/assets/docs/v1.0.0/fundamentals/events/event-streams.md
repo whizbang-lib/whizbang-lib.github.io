@@ -361,6 +361,33 @@ Until #1731 this operation was named `close_stream` / `CloseStreamAsync` (with `
 Before migration 263, `wh_truncate_stream_prefix` read audit records into the ranges it refolds and into its digest subtraction. A prefix holding only audit records therefore refolded sealed epochs and advanced the origin generation, so every consumer reset its seals and re-verified although no folded history had changed. Migration 263 applies the folds' exemption to both reads; nothing else about the truncate changes.
 :::
 
+### A truncate's archive keeps each event's place {#a-truncates-archive-keeps-each-events-place}
+
+{verified: PrefixTruncateArchiveSqlTests.ATruncateWithArchive_KeepsEachEventsOriginPositionAndFlags_AsAWholeStreamArchiveDoesAsync}
+
+A truncate with `archive: true` archives each event with everything the [whole-stream archive](archive-store#the-whole-stream)
+records of it: its flags, its position on its lane (the commit sequence this service gave it, or the origin it was
+received from and the origin's position), its insert order, the version its origin appended it at and the fingerprint
+its id was derived from. Whatever reads the archive by origin or position finds the event where it was: the
+[windows that count archived history](../../resilience/stream-integrity#a-window-counts-archived-history-at-stream-level),
+[read-through](archive-store#read-through) repair and a [restore](archive-store#restoring-an-archive) (#3054).
+
+:::updated
+Before migration 1277, `wh_truncate_stream_prefix` with archive kept only each event's identity, body and version. A
+received event's archive row then read as one this service wrote, with no position on any lane, so a stream-level
+window counted the stream short of what the service held and no repair could fill the difference. The path is taken by
+`IWorkCoordinator.TruncateStreamPrefixAsync` with archive, by an archiving truncator with no archive store registered,
+and by a closed saga run's reclaim in its Archive mode. An archiving truncator with the built-in store registered wrote
+through the store and was not affected.
+:::
+
+| Choice | Reason | Verified |
+|---|---|---|
+| Rows an earlier truncate archived without their place take it from the one record that still holds it: a received event its cut carried without its origin position (`wh_unplaced_carried_events`) takes that record's origin, and the origin's position once it was placed. Run once by migration 1277. | It is the only copy of such an event's place this service still holds, so filling it from there is exact. | {verified: PrefixTruncateArchiveSqlTests.TheBackfill_FillsAnArchivedEventsOriginAndPlace_FromTheRecordItsCutKept_AndLeavesTheRestAsync} |
+| Every other such row stays without its place, and the count is recorded once in the setting `prefix_archive_places_unplaceable`. | Its place lived only on the store row the truncate removed: a cut's carried digest is a fold, not a list, the position records are written only by an object archive and a purge, and a hop names the writing service, never its sequence. Guessing a position would count the event in a window it may not belong to. | {verified: PrefixTruncateArchiveSqlTests.TheBackfill_FillsAnArchivedEventsOriginAndPlace_FromTheRecordItsCutKept_AndLeavesTheRestAsync} |
+| A consumer's stream-level fold names a stream whose archive holds such a row as one it cannot fold, so neither side compares that stream. | Counting it would read a deficit no repair can fill, since the event is held here already; the origin's windows leave such a row of its own out, its position answer for one is `unknown`, which the asker records, and its stream-level answer names the stream as one [it cannot compare](../../resilience/stream-integrity#a-stream-the-origin-cannot-compare), which the consumer records once. | {verified: ArchivedHistoryStreamWindowSqlTests.Consumer_AStreamWhoseArchiveHoldsAnEventWithNeitherOriginNorPosition_IsNamedUnfoldableAsync} |
+| A truncate with archive, on the consumer or on the origin, converges in the convergence harness (#3010), and the harness counts the archived events by the columns every archive writes, with no special case. | The harness is the gate every integrity fix passes; a special case in its census would hide the defect it exists to find. | {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync} |
+
 ### The prefix truncate on every data layer {#prefix-truncate-on-every-data-layer}
 
 {verified: DapperStreamPrefixTruncateTests.Truncator_AHookToldProceed_SeesTheDetailActuallyTruncated_AndIsAnnouncedAsync, PrefixTruncateDriverParityTests.EveryMemberThePrefixTruncateCalls_IsImplementedByTheDriver_NotTheInterfaceDefaultAsync}

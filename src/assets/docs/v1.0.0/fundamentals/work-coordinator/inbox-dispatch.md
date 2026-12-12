@@ -6,9 +6,10 @@ version: 1.0.0
 description: >-
   How the inbox dispatch worker runs the rows the drain queues, and how it keeps the leases of every
   row the process holds so a row waiting in memory is neither charged another attempt nor run twice.
-tags: 'work-coordinator, inbox, dispatch, leases, lease-renewal, held-rows, attempts, logging'
+tags: 'work-coordinator, inbox, dispatch, leases, lease-renewal, held-rows, attempts, logging, fair-share'
 codeReferences:
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
+  - src/Whizbang.Core/Workers/FairShareDispatchQueue.cs
   - src/Whizbang.Core/Messaging/IInboxChannelWriter.cs
   - src/Whizbang.Core/Messaging/InboxChannelWriter.cs
   - src/Whizbang.Core/Messaging/InboxLeaseSweep.cs
@@ -18,6 +19,8 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Data.Postgres/Migrations/255_LeaseRenewalIsScopedToTheHolder.sql
 testReferences:
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/FairShareDispatchQueueTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerParallelismTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterHeldRowsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerLeaseKeeperTests.cs
@@ -29,13 +32,52 @@ testReferences:
 # Inbox dispatch
 
 The inbox dispatch worker runs the inbox rows the [per-stream drain](per-stream-drain.md) queues. It
-reads the inbox channel, routes each row to a partition by stream so one stream's rows run in order,
-invokes the receptors and lifecycle stages, and hands each row's completion to the batched
+reads the inbox channel, queues each row behind its stream's earlier rows so one stream's rows run in
+order, lets its consumers take the rows the [fair share](#fresh-and-re-taken-work) allows, invokes the
+receptors and lifecycle stages, and hands each row's completion to the batched
 [handler commit](handler-commit.md).
 
 Between the claim that leases a row and the commit that completes it, the row lives in this
 process's memory. This page covers how the process keeps those rows' leases for as long as it holds
 them.
+
+## Fresh and re-taken work {#fresh-and-re-taken-work}
+{verified: FairShareDispatchQueueTests.ReTakenWorkIdle_FreshWorkUsesEverySlotAsync, FairShareDispatchQueueTests.FreshWorkIdle_ReTakenWorkUsesEverySlotButTheFreshReserveAsync, FairShareDispatchQueueTests.BothBusy_EachClassGetsAtLeastItsMinimum_TheRestInArrivalOrderAsync, FairShareDispatchQueueTests.AStreamsRows_RunOneAtATime_InArrivalOrderAsync, FairShareDispatchQueueTests.AStream_IsClassedByTheRowItRunsNext_EachTimeItsTurnComesAsync, InboxDispatchWorkerParallelismTests.AFreshRow_IsNotHeldBehindASlowReTakenRowThatSharedItsQueueAsync, InboxDispatchWorkerParallelismTests.ReTakenWork_LeavesTheReservedConsumerToFreshWorkAsync}
+
+The worker runs `MaxConcurrentDispatch` consumers (default 8, at most the gate's permits). They used to
+read one first-in, first-out queue each, chosen by the row's stream. A row then waited behind whatever
+sat at its queue's head: when thousands of rows whose handler outran their lease were taken again, they
+sat at the head of every queue, and an interactive command queued behind one waited for that handler.
+
+The consumers now take from one queue that knows two classes of work:
+
+- **fresh work**: a row on its first attempt;
+- **re-taken work**: a row whose claim charged a second attempt or later, because its lease lapsed or an
+  attempt failed.
+
+A row the claim renewed without an attempt (the [renewal of the instance's own lapsed leases](claim-loop.md#an-owner-renews-the-leases-it-let-run-out))
+keeps its attempt count and runs as fresh work; the claim keeps that renewal to what its bound has left after the
+acquisition, which takes lapsed rows as re-taken work first.
+
+A slot is never taken back from a running row, so the share is kept by what a free consumer takes next:
+
+| Waiting | A free consumer takes |
+|---|---|
+| fresh work only | fresh work, on every consumer |
+| re-taken work only | re-taken work, on every consumer but the ones reserved for fresh work |
+| both | the class below its minimum first, then the row that arrived first |
+
+Each class's minimum is `ceil(MinimumWorkShare × consumers)`, two of the default eight; with one consumer
+nothing can be reserved. Re-taken work never takes the consumers reserved for fresh work, so a fresh row
+never waits behind a slow re-taken one, while fresh work may use every consumer when nothing re-taken is
+waiting. The share is the same `Whizbang:Workers:Claim:MinimumWorkShare` that divides each
+[claim's row bound](claim-loop.md#fresh-and-re-taken-work).
+
+A stream's rows still run one at a time and in the order they arrived. Each time a stream's turn comes it
+waits in the class of the row it runs next, so a stream that is never idle runs its re-taken rows as
+re-taken work rather than keeping the class its first row gave it. Between streams, rows go in arrival
+order inside their class, and streams no longer wait behind each other because their ids hashed to the
+same queue.
 
 ## Held rows {#held-rows}
 

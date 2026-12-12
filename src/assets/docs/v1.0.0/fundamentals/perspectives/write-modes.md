@@ -132,7 +132,8 @@ For the pairs of a batch whose perspective writes set-based, the worker:
 
 1. takes every pair's affinity gate, in `PerspectiveApplyLockSet.Order`;
 2. begins each pair in parallel, as the per-pair path begins it: resolves the runner and cursor, fires the
-   pre-perspective stages, and runs a rewind or a bootstrap snapshot the pair needs on the per-pair path, there and then;
+   pre-perspective stages, and runs a bootstrap snapshot the pair needs on the per-pair path, there and then. A rewind
+   is run on the per-pair path too: there and then for a claimed batch, and after the batch for a drain lap (below);
 3. takes the apply lock of every remaining pair as a set, plans the batch's reads with the state source, and prepares
    every pair at the worker's width;
 4. groups the prepared writes by the DbContext they belong to (`PendingPerspectiveWrite.SinkKey`), resolves that
@@ -153,6 +154,17 @@ per-pair path finishes an apply that returned
 failed on the lease, so their rows are re-issued. A result is finished with the expired lease's token, so a step that
 observes cancellation can still route the pair to the lease failure, as on the per-pair path.
 {verified: PerspectiveWorkerDrainModeTests.SetBasedDrain_ABatchThatOutlivesItsLease_FailsEveryPairOfTheBatchAsync, PerspectiveWorkerDrainModeTests.SetBasedDrain_APairWithAResultWhenItsBatchsLeaseRanOut_IsReportedWithItsResultAsync, PerspectiveWorkerDrainModeTests.SetBasedDrain_APairThatFailedBeforeItsBatchsLeaseRanOut_IsReportedWithItsOwnFailureAsync, PerspectiveWorkerDrainModeTests.PerPairDrain_APairWithAResultWhenItsLeaseRanOut_IsReportedWithItsResultAsync, PerspectiveWorkerDrainModeTests.PerPairDrain_AnApplyThatFailsAsItsLeaseRunsOut_IsReportedWithItsOwnFailureAsync}
+
+**A drain lap does not wait on its slowest pair** (#3008). A drain lap's rewind is a full replay that can take
+minutes. Run while the lap began, it held the batch's apply, and with it every pair's lease and affinity gate, until the
+slowest replay ended; pairs that had finished waited on it, outlived their lease, and were taken again. The drain now
+queues a lap's rewinds and runs them after the batch, each under the gate its pair already holds and a lease of its own.
+And each pair, as it ends (batched, rewound, ended as it began, or failed on the lease), releases its affinity gate at
+once and hands its completions over to the completion channels then, not at the consumer's next batch, so its rows are
+completed while the rest of the lap runs. A pair whose lease runs out parks its leased rows by their own ids, as a
+failed apply's are, so the store records the failure, releases their lease and schedules their retry with its backoff;
+before, it reported one failure naming no row, which recorded nothing, and the rows stayed leased until the lease lapsed.
+{verified: PerspectiveWorkerDrainModeTests.SetBasedDrain_ARewindRunsAfterTheBatch_WhoseFinishedPairsHaveLetTheirStreamsGo_AndHandedTheirRowsOverAsync, PerspectiveWorkerDrainModeTests.AffinityGates_ReleasedAsTheirPairEnds_AreReleasedOnce_AndTheRestWhenTheBatchEndsAsync, PerspectiveWorkerDrainModeTests.SetBasedDrain_ABatchThatOutlivesItsLease_ParksEveryPairsLeasedRows_ByTheirOwnIdsAsync}
 
 The per-pair path is built from the same begin, finish and failure steps, so the two cannot drift.
 

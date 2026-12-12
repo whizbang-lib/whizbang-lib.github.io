@@ -150,9 +150,15 @@ Migrations run **in the order of the number their file name starts with, then by
 
 - **Below 1000, keep the number zero-padded to three digits** (`045_`, not `45_`). A number written with more leading
   zeros is the same number, so it would collide.
-- **Keep each number unique.** A few early numbers are shared (`040`, `042`, `044`); those keep their file-name order,
-  as they always ran. Do not add more.
-- **Never renumber** a shipped migration.
+- **Keep each number unique.** Ten numbers that shipped before the guard are shared (`040`, `042`, `106`, `200`, `213`,
+  `410`, `411`, `557`, `906`, `994`); those keep their file-name order, as they always ran. A guard fails on any other
+  number two files share, and on a listed one that no longer is
+  {verified: MigrationNumberUniquenessGuardTests.EveryMigrationNumber_NamesOneMigration_SaveTheCollisionsThatShippedBeforeTheGuardAsync}.
+  Two branches that each take the next number collide when both merge, so check the number again after merging.
+- **Do not renumber** a shipped migration, except to resolve such a collision, and then only through
+  `MigrationFileRenames`, which carries a database's ledger row over to the new name so the file is not applied again
+  ([a renumbered migration](/v1.0.0/operations/infrastructure/migrations#a-renumbered-migration)). The second `1176`
+  became `1177` that way.
 - **A reverse script stays beside its forward script**: `1007_X.down.sql` orders with `1007_X.sql`.
 
 Ordering was lexicographic on the whole file name until four-digit numbers arrived, which would have put `1006_`

@@ -302,6 +302,18 @@ each run is admitted across the whole database server and put off a few passes a
 [An origin that does not own the type](../../resilience/stream-integrity#misattributed-origin-correction) has the
 failure it repairs and the reason for each rule.
 
+Each run then returns, once per ownership map, the events of this service's own lane that another service wrote:
+for the local-lane types another service owns, every row whose first hop names a known service other than this one
+moves to that service's lane, at most `ReattributionBatchSize` rows, all in one transaction (migration 1276), so the
+service records one rewrite of its history for them. An earlier release's lane return had taken such events for this
+service's own ([#3047](https://github.com/whizbang-lib/whizbang/issues/3047)). Once a run moves fewer rows than its
+bound, the map's fingerprint is kept in `wh_settings` (`integrity_returned_to_writers_fingerprint`) and the return does
+nothing until the map changes. Each return is logged at Warning and counted with the corrections; the result's
+`ReturnedToWriters` says how many moved.
+[Another service's events leave the local lane together](../../resilience/stream-integrity#another-services-events-leave-the-local-lane-together)
+has the reason.
+{verified: MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_OncePerOwnershipMapAsync, MisattributedOriginCorrectionSqlTests.Step_WithOnlyTheDatabaseRegistered_ReturnsAnotherServicesEventsAsync}
+
 ## Unregistered-perspective cleanup {#unregistered-perspective-cleanup}
 
 {verified: UnregisteredPerspectiveCleanupStepTests.Clean_RemovesTheCursorsRowsAndSnapshotsOfAPerspectiveNothingRuns_AndLeavesTheRestAsync, UnregisteredPerspectiveCleanupStepTests.Clean_TakesBatchesWithinTheCycleBudget_AndTheNextCycleTakesTheRestAsync, UnregisteredPerspectiveCleanupStepTests.Clean_IsSkipped_WhenTurnedOff_OrWithoutAPerspectiveRegistryAsync, UnregisteredPerspectiveCleanupStepTests.ThePostgresDriver_RegistersTheStepAsync}
