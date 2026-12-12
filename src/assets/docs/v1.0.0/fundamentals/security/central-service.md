@@ -10,9 +10,9 @@ description: >-
   The Whizbang central service: the one place every service in a deployment reaches subject keys through. Hosting it
   (dedicated, or inside an application service), enrolling services with key-pair credentials or cloud identities,
   service tokens, per-operation grants, the destroy audit, key backends (the key encryption key in the key database's
-  configuration or in Azure Key Vault) and moving keys between them, why an unavailable central service never reads as
+  configuration or in Azure Key Vault) and moving keys between them, the broker notification that wakes idle services, why an unavailable central service never reads as
   an erased key, and how it behaves under an operating mode.
-tags: 'security, central-service, erasure-feed, subject-keys, key-store, service-tokens, jwt, es256, enrollment, grants, workload-identity, gdpr, crypto-shredding, audit, azure-key-vault, key-backend, key-migration'
+tags: 'security, central-service, erasure-feed, erasure-notifications, subject-keys, key-store, service-tokens, jwt, es256, enrollment, grants, workload-identity, gdpr, crypto-shredding, audit, azure-key-vault, key-backend, key-migration'
 codeReferences:
   - src/Whizbang.Central/CentralServiceCollectionExtensions.cs
   - src/Whizbang.Central/CentralEndpoints.cs
@@ -33,6 +33,10 @@ codeReferences:
   - src/Whizbang.Central.AzureKeyVault/AzureKeyVaultCentralOptions.cs
   - src/Whizbang.Central.AzureKeyVault/AzureKeyVaultCentralKeyVault.cs
   - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyRewrap.cs
+  - src/Whizbang.Central/CentralErasureNotifier.cs
+  - src/Whizbang.Central.Client/SubjectErasureNoticeWorker.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureNotice.cs
+  - src/Whizbang.Core/DataProtection/ISubjectErasureAnnouncer.cs
   - src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs
   - src/Whizbang.Central.Client/CentralClientServiceCollectionExtensions.cs
   - src/Whizbang.Central.Client/CentralClientOptions.cs
@@ -58,6 +62,8 @@ testReferences:
   - tests/Whizbang.Central.Tests/CentralEnrollmentRulesTests.cs
   - tests/Whizbang.Central.Component.Tests/CentralEndpointsTests.cs
   - tests/Whizbang.Central.Component.Tests/CentralErasureFeedTests.cs
+  - tests/Whizbang.Central.Component.Tests/CentralErasureNoticeTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectErasureTopicTests.cs
   - tests/Whizbang.Central.Integration.Tests/CentralServiceTests.cs
   - tests/Whizbang.Central.Integration.Tests/CentralDirectoryTests.cs
   - tests/Whizbang.Central.Tests/CentralKeyProtectionTests.cs
@@ -81,7 +87,8 @@ Whizbang depends on it.
 
 :::new
 This page describes the central service as it stands: hosting, enrollment, tokens, grants, the destroy audit, the
-erasure feed every service follows through it, key backends (Azure Key Vault) and migration between them, and the client.
+erasure feed every service follows through it, the broker notification that wakes idle services, key backends (Azure Key Vault) and
+migration between them, and the client.
 :::
 
 ## The short version {#the-short-version}
@@ -307,6 +314,55 @@ sequenceDiagram
 ```
 
 {verified: CentralErasureFeedTests.AReader_FollowsTheFeedThroughTheCentralService_AndEveryKeyAnswerCarriesItsHeadAsync, CentralErasureFeedTests.TheFeed_NeedsKeysRead_AndAReadThatIsNotACursorAndACount_IsABadRequestAsync, CentralErasureFeedTests.AKeyAnswerCarryingAHigherHead_MakesTheFollowerCascadeAtOnce_WithNoPollIntervalPassingAsync, CentralServiceTests.AnErasureThroughOneService_ReachesAnother_AndAServiceThatWasDownCatchesUpWhenItStartsAsync, CentralServiceTests.AFollowerThatCannotReachTheCentralService_ChangesNothing_AndARevokedCredentialCannotReadTheFeedAsync, CentralServiceTests.AnApplicationServiceHoldingTheRole_FollowsTheFeedInProcessAsync, CentralSubjectKeyStoreTests.AFeedTheCentralServiceDoesNotAnswerFor_IsUnavailable_NeverNoErasuresAsync}
+
+## Erasure notifications {#erasure-notifications}
+
+The head on every key answer reaches a service only when it makes a key call. A service that is idle, with nothing to
+read or write, would otherwise learn of an erasure at its next poll. So when a transport is registered, the central
+service also pushes: after a destroy commits, it publishes a notification on the broker that carries only the feed's new
+head, and every service that receives it wakes its follower at once.
+
+- **Turnkey.** It is on whenever a transport is registered, on the central service and on a service with the client;
+  without one nothing is published or subscribed, nothing fails, and services poll as before. Nothing else to register.
+- **Its own topic.** Notifications travel on `whizbang.subject-erasure`, published directly on the transport in one
+  broker session, never through the outbox or business routing. Each service subscribes once, under its own
+  subscription, like the [operating-mode control topic](../../operations/operating-mode/system-commands-and-events#control-topic-exemption):
+  the instance that receives one pulls and cascades, and rings its service's other instances over the signal bus as
+  every cascade does. The central service's instances receive it too, so they drop the erased keys from their caches.
+- **After the commit, never before.** The central service publishes once the destroy's transaction has committed and its
+  audit record is complete, and only for a destroy that removed a key: never for a dry run or a destroy that matched
+  nothing. An erasure the service holding the role makes in process, through its own `ISubjectEraser`, is published the
+  same way (`ISubjectErasureAnnouncer`).
+- **A failed publish never fails the destroy.** The destroy has committed, so a broker that is down or refuses is logged
+  as a warning and counted (`whizbang.data_protection.erasure.notice_publish_failures`); services learn of the erasure
+  from the feed on their next key call or poll.
+- **The feed stays the record.** A notification only wakes the follower, which pulls the feed from its cursor as it
+  always does; it never erases anything itself. A repeated notification, an older one, or one at or below what the
+  follower already knows wakes nothing. One that names a sequence the feed does not have wakes the follower, which reads
+  the feed and stops where the feed does; the head the feed reports is what the follower knows from then on.
+- **It passes the messaging Hold.** The notification only wakes the follower, whose key calls are
+  [infrastructure](#operating-mode) that every mode allows, so, like the operating-mode control topic, the erasure topic is
+  published and consumed while messaging is held. On a broker the environment fence says belongs to another environment
+  it is closed, like every other topic; the follower then polls. The exemption is decided on the payload's own type: any
+  other message on the topic, or a notification on any other topic, is held like any other message.
+
+```mermaid{caption="After a destroy commits, the central service publishes the feed's head; an idle service's follower wakes and pulls the feed, with no key call and no poll interval passing." tests=["CentralErasureNoticeTests.AnIdleService_LearnsOfAnErasureThroughThePushAlone_WithNoKeyCallAndNoPollIntervalPassingAsync", "CentralServiceTests.AnIdleService_LearnsOfAnErasureThroughTheBrokerPushAlone_OverARealKeyDatabaseAsync"]}
+sequenceDiagram
+    participant P as Privacy service
+    participant C as Central service
+    participant Q as Broker (whizbang.subject-erasure)
+    participant B as Billing service (idle)
+    P->>C: POST /keys/destroy (keys:destroy)
+    C->>C: delete the keys, append erasure n, complete the audit (committed)
+    C->>Q: notification: sequence n
+    Q-->>B: notification: sequence n
+    B->>B: follower woken: n is above its head
+    B->>C: GET /keys/erasures?after=cursor
+    C-->>B: erasure n
+    B->>B: drop the keys, cascade, move the cursor to n
+```
+
+{verified: CentralErasureNoticeTests.ADestroy_PublishesTheFeedsNewHead_OnlyAfterItCommitted_AndOnlyWhenItRemovedKeysAsync, CentralErasureNoticeTests.APublishThatFails_NeverFailsTheDestroy_AndIsLoggedAndCountedAsync, CentralErasureNoticeTests.WithNoTransport_NothingIsPublished_AndNothingFails_InEitherPlaceAsync, CentralErasureNoticeTests.AnErasureTheCentralServiceMakesInProcess_IsAnnouncedToo_AfterItCommittedAsync, CentralErasureNoticeTests.AnIdleService_LearnsOfAnErasureThroughThePushAlone_WithNoKeyCallAndNoPollIntervalPassingAsync, CentralErasureNoticeTests.AMessageThatIsNotANotice_IsDropped_AndASubscriptionTheBrokerRefuses_LeavesTheFollowerPollingAsync, SubjectErasureTopicTests.TheTopic_PassesTheMessagingHold_ButNotOnAForeignBrokerAsync, SubjectErasureFollowerTests.AHeadAboveTheFeed_NeverAdvancesThePollPastTheFeed_AndDoesNotSilenceTheNextRealHeadAsync, CentralServiceTests.AnIdleService_LearnsOfAnErasureThroughTheBrokerPushAlone_OverARealKeyDatabaseAsync}
 
 ## The destroy audit {#destroy-audit}
 
@@ -568,11 +624,13 @@ encryption key also wraps the central service's signing keys.
 | A migration batch with `max` below 1, or a body that is not the request | `400` |
 | The feed is read while the central service does not answer | `CentralServiceUnavailableException`; the follower changes nothing and keeps its cursor |
 | The feed is read with `?after=` or `?max=` that is not a cursor and a positive count | `400` |
+| An erasure notification cannot be published | Logged and counted; the destroy succeeds, and services learn of it from the feed |
+| The erasure topic cannot be subscribed (a broker of another environment) | Logged; the follower polls |
+| A message on the erasure topic that is not a readable notification | Logged and dropped |
 
 ## What is planned {#what-is-planned}
 
 :::planned
-- **Push for speed**: an optional broker notification that wakes idle services' followers; the feed stays the record.
 - **More key backends**: HashiCorp Vault and AWS KMS, as companion packages behind the same seam (`ICentralKeyVault`).
 - **Key rotation**: a new KEK version on a schedule, with keys re-wrapped lazily.
 - Later, still optional, the same host carries central operating mode, feature flags and configuration.
