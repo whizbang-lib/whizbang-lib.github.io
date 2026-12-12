@@ -12,6 +12,7 @@ description: >-
   the key (crypto-shredding for GDPR and similar obligations).
 tags: 'security, gdpr, crypto-shredding, data-protection, right-to-erasure, protected-data, subject-keys, aes-256-gcm, key-store'
 codeReferences:
+  - src/Whizbang.Data.Postgres/DataProtection/SubjectIdentity.cs
   - src/Whizbang.Core/Attributes/DataClass.cs
   - src/Whizbang.Core/Attributes/DataSubjectAttribute.cs
   - src/Whizbang.Core/Attributes/DataSubjectIdAttribute.cs
@@ -71,6 +72,8 @@ codeReferences:
   - src/Whizbang.Core/DataProtection/SubjectRetentionWorker.cs
   - src/Whizbang.Core/DataProtection/SubjectDataProtectionMetrics.cs
 testReferences:
+  - tests/Whizbang.Central.Tests/SubjectIdentityTests.cs
+  - tests/Whizbang.Central.Integration.Tests/SubjectPseudonymizationTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/AesGcmFieldCipherTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/DataProtectionServiceCollectionExtensionsTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/GeneratedProtectionTests.cs
@@ -609,7 +612,7 @@ The keys live in `wh_subjects`, in the key database:
 
 | Column | Type | Meaning |
 |---|---|---|
-| `subject_id` | `uuid` | The subject |
+| `subject_id` | `uuid` | The subject, or with [pseudonymized subject ids](#pseudonymized-subject-ids) the first 128 bits of its keyed hash |
 | `data_class` | `text` | The class |
 | `purpose` | `text`, default `''` | The purpose; `''` is the class's default key |
 | `dek_id` | `uuid`, unique | The key's opaque id, the one envelopes record |
@@ -618,6 +621,8 @@ The keys live in `wh_subjects`, in the key database:
 | `kek_id` | `text` | The id of the key encryption key that wrapped it |
 | `wrap_algorithm` | `text` | The wrap algorithm |
 | `created_at` | `timestamptz` | When the key was created |
+| `sealed_subject` | `bytea`, null | With pseudonymized subject ids, the subject id sealed under a key derived from the pepper |
+| `pepper_id` | `text`, null | The pepper the row is hashed under; null for a row stored as itself |
 
 The primary key is `(subject_id, data_class, purpose)`.
 
@@ -638,6 +643,66 @@ The primary key is `(subject_id, data_class, purpose)`.
   driver registers; a host that registers none is not compared.
 - **It refuses to build without its settings.** A missing connection string, or neither a KEK nor a key wrapper, fails
   when the store is built.
+
+### Pseudonymized subject ids {#pseudonymized-subject-ids}
+
+Off by default, the key database can store a keyed hash of each subject id instead of the id
+(`Whizbang:DataProtection:KeyDatabase:PseudonymizeSubjects`). It is a setting of the key database, so it works the same
+for a service that uses the key database directly and behind the [central service](central-service).
+`ISubjectKeyStore` is unchanged: services ask for and receive real `(subject, class, purpose)` references.
+
+**What it protects.** A copy of the key database alone (a leaked backup, a replica, a dump) does not say whose keys it
+holds, or how many subjects there are:
+
+- A key's row is stored under `HMAC-SHA256(pepper, subject)`, its first 128 bits written in the `subject_id` column, so
+  every lookup keeps its index. The pepper is a secret held outside the key database; without it the hash cannot be
+  recomputed for a guessed subject id.
+- The subject id itself is kept beside the hash only **sealed**: AES-256-GCM under a second key derived from the pepper,
+  with a random nonce, so two rows of one subject seal differently.
+- The erasure feed keeps the removed ids and the selector's ids sealed the same way, and the central service's destroy
+  audit keeps its selector's ids sealed and reads the removed ids from the feed. Every service following the feed still
+  receives the real ids, and the audit still reads them.
+- Data classes and purposes stay readable: they are needed to query by and are far less sensitive than *who*.
+
+**What it does not protect.** The subject id is still plain in every event's scope: it is the lookup key, and the
+analyzer forbids protecting it. So this does not hide subjects from anyone who also reads the event store; its value is
+keeping the key database a separate blast radius. Anyone holding the pepper can recompute hashes and open the sealed ids:
+the pepper is as critical as the key encryption key. A row written before the setting was turned on stays plain until
+the migration converts it, and rows already erased survive in the key database's WAL and backups in the form they had.
+
+```mermaid{caption="With pseudonymized subject ids, the key database holds a keyed hash and a sealed copy of each subject id; only a holder of the pepper maps either back." tests=["SubjectPseudonymizationTests.WithPseudonymizationOn_NoTableHoldsASubjectIdInAnyForm_WhileServicesReadTheRealIds_AndOffTheScanFindsThemAsync", "SubjectIdentityTests.AHashedIdentity_IsTheSameForASubjectAndPepper_WhileItsSealedIdIsNeverTheSame_AndOnlyThePepperRevealsItAsync"]}
+flowchart LR
+    S["(subject, class, purpose)"] --> H["subject_id = HMAC-SHA256(pepper, subject), first 128 bits"]
+    S --> E["sealed_subject = AES-256-GCM(key derived from pepper, subject), random nonce"]
+    P["pepper: configuration or the central service's vault, never the key database"] --> H
+    P --> E
+    H --> R["wh_subjects row: subject_id, data_class, purpose, wrapped key, sealed_subject, pepper_id"]
+    E --> R
+```
+
+**Where the pepper comes from.**
+
+- **Configuration:** `Whizbang:DataProtection:KeyDatabase:SubjectPepper`, at least 32 bytes in base64, from a secret
+  store. It is a sensitive setting: the startup settings report redacts it.
+- **The central service's vault:** behind the central service with a [vault key backend](central-service#key-backends)
+  and no configured pepper, the vault holds it. 32 random bytes are made once, wrapped by the vault key and kept wrapped
+  in `wh_central_vault_keys`, then unwrapped once per instance and `VaultKeyLifetime`, exactly as the key that wraps the
+  data keys. The key database holds it only wrapped, so a copy of it alone opens nothing. A configured pepper wins over
+  the vault's.
+- **In code:** `SubjectKeyDatabaseOptions.PepperSource`, any `ISubjectPepperSource`.
+
+Turning it on with no pepper fails when the store is built, naming the setting.
+
+**Turning it on for a key database that holds keys, and rotating the pepper.** Both are the
+[backend migration](central-service#backend-migration): `whizbang central migrate-keys` (or `RewrapAsync` on the key
+database directly) re-stores each row in the current form in bounded, resumable batches, then the feed's entries and the
+destroy audit's records. A key's wrap binds its subject id, never the form it is stored in, so no key is re-wrapped for
+it, and no data is touched. Meanwhile a key is found in either form, and a destroy reaches its row in either form. To
+rotate, set a new `SubjectPepper` with a new `SubjectPepperId`, keep the old one under `RetiredSubjectPeppers` until the
+migration reports nothing left, then remove it. Turning it off is the same migration in reverse, with the pepper kept as
+`SubjectPepper` until it completes.
+
+{verified: SubjectPseudonymizationTests.WithPseudonymizationOn_NoTableHoldsASubjectIdInAnyForm_WhileServicesReadTheRealIds_AndOffTheScanFindsThemAsync, SubjectPseudonymizationTests.TurningItOn_ConvertsTheKeysFeedAndAudit_InResumableBatches_ReadingAndErasingEitherFormMeanwhile_AndARotationIsTheSameMigrationAsync, SubjectPseudonymizationTests.TheVault_CanHoldThePepper_SoTheKeyDatabaseHoldsItWrappedOnlyAsync, PseudonymizedKeyDatabaseContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, PseudonymizedCentralContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, SubjectIdentityTests.ARetiredPepper_StillMatchesAndReveals_WhileNewRowsAreHashedUnderTheCurrentOneAsync, SubjectIdentityTests.AShortPepper_OrPseudonymizingWithNoPepper_IsRefused_NamingTheSettingAsync}
 
 ## Erasing a subject {#erasing-a-subject}
 
@@ -993,6 +1058,11 @@ runtime, is still refused one by one: a protected message written or received wi
 | `Whizbang:DataProtection:KeyDatabase:Schema` | `Whizbang__DataProtection__KeyDatabase__Schema` | `public` | The schema `wh_subjects` lives in |
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKey` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKey` | none | The KEK as 32 bytes in base64, from a secret store, never from source. Required unless `KeyWrapper` is set in code. |
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKeyId` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKeyId` | `subject-keys-1` | The id recorded with every key wrapped under that KEK |
+| `Whizbang:DataProtection:KeyDatabase:PseudonymizeSubjects` | `Whizbang__DataProtection__KeyDatabase__PseudonymizeSubjects` | `false` | Store a keyed hash of each subject id, with the id sealed beside it; see [Pseudonymized subject ids](#pseudonymized-subject-ids) |
+| `Whizbang:DataProtection:KeyDatabase:SubjectPepper` | `Whizbang__DataProtection__KeyDatabase__SubjectPepper` | none | The pepper, at least 32 bytes in base64, from a secret store; never in the key database. Behind the central service with a vault, the vault holds it when this is unset. |
+| `Whizbang:DataProtection:KeyDatabase:SubjectPepperId` | `Whizbang__DataProtection__KeyDatabase__SubjectPepperId` | `subject-pepper-1` | The id recorded with every identity hashed under that pepper |
+| `Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Id` | `Whizbang__DataProtection__KeyDatabase__RetiredSubjectPeppers__{n}__Id` | none | A pepper rows may still be hashed under, kept until a rotation's migration completes |
+| `Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Pepper` | `Whizbang__DataProtection__KeyDatabase__RetiredSubjectPeppers__{n}__Pepper` | none | That pepper, in base64 |
 | `Whizbang:DataProtection:KeyCache:Ttl` | `Whizbang__DataProtection__KeyCache__Ttl` | `00:05:00` | How long a key stays cached once no lease holds it, restarted by every hit |
 | `Whizbang:DataProtection:KeyFetchTimeout` | `Whizbang__DataProtection__KeyFetchTimeout` | `00:00:10` | How long a synchronous read waits for a key that is not cached before it fails; see [Reading protected projections](#reading-protected-projections) |
 | `Whizbang:DataProtection:Erasure:PollInterval` | `Whizbang__DataProtection__Erasure__PollInterval` | `00:00:30` | How often each instance asks the key store for new erasures; a `SubjectErasedSignal` from another instance wakes it at once. It bounds how long a key destroyed elsewhere stays cached here. Not a positive time span fails at startup. |
@@ -1086,7 +1156,6 @@ not in this release:
 - **More key backends** behind the central service (HashiCorp Vault, AWS KMS). Azure Key Vault and migration between
   backends are available: see [key backends](central-service#key-backends).
 - **Key rotation**: KEK re-wrap and data-key versioning.
-- **Pseudonymized key-store identity**, so a leaked copy of the key store alone does not reveal whose keys it holds.
 :::
 
 ## Related

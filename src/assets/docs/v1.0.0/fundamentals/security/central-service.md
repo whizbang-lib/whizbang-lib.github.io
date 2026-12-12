@@ -394,6 +394,12 @@ builder.Services.AddWhizbangCentralAzureKeyVault();  // Whizbang:Central:AzureKe
 
 The backend passes the key store contract every provider runs, age bound included, against a Key Vault emulator.
 
+With [pseudonymized subject ids](subject-data-protection#pseudonymized-subject-ids) on and no pepper configured, the vault
+holds the pepper too: made once, wrapped by the vault key, kept wrapped in `wh_central_vault_keys` and unwrapped once per
+instance and `VaultKeyLifetime`. The destroy audit then keeps its selector's subject ids sealed and reads the removed ids
+from the erasure its destroy appended, and the [backend migration](#backend-migration) converts audit records with the
+keys and the feed.
+
 ### Choosing the backend {#choosing-the-backend}
 
 `Whizbang:Central:KeyBackend` names the backend new keys are wrapped under. Unset, it is the registered vault, or the
