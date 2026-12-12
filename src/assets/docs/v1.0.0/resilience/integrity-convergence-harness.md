@@ -325,8 +325,9 @@ Every era and scenario runs with every capability, one test per capability so ea
 on the 4,000-wide volume scenario, where placing the healthy tenants past the audit's reach would add 20,000 events to a
 shape the small ones already cover; a guard keeps one test per capability
 {verified: ConvergenceCapabilityTests.TheMatrix_RunsEveryCapability_ByATestOfItsOwnAsync}. The matrix is every shape
-(22 eras and 26 scenarios) under each of the eight capabilities, less that one run, all of them, so nothing is
-sampled, and with the integrity round merged every cell passes. It was 223 runs over the first 28 shapes, about twelve
+(22 eras and 26 scenarios) under each of the eight capabilities, all of them, so nothing is sampled. With the
+integrity round merged, all 383 capability-matrix runs pass (48 shapes × 8 capabilities, less tenants on the volume
+scenario, excluded for its size). It was 223 runs over the first 28 shapes, about twelve
 minutes on one machine. Each run prints what its capability did, passing or
 not, because a disturbance that never fired proves nothing. Each capability is also proven on a pair that converges
 without it: the traffic is written and stored as it is written, and one seed writes one traffic
