@@ -328,7 +328,9 @@ head, and every service that receives it wakes its follower at once.
   broker session, never through the outbox or business routing. Each service subscribes once, under its own
   subscription, like the [operating-mode control topic](../../operations/operating-mode/system-commands-and-events#control-topic-exemption):
   the instance that receives one pulls and cascades, and rings its service's other instances over the signal bus as
-  every cascade does. The central service's instances receive it too, so they drop the erased keys from their caches.
+  every cascade does. The central service's instances receive it too, so they drop the erased keys from their caches. A
+  paused, standing-down or stopping instance receives nothing: the subscription obeys the instance's run permit, and the
+  follower catches up from the feed when it resumes.
 - **After the commit, never before.** The central service publishes once the destroy's transaction has committed and its
   audit record is complete, and only for a destroy that removed a key: never for a dry run or a destroy that matched
   nothing. An erasure the service holding the role makes in process, through its own `ISubjectEraser`, is published the
@@ -362,7 +364,7 @@ sequenceDiagram
     B->>B: drop the keys, cascade, move the cursor to n
 ```
 
-{verified: CentralErasureNoticeTests.ADestroy_PublishesTheFeedsNewHead_OnlyAfterItCommitted_AndOnlyWhenItRemovedKeysAsync, CentralErasureNoticeTests.APublishThatFails_NeverFailsTheDestroy_AndIsLoggedAndCountedAsync, CentralErasureNoticeTests.WithNoTransport_NothingIsPublished_AndNothingFails_InEitherPlaceAsync, CentralErasureNoticeTests.AnErasureTheCentralServiceMakesInProcess_IsAnnouncedToo_AfterItCommittedAsync, CentralErasureNoticeTests.AnIdleService_LearnsOfAnErasureThroughThePushAlone_WithNoKeyCallAndNoPollIntervalPassingAsync, CentralErasureNoticeTests.AMessageThatIsNotANotice_IsDropped_AndASubscriptionTheBrokerRefuses_LeavesTheFollowerPollingAsync, SubjectErasureTopicTests.TheTopic_PassesTheMessagingHold_ButNotOnAForeignBrokerAsync, SubjectErasureFollowerTests.AHeadAboveTheFeed_NeverAdvancesThePollPastTheFeed_AndDoesNotSilenceTheNextRealHeadAsync, CentralServiceTests.AnIdleService_LearnsOfAnErasureThroughTheBrokerPushAlone_OverARealKeyDatabaseAsync}
+{verified: CentralErasureNoticeTests.ADestroy_PublishesTheFeedsNewHead_OnlyAfterItCommitted_AndOnlyWhenItRemovedKeysAsync, CentralErasureNoticeTests.APublishThatFails_NeverFailsTheDestroy_AndIsLoggedAndCountedAsync, CentralErasureNoticeTests.WithNoTransport_NothingIsPublished_AndNothingFails_InEitherPlaceAsync, CentralErasureNoticeTests.AnErasureTheCentralServiceMakesInProcess_IsAnnouncedToo_AfterItCommittedAsync, CentralErasureNoticeTests.AnIdleService_LearnsOfAnErasureThroughThePushAlone_WithNoKeyCallAndNoPollIntervalPassingAsync, CentralErasureNoticeTests.AMessageThatIsNotANotice_IsDropped_AndASubscriptionTheBrokerRefuses_LeavesTheFollowerPollingAsync, CentralErasureNoticeTests.AClosedRunPermit_PausesTheErasureTopic_AndResumingReopensItAsync, SubjectErasureTopicTests.TheTopic_PassesTheMessagingHold_ButNotOnAForeignBrokerAsync, SubjectErasureFollowerTests.AHeadAboveTheFeed_NeverAdvancesThePollPastTheFeed_AndDoesNotSilenceTheNextRealHeadAsync, CentralServiceTests.AnIdleService_LearnsOfAnErasureThroughTheBrokerPushAlone_OverARealKeyDatabaseAsync}
 
 ## The destroy audit {#destroy-audit}
 
