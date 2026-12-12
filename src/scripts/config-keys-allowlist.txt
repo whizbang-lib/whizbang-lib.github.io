@@ -20,3 +20,11 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
+Whizbang:Central:AzureKeyVault:KeyId  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:Central:KeyBackend  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:Central:VaultKeyLifetime  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:DataProtection:KeyDatabase:PseudonymizeSubjects  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Id  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Pepper  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:DataProtection:KeyDatabase:SubjectPepper  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:DataProtection:KeyDatabase:SubjectPepperId  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
