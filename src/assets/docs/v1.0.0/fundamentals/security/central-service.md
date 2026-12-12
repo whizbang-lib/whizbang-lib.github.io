@@ -9,9 +9,10 @@ order: 13
 description: >-
   The Whizbang central service: the one place every service in a deployment reaches subject keys through. Hosting it
   (dedicated, or inside an application service), enrolling services with key-pair credentials or cloud identities,
-  service tokens, per-operation grants, the destroy audit, why an unavailable central service never reads as an erased
-  key, and how it behaves under an operating mode.
-tags: 'security, central-service, erasure-feed, subject-keys, key-store, service-tokens, jwt, es256, enrollment, grants, workload-identity, gdpr, crypto-shredding, audit'
+  service tokens, per-operation grants, the destroy audit, key backends (the key encryption key in the key database's
+  configuration or in Azure Key Vault) and moving keys between them, why an unavailable central service never reads as
+  an erased key, and how it behaves under an operating mode.
+tags: 'security, central-service, erasure-feed, subject-keys, key-store, service-tokens, jwt, es256, enrollment, grants, workload-identity, gdpr, crypto-shredding, audit, azure-key-vault, key-backend, key-migration'
 codeReferences:
   - src/Whizbang.Central/CentralServiceCollectionExtensions.cs
   - src/Whizbang.Central/CentralEndpoints.cs
@@ -23,6 +24,15 @@ codeReferences:
   - src/Whizbang.Central/PostgresCentralDirectory.cs
   - src/Whizbang.Central/CentralMetrics.cs
   - src/Whizbang.Central/ICentralKeyDestroyer.cs
+  - src/Whizbang.Central/ICentralKeyBackend.cs
+  - src/Whizbang.Central/ICentralKeyVault.cs
+  - src/Whizbang.Central/CentralKeyProtection.cs
+  - src/Whizbang.Central/PostgresCentralVaultKeys.cs
+  - src/Whizbang.Central/CentralKeyMigration.cs
+  - src/Whizbang.Central.AzureKeyVault/AzureKeyVaultCentralServiceCollectionExtensions.cs
+  - src/Whizbang.Central.AzureKeyVault/AzureKeyVaultCentralOptions.cs
+  - src/Whizbang.Central.AzureKeyVault/AzureKeyVaultCentralKeyVault.cs
+  - src/Whizbang.Data.Postgres/DataProtection/SubjectKeyRewrap.cs
   - src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs
   - src/Whizbang.Central.Client/CentralClientServiceCollectionExtensions.cs
   - src/Whizbang.Central.Client/CentralClientOptions.cs
@@ -50,6 +60,10 @@ testReferences:
   - tests/Whizbang.Central.Component.Tests/CentralErasureFeedTests.cs
   - tests/Whizbang.Central.Integration.Tests/CentralServiceTests.cs
   - tests/Whizbang.Central.Integration.Tests/CentralDirectoryTests.cs
+  - tests/Whizbang.Central.Tests/CentralKeyProtectionTests.cs
+  - tests/Whizbang.Central.Tests/AzureKeyVaultCentralTests.cs
+  - tests/Whizbang.Central.Integration.Tests/AzureKeyVaultCentralTests.cs
+  - tests/Whizbang.Central.Integration.Tests/CentralKeyMigrationTests.cs
   - tests/Whizbang.CLI.Tests/Central/CentralCommandTests.cs
   - tests/Whizbang.CLI.Component.Tests/Central/CentralCommandFileTests.cs
 ---
@@ -67,7 +81,7 @@ Whizbang depends on it.
 
 :::new
 This page describes the central service as it stands: hosting, enrollment, tokens, grants, the destroy audit, the
-erasure feed every service follows through it, and the client.
+erasure feed every service follows through it, key backends (Azure Key Vault) and migration between them, and the client.
 :::
 
 ## The short version {#the-short-version}
@@ -315,6 +329,132 @@ operation and outcome (`whizbang.central.key_requests`), the keys served by serv
 A destroyed key is deleted. Its row survives in the key database's write-ahead log and backups until they age out, so
 the key database's backup retention bounds how long an erased key can be recovered.
 
+## Key backends {#key-backends}
+
+Every key the central service holds is a row in the key database, wrapped under a **key encryption key** (KEK). The key
+backend is where that KEK lives:
+
+| Backend | `Whizbang:Central:KeyBackend` | The KEK | Package |
+|---|---|---|---|
+| The key database's own | `key-database` | 32 bytes from a secret store (`Whizbang:DataProtection:KeyDatabase:KeyEncryptionKey`), or a `KeyWrapper` set in code | `Whizbang.Central` |
+| Azure Key Vault | `azure-key-vault` | An RSA key in Key Vault, reached with the host's `TokenCredential` | `Whizbang.Central.AzureKeyVault` |
+
+Whatever the backend, **the key database keeps the key catalog, the erasure feed and the destroy audit.** A destroy
+removes the key's row, appends the erasure naming its audit record and advances the feed's head in one statement, as it
+does with no vault at all: the feed stays gap-free, the audit and the feed cannot disagree, and no destroy waits on a
+vault. The vault holds the KEK and nothing else; no subject key is ever a vault object.
+
+{verified: AzureKeyVaultCentralTests.TheVaultHoldsOnlyTheKeyEncryptionKey_ADestroyNeverReachesIt_AndTheFeedAndAuditStayInTheKeyDatabaseAsync}
+
+### Why the KEK is in the vault, not each key {#why-the-kek-is-in-the-vault}
+
+Keeping each subject key as a Key Vault secret or key was considered and rejected:
+
+- **The drain's batched reads.** A drain asks for hundreds of keys at once. Key Vault has no batched get, so each key
+  would be one HTTPS call, and a vault's throttling limit (thousands of operations per ten seconds) would cap how fast a
+  bulk import can be read. With the KEK in the vault, the vault is asked once per central instance and
+  `VaultKeyLifetime`, never per key.
+- **Erasure that cannot be undone.** A deleted Key Vault object stays recoverable through soft delete for the vault's
+  retention period (7 to 90 days), and with purge protection on, which Azure recommends and some policies require, it
+  cannot be purged early. An erased subject's key would stay recoverable that long. Here a destroyed key is a deleted
+  row; purge protection protects the KEK, which is exactly what it is for.
+- **The feed's atomicity.** A vault delete cannot share the key database's transaction, so a crash between the two
+  would leave a key destroyed with no erasure in the feed, or an erasure for a key that still exists.
+- **Cost.** Key Vault bills per operation; one unwrap per instance per hour costs nothing worth counting.
+
+The KEK wraps one key per vault key (stored wrapped in `wh_central_vault_keys`), and that key wraps every data key in
+process with AES-256-GCM, bound to the key's row as before. An instance unwraps it once and keeps it for
+`VaultKeyLifetime` (default one hour): disabling the Key Vault key, or removing the central service's access, stops the
+service within that time, and keys are then unavailable, never erased.
+
+{verified: CentralKeyProtectionTests.AVaultWrapper_WrapsEveryDataKeyInProcess_AndAsksTheVaultOnlyForItsOwnKeyAsync, CentralKeyProtectionTests.TheVaultIsAskedAgain_OnceTheUnwrappedKeysLifetimeRunsOut_SoADisabledVaultKeyStopsTheServiceAsync}
+
+**When a destroyed key can still be recovered.** A destroyed key's row survives in the key database's write-ahead log and
+backups until they age out, wrapped under the KEK. Recovering it needs both a backup taken before the destroy and unwrap
+rights on the KEK. The key database's backup retention bounds that window, with or without a vault.
+
+### Azure Key Vault {#azure-key-vault}
+
+```csharp{title="Keeping the central service's key encryption key in Azure Key Vault" description="Registers the Key Vault backend beside the central service; the vault is reached with the host's TokenCredential." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["central-service", "azure-key-vault", "key-backend", "token-credential"] nugetPackages=["Whizbang.Central", "Whizbang.Central.AzureKeyVault", "Azure.Identity"] tests=["AzureKeyVaultCentralTests.TheCentralRegistration_MakesTheVaultTheKeyBackend_InEitherOrder_KeepingTheKeyDatabasesKeyReadableAsync"]}
+builder.Services.AddSingleton<TokenCredential>(new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned));
+builder.Services.AddWhizbangCentral();               // keys in Whizbang:DataProtection:KeyDatabase
+builder.Services.AddWhizbangCentralAzureKeyVault();  // Whizbang:Central:AzureKeyVault:KeyId
+```
+
+- Create an RSA key (2048 bits or more, or RSA-HSM) and grant the central service's identity **wrapKey** and
+  **unwrapKey** on it (the *Key Vault Crypto User* role, or an access policy with those two permissions). Turn on purge
+  protection: losing the KEK loses every key.
+- Name the key without a version. Each wrap records the exact version, so rotating the key in Key Vault keeps what an
+  earlier version wrapped readable.
+- Without a `KeyId`, or without a `TokenCredential` in the container, the central service fails at startup, naming
+  what is missing.
+
+{verified: AzureKeyVaultCentralTests.TheVaultKey_IsBoundFromConfiguration_AndCodeWinsAsync, AzureKeyVaultCentralTests.WithoutAKeyOrACredential_TheBackendRefusesToStart_SayingWhatIsMissingAsync, AzureKeyVaultSubjectKeyStoreContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync}
+
+The backend passes the key store contract every provider runs, age bound included, against a Key Vault emulator.
+
+### Choosing the backend {#choosing-the-backend}
+
+`Whizbang:Central:KeyBackend` names the backend new keys are wrapped under. Unset, it is the registered vault, or the
+key database's own KEK when no vault is registered. **Every other configured backend stays readable**: a key is read under
+the chosen backend first, then under the other. That is what lets a deployment move its keys without stopping.
+
+{verified: CentralKeyProtectionTests.TheBackend_IsTheRegisteredVault_AndTheKeyDatabasesOwnKeyStaysReadable_UntilItIsRemovedAsync, CentralKeyProtectionTests.ABackendThatIsNotConfigured_IsRefused_NamingWhatIsAsync}
+
+## Backend migration {#backend-migration}
+
+Moving keys from one backend to another re-wraps each key under the new KEK. A key keeps its id, version, material and
+age, so **no data is touched**: nothing encrypted under it is read or rewritten, and retention still measures its age
+from its creation.
+
+1. Configure both backends and name the new one in `Whizbang:Central:KeyBackend` (adding the Key Vault package while
+   the key database's KEK is still configured does this). New keys are wrapped under the new backend at once; every
+   existing key is still read, under the new backend first and then the old.
+2. Run the migration. `whizbang central migrate-keys` re-wraps keys in bounded batches until none is left under the old
+   backend, printing progress. `--dry-run` reports how many are left and changes nothing.
+3. When the dry run reports nothing left, remove the old backend's configuration. From then on reads go to the new
+   backend only.
+
+```bash{title="Moving keys to the configured key backend" description="A dry run, then the migration in batches of 5000 keys." category="Security" difficulty="INTERMEDIATE" tags=["central-service", "key-migration", "azure-key-vault", "cli"] tests=["CentralCommandTests.MigrateKeys_DryRun_ReadsTheStatus_AndChangesNothingAsync", "CentralCommandTests.MigrateKeys_PostsBatchesUntilNothingIsLeft_EachStartingAtThePreviousNext_AndPrintsProgressAsync"]}
+whizbang central migrate-keys --url https://central.internal --dry-run
+whizbang central migrate-keys --url https://central.internal --batch-size 5000
+```
+
+- **Stopping is safe.** A key's wrap is its own progress: a migration stopped anywhere, or a central instance restarted
+  in the middle, resumes with the keys that are left. Each batch is one update.
+- **An erasure during the migration** removes the key's one row, whichever KEK it is under, so the key is gone from both
+  backends and the feed records the erasure once. The migration skips a key destroyed after it read it.
+- **A key created during the migration** is wrapped under the new backend already, and is never left to migrate.
+- The central service's own signing keys and the index keys move with the subject keys.
+- A key no configured backend can unwrap stops the batch (`409`, naming the KEK it is under): configure that backend
+  and run the migration again. Nothing is skipped silently.
+
+```mermaid{caption="A backend migration re-wraps keys in batches while every key stays readable; an erasure mid-migration removes the key's one row and appends one erasure." tests=["CentralKeyMigrationTests.AMigrationStoppedPartWay_Resumes_AndEveryKeyEndsUnderTheVault_WithItsMaterialAndAgeUnchangedAsync", "CentralKeyMigrationTests.AnErasureMidMigration_RemovesTheKeyFromBothBackends_AndTheFeedRecordsItOnceAsync"]}
+sequenceDiagram
+    participant O as Operator (whizbang central migrate-keys)
+    participant C as Central service
+    participant K as Key database
+    participant V as Key Vault
+    O->>C: POST /whizbang/central/key-migration (max, after)
+    C->>K: read the next keys not under the vault's KEK
+    C->>C: unwrap under the old KEK, wrap under the vault's (in process)
+    C->>K: update each key's wrap, if it still exists
+    C-->>O: migrated, remaining, next
+    Note over C,K: an erasure meanwhile deletes the key's row and appends one erasure
+    O->>C: POST again with next, until remaining is 0
+    Note over C,V: the vault is asked for its own key once per instance and lifetime
+```
+
+`MapWhizbangCentralKeyMigration()` maps the endpoints the CLI calls, under `/whizbang/central/key-migration`. They
+rewrite every key's wrap, so map them behind the authorization the deployment uses, as the enrollment endpoints are.
+
+| Route | Does |
+|---|---|
+| `GET /whizbang/central/key-migration` | The dry run: the backend, the backends still read, how many keys there are and how many are left |
+| `POST /whizbang/central/key-migration` | Re-wraps one batch (`max`, default 1000, at most 10000; `after`, the previous answer's `next`) and answers the same report |
+
+{verified: CentralKeyMigrationTests.AMigrationStoppedPartWay_Resumes_AndEveryKeyEndsUnderTheVault_WithItsMaterialAndAgeUnchangedAsync, CentralKeyMigrationTests.AnErasureMidMigration_RemovesTheKeyFromBothBackends_AndTheFeedRecordsItOnceAsync, CentralKeyMigrationTests.AKeyCreatedMidMigration_IsWrappedUnderTheVault_AndIsNotLeftToMigrateAsync, CentralKeyMigrationTests.AKeyNoConfiguredBackendUnwraps_StopsTheBatch_NamingIt_AndABadRequestIsRefusedAsync, CentralCommandTests.MigrateKeys_StartsAnotherPassWhileKeysRemain_AndFailsWhenAPassReWrapsNothingAsync}
+
 ## The client {#the-client}
 
 `AddWhizbangCentralClient()` makes the central service the service's `ISubjectKeyStore`, with the key cache over it, so
@@ -366,8 +506,8 @@ commands (`ReadOnly`), a destroy is answered `503` with the `X-Whizbang-Operatin
 ### Server configuration {#server-configuration}
 
 The key database is configured as for the separate-database store
-([`Whizbang:DataProtection:KeyDatabase`](subject-data-protection#configuration)); its key encryption key also wraps the
-central service's signing keys.
+([`Whizbang:DataProtection:KeyDatabase`](subject-data-protection#configuration)). The [key backend](#key-backends)'s key
+encryption key also wraps the central service's signing keys.
 
 | Setting | Environment variable | Default | Meaning |
 |---|---|---|---|
@@ -380,6 +520,9 @@ central service's signing keys.
 | `Whizbang:Central:TrustedIssuers:{n}:JwksUri` | `Whizbang__Central__TrustedIssuers__0__JwksUri` | none | Where it publishes its signing keys |
 | `Whizbang:Central:TrustedIssuers:{n}:Jwks` | `Whizbang__Central__TrustedIssuers__0__Jwks` | none | Its signing keys inline, instead of `JwksUri` |
 | `Whizbang:Central:TrustedIssuers:{n}:SubjectClaim` | `Whizbang__Central__TrustedIssuers__0__SubjectClaim` | `sub` | The claim that names the identity (Entra's object id is `oid`) |
+| `Whizbang:Central:KeyBackend` | `Whizbang__Central__KeyBackend` | the registered vault, else `key-database` | The [key backend](#choosing-the-backend) new keys are wrapped under; every other configured one stays readable |
+| `Whizbang:Central:VaultKeyLifetime` | `Whizbang__Central__VaultKeyLifetime` | `01:00:00` | How long an instance keeps the key a vault unwrapped for it: the longest a disabled vault key goes on being used |
+| `Whizbang:Central:AzureKeyVault:KeyId` | `Whizbang__Central__AzureKeyVault__KeyId` | none (required with the package) | The Key Vault key that wraps the key encryption key, without a version |
 
 ### Client configuration {#client-configuration}
 
@@ -393,7 +536,7 @@ central service's signing keys.
 | `Whizbang:Central:Client:Audience` | `Whizbang__Central__Client__Audience` | `whizbang-central` | The central service's issuer name (`Whizbang:Central:Issuer`) |
 | `Whizbang:Central:Client:Timeout` | `Whizbang__Central__Client__Timeout` | `00:00:10` | How long one call may take before it counts as unavailable |
 
-{verified: CentralClientRegistrationTests.Settings_AreReadFromConfiguration_AndCodeWinsAsync, CentralEnrollmentRulesTests.TheServersSettings_AreReadFromConfiguration_WithTheirDefaultsAsync}
+{verified: CentralClientRegistrationTests.Settings_AreReadFromConfiguration_AndCodeWinsAsync, CentralEnrollmentRulesTests.TheServersSettings_AreReadFromConfiguration_WithTheirDefaultsAsync, CentralKeyProtectionTests.TheKeyBackendAndTheVaultKeyLifetime_AreBoundFromConfiguration_WithDefaultsAsync}
 
 ## Failure modes {#failure-modes}
 
@@ -411,6 +554,11 @@ central service's signing keys.
 | A service registers both the central service and the client | `InvalidOperationException` at registration |
 | The client has no address | `InvalidOperationException` naming `Whizbang:Central:Client:Address` |
 | The central service has no key encryption key | `InvalidOperationException` naming the setting; signing keys are never stored unwrapped |
+| `Whizbang:Central:KeyBackend` names a backend that is not configured | `InvalidOperationException` naming it and the configured ones |
+| The Key Vault backend has no `KeyId`, or no `TokenCredential` is registered | `InvalidOperationException` at startup, naming what is missing |
+| The vault does not unwrap the central service's key (disabled, deleted, access removed) | Within `VaultKeyLifetime`, keys are unavailable (`503` on key calls); nothing is erased |
+| A migration meets a key no configured backend unwraps | `409` naming its key encryption key; the batch stops, nothing is skipped |
+| A migration batch with `max` below 1, or a body that is not the request | `400` |
 | The feed is read while the central service does not answer | `CentralServiceUnavailableException`; the follower changes nothing and keeps its cursor |
 | The feed is read with `?after=` or `?max=` that is not a cursor and a positive count | `400` |
 
@@ -418,7 +566,8 @@ central service's signing keys.
 
 :::planned
 - **Push for speed**: an optional broker notification that wakes idle services' followers; the feed stays the record.
-- **Key backends** behind the central service, such as Azure Key Vault.
+- **More key backends**: HashiCorp Vault and AWS KMS, as companion packages behind the same seam (`ICentralKeyVault`).
+- **Key rotation**: a new KEK version on a schedule, with keys re-wrapped lazily.
 - Later, still optional, the same host carries central operating mode, feature flags and configuration.
 :::
 

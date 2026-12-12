@@ -960,7 +960,9 @@ application rarely calls it directly.
 **Across services, reach keys through the central service.** Every service that reads the data must read the same keys.
 The designed topology is the [central service](central-service): one service holds the key database
 (`AddWhizbangCentral()`), and every other service registers `AddWhizbangCentralClient()` as its key store, holding no
-key-database credentials. The central service authenticates each service, checks its grants and audits every destroy.
+key-database credentials. The central service authenticates each service, checks its grants and audits every destroy. Its
+key encryption key can live in Azure Key Vault ([key backends](central-service#key-backends)), and keys move between
+backends without touching data ([backend migration](central-service#backend-migration)).
 
 **A service that handles protected data must register a key store.** The `SubjectKeyStore` startup step checks it:
 when a message type with `[Protected]` members is one the service handles and no `ISubjectKeyStore` is registered, the
@@ -1081,7 +1083,8 @@ The rest of the design is in the [subject data protection proposal](../../../pro
 not in this release:
 
 :::planned
-- **Key backends** behind the central service (Azure Key Vault, HashiCorp Vault, AWS KMS) and migration between them.
+- **More key backends** behind the central service (HashiCorp Vault, AWS KMS). Azure Key Vault and migration between
+  backends are available: see [key backends](central-service#key-backends).
 - **Key rotation**: KEK re-wrap and data-key versioning.
 - **Pseudonymized key-store identity**, so a leaked copy of the key store alone does not reveal whose keys it holds.
 :::
