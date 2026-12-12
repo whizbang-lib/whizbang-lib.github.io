@@ -381,15 +381,16 @@ builder.Services.AddWhizbangCentral();               // keys in Whizbang:DataPro
 builder.Services.AddWhizbangCentralAzureKeyVault();  // Whizbang:Central:AzureKeyVault:KeyId
 ```
 
-- Create an RSA key (2048 bits or more, or RSA-HSM) and grant the central service's identity **wrapKey** and
-  **unwrapKey** on it (the *Key Vault Crypto User* role, or an access policy with those two permissions). Turn on purge
+- Create an RSA key (2048 bits or more, or RSA-HSM) that permits wrapKey and unwrapKey, and grant the central service's
+  identity **get**, **wrapKey** and **unwrapKey** on it (the *Key Vault Crypto User* role, or an access policy with those
+  permissions): a key named without a version is read for its current version before a wrap. Turn on purge
   protection: losing the KEK loses every key.
 - Name the key without a version. Each wrap records the exact version, so rotating the key in Key Vault keeps what an
   earlier version wrapped readable.
 - Without a `KeyId`, or without a `TokenCredential` in the container, the central service fails at startup, naming
   what is missing.
 
-{verified: AzureKeyVaultCentralTests.TheVaultKey_IsBoundFromConfiguration_AndCodeWinsAsync, AzureKeyVaultCentralTests.WithoutAKeyOrACredential_TheBackendRefusesToStart_SayingWhatIsMissingAsync, AzureKeyVaultSubjectKeyStoreContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync}
+{verified: AzureKeyVaultCentralTests.TheVaultKey_IsBoundFromConfiguration_AndCodeWinsAsync, AzureKeyVaultCentralTests.WithoutAKeyOrACredential_TheBackendRefusesToStart_SayingWhatIsMissingAsync, AzureKeyVaultSubjectKeyStoreContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, AzureKeyVaultCentralTests.AKeyNamedWithOrWithoutAVersion_WrapsUnderAnExactVersion_ThatUnwrapsItAsync}
 
 The backend passes the key store contract every provider runs, age bound included, against a Key Vault emulator.
 
