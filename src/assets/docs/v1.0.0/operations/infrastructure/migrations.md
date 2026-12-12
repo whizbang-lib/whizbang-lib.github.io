@@ -84,6 +84,7 @@ codeReferences:
   - src/Whizbang.Core/Startup/DutyGrantKeepalive.cs
   - src/Whizbang.Data.Postgres/SchemaMigrationDeferral.cs
   - scripts/Capture-LegacyMigrationLedger.ps1
+  - src/Whizbang.Data.Postgres/MigrationFileRenames.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.ReceptorTable.cs
@@ -259,6 +260,40 @@ release's hashes from today's files.
 | A file that really changed is not recognized, and only it and its closure run. | Recognizing a changed file would skip a migration that is owed. | {verified: LegacyMigrationHashRecognitionTests.IsLegacyContentHash_AFileThatReallyChanged_IsNotRecognizedAsync, NormalizedMigrationHashTests.Upgrade_FromV0_2623_1_WithAFileThatReallyChanged_AppliesOnlyThatFileAndItsClosureAsync} |
 | Only a whole header at the start is stripped; CRLF headers and an indented embedding's first line are handled. | Each form is one an earlier release really recorded; stripping more would recognize a file that differs. | {verified: LegacyMigrationHashRecognitionTests.LegacyContentHashes_IncludeTheRawHashOfTheTextAsItIsAsync, LegacyMigrationHashRecognitionTests.LegacyContentHashes_AHeaderWithCrlfLineEndings_IsStrippedAsync, LegacyMigrationHashRecognitionTests.LegacyContentHashes_TextWithoutTheHeader_HasOneFormAsync, LegacyMigrationHashRecognitionTests.LegacyContentHashes_TheHeaderLinesAfterTheStart_AreNotStrippedAsync, LegacyMigrationHashRecognitionTests.LegacyContentHashes_APartialHeader_IsNotStrippedAsync, LegacyMigrationHashRecognitionTests.LegacyContentHashes_AnIndentedEmbedding_StripsTheIndentationOfTheFormerFirstLineAsync, LegacyMigrationHashRecognitionTests.LegacyContentHashes_AnIndentedEmbeddingWithABlankFirstLine_KeepsItAsync, LegacyMigrationHashRecognitionTests.LegacyContentHashes_LoneCarriageReturnsAndTabIndentation_AreStrippedAsync} |
 | On the EF Core driver, the earlier schema qualifier's text is reproduced for a named schema. | That qualifier reached inside comments and literals, so its hashes cannot be derived from today's qualified text. | {verified: LegacyMigrationHashRecognitionTests.LegacyContentHashes_WithEarlierReleaseText_AddsItsFormsAsync, LegacyMigrationHashRecognitionTests.IsLegacyContentHash_TheEarlierDriversText_IsRecognizedAsync, EarlierReleaseMigrationTextTests.EFCore_NamedSchema_QualifiesBareTableNamesInCommentsAndLiteralsTooAsync, EarlierReleaseMigrationTextTests.EFCore_NamedSchema_LeavesARenameTargetUnqualifiedAsync, EarlierReleaseMigrationTextTests.EFCore_PublicSchema_SubstitutesWithoutQualifyingAsync} |
+
+### A renumbered migration {#a-renumbered-migration}
+
+Every migration number names one migration. Two files under one number run in their name order, which reads as an
+accident and has been one: two branches merged on the same day each shipped a `1176`. A guard fails the build on any
+number two migration files share, save the ten collisions that shipped before it (`040`, `042`, `106`, `200`, `213`,
+`410`, `411`, `557`, `906` and `994`), which keep their numbers because renaming them gains nothing a database can
+see; a listed collision that no longer exists fails it too
+{verified: MigrationNumberUniquenessGuardTests.EveryMigrationNumber_NamesOneMigration_SaveTheCollisionsThatShippedBeforeTheGuardAsync}.
+[Writing migrations](/contributors/data-engines/writing-migrations#numbering-and-order) says how a new one takes its
+number.
+
+A shipped file that must take a new number cannot simply be renamed. The ledger identifies a migration by its file
+name and decides whether to run it by the content hash recorded under that name, so a renamed file would have no row
+under its new name: it would run again, pull every later definition of its objects back in after it (the redefinition
+closure), and leave a row under a name no build defines. The second `1176`
+(`AnEventPurgedBeforeItsPositionWasKeptIsPlacedByVerification`) therefore became `1177`, which keeps the order the two
+ran in, and `MigrationFileRenames` lists it, old name to new.
+
+Before the ledger is read, inside the migration lock and beside the [legacy hash rewrite](#normalized-hash-upgrade),
+both initializers rename each listed row in place, in both forms they record: the EF Core pass's resource name (with
+`.sql`) and the Dapper initializer's name without the extension. The content hash, who applied it
+([`applied_version_id`](#applied-version-id)), its status and its reversal stay the row's, and the renamed file's
+statements are byte for byte the old ones (only its comments, which no hash reads, name the rename), so its hash
+matches and nothing runs. A row is renamed only while no row holds the new name, so the step is idempotent and two
+instances starting together rename once. A fresh database applies the file once, under its new name. No action is
+needed when upgrading.
+
+| Behavior | Why | Verified by |
+|---|---|---|
+| A database that applied the old name keeps its row under the new name and applies nothing again, on either driver. | A re-run would pull every later definition of the file's objects back in. | {verified: MigrationFileRenameSqlTests.ADatabaseThatAppliedTheOldName_KeepsItsRowUnderTheNewName_AndAppliesNothingAgainAsync, MigrationFileRenameTests.AMigrationAppliedUnderItsOldName_IsCarriedOverToItsNewName_AndNotAppliedAgainAsync, MigrationFileRenameTests.AMigrationAppliedUnderItsOldBareName_IsCarriedOverToItsNewBareNameAsync} |
+| Every rename names a file shipped under its new name and none under its old one. | A rename to a name no build ships would strand the row. | {verified: MigrationFileRenameTests.EveryRename_NamesAFileShippedUnderItsNewName_AndNoneUnderItsOldOneAsync} |
+| With nothing to rename, or the new name already recorded, nothing is written. | Two instances starting together must rename once. | {verified: MigrationFileRenameTests.ARename_WithNothingToRename_OrItsNewNameAlreadyRecorded_WritesNothingAsync, MigrationFileRenameTests.ARename_MovesTheRow_AndRefusesAMissingArgumentAsync} |
+| A fresh database applies the renamed file once, under its new name. | The rename must not change what a new database runs. | {verified: MigrationFileRenameTests.AFreshDatabase_AppliesTheRenamedFileOnce_UnderItsNewNameAsync} |
 
 ## Migration Statuses
 
