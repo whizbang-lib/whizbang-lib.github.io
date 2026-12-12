@@ -12,6 +12,7 @@ description: >-
   the key (crypto-shredding for GDPR and similar obligations).
 tags: 'security, gdpr, crypto-shredding, data-protection, right-to-erasure, protected-data, subject-keys, aes-256-gcm, key-store'
 codeReferences:
+  - src/Whizbang.Data.Postgres/DataProtection/SubjectIdentity.cs
   - src/Whizbang.Core/Attributes/DataClass.cs
   - src/Whizbang.Core/Attributes/DataSubjectAttribute.cs
   - src/Whizbang.Core/Attributes/DataSubjectIdAttribute.cs
@@ -58,7 +59,21 @@ codeReferences:
   - src/Whizbang.Core/DataProtection/SubjectErasureCascadeContracts.cs
   - src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectErasureStore.cs
   - src/Whizbang.Core/Lifecycle/StreamPrefixTruncator.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureOrigin.cs
+  - src/Whizbang.Core/DataProtection/ISubjectErasureScheduler.cs
+  - src/Whizbang.Core/DataProtection/SubjectErasureScheduler.cs
+  - src/Whizbang.Core/DataProtection/ScheduledSubjectErasure.cs
+  - src/Whizbang.Data.Postgres/DataProtection/ScheduledSubjectErasureReceptor.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PostgresPendingSubjectErasureCatalog.cs
+  - src/Whizbang.Core/DataProtection/ISubjectRetentionSweeper.cs
+  - src/Whizbang.Core/DataProtection/SubjectRetentionSweeper.cs
+  - src/Whizbang.Testing/Contracts/SubjectKeyStoreContractTests.cs
+  - src/Whizbang.Core/DataProtection/SubjectRetentionOptions.cs
+  - src/Whizbang.Core/DataProtection/SubjectRetentionWorker.cs
+  - src/Whizbang.Core/DataProtection/SubjectDataProtectionMetrics.cs
 testReferences:
+  - tests/Whizbang.Central.Tests/SubjectIdentityTests.cs
+  - tests/Whizbang.Central.Integration.Tests/SubjectPseudonymizationTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/AesGcmFieldCipherTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/DataProtectionServiceCollectionExtensionsTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/GeneratedProtectionTests.cs
@@ -92,6 +107,14 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/PostgresSubjectKeyStoreErasureFeedTests.cs
   - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ErasureCascadeTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamPrefixTruncatorCryptoShredTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectErasureSchedulerTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectRetentionSweeperTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectKeyStoreAgeBoundTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/SubjectDataProtectionMetricsTests.cs
+  - tests/Whizbang.Core.Component.Tests/DataProtection/SubjectRetentionWorkerTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ScheduledErasureTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/RetentionSweepTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/ScheduledSubjectErasureRegistrationTests.cs
 ---
 
 # Subject Data Protection
@@ -109,8 +132,9 @@ classification you choose; personal data under GDPR is the flagship case, not th
 :::new
 This page describes subject data protection as it stands: protected members of **commands and events**, protected
 members of **perspective models** stored [sealed or plaintext](#protected-projections), the key store, the key cache,
-the separate-database key provider, and [erasing a subject](#erasing-a-subject) with the erasure feed and the cascade
-every service runs. What is still to come is listed under [What is planned](#what-is-planned).
+the separate-database key provider, [erasing a subject](#erasing-a-subject) with the erasure feed and the cascade
+every service runs, [scheduled erasure](#scheduled-erasure), [retention](#retention) and the
+[meters](#metrics). What is still to come is listed under [What is planned](#what-is-planned).
 :::
 
 ## The short version
@@ -544,6 +568,14 @@ var removed = await keys.DestroyManyAsync(new SubjectKeySelector { Purposes = ["
 destroy refuses a **fully open** selector (no axis constrained) with `ArgumentException`, so erasing every key is never
 an accident.
 
+Two more members narrow or label a selection without being axes. `CreatedBefore` matches only keys created before a
+time, which is how a [retention sweep](#retention) finds the keys older than its period; the key store applies it, since
+only the store knows when a key was created, and a selector that sets nothing else is still open and refused. `Origin`
+records [why an erasure ran](#erasure-origin) and is no part of what matches. A provider that serves keys over an API
+carries both with the selector.
+
+{verified: SubjectKeySelectorTests.CreatedBefore_NarrowsButIsNeverAnAxis_SoAloneItIsStillOpenAsync, SubjectKeySelectorTests.TheLevel_IsReadFromTheSelectorsShapeAsync}
+
 ## The key cache {#the-key-cache}
 
 `ISubjectKeyCache` (built in: `SubjectKeyCache`) holds unwrapped keys in process memory over the key store, so a key is
@@ -580,7 +612,7 @@ The keys live in `wh_subjects`, in the key database:
 
 | Column | Type | Meaning |
 |---|---|---|
-| `subject_id` | `uuid` | The subject |
+| `subject_id` | `uuid` | The subject, or with [pseudonymized subject ids](#pseudonymized-subject-ids) the first 128 bits of its keyed hash |
 | `data_class` | `text` | The class |
 | `purpose` | `text`, default `''` | The purpose; `''` is the class's default key |
 | `dek_id` | `uuid`, unique | The key's opaque id, the one envelopes record |
@@ -589,6 +621,8 @@ The keys live in `wh_subjects`, in the key database:
 | `kek_id` | `text` | The id of the key encryption key that wrapped it |
 | `wrap_algorithm` | `text` | The wrap algorithm |
 | `created_at` | `timestamptz` | When the key was created |
+| `sealed_subject` | `bytea`, null | With pseudonymized subject ids, the subject id sealed under a key derived from the pepper |
+| `pepper_id` | `text`, null | The pepper the row is hashed under; null for a row stored as itself |
 
 The primary key is `(subject_id, data_class, purpose)`.
 
@@ -609,6 +643,66 @@ The primary key is `(subject_id, data_class, purpose)`.
   driver registers; a host that registers none is not compared.
 - **It refuses to build without its settings.** A missing connection string, or neither a KEK nor a key wrapper, fails
   when the store is built.
+
+### Pseudonymized subject ids {#pseudonymized-subject-ids}
+
+Off by default, the key database can store a keyed hash of each subject id instead of the id
+(`Whizbang:DataProtection:KeyDatabase:PseudonymizeSubjects`). It is a setting of the key database, so it works the same
+for a service that uses the key database directly and behind the [central service](central-service).
+`ISubjectKeyStore` is unchanged: services ask for and receive real `(subject, class, purpose)` references.
+
+**What it protects.** A copy of the key database alone (a leaked backup, a replica, a dump) does not say whose keys it
+holds, or how many subjects there are:
+
+- A key's row is stored under `HMAC-SHA256(pepper, subject)`, its first 128 bits written in the `subject_id` column, so
+  every lookup keeps its index. The pepper is a secret held outside the key database; without it the hash cannot be
+  recomputed for a guessed subject id.
+- The subject id itself is kept beside the hash only **sealed**: AES-256-GCM under a second key derived from the pepper,
+  with a random nonce, so two rows of one subject seal differently.
+- The erasure feed keeps the removed ids and the selector's ids sealed the same way, and the central service's destroy
+  audit keeps its selector's ids sealed and reads the removed ids from the feed. Every service following the feed still
+  receives the real ids, and the audit still reads them.
+- Data classes and purposes stay readable: they are needed to query by and are far less sensitive than *who*.
+
+**What it does not protect.** The subject id is still plain in every event's scope: it is the lookup key, and the
+analyzer forbids protecting it. So this does not hide subjects from anyone who also reads the event store; its value is
+keeping the key database a separate blast radius. Anyone holding the pepper can recompute hashes and open the sealed ids:
+the pepper is as critical as the key encryption key. A row written before the setting was turned on stays plain until
+the migration converts it, and rows already erased survive in the key database's WAL and backups in the form they had.
+
+```mermaid{caption="With pseudonymized subject ids, the key database holds a keyed hash and a sealed copy of each subject id; only a holder of the pepper maps either back." tests=["SubjectPseudonymizationTests.WithPseudonymizationOn_NoTableHoldsASubjectIdInAnyForm_WhileServicesReadTheRealIds_AndOffTheScanFindsThemAsync", "SubjectIdentityTests.AHashedIdentity_IsTheSameForASubjectAndPepper_WhileItsSealedIdIsNeverTheSame_AndOnlyThePepperRevealsItAsync"]}
+flowchart LR
+    S["(subject, class, purpose)"] --> H["subject_id = HMAC-SHA256(pepper, subject), first 128 bits"]
+    S --> E["sealed_subject = AES-256-GCM(key derived from pepper, subject), random nonce"]
+    P["pepper: configuration or the central service's vault, never the key database"] --> H
+    P --> E
+    H --> R["wh_subjects row: subject_id, data_class, purpose, wrapped key, sealed_subject, pepper_id"]
+    E --> R
+```
+
+**Where the pepper comes from.**
+
+- **Configuration:** `Whizbang:DataProtection:KeyDatabase:SubjectPepper`, at least 32 bytes in base64, from a secret
+  store. It is a sensitive setting: the startup settings report redacts it.
+- **The central service's vault:** behind the central service with a [vault key backend](central-service#key-backends)
+  and no configured pepper, the vault holds it. 32 random bytes are made once, wrapped by the vault key and kept wrapped
+  in `wh_central_vault_keys`, then unwrapped once per instance and `VaultKeyLifetime`, exactly as the key that wraps the
+  data keys. The key database holds it only wrapped, so a copy of it alone opens nothing. A configured pepper wins over
+  the vault's.
+- **In code:** `SubjectKeyDatabaseOptions.PepperSource`, any `ISubjectPepperSource`.
+
+Turning it on with no pepper fails when the store is built, naming the setting.
+
+**Turning it on for a key database that holds keys, and rotating the pepper.** Both are the
+[backend migration](central-service#backend-migration): `whizbang central migrate-keys` (or `RewrapAsync` on the key
+database directly) re-stores each row in the current form in bounded, resumable batches, then the feed's entries and the
+destroy audit's records. A key's wrap binds its subject id, never the form it is stored in, so no key is re-wrapped for
+it, and no data is touched. Meanwhile a key is found in either form, and a destroy reaches its row in either form. To
+rotate, set a new `SubjectPepper` with a new `SubjectPepperId`, keep the old one under `RetiredSubjectPeppers` until the
+migration reports nothing left, then remove it. Turning it off is the same migration in reverse, with the pepper kept as
+`SubjectPepper` until it completes.
+
+{verified: SubjectPseudonymizationTests.WithPseudonymizationOn_NoTableHoldsASubjectIdInAnyForm_WhileServicesReadTheRealIds_AndOffTheScanFindsThemAsync, SubjectPseudonymizationTests.TurningItOn_ConvertsTheKeysFeedAndAudit_InResumableBatches_ReadingAndErasingEitherFormMeanwhile_AndRotatingOrTurningItOffIsTheSameMigrationAsync, SubjectPseudonymizationTests.TheVault_CanHoldThePepper_SoTheKeyDatabaseHoldsItWrappedOnlyAsync, PseudonymizedKeyDatabaseContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, PseudonymizedCentralContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, SubjectIdentityTests.ARetiredPepper_StillMatchesAndReveals_WhileNewRowsAreHashedUnderTheCurrentOneAsync, SubjectIdentityTests.AShortPepper_OrPseudonymizingWithNoPepper_IsRefused_NamingTheSettingAsync}
 
 ## Erasing a subject {#erasing-a-subject}
 
@@ -646,7 +740,7 @@ itself.
 
 The key store keeps an ordered **erasure feed** (`ISubjectKeyStore.GetErasureSequenceAsync` and `ReadErasuresAsync`).
 A destroy that removes at least one key appends one `SubjectErasure` (its sequence, the selector, the keys removed and
-when) in the same transaction that removes them, so the store never holds one without the other. A dry run, and a
+when, and why it ran: `Selector.Origin`, see [why an erasure ran](#erasure-origin)) in the same transaction that removes them, so the store never holds one without the other. A dry run, and a
 destroy that matched nothing, append nothing. Sequences are gap-free and in commit order: a reader that has applied
 sequence `n` has seen every erasure at or below it. The key database keeps the feed in `wh_subject_erasures`; the
 central service serves the same feed over its API, and every key answer it gives carries the feed's head, which wakes
@@ -657,7 +751,9 @@ was down when a subject was erased catches up when it starts, and nothing is los
 
 ### The erasure cascade {#the-erasure-cascade}
 
-Every instance runs the **erasure follower**, a worker the key store registration hosts. Each poll drops the keys of
+Every instance runs the **erasure follower**, a worker the key store registration hosts. Its first poll waits until
+the key store is ready (the key database creates its tables in a startup step), so a starting service is never
+reported as failing to follow a feed that was only not there yet. Each poll drops the keys of
 every new erasure from the instance's cache. Then one instance per service, the one that holds the service's claim on
 the cursor, cascades each erasure the service has not cascaded yet, ringing the service's other instances first with a
 durable `SubjectErasedSignal` (its payload is the feed sequence, never a subject) so they drop the keys before anything
@@ -692,7 +788,7 @@ names its subjects again: the restore takes them back out of each event's metada
 | The same, in a row keyed by a stream whose events do not name the subject | No rebuild reaches it, so the erased members are removed in place and read back as their defaults; the row's version moves, so a write prepared from the row before is refused |
 | A projection whose model only seals members under an erased key, with **hashed lookups** | The keyed hash is removed from each sealed member under an erased key, so no lookup can match the erased value; the sealed value needs no rewrite |
 | A projection of an **ephemeral** stream (state-based, so it cannot be rebuilt) | Its rows are purged |
-| The audit record | One row in `wh_subject_erasure_tombstones` per erasure: the selector's shape (a subject count, never which subjects; class and purpose labels), the counts and the times. No personal data. |
+| The audit record | One row in `wh_subject_erasure_tombstones` per erasure: the selector's shape (a subject count, never which subjects; class and purpose labels), the counts, the times and [why the erasure ran](#erasure-origin) (`origin`). No personal data. |
 
 The tombstone and the cursor's move commit in one transaction under the claim, a row lock the cascading instance
 holds for as long as its connection lives: exactly one instance cascades each erasure, and a crashed instance's claim
@@ -724,10 +820,187 @@ type that cannot be read), the data is kept. It means the same wherever it runs:
 defers the stream. A key store that does not answer keeps the data in all three; the reaper never forces such a batch
 through its failure path's delete. See [Stream end of life](../events/stream-end-of-life#dispositions).
 
+## Scheduled erasure {#scheduled-erasure}
+
+An erasure does not have to run now. Resolve `ISubjectErasureScheduler` (registered with the key store) to erase a
+subject, one of its data classes or one purpose **at a future time**: the end of a notice period, the day a contract's
+retention obligation lapses, thirty days after an account is closed.
+
+```csharp{title="Scheduling an erasure" description="Schedule, list, move and cancel an erasure before it fires." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "crypto-shred", "scheduled-erasure", "temporal"] nugetPackages=["Whizbang.Core"] tests=["SubjectErasureSchedulerTests.SchedulingASubject_CreatesOneKeyedOneShot_WhoseOccurrenceNamesTheSubjectAsync", "SubjectErasureSchedulerTests.SchedulingTheSameTargetAgain_MovesIt_AndEachLevelIsATargetOfItsOwnAsync", "SubjectErasureSchedulerTests.Rescheduling_MovesAPendingErasureToTheNewTime_KeepingItsTargetAsync", "SubjectErasureSchedulerTests.Canceling_EndsAPendingErasure_AndNeverTouchesAnotherSchedule_OrOneAlreadyGoneAsync", "ScheduledErasureTests.ACanceledErasure_NeverFires_ARescheduledOneFiresOnlyAtItsNewTime_AndEachLevelErasesItsSliceAsync"]}
+using Whizbang.Core.Attributes;
+using Whizbang.Core.DataProtection;
+
+// Erase everything about the customer in thirty days, running as the operator who approved it.
+var pending = await scheduler.ScheduleSubjectAsync(customerId, clock.GetUtcNow().AddDays(30), approverId, ct);
+
+// Or one class, or one purpose of a class.
+await scheduler.ScheduleSubjectClassAsync(customerId, DataClass.PersonalData, dueAt, approverId, ct);
+await scheduler.ScheduleSubjectPurposeAsync(customerId, DataClass.PersonalData, "Marketing", dueAt, approverId, ct);
+
+// What is pending: for one subject, or for all.
+var forCustomer = await scheduler.ListAsync(customerId, ct);
+
+// Move it, or call it off. Both answer "nothing pending" (null, false) once it has fired or been canceled.
+var moved = await scheduler.RescheduleAsync(pending.Id, pending.DueAt.AddDays(14), ct);
+var canceled = await scheduler.CancelAsync(pending.Id, ct);
+```
+
+A scheduled erasure is a **one-shot schedule on the [temporal engine](../temporal/temporal-engine)**, so it has the
+engine's guarantees and nothing of its own to get wrong:
+
+| Guarantee | Why it holds |
+|---|---|
+| It fires once | A one-shot schedule spawns one occurrence and completes |
+| It survives a restart | The schedule is a row in the service's database, not a timer in a process; any instance fires it |
+| A canceled one never fires | Canceling ends the schedule; the engine claims only active schedules |
+| A rescheduled one fires only at its new time | The engine updates the schedule in place, and refuses to update one that already fired |
+
+{verified: ScheduledErasureTests.AScheduledErasure_SurvivesARestart_FiresOnceAtItsTime_AndErasesAsOneAskedForDirectlyDoesAsync, ScheduledErasureTests.ACanceledErasure_NeverFires_ARescheduledOneFiresOnlyAtItsNewTime_AndEachLevelErasesItsSliceAsync}
+
+When it fires, the occurrence (`ScheduledSubjectErasure`, which names the subject by id only) reaches a built-in
+receptor that calls `ISubjectEraser`. **There is one erase path**: the feed entry, the cascade in every service and the
+tombstone are those of an erasure asked for directly, and the only difference is the recorded
+[origin](#erasure-origin), `scheduled`.
+
+```mermaid{caption="A scheduled erasure: the scheduler stores a one-shot schedule; when it comes due the temporal engine spawns one occurrence, the built-in receptor erases through the same ISubjectEraser an erasure asked for directly uses, and the feed, cascade and tombstone follow as for any erasure." tests=["ScheduledErasureTests.AScheduledErasure_SurvivesARestart_FiresOnceAtItsTime_AndErasesAsOneAskedForDirectlyDoesAsync", "ScheduledSubjectErasureRegistrationTests.TheRegistrar_PutsTheReceptorAtTheThreeStages_AndAFiredOccurrenceErasesThroughTheServicesEraserAsync"]}
+flowchart LR
+  S[ISubjectErasureScheduler] -->|keyed one-shot| T[(wh_schedules)]
+  T -->|due: one occurrence| R[ScheduledSubjectErasureReceptor]
+  D[Your code, on demand] --> E[ISubjectEraser]
+  R -->|origin = scheduled| E
+  E -->|destroy + append| K[(Key store and erasure feed)]
+  K --> C[Cascade and tombstone in every service]
+```
+
+Rules worth knowing:
+
+- **One pending erasure per target.** A target is (subject, class, purpose). Scheduling the same target again moves the
+  pending erasure instead of stacking a second, so a retried request cannot erase twice at two times. The three levels
+  are separate targets. *Reason:* the question an operator asks is "when is this subject's data erased?", and it should
+  have one answer.
+- **The time must be in the future**, checked on the service's clock; to erase now, call `ISubjectEraser`.
+- **The principal is required.** A schedule fires with no interactive user, so the temporal engine records who the
+  occurrence runs as; an empty id is refused.
+- **Scheduling needs a storage driver.** The PostgreSQL drivers register the temporal engine and the list of pending
+  erasures (read from the engine's own `wh_schedules`, so a listed erasure is exactly one that will fire). Without one,
+  every scheduler operation throws `InvalidOperationException` and nothing is scheduled.
+- **A fired erasure that fails is tried again** (the key store cannot be reached, for example): unavailable is not
+  erased, the occurrence is not completed until its erasure succeeds, and an erasure is idempotent, so a second
+  delivery erases nothing more. Retries are bounded by the outbox's attempt limit, after which the occurrence is in
+  dead letters for an operator to see. See
+  [how an occurrence reaches its receptor](../temporal/temporal-engine#how-an-occurrence-reaches-its-receptor).
+- **It runs as the principal you named**, and an `IScheduleFireHook` is asked before it runs, so an application can
+  refuse an erasure whose approver has since lost the right to approve it. See
+  [the principal an occurrence runs as](../temporal/temporal-engine#the-principal-an-occurrence-runs-as).
+- **The service needs a transport.** A scheduled erasure is delivered where the outbox is drained, which runs only in a
+  service with a transport registered.
+
+### Why an erasure ran {#erasure-origin}
+
+Every erasure carries its **origin** on its selector (`SubjectKeySelector.Origin`): `OnDemand` (the default),
+`Scheduled` or `Retention`. The key store records it in the erasure feed, so every service that cascades the erasure
+copies it into its tombstone (`wh_subject_erasure_tombstones.origin`: `on_demand`, `scheduled`, `retention`), and the
+[meters](#metrics) tag erasures by it. It says why, never which keys: it is no part of what a selector matches.
+*Reason for carrying it on the selector:* the selector is the one thing every key store provider already records with
+an erasure and serves in its feed, so the origin reaches every service through the path the erasure itself takes, with
+no second channel to keep in step.
+
+{verified: SubjectKeySelectorTests.ASelector_IsOnDemand_UntilItNamesAnotherOriginAsync, PostgresSubjectKeyStoreErasureFeedTests.AnEntry_RecordsWhyItsErasureRan_AndOnDemandWhenNothingSaysOtherwiseAsync, ScheduledErasureTests.AScheduledErasure_SurvivesARestart_FiresOnceAtItsTime_AndErasesAsOneAskedForDirectlyDoesAsync}
+
+## Retention {#retention}
+
+A **retention policy** erases data when it has been kept long enough, without anyone asking. A policy is a
+(data class, purpose) and a period: the keys of that class and purpose are erased once they are older than the period,
+whichever subject they belong to.
+
+```csharp{title="Retention policies in code" description="Policies added beside any bound from configuration; the sweep is already registered with the key store." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "retention", "crypto-shred", "data-protection"] nugetPackages=["Whizbang.Core"] tests=["DataProtectionServiceCollectionExtensionsTests.AKeyStoreRegistration_BringsScheduling_AndRetentionFromConfigurationAndCodeAsync", "SubjectRetentionSweeperTests.ADryRun_ChangesNothing_AndReportsExactlyWhatTheSweepThenErasesAsync"]}
+using Whizbang.Core.Attributes;
+using Whizbang.Core.DataProtection;
+
+builder.Services.AddWhizbangSubjectRetention(retention => {
+  // Marketing consent data is kept for one year.
+  retention.Policies.Add(new SubjectRetentionPolicy(DataClass.PersonalData, "Marketing", TimeSpan.FromDays(365)));
+  // Health data with no stated purpose is kept for ten years.
+  retention.Policies.Add(new SubjectRetentionPolicy(DataClass.Health, purpose: null, TimeSpan.FromDays(3650)));
+});
+
+// An operator, or an approval step, looks first: the dry run reports exactly what the next sweep erases.
+var preview = await sweeper.SweepAsync(dryRun: true, ct);
+```
+
+The same policies can come from [configuration](#configuration); code adds to them. With no policy, nothing is swept.
+
+**What "older" means.** A key's age runs from **its creation**: the first time data of that class and purpose was
+written for the subject. That is when the subject's data under the key began to exist, and the key database records it
+(`wh_subjects.created_at`, on the store's clock). Erasing the key erases everything sealed under it, the oldest value
+and the newest alike. Data written for the subject afterwards gets a new key, whose age starts then. A key exactly as
+old as the period is kept; one older is erased. *Reason:* a key is the unit of erasure, so its creation is the only
+age that is true of everything the erasure removes; ageing by last write would keep the oldest data for as long as the
+subject stays active.
+
+{verified: SubjectRetentionSweeperTests.AKeysAge_RunsFromItsCreation_SoDataWrittenAfterAnErasureStartsANewPeriodAsync, PostgresSubjectKeyStoreErasureFeedTests.AKeysAge_IsDatedOnTheStoresClock_AndAnAgeBoundSelectsOnlyOlderKeysAsync}
+
+**A policy covers exactly its purpose.** A policy that names no purpose covers the class's default key (the members that
+name no purpose), not every purpose of the class; a purpose's keys are covered only by a policy that names it. At most
+one policy per (data class, purpose): two are refused at startup, since a key has one retention period.
+
+{verified: SubjectRetentionSweeperTests.APolicy_ErasesItsOwnPurposeOnly_AndNoPurposeMeansTheClassesDefaultKeyAsync, SubjectRetentionSweeperTests.TwoPoliciesForOneClassAndPurpose_AreRefused_AndAnEmptyPurposeIsTheDefaultKeyAsync}
+
+### An age bound is honored or refused {#an-age-bound-is-honored-or-refused}
+
+A retention sweep is only as safe as the key store's handling of the age bound: a store that dropped
+`CreatedBefore` would answer "every key of this class and purpose", and the sweep would erase all of them. So the bound
+**fails closed**. A provider applies it only when it says so (`ISubjectKeyStore.SupportsCreatedBefore`, `false` unless
+the provider overrides it). The store a service resolves refuses any selector that carries an age bound for a provider
+that does not support it, with `NotSupportedException`, before the provider is asked anything; and the sweep asks the
+same question before it reads or locks anything. A provider written before the bound existed therefore erases nothing
+under a retention policy, rather than everything. The key database supports the bound; the central service carries it
+with the selector and applies it in its own key database.
+
+*Reason for a capability the provider must claim, enforced where every provider is registered:* a check a provider
+has to remember to make is a check a new provider can forget. The default answer is "no", and the refusal sits in the
+one registration every provider goes through, so forgetting produces a refusal. A provider that claims support proves
+it by running the shared contract (`SubjectKeyStoreContractTests` in `Whizbang.Testing`), which also holds a provider
+that does not claim it to the refusal.
+
+{verified: SubjectKeyStoreAgeBoundTests.AProviderThatDoesNotSayItSupportsTheBound_IsNeverGivenOne_ByTheStoreAServiceResolvesAsync, SubjectKeyStoreAgeBoundTests.ARetentionSweep_OverAProviderThatCannotApplyTheBound_RefusesToRun_DryRunOrNotAsync, SubjectKeyStoreAgeBoundTests.AProviderThatSupportsTheBound_IsGivenIt_UnchangedAsync, PostgresSubjectKeyStoreContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, AgeBlindSubjectKeyStoreContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync}
+
+### The sweep {#the-retention-sweep}
+
+The **retention worker** runs the sweep when the service starts accepting work and then every
+`Whizbang:DataProtection:Retention:SweepInterval`. For each policy the sweep asks the key store which keys of that class
+and purpose were created before `now - period` (`SubjectKeySelector.CreatedBefore`, which only the store can answer),
+and erases them through `ISubjectEraser` in batches of `BatchSize` keys. Each batch is an ordinary erasure with origin
+`retention`: one feed entry, cascaded by every service, one tombstone.
+
+| Property | How |
+|---|---|
+| **The dry run equals the effect** | `SweepAsync(dryRun: true)` asks the store the same question the sweep asks and erases nothing; it takes no lock, so it answers while a sweep runs |
+| **Bounded batches** | No erasure of a sweep names more than `BatchSize` subjects, so no cascade in any service is larger than that |
+| **Never an open selector** | Every selector a sweep uses names the class and the purpose, and each erasure names its batch of subjects; an age bound alone is not a selection and is refused like any open selector |
+| **One instance at a time** | The sweep holds a [named session lock](../locks/session-locks) (`whizbang.subject-retention-sweep`) in the service's database. An instance that finds it held erases nothing and tries again at its next interval; a sweep that loses the lock stops before its next batch |
+| **A failed sweep loses nothing** | Every batch is its own erasure. A sweep that fails part way is logged, and the next one finds the keys still held |
+
+{verified: SubjectRetentionSweeperTests.ADryRun_ChangesNothing_AndReportsExactlyWhatTheSweepThenErasesAsync, SubjectRetentionSweeperTests.ASweep_ErasesInBoundedBatches_AndNoSelectorOfItLeavesAnAxisOpenAsync, SubjectRetentionSweeperTests.WhileAnotherInstanceSweeps_ThisOneErasesNothing_AndADryRunStillAnswersAsync, SubjectRetentionSweeperTests.ASweepThatLosesItsLock_StopsBeforeItsNextBatch_AndSaysSoAsync, SubjectRetentionSweeperTests.AFailedErasure_EndsTheSweep_AndReleasesTheLockAsync, SubjectKeySelectorTests.CreatedBefore_NarrowsButIsNeverAnAxis_SoAloneItIsStillOpenAsync, RetentionSweepTests.ADryRun_EqualsTheSweep_WhichErasesOnlyKeysOlderThanThePeriod_InBatches_RecordedAsRetentionAsync, RetentionSweepTests.WhileOneInstanceHoldsTheSweepLock_AnotherInstancesSweepErasesNothing_ThenSweepsOnceItIsFreeAsync, SubjectRetentionWorkerTests.TheWorker_SweepsAtStart_AndAgainOnEachIntervalAsync}
+
+The lock is the service's: it lives in the service's database, so it holds across that service's instances. Configure
+retention policies in **one** service of a deployment that shares a key store. Two services that both configure a policy
+for the same keys do not corrupt anything (a destroy is idempotent, and the second finds the keys gone), but each does
+the work of asking.
+
+## Metrics {#metrics}
+
+Erasures and key activity are measured on the `Whizbang.DataProtection` meter: erasure requests by level and origin,
+keys destroyed, what the cascade cleared, how far a service is behind the erasure feed, whether its cascade is stalled,
+key cache hits and misses, and synchronous key fetches that had to wait. The instruments are listed in the
+[metrics reference](../../operations/observability/metrics#subject-data-protection).
+
 ## Registration {#registration}
 
 One call registers the separate-database key store and everything the pipeline resolves keys through: the key cache,
-the `ISubjectKeyStore` you erase through, the field cipher, the payload leases, and the startup steps.
+the `ISubjectKeyStore` you erase through, the field cipher, the payload leases, the startup steps, the erasure
+follower, the [scheduler](#scheduled-erasure), the [retention sweep](#retention) and its worker, and the
+[meters](#metrics). Nothing more is registered by hand.
 
 ```csharp{title="Registering the key database" description="Configuration only, or code that wins over configuration." framework="NET10" category="Security" difficulty="BEGINNER" tags=["data-protection", "registration", "key-store"] nugetPackages=["Whizbang.Data.Postgres"] tests=["SubjectKeyDatabaseRegistrationTests", "DataProtectionServiceCollectionExtensionsTests"]}
 using Whizbang.Core.Offloads;
@@ -752,7 +1025,9 @@ application rarely calls it directly.
 **Across services, reach keys through the central service.** Every service that reads the data must read the same keys.
 The designed topology is the [central service](central-service): one service holds the key database
 (`AddWhizbangCentral()`), and every other service registers `AddWhizbangCentralClient()` as its key store, holding no
-key-database credentials. The central service authenticates each service, checks its grants and audits every destroy.
+key-database credentials. The central service authenticates each service, checks its grants and audits every destroy. Its
+key encryption key can live in Azure Key Vault ([key backends](central-service#key-backends)), and keys move between
+backends without touching data ([backend migration](central-service#backend-migration)).
 
 **A service that handles protected data must register a key store.** The `SubjectKeyStore` startup step checks it:
 when a message type with `[Protected]` members is one the service handles and no `ISubjectKeyStore` is registered, the
@@ -783,10 +1058,20 @@ runtime, is still refused one by one: a protected message written or received wi
 | `Whizbang:DataProtection:KeyDatabase:Schema` | `Whizbang__DataProtection__KeyDatabase__Schema` | `public` | The schema `wh_subjects` lives in |
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKey` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKey` | none | The KEK as 32 bytes in base64, from a secret store, never from source. Required unless `KeyWrapper` is set in code. |
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKeyId` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKeyId` | `subject-keys-1` | The id recorded with every key wrapped under that KEK |
+| `Whizbang:DataProtection:KeyDatabase:PseudonymizeSubjects` | `Whizbang__DataProtection__KeyDatabase__PseudonymizeSubjects` | `false` | Store a keyed hash of each subject id, with the id sealed beside it; see [Pseudonymized subject ids](#pseudonymized-subject-ids) |
+| `Whizbang:DataProtection:KeyDatabase:SubjectPepper` | `Whizbang__DataProtection__KeyDatabase__SubjectPepper` | none | The pepper, at least 32 bytes in base64, from a secret store; never in the key database. Behind the central service with a vault, the vault holds it when this is unset. |
+| `Whizbang:DataProtection:KeyDatabase:SubjectPepperId` | `Whizbang__DataProtection__KeyDatabase__SubjectPepperId` | `subject-pepper-1` | The id recorded with every identity hashed under that pepper |
+| `Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Id` | `Whizbang__DataProtection__KeyDatabase__RetiredSubjectPeppers__{n}__Id` | none | A pepper rows may still be hashed under, kept until a rotation's migration completes |
+| `Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Pepper` | `Whizbang__DataProtection__KeyDatabase__RetiredSubjectPeppers__{n}__Pepper` | none | That pepper, in base64 |
 | `Whizbang:DataProtection:KeyCache:Ttl` | `Whizbang__DataProtection__KeyCache__Ttl` | `00:05:00` | How long a key stays cached once no lease holds it, restarted by every hit |
 | `Whizbang:DataProtection:KeyFetchTimeout` | `Whizbang__DataProtection__KeyFetchTimeout` | `00:00:10` | How long a synchronous read waits for a key that is not cached before it fails; see [Reading protected projections](#reading-protected-projections) |
 | `Whizbang:DataProtection:Erasure:PollInterval` | `Whizbang__DataProtection__Erasure__PollInterval` | `00:00:30` | How often each instance asks the key store for new erasures; a `SubjectErasedSignal` from another instance wakes it at once. It bounds how long a key destroyed elsewhere stays cached here. Not a positive time span fails at startup. |
 | `Whizbang:DataProtection:Erasure:BatchSize` | `Whizbang__DataProtection__Erasure__BatchSize` | `100` | How many feed entries one read takes. Not a positive count fails at startup. |
+| `Whizbang:DataProtection:Retention:SweepInterval` | `Whizbang__DataProtection__Retention__SweepInterval` | `01:00:00` | How often the [retention sweep](#the-retention-sweep) runs; it bounds how long past its period a key is kept. Not a positive time span fails at startup. |
+| `Whizbang:DataProtection:Retention:BatchSize` | `Whizbang__DataProtection__Retention__BatchSize` | `500` | How many keys one bulk erasure of a sweep takes. Not a positive count fails at startup. |
+| `Whizbang:DataProtection:Retention:Policies:{n}:DataClass` | `Whizbang__DataProtection__Retention__Policies__{n}__DataClass` | none | The data class of policy `{n}` (required for each policy) |
+| `Whizbang:DataProtection:Retention:Policies:{n}:Purpose` | `Whizbang__DataProtection__Retention__Policies__{n}__Purpose` | none | The purpose of policy `{n}`; left out, the policy covers the class's default key |
+| `Whizbang:DataProtection:Retention:Policies:{n}:Period` | `Whizbang__DataProtection__Retention__Policies__{n}__Period` | none | How long policy `{n}` keeps a key, as a time span (`30.00:00:00` is 30 days; required, positive) |
 | `Whizbang:DataProtection:DefaultProjectionStorage` | `Whizbang__DataProtection__DefaultProjectionStorage` | `Ciphertext` | How a protected perspective model member that names no `Storage` is stored: `Ciphertext` or `Plaintext`. Safe to change on a running service; see [Changing the default is safe](#changing-the-projection-default). Any other value fails at startup, naming the key. |
 
 ```json{title="appsettings.json" description="Key database and key cache settings." category="Security" difficulty="BEGINNER" tags=["data-protection", "configuration"] unverified="configuration shape; binding is verified by SubjectKeyDatabaseRegistrationTests"}
@@ -824,6 +1109,13 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | A destroy or an erasure is given a fully open selector | `ArgumentException`; nothing is destroyed |
 | The key store does not answer the erasure follower | The poll fails and is logged; nothing is evicted or cascaded, the cursor stays, and the next poll catches up |
 | A cascade step fails (for example a perspective that cannot fold a redacted value) | `SubjectErasureCascadeException`, logged at each poll; the cursor stays at that erasure until the step succeeds |
+| A scheduler operation runs in a service with no temporal engine (no storage driver) | `InvalidOperationException`; nothing is scheduled |
+| An erasure is scheduled for a time that has passed, or with no principal | `ArgumentOutOfRangeException` / `ArgumentException`; nothing is scheduled |
+| A scheduled erasure fires and the key store does not answer | The occurrence fails and is retried like any message; nothing is treated as erased |
+| A retention policy names no class or no positive period, or two policies cover the same (class, purpose) | Startup fails, naming the policy |
+| A selector with an age bound reaches a key store that does not apply one, or a retention sweep runs over such a store | `NotSupportedException`; nothing is read or erased. See [an age bound is honored or refused](#an-age-bound-is-honored-or-refused) |
+| A retention sweep finds another instance sweeping | It erases nothing (`HeldElsewhere`) and runs again at its next interval |
+| A retention sweep fails part way | Logged; the batches already erased stay erased, and the next sweep finds the rest |
 | A key is destroyed | Reads succeed; the member reads back as its type's default |
 | A protected perspective model is serialized outside the perspective pipeline | `ProtectedDataException`; nothing is written |
 | A protected perspective model member is a `[PhysicalField]`, a split model's promoted field, a nested object or an unsupported type | [WHIZ153](../../operations/diagnostics/whiz153) at build time; `ProtectedDataException` when the EF Core model is built, naming the member |
@@ -861,10 +1153,9 @@ The rest of the design is in the [subject data protection proposal](../../../pro
 not in this release:
 
 :::planned
-- **Scheduled and retention erasure**, with telemetry.
-- **Key backends** behind the central service (Azure Key Vault, HashiCorp Vault, AWS KMS) and migration between them.
+- **More key backends** behind the central service (HashiCorp Vault, AWS KMS). Azure Key Vault and migration between
+  backends are available: see [key backends](central-service#key-backends).
 - **Key rotation**: KEK re-wrap and data-key versioning.
-- **Pseudonymized key-store identity**, so a leaked copy of the key store alone does not reveal whose keys it holds.
 :::
 
 ## Related
