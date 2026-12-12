@@ -17,6 +17,7 @@ codeReferences:
   - src/Whizbang.Core/Observability/WorkerDbMechanisms.cs
   - src/Whizbang.Core/Startup/GatedHostedService.cs
   - src/Whizbang.Data.Postgres/WhizbangCommand.cs
+  - src/Whizbang.Data.Postgres/WhizbangNpgsqlCommand.cs
   - src/Whizbang.Data.Postgres/AttributedDbConnection.cs
   - src/Whizbang.Data.Postgres/CoordinatorConnectionScope.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperWorkCoordinator.cs
@@ -72,9 +73,11 @@ Nobody has to remember to tag anything.
   (`PartitionHandoverWorker`), so the statements a handover and a graceful leave run show on the same series as the
   assignment that caused them.
   {verified: WorkerDbMechanismsTests.EachWorker_IsAttributedToItsMechanismAsync}
-- **Commands are made in one place each.** The framework's raw commands come from `CreateWhizbangCommand()` /
-  `CreateCoordinatorCommand()`, which annotate the text as it is set and record the statement when the command is
-  disposed (the one point every execution path passes). The commands EF Core runs for the framework pass through
+- **Commands are made in one place each.** Every raw command the drivers run is a `WhizbangNpgsqlCommand`, from
+  `CreateWhizbangCommand()` / `CreateCoordinatorCommand()` or constructed in place of `NpgsqlCommand`, which annotates
+  the text as it is set and records the statement when the command is disposed (the one point every execution path
+  passes). The drivers' banned-symbol list refuses any other command, so none goes unattributed (and none skips the
+  [read-only session heal](../../fundamentals/workers/transient-database-failures#a-read-only-session)). The commands EF Core runs for the framework pass through
   `WhizbangCommandAttributionInterceptor`, which `UseWhizbangFunctions()` registers once on every framework context.
   Dapper creates its own commands from the connection it is handed, so the Dapper coordinator hands it
   `CoordinatorConnectionScope.Attributed`, a connection whose every command is an attributed one; no driver does less.
@@ -94,8 +97,8 @@ Nobody has to remember to tag anything.
 ## The liveness connection is never attributed
 
 The notification connection, which carries `LISTEN`, the keepalive and the alive lock, is the one framework
-connection with no mechanism. It is the liveness connection, and its commands are created directly rather than
-through the attributed factory, so even when it is started from inside a worker's flow its statements reach the
+connection with no mechanism. It is the liveness connection, and its commands are created unattributed (they are
+still the framework's command, so a read-only session is healed, but they carry no comment), so even when it is started from inside a worker's flow its statements reach the
 database exactly as written. `StartedInsideAMechanism_TheLivenessConnectionsStatementsCarryNoAttributionAsync` locks
 that, and the hosted-service audit fails if the connection ever names a mechanism.
 

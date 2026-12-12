@@ -189,7 +189,16 @@ codeReferences:
   - src/Whizbang.Core/Messaging/ArchivedRedelivery.cs
   - src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs
   - src/Whizbang.Data.Postgres/OriginPositionStore.cs
+  - src/Whizbang.Data.Postgres/Migrations/1204_ReceivedHistoryIsGivenItsOriginStreamVersion.sql
+  - src/Whizbang.Data.Postgres/Migrations/1275_AnEventAnotherServiceWroteStaysInItsLane.sql
+  - src/Whizbang.Data.Postgres/Migrations/1276_EventsAnotherServiceWroteLeaveTheLocalLaneTogether.sql
+  - src/Whizbang.Core/Messaging/SettledIdentityDifference.cs
+  - src/Whizbang.Data.Postgres/Migrations/1303_ALocalRowNoteReadsTheKeysRowsInOneBoundedScan.sql
+  - src/Whizbang.Data.Postgres/Migrations/1304_AnIdentityDifferenceSeenTwiceIsRecordedOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1305_APlacedChildWithoutItsOriginsIdIsAskedForItAgain.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LaneReturnWriterSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceLaneSplitTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityEpochGridTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.EpochAligned.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.CutFloors.cs
@@ -427,6 +436,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.RecheckWalk.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityRecheckWindowSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.UnknownResolution.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.StreamVersions.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/OriginPositionFillOptionsTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCategoryMatrix/IntegrityByEventCategoryTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerStoredByAnotherAnswerSqlTests.cs
@@ -1295,7 +1306,8 @@ origin, the first window included. The rules:
   echoes it (`RequestIntegrityManifest.WindowNumber`, `IntegrityManifest.WindowNumber`), so the bound holds without
   any state on the consumer. An answer from an origin that predates the field reads as window 1.
 - **A window that does not verify is never sealed.** The seal stays at the first such window, and the next audit
-  starts again from there.
+  starts again from there; the rest of its walk goes past it
+  ([an audit walks past a window it cannot seal](#an-audit-walks-past-a-window-it-cannot-seal)).
 - **The walk does not stop at it.** The windows after an unverified one are still compared in the same audit, and
   their deficits are recorded and repaired, so one stuck difference does not hide a gap behind it until the stuck one
   heals.
@@ -1319,6 +1331,46 @@ store in a few daily audits without turning one audit into a scan of the whole s
 behind a stuck difference or to catch up faster; lower it to bound one audit's load more tightly. Both settings must be
 at least 1, and host start fails naming the key otherwise: a window below one sequence covers nothing, so no seal
 could ever advance, and an audit is at least its first window.
+
+#### An audit walks past a window it cannot seal {#an-audit-walks-past-a-window-it-cannot-seal}
+{verified: AuditWalkPastStuckSealSqlTests.AWindowVerifiedAboveTheSeal_IsKept_AndTheSealTakesItOnceItReachesItAsync, AuditWalkPastStuckSealSqlTests.WindowsKeptSideBySide_MergeIntoOneRangeAsync, AuditWalkPastStuckSealSqlTests.AWindowVerifiedAgainstAnotherGeneration_IsNotKeptAsync, AuditWalkPastStuckSealSqlTests.AWalkPastAWindowThatDidNotSeal_GoesOnFromTheLastWalksCursor_PastEveryKeptRangeAsync, AuditWalkPastStuckSealSqlTests.AWalkWhoseWindowSealed_GoesOnFromTheSeal_NotTheCursorAsync, AuditWalkPastStuckSealSqlTests.ACursorTakenUnderAnotherGeneration_IsNotFollowedAsync, AuditWalkPastStuckSealSqlTests.AWalkThatReachedTheHead_ClearsTheCursorAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWindowVerifiedAboveTheSeal_IsKeptBesideIt_AndTheSealHoldsAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkPastAStuckWindow_GoesOnWhereTheStoreSaysAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatSpendsItsBudget_LeavesWhereItStoppedAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatReachesTheHead_StartsTheNextOneOverAsync, ConvergenceCapabilityTests.ABlockerNeverHoldsBackTheRepairOfAGapAboveIt_InAnotherTenantOrItsOwnAsync}
+
+An event that cannot be repaired (the origin purged its stream before this service received it, so nobody can redeliver
+it) stops the seal for good, until an operator excludes it. Every audit asks from the seal, and its walk covers at most
+`MaxAuditWindowsPerAudit` windows. Before migration 1280 every audit therefore walked the same windows above the stuck
+one, and a gap further up, in any tenant, was never compared or repaired. Now two things sit beside the seal, which keeps
+its meaning (every position below it verified against the origin's current generation):
+
+1. **A window that verifies on its own above the seal is kept** (`wh_integrity_keep_verified`), in the same verified
+   ranges a rewrite leaves ([a seal keeps what a rewrite did not reach](#a-seal-keeps-what-a-rewrite-did-not-reach)),
+   when the origin's answer names the generation the seal row records. The window must pass everything a sealing window
+   passes (every bucket matched, one chunk, nothing undecided). The seal takes it once it reaches it, and no walk asks for
+   it again meanwhile.
+2. **A walk past a window that did not seal goes on from where the last audit's walk stopped**
+   (`wh_integrity_seals.walk_resume_from`, read by `wh_integrity_walk_from`), when that lies further up, and past every
+   kept range. A walk that spends its budget leaves where it stopped; one that reaches the origin's settled head clears
+   it, so the next walk starts over above the seal.
+
+So each audit asks the window at the seal (the blocker, which may have healed) and spends the rest of its budget on
+history the last audit did not reach. However many windows do not verify, every position above the seal is compared
+within about `(history above the seal) / ((MaxAuditWindowsPerAudit - 1) x MaxAuditWindowSequences)` audits, a gap found
+there is repaired, and the next walk verifies and keeps it. A walk whose window sealed goes on from the seal, never from
+the cursor, so a seal that is catching up still advances a whole budget per audit.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The seal stays at the blocker; verified windows above it are kept beside it. | The seal is one sound claim that everything below it was verified; a kept range claims only itself. | {verified: AuditWalkPastStuckSealSqlTests.AWindowVerifiedAboveTheSeal_IsKept_AndTheSealTakesItOnceItReachesItAsync} |
+| Nothing is kept against another generation, or from an answer without one. | A rewrite since the compare may have reached the window; without a generation nothing says it did not. | {verified: AuditWalkPastStuckSealSqlTests.AWindowVerifiedAgainstAnotherGeneration_IsNotKeptAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWindowVerifiedAboveTheSeal_FromAnOriginWithoutAGeneration_IsNotKeptAsync} |
+| The window at the seal is asked every audit; the rest of the budget goes from the cursor. | The blocker may heal, and it costs one window, so no number of stuck windows spends the whole budget. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AWalkPastAStuckWindow_GoesOnWhereTheStoreSaysAsync} |
+| A cursor taken under another generation is not followed. | A rewrite may have reached the history it would skip. | {verified: AuditWalkPastStuckSealSqlTests.ACursorTakenUnderAnotherGeneration_IsNotFollowedAsync} |
+| The cursor is written only when it changes. | An audit whose walk reaches the head writes nothing. | {verified: AuditWalkPastStuckSealSqlTests.ACursorAtOrBelowTheSeal_IsNotKept_AndAnUnchangedOneIsNotRewrittenAsync} |
+
+With `MaxAuditWindowsPerAudit` at 1 the walk is the window at the seal alone, so nothing above a blocker is reached;
+keep it at 2 or more where a blocker may stop a seal.
+
+**Mixed releases.** A consumer instance on an earlier release neither keeps windows nor follows the cursor: it walks from
+the seal as before. Its advance leaves the kept ranges for the next advance on this release, and its guard drops every
+kept range above a rewrite's floor. Nothing is trusted that a peer could not see.
 
 #### A window is answered in one chunk {#a-window-is-answered-in-one-chunk}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_ATypeLevelWindowThatWouldTakeTwoChunks_IsShortenedToOne_AndSaysItWasCappedAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowFarTooRichForOneChunk_IsHalvedUntilItFitsAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowThatReachedTheSettledHead_IsShortenedToo_AndThenSaysItWasCappedAsync, IntegrityManifestReceptorTests.RequestReceptor_AWindowThatFitsOneChunk_IsAnsweredAsAskedAsync, IntegrityManifestReceptorTests.RequestReceptor_OnlyTheTypesTheOriginOwnsCount_TowardsOneChunkAsync, IntegrityManifestReceptorTests.RequestReceptor_AnEngineThatCannotFoldTheShorterWindow_AnswersTheWindowItHadAsync, IntegrityManifestReceptorTests.RequestReceptor_AShorterWindowWithNothingSettled_KeepsTheWindowItHadAsync, IntegrityManifestReceptorTests.RequestReceptor_AOnePositionWindowCannotBeShortened_AndGoesOutInItsChunksAsync, IntegrityManifestReceptorTests.AnOriginWithManyTypes_AndAConsumerAtSealZero_SealsTheShortenedWindow_AndWalksOnAsync}
@@ -1344,7 +1396,7 @@ sequenceDiagram
   O->>O: fold [S, S + cap/2): still more than one chunk
   O->>O: fold [S, S + cap/4): fits one chunk
   O-->>C: one chunk, WindowCapped, Shortened, through S + cap/4
-  C->>C: compare; it matches: seal advances to S + cap/4
+  C->>C: compare, it matches: seal advances to S + cap/4
   C->>O: next window from S + cap/4, width hint cap/2, positions walked cap/4
   O->>O: fold the hinted width first (never past the cap)
 ```
@@ -1481,6 +1533,176 @@ answers "nothing settled above" over its archived history; a consumer on this re
 down file is lossy: the recorded positions are dropped, and history removed before a downgrade is again counted only
 through sealed epochs.
 
+#### A window counts archived history at stream level {#a-window-counts-archived-history-at-stream-level}
+{verified: ArchivedHistoryStreamWindowSqlTests.Origin_AStreamArchivedToTheTable_IsCountedInTheWindow_WhereTheLiveFoldLeavesItOutAsync, IntegrityManifestReceptorTests.TheConsumer_GivenAnAnswerCountingArchivedHistory_FoldsItsOwn_AndComparesNoStreamItCannotFoldAsync, IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync}
+
+An origin archives a whole stream once its own seal covers it, and by default does not wait for its consumers
+([`CutWaitsForConsumers`](#a-cut-waits-for-the-seal) is off). A consumer that never received one event of the stream
+holds the rest of it. Its audit mismatches the window at type level, because a sealed epoch keeps what a cut removed
+([above](#archived-history-settles-its-window)), and drills down to stream level. Until
+[#3034](https://github.com/whizbang-lib/whizbang/issues/3034) the stream-level fold read live history only on both
+sides: the archived stream was not named, the drill-down found no stream to repair, and the consumer's seal stayed below
+the epoch for good, so the archive read-through that resends archived history was never reached.
+
+Now a stream-level window counts each side's archived history at its positions:
+
+- **The origin** (`wh_compute_stream_digests_window_archived`, migration 1221) counts, beside its live events, the
+  stream's events in its archive table, folded by the same eligibility rule as every digest fold, and the positions an
+  object store's index keeps, for a stream whose index holds exactly as many events of each (tenant, type) as its cut
+  carried, so no event the digests leave out is ever counted. A bucket whose
+  [carried detail rolled off](#carried-detail-rests-then-rolls-off) still carries its stored count without its live
+  events (migration 1256, the [#2927 rule](#cuts-carry-their-digest)), so such a stream is still counted. Since
+  migration 1257 it also counts the positions a purge kept ([below](#an-event-the-origin-purged-is-a-recorded-loss)),
+  under the same rule.
+- **A named ask** (a [ledger re-check](#idle-ledger-recheck) names its rows' streams) that asks for archived history is answered
+  for those streams by the same fold (`wh_compute_stream_digests_window_archived_streams`, migration 1259), and the
+  re-check asks for it. Answered from live history only, the re-check read an archived or purged stream as holding
+  nothing and let its row go, and the next audit recorded it again.
+- **The consumer** counts the origin's events it holds in its archive table at their origin positions.
+- **A stream either side cannot fold by window is compared by neither**: one with a superseding event in its archive (a
+  superseding event counts as its key's slot, which an archive row cannot say), and, on the consumer, one it archived to
+  an object store, whose received events keep no position index, and one whose archive holds an event with neither an
+  origin nor a position: a prefix truncate's archive before migration 1277 kept nothing of an event's place, and no
+  record holds it ([a truncate's archive keeps each event's place](../fundamentals/events/event-streams#a-truncates-archive-keeps-each-events-place),
+  #3054). The origin's folds leave such a row of its own out, since its position is unknown, and name its stream as one
+  [it cannot compare](#a-stream-the-origin-cannot-compare).
+  {verified: ArchivedHistoryStreamWindowSqlTests.Consumer_AStreamWhoseArchiveHoldsAnEventWithNeitherOriginNorPosition_IsNamedUnfoldableAsync}
+
+Once the drill-down names the archived stream's deficit, repair asks for the missing event and the origin resends it
+from its archive.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The consumer asks only when it counts its own archived history the same way. | An answer it could not fold the same way would read every stream it archived as missing. | {verified: IntegrityManifestReceptorTests.ADrillDown_AsksTheOriginToCountArchivedHistory_OnlyWhenThisStoreCountsItsOwnAsync} |
+| The origin counts archived history only when asked, and says so in its answer. | A consumer on an earlier release compares live history only. | {verified: IntegrityManifestReceptorTests.TheOrigin_NotAskedToCountArchivedHistory_AnswersLiveHistory_AsBeforeAsync, IntegrityManifestReceptorTests.TheOrigin_AskedToCountArchivedHistory_FoldsItAndSaysSoAsync} |
+| The consumer folds archived history only on the echo. | An origin on an earlier release answered live history only. | {verified: IntegrityManifestReceptorTests.TheConsumer_GivenAnAnswerThatCountsNoArchivedHistory_FoldsLiveHistory_AsBeforeAsync} |
+| An archived event the digests leave out is never counted. | The fold's rule is every digest fold's. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_ArchivedEventsTheDigestsLeaveOut_AreNotCountedAsync, ArchivedHistoryStreamWindowSqlTests.Origin_AnObjectArchiveWhoseIndexHoldsAnEventTheCutDidNotCarry_IsNotCountedAsync} |
+| A superseding archived stream is counted live only. | Its archive rows cannot say the slot it counts as. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_AStreamWithASupersedingEventInItsArchive_IsCountedLiveOnly_AsBeforeAsync} |
+| A rolled-off bucket is still carried. | The roll-off clears the carried count, not what the cut removed; counted as nothing, an object-archived stream was left out and its missing event was never named. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_AnObjectArchiveWhoseCarriedDetailRolledOff_IsStillCountedByItsIndexedPositionsAsync} |
+| A named re-check counts archived history when asked. | It compares the windows the drill-down recorded, counted the same way. | {verified: ArchivedHistoryStreamWindowSqlTests.Origin_ANamedAskCountingArchivedHistory_CountsTheNamedStreamsAloneAsync} |
+
+**Why not wait for consumers by default instead.** Gating every cut on every consumer's seal
+(`CutWaitsForConsumers`) would only stop new streams from reaching this shape: history already archived ahead of a
+consumer would still never be repaired, and one stalled consumer would hold every cut of its origin. It stays an opt-in.
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The fold runs only for a stream-level drill-down page whose
+asker asked for it, and reads the window's range of the asked types through the archive indexes a redelivery answer
+already uses; no index is added.
+
+#### An event the origin purged is a recorded loss {#an-event-the-origin-purged-is-a-recorded-loss}
+{verified: ConvergencePurgedBeforeReceiptTests.AnEventTheOriginPurgedBeforeTheConsumerReceivedIt_IsRecorded_AndNotAskedForEveryCycleAsync, PurgedStreamRecordedLossSqlTests.RecordedLoss_AccountsForAWindowsMismatch_OnlyWhenItsUnhealableRowsExplainAllOfItAsync}
+
+An origin can purge a stream (an operator's purge, or the stream's disposition at the end of its life) before a consumer
+received all of it. The purge [carries the stream's digest](#cuts-carry-their-digest) and
+[keeps each event's position](#a-purged-event-keeps-its-position), so the origin's sealed epochs still count the event the
+consumer never got. Nobody can redeliver it. Until [#3052](https://github.com/whizbang-lib/whizbang/issues/3052) the
+consumer's audit mismatched the window at type level every time, its stream-level drill-down named no stream (the
+origin's window did not count purged history), nothing was recorded, and the same drill-down and warning repeated
+forever.
+
+Now the loss is found once, recorded once, and left alone:
+
+1. **Found.** The origin's stream-level window counts the positions a purge kept (migration 1257), under the rule its
+   archived history is counted by ([above](#a-window-counts-archived-history-at-stream-level)), so the drill-down names
+   the purged stream as a deficit and the consumer records it in its repair ledger.
+2. **Answered.** The repair asks for the stream. The origin's answer, which always ends with a bundle
+   ([an origin answers every request](#an-origin-answers-every-request)), names on its last bundle the requested streams
+   it reached none of that it purged (`RedeliveryComposite.PurgedStreamIds`).
+3. **Recorded.** The consumer marks its deficit rows of those streams as ones
+   [repair cannot change](#unhealable-buckets), and as final losses (`wh_integrity_ledger.lost_at`, migration 1258). One
+   Warning per row names the type, tenant, stream and origin.
+4. **Left alone.** While a row stays marked, the [ledger re-check](#idle-ledger-recheck) neither re-checks nor re-arms it: re-armed,
+   it was asked of the origin again and given up again forever (#3015). And a window whose type-level difference the
+   recorded losses of the (tenant, type) account for exactly (both hash lanes and the count, over their windows) is not
+   drilled down again.
+
+The consumer's seal still stops before the lost event: a loss is recorded, never sealed over.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The origin names a purged stream only when its answer reached none of the stream's events. | A stream it still holds events of is answered with them, and judged by what they change. | {verified: RedeliveryRequestReceptorTests.Receptor_ARequestNamingAStreamItPurged_NamesItOnTheLastBundle_AskingOnlyOfTheUnreachedAsync, PurgedStreamRecordedLossSqlTests.PurgedStreams_NamesOnlyTheStreamsAPurgeRecorded_ByMarkerOrKeptPositionAsync} |
+| A purge for one perspective is not a stream purge. | Its events are still held and can be redelivered. | {verified: PurgedStreamRecordedLossSqlTests.PurgedStreams_NamesOnlyTheStreamsAPurgeRecorded_ByMarkerOrKeptPositionAsync} |
+| Only deficit rows of that origin are marked, each reported once. | A surplus, another stream or another origin's row is not this loss. | {verified: PurgedStreamRecordedLossSqlTests.MarkPurgedStreams_MarksThatOriginsDeficitRowsOfThoseStreams_EachOnceAsync, RedeliveryReconcilerPurgedTests.Reconcile_AnAnswerNamingAPurgedStream_MarksItsRows_AndReportsEachOnceAsync} |
+| A final loss is neither re-checked nor re-armed while marked; a changed digest still lifts the mark. | The origin said no answer will bring it; a change on either side is a fresh incident. | {verified: PurgedStreamRecordedLossSqlTests.ClaimLedgerRecheck_ARowMarkedAsAFinalLoss_IsNeitherRecheckedNorReArmed_UntilTheMarkIsLiftedAsync} |
+| A window is spared the drill-down only when the recorded losses are its whole difference. | Any other gap beside them is still found and repaired. | {verified: PurgedStreamRecordedLossSqlTests.RecordedLoss_AccountsForAWindowsMismatch_OnlyWhenItsUnhealableRowsExplainAllOfItAsync} |
+| The field is optional on the wire. | An older consumer ignores it and an older origin sends none: either keeps the earlier behavior, no worse. | {verified: RedeliveryReconcilerPurgedTests.PurgedStreamIds_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The origin reads its purge records once per answer that left a
+named stream unreached, through the indexes migration 1257 adds on the kept positions; the consumer marks once per such
+answer, and asks whether a mismatch is a recorded loss once per mismatched (tenant, type) of a windowed comparison,
+through the ledger's primary key.
+
+#### A stream the origin cannot compare {#a-stream-the-origin-cannot-compare}
+
+{verified: ConvergenceUncomparableStreamTests.AStreamTheOriginCannotPlaceItsArchivedHistoryOf_IsRecordedOnce_AndNotDrilledIntoEveryCycleAsync, UncomparableStreamSqlTests.WindowMismatch_IsLearnedOnceTheDrillDownIsDone_AndForgottenWhenItChangesAsync}
+
+A prefix truncate with archive before migration 1277 kept nothing of an archived event's place
+([a truncate's archive keeps each event's place](../fundamentals/events/event-streams#a-truncates-archive-keeps-each-events-place)),
+and nothing else holds it. The origin's stream-level window leaves such an event out, while its sealed epochs keep it, so
+a consumer holding a copy read the stream as a divergence every audit: it warned, drilled the window down again every
+cycle, and nothing repair could do changed it (#3054).
+
+Now the stream is named once, recorded once and left alone:
+
+1. **Named.** The origin's stream-level answer names, on each chunk, the streams of that chunk whose archive holds a row
+   with neither an origin nor a commit sequence (`IntegrityManifest.UncomparableStreamIds`, migration 1278).
+2. **Recorded.** The consumer compares none of them. It records each once in its repair ledger as a row
+   [no repair changes](#unhealable-buckets), never a deficit, with `lost_at` set and `lost_reason` `uncomparable`, so the
+   paced drain never asks for it and the [ledger re-check](#idle-ledger-recheck) neither re-checks nor re-arms it. One
+   Warning per stream names the type, tenant, stream and origin.
+3. **Left alone.** Once the window's drill-down is done (no other stream row of the type still open in it, no walk of it
+   stopped part way), the consumer learns the type-level difference the stream leaves, and a window whose difference is
+   that one is not drilled down again. Any other difference forgets what was learned, so the window is drilled again and a
+   new gap in it is named and repaired.
+
+The window stays unsealed: a stream nobody can compare is recorded, never sealed over. An audit that reaches past a seal
+held this way continues beyond it.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The origin names a stream only for a row with neither an origin nor a position. | A received row without its origin's position is placed as every received event is; a row with a position is counted where it is. | {verified: UncomparableStreamSqlTests.UnplaceableArchivedStreams_NamesOnlyTheStreamsWhoseArchiveHoldsARowWithNeitherOriginNorPositionAsync} |
+| Each stream is recorded once, as a loss no repair changes, and never as a deficit. | Repair cannot change what the origin cannot place, and a deficit would be asked for. | {verified: UncomparableStreamSqlTests.RecordUncomparableStreams_RecordsEachStreamOnce_AsAFinalLossNoRepairAsksForAsync} |
+| The difference is learned only once the drill-down is done, and forgotten when it changes. | Learned earlier, it would hide a gap the walk had not reached; kept after a change, it would hide a new one. | {verified: UncomparableStreamSqlTests.WindowMismatch_IsLearnedOnceTheDrillDownIsDone_AndForgottenWhenItChangesAsync} |
+| The field is optional on the wire. | An older consumer ignores it and an older origin sends none: either keeps the earlier behavior, no worse. | {verified: UncomparableStreamIdsWireTests.UncomparableStreamIds_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsAnswerAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The origin reads its archive once per stream-level answer, by
+stream; the consumer records only for an answer that names such a stream, and asks whether a mismatch is one it learned
+once per mismatched (tenant, type) of a windowed comparison a recorded loss did not explain, through the ledger's primary
+key.
+
+##### An equal-count difference seen the same way twice is recorded once {#an-equal-count-difference-seen-the-same-way-twice}
+
+{verified: SettledIdentityDifferenceSqlTests.Record_MarksOnlyARowReportedBeforeWithTheSameDigests_AsALossNoRepairChangesAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnEqualCountDifferenceSeenTheSameWayTwice_IsRecordedOnce_AndNotReportedAgainAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnEqualCountDifferenceWhoseDigestsMoved_IsNotRecordedAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWholeHistoryEqualCountDifference_IsNeverOfferedAsync}
+
+A windowed stream-level compare can find a stream that holds as many events as the origin's under other identities:
+equal count, different fold. No redelivery changes it, since a redelivery brings what the consumer already holds as
+many of, and the inbox drops it. Such a stream was reported as a divergence every audit, which drilled its window down,
+warned, narrowed toward it and re-recorded its ledger row. The shape is real: a composite child placed under its
+legacy id while either side ran a release that kept no origin id for it (#3010).
+
+Now such a stream is recorded once, as a stream the origin cannot compare is (migration 1304):
+
+- **Only on the second identical sighting.** When an earlier audit reported the same stream bucket with exactly the
+  same origin and local digests, and the row is neither a deficit nor already a loss, the consumer marks it
+  [no repair changes](#unhealable-buckets): `unhealable_at` and `lost_at` set, `lost_reason` `identity`, with the
+  window. A difference seen once, or one whose digests moved since, may be one the engine is still resolving (a lane
+  return, a fill), and is reported as before.
+- **Left out of the report, warned about once.** The coordinator call
+  (`IWorkCoordinator.IntegrityRecordSettledIdentityDifferencesAsync`) returns a `SettledIdentityDifference` for each
+  bucket: `RecordedNow` true when this call recorded it, false when an earlier call did with the same digests. Either
+  way the bucket is left out of every report; only a newly recorded one is warned about. The window's type-level
+  difference is then learned as above and not drilled again, and the seal's narrowing stops below the row. The window
+  is never sealed over.
+- **Only for a windowed compare.** A whole-history (table-level) answer never offers such a bucket.
+- **Released, not only recorded.** The `identity` reason is kept apart from `uncomparable` so the row can be released
+  once the difference is resolved: a composite child without its origin's id is
+  [asked for it again](#a-placed-child-without-its-origins-id-is-asked-for-it-again), and recording the id removes the
+  stream's identity row, so the next audit compares the stream again and finds it equal.
+
+**Cost.** One primary-key read and write of each offered row, only for a windowed stream-level compare that found an
+equal-count difference; nothing on the emit, claim, inbox or apply path. **Rolling deploys.** An earlier release never
+records such a row and keeps drilling the window, as before.
+
 #### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
 
@@ -1579,6 +1801,45 @@ Why each choice:
 The trade-off: a window with N streams needs about N / 4,500 audits for one full pass at the defaults. Raise
 `MaxManifestPagesPerAudit` to cover a wide window in fewer audits at more read load per audit; `manifest_pages_capped`
 rising on every audit means a pass spans several audits, which is now progress rather than a stall.
+
+##### A page in several chunks is followed once {#a-page-in-several-chunks-is-followed-once}
+{verified: IntegrityManifestReceptorTests.CursorFollow_APageInSixChunks_AsksForTheNextPageOnceAsync, IntegrityManifestReceptorTests.CursorFollow_FromAnOriginThatEchoesNoRequestId_AsksForTheNextPageOnceAsync, IntegrityManifestReceptorTests.CursorFollow_AWalkOfChunkedPages_ReachesEightDistinctPagesBeforeTheBudget_AndStopsOnceAsync, IntegrityManifestReceptorTests.CursorFollow_ALaterWalkReachingTheSameCursor_FollowsItAgainAsync, IntegrityManifestReceptorTests.CursorFollow_AWalkIdleForAnAuditInterval_StartsOverWithAFreshBudgetAsync}
+
+One page of the walk can arrive in several chunks: the origin pages by stream and chunks by digest, so a page whose
+streams carry more digests than one chunk holds goes out as several messages. Every chunk carries the page's resume
+cursor. Before [#2992](https://github.com/whizbang-lib/whizbang/issues/2992) the consumer followed the cursor from each
+chunk, so a page in 6 chunks asked for the same next page 6 times, and each of those asks spent a page of
+`MaxManifestPagesPerAudit`. An audit reached about 2 distinct pages instead of 8, and logged that the walk stopped at the
+page cap once per chunk of the page it stopped at.
+
+The consumer now handles each answer once per walk. The first chunk it handles follows the cursor, or stops the walk at
+the cap and keeps the [drill cursor](#a-large-window-is-walked-across-audits); every other chunk of that answer is
+compared as before and asks for nothing. The page budget therefore counts distinct pages.
+
+| Case | What the consumer asks |
+| --- | --- |
+| A page in one chunk | The next page, as before |
+| A page in several chunks | The next page once, from the first chunk it handles |
+| The page the cap stops the walk at, in several chunks | Nothing; the cap is logged and counted once, and the drill cursor saved once |
+| A chunked page from an origin on an earlier release, with no request id | The next page once, told apart by its cursor alone |
+| A later walk of the window that reaches the same cursor | The next page again: it is another answer |
+
+Why each choice:
+
+- **An answer is told apart by its request id and cursor.** Chunks carry no index, and adding one would be a message
+  change older peers never send. Every chunk of an answer already carries the ask's request id and the page's cursor,
+  so the pair names the answer with nothing new on the wire. An origin that predates the request id sends none, and its
+  chunks are told apart by the cursor alone.
+- **Kept with the page budget.** The answers a walk handled are held in the same in-memory entry as its page count,
+  so they share its lifetime: a drill-down starts a new walk and clears both, a window answered to its end clears both,
+  and both expire after an audit interval without a page.
+- **Not by the cursor alone.** A later walk of the same window, such as a re-check after a repair, can reach the same
+  stream and must compare the page after it again. Keyed by the cursor alone, it would be skipped until the entry
+  expired.
+- **Not only from a single-chunk answer.** The type-level walk continues only from an answer that arrives whole in one
+  chunk, because a window [is shortened until it fits one](#a-window-is-answered-in-one-chunk). A stream page cannot be
+  shortened that way, since whole streams are paged and never split, so a page that needs several chunks still has to
+  be followed.
 
 ##### Each type's walk resumes where its own stopped {#each-types-walk-resumes-where-its-own-stopped}
 {verified: IntegrityDrillTypeCursorSqlTests.Take_TypesStoppedAtDifferentPoints_ResumeAfterTheSmallestAsync, IntegrityDrillTypeCursorSqlTests.Take_AWalkWithATypeThatHasNoCursor_StartsFromTheFirstStream_AndTakesTheOthersAsync, TwoServiceDrillCursorRealShapeTests.AWalkOfAnotherTypeSet_RecordsTheStreamsItLacks_ThatSortBeforeWhereTheFirstSetsWalkStoppedAsync}
@@ -1867,6 +2128,15 @@ WHERE es.stream_id = ANY(p_streams)
 
 The work coordinator's C# SQL reads the same text through `MigrationConstants.Apply("__DIGEST_ELIGIBLE__(es)")`, so it
 binds no list of its own.
+
+**Every count a comparison sets beside another reads the same constant (#3045).** The two rules differ by one test,
+the ephemeral one, and each comparison applies one of them to both of its sides and to everything it adds back: a
+digest comparison folds by `__DIGEST_ELIGIBLE_V2__` on both sides, and a continuity checkpoint counts by
+`__INTEGRITY_COUNTED_V2__` on both sides. The checkpoint's recount once added back the events the consumer holds
+without an origin position through the held fold, a digest, so it left out an ephemeral event the origin's count
+includes, and confirmed a complete window as a gap. It now adds those back too
+([below](#events-held-without-an-origin-sequence)), and the [position fill](#filling-missing-origin-positions) asks
+the position of every event either count includes.
 
 Before migration 453 the rule was copied by hand into each site, and five copies differed: the digest seed had no
 at-most-once test and no exempt filter, the consumer's checkpoint count had no at-most-once test, and the reclassify,
@@ -2480,7 +2750,7 @@ alike, whichever side cut.
 | The removed rows are their own table, not columns on `wh_digest_epochs`. | A refold deletes and rewrites an epoch's rows, and an epoch not sealed yet has none; the removed part has to outlive both. | {verified: CutsCarryTheirDigestSqlTests.Refold_OfAnEpochACutTouched_KeepsTheRemovedPartInTheSealAsync} |
 | The heal compares a bucket with its live fold plus its carried part, and keeps a bucket whose whole stream was cut. | Such a bucket is the stream's digest, not a phantom; an event lost without being carried is still drift. | {verified: CutsCarryTheirDigestSqlTests.Heal_FindsACarriedBucketTrue_AndStillFindsAnUnaccountedLossAsync, CutsCarryTheirDigestSqlTests.Heal_ABucketWhoseWholeStreamWasCut_IsKept_NotReportedAsAPhantomAsync} |
 | A truncate records the stream's floor (`truncated_through_version`). | Nothing at or below it is held here, so nothing is stored below it again. | {verified: CutsCarryTheirDigestSqlTests.Truncate_WritesTheStreamsFloorAsync} |
-| A restore takes its events back out of what their archive carried; a stream archived before carrying existed folds them back in, as before. | The restore leaves every digest and seal where it was. | {verified: CutsCarryTheirDigestSqlTests.ArchiveWhole_KeepsTheBucketCarried_AndARestoreTakesItBack_NothingBumpedAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync} |
+| A restore takes its events back out of what their archive carried, and out of their epochs' removed rows; a stream archived before carrying existed folds them back in, as before. A bucket whose carried detail [rolled off](#carried-detail-rests-then-rolls-off) carried them all the same: its digest and its cleared detail stay, and its epochs give the events back. | The restore leaves every digest and seal where it was. | {verified: CutsCarryTheirDigestSqlTests.ArchiveWhole_KeepsTheBucketCarried_AndARestoreTakesItBack_NothingBumpedAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamWhoseCarriedDetailRolledOff_GivesItsEventsBackAndLeavesTheBucketAsItWasAsync} |
 | A purged stream keeps its buckets, carried, and its purge marker is its tombstone: a redelivered event of it is refused at the inbox (`repair refused: stream purged`). | The purge removes deduplication too, so without the tombstone a resend would bring the stream back. | {verified: CutsCarryTheirDigestSqlTests.Purge_KeepsTheBucketCarried_AndARedeliveryOfThePurgedStreamIsRefusedAsync} |
 | The carried detail is never re-verifiable once its events are gone. | It is trusted like a sealed epoch, by design; the [seal gate](#a-cut-waits-for-the-seal) makes sure it was verified before it was removed. | {verified: CleanupIntegrityMatrixTests.CleanupAndIntegrity_Converge_AndAGenuineLossBesideTheCleanupIsStillRepairedAsync} |
 | A bucket whose carried detail [rolled off](#carried-detail-rests-then-rolls-off) still adds what its cut removed to a whole-history recompute: its stored digest without its live events. | The bucket is the origin's exact record of what it cut, and after the roll-off its only one. | {verified: CutsCarryTheirDigestCoordinatorTests.ARolledOffBucket_StillAddsWhatItsCutRemoved_SoAWholeHistoryComparisonFindsNoSurplusAsync, TwoServiceCutHistoryRealShapeTests.AWholeHistorySurplusRowAnEarlierAuditRecorded_IsHealedByTheRecheckAsync} |
@@ -2503,6 +2773,22 @@ from before the cut; with the earlier rule it fails, counting only the two survi
 it reads the epochs, which keep the removed part ([a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs)).
 Nothing to change on upgrade.
 {verified: CutsCarryTheirDigestCoordinatorTests.ARolledOffBucket_StillAddsWhatItsCutRemoved_SoAWholeHistoryComparisonFindsNoSurplusAsync, TwoServiceCutHistoryRealShapeTests.AWholeHistorySurplusRowAnEarlierAuditRecorded_IsHealedByTheRecheckAsync}
+:::
+
+:::updated
+**A restore after the carried detail rolled off ([#3037](https://github.com/whizbang-lib/whizbang/issues/3037), migration
+1255).** A restore used to read a bucket whose carried detail had rolled off as one that carried nothing, the shape of a
+stream archived before cuts carried their digest. It then folded the restored events into the bucket a second time
+(their hashes cancel, their count doubles), left them in their epochs' removed rows, refolded those epochs over both
+and bumped the origin generation. A consumer that restored such a stream to take a repair held every event, yet its
+type-level fold of the sealed epoch still mismatched the origin's while every stream matched: the drill-down named no
+stream, nothing more was asked, and its seal stayed below the epoch.
+
+**Now.** A bucket whose detail rolled off (`carried_lo` cleared, `carried_at` kept) is a carried bucket: the restore
+leaves its digest and its cleared detail as they are, takes the events out of their epochs' removed rows, refolds
+nothing and bumps nothing. Only a bucket with no carried detail and no `carried_at` (a stream archived before 460, its
+bucket removed outright) still folds its events back in. Nothing to change on upgrade.
+{verified: CutsCarryTheirDigestSqlTests.Restore_OfAStreamWhoseCarriedDetailRolledOff_GivesItsEventsBackAndLeavesTheBucketAsItWasAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedBeforeCutsCarried_FoldsItBackAsBeforeAsync}
 :::
 
 ### A cut waits for the seal {#a-cut-waits-for-the-seal}
@@ -2830,7 +3116,8 @@ re-checked, for the `CarriedDetail` resting period of [operational retention](..
 the stream still answers as it did, and the epochs keep the removed part. The heal leaves a bucket whose detail rolled
 off alone: its events can no longer account for its digest. A whole-history recompute still adds the bucket's part:
 its stored digest without its live events, which is what the cut removed
-([the rule since #2927](#cuts-carry-their-digest)).
+([the rule since #2927](#cuts-carry-their-digest)). A restore of such a stream leaves the bucket as it is and gives its
+events back to their epochs (migration 1255, #3037).
 
 ### A cut that carried nothing is announced {#a-cut-that-carried-nothing-is-announced}
 
@@ -2927,10 +3214,12 @@ Before [#2722](https://github.com/whizbang-lib/whizbang/issues/2722), a repair o
 origin answered, the archived stream refused every redelivered event, each was dead-lettered, and the repair record
 spent its attempts and ended exhausted, adding dead letters on every attempt.
 
-- **The redelivery is settled, not dead-lettered.** A redelivered event that repair asked for, on a stream archived
-  under a type whose [`AppendToArchived`](../fundamentals/events/archive-store#appending-to-an-archived-stream) policy
-  is `Refuse`, is settled on receipt with the reason `repair refused: stream archived` (migration 855), as a
-  [purged stream's](#cuts-carry-their-digest) is. Types under `AutoRestore` restore and append as before.
+- **The redelivery is settled, not dead-lettered, when the archive already holds it.** A redelivered event that repair
+  asked for, on a stream archived here, that the database archive already holds is settled on receipt with the reason
+  `repair refused: stream archived` (migration 855), as a [purged stream's](#cuts-carry-their-digest) is. Before
+  [#2993](https://github.com/whizbang-lib/whizbang/issues/2993) this applied to every repair of a stream archived under
+  a type whose [`AppendToArchived`](../fundamentals/events/archive-store#appending-to-an-archived-stream) policy is
+  `Refuse`; a repair of history the stream never had now [waits for the stream's restore](#a-repair-into-an-archived-stream-waits-for-its-restore).
 - **The stored digest decides the heal.** The answer, and later the [idle re-check](#idle-ledger-recheck), remove the
   stream's repair record when the stored digest of the whole stream equals the origin's digest of the record's window:
   the receiver then holds exactly that window's events, so nothing in it is missing. A stored digest that differs leaves
@@ -2961,6 +3250,86 @@ hold; ordinary traffic reads nothing new. Received events in an object-store arc
 [positions were kept](#events-archived-to-an-object-store-keep-their-position) are placed into their windows as the
 maintenance step reads their objects back
 ([events archived to an object store without a position are placed](#events-archived-to-an-object-store-without-a-position-are-placed)).
+
+### A repair into an archived stream waits for its restore {#a-repair-into-an-archived-stream-waits-for-its-restore}
+{verified: ArchiveAppendPolicySqlTests.ARedrive_OfAMessageStillPendingInTheInbox_StillLeavesItsDeadLetterAloneAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedHere_WaitsForTheStreamsRestore_WhateverItsTypesPolicyAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildArrivingTwice_WaitsForTheRestoreOnceAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderRefuse_IsSettledAsRefused_NotDeadLetteredAsync, ArchiveAppendPolicySqlTests.InboxAppend_ARepairChildOfAStreamArchivedUnderAutoRestore_StillQueuesTheRestoreAsync, ArchiveAppendPolicySqlTests.ARefusedAppend_IsRestored_RedrivenAndStoredInTheStream_WhileItsRefusedRowIsStillHeldAsync, IntegrityArchivedStreamRepairSqlTests.ARepairOfHistoryAStreamArchivedHereNeverHad_WaitsForTheRestore_AndTheRowIsAnswered_NotHealedNorMarkedAsync}
+
+A consumer can archive a stream while it is still missing earlier events from an origin. Repair then brings history the
+stream never had. Before [#2993](https://github.com/whizbang-lib/whizbang/issues/2993), a type whose `AppendToArchived`
+policy is `Refuse` (the default) settled that repair as refused, and the stored digest could not prove a stream that
+was missing events. The row stayed answered, and the next audit found the same gap at every audit: nothing gave up, and
+the consumer's seal against that origin could never pass it. A type that starts a new generation could append the
+repair at the stream's last version, which is not where earlier history belongs.
+
+A repair into a stream archived here now takes the path an `AutoRestore` append takes, whatever the type's policy
+(migration 1190):
+
+1. **On receipt.** The repaired event, which neither the event store nor the database archive holds, is stored settled
+   and dead-lettered `AwaitingRestore`, and the stream's restore request is queued, in the same transaction.
+2. **The restore.** The maintenance step [restores the stream](../fundamentals/events/archive-store#restore-requests)
+   and makes its waiting dead letters due.
+3. **The redrive.** The dead-letter recovery worker sends each one back to the inbox, and the drain stores it in the
+   restored stream.
+4. **Archived again.** The stream's end of life archives it again, with its history complete.
+
+```mermaid{caption="A repair into a stream archived here is parked on receipt, the stream is restored, the repair is redriven into it, and the audit that finds it whole heals the row." tests=["ArchiveAppendPolicySqlTests.ARefusedAppend_IsRestored_RedrivenAndStoredInTheStream_WhileItsRefusedRowIsStillHeldAsync", "IntegrityArchivedStreamRepairSqlTests.ARepairOfHistoryAStreamArchivedHereNeverHad_WaitsForTheRestore_AndTheRowIsAnswered_NotHealedNorMarkedAsync"]}
+sequenceDiagram
+  participant O as Origin
+  participant I as Consumer inbox
+  participant D as Dead letters
+  participant M as Restore step
+  participant S as Event store
+  O->>I: repair: the event the stream never had
+  I->>D: AwaitingRestore, restore request queued
+  Note over I: the answer reads the event as absent: the row stays answered
+  M->>S: restore the stream (at most 20 requests a cycle)
+  M->>D: the waiting dead letters are due
+  D->>I: redrive
+  I->>S: stored in the restored stream
+  Note over S: the next audit finds the stream whole and heals the row
+```
+
+| Case | What happens |
+| --- | --- |
+| A repair of history the archived stream never had | Waits for the stream's restore, then is stored in it, under any policy |
+| A second answer carrying the same event | Finds it waiting; no second dead letter or request |
+| A repair of an event the database archive holds | Settled with `repair refused: stream archived`; the [stored digest heals the row](#an-archived-stream-is-healed-by-its-stored-digest); the stream is not restored |
+| A redrive while the refused row is still in the inbox | Replaces the refused row and lands |
+| A sealed stream | The seal's refusal, as before |
+| An ordinary append to an archived stream | Its type's policy, as before |
+
+Why each choice:
+
+- **Restore, never seal over.** Writing the missing events into the archive would need a write path into every
+  archive format. Counting a refused repair as settled for the seal would seal over missing history, which the
+  integrity rules never do. The restore reuses the existing path, and the stream ends up complete.
+- **Whatever the type's policy.** The policy decides what a new append to a finished stream means. A repair is not a
+  new append: it is history the stream should have held before it was archived, so no policy that refuses it or starts
+  a new generation for it is right.
+- **On receipt.** Only the receive still knows the event is a repair; the drain and the redrive see an ordinary
+  append. Parking it there also leaves the drain's hot path untouched.
+- **Not for an event the archive holds.** That event is not missing, and restoring a stream for it would only cost a
+  restore and a later archive. It keeps the stored-digest heal.
+- **The row stays open until the repair lands.** At the answer, the repaired event is not stored yet, so the answer
+  reads it as absent: the row is answered, never healed or marked as one repair cannot change. The audit that finds
+  the stream whole heals it.
+
+**The redrive replaces the refused row.** An append an archived stream refused leaves its inbox row behind, completed in
+place, until the completed-inbox purge removes it. The purge waits while the service is busy and never runs under debug
+mode. The recovery that redrives the append used to find that row, take it for a concurrent arrival of the same message,
+and leave the dead letter due. Each try spent a recovery attempt, so a restored stream's waiting append could be held for
+review without ever landing. This applied to every `AutoRestore` append the inbox refused, not only to repairs. A
+recovery now replaces a row that an archived stream refused (failure reason `StreamArchived` or `AwaitingRestore`) and
+lands at once. A pending row of the same message is still a concurrent arrival and is left alone.
+
+**Bounded.** One restore request per stream, however many repairs wait on it. The restore step claims at most 20
+requests a cycle under the maintainer duty, so a backlog of hundreds of archived streams is restored over a few dozen
+cycles, never at once. A stream that waits for a replay is not archived again before it lands, and a stream restored
+`MaxRestoresForWaitingAppends` times for the same waiting appends is held for review
+([restore requests](../fundamentals/events/archive-store#restore-requests)).
+
+**Rolling deploys.** Nothing changes on the wire. The migration redefines the receive for every instance of the
+consumer, and an instance on the previous release redrives an `AwaitingRestore` dead letter as it always has.
 
 ### An archived stream is healed by the events placed in its windows {#an-archived-stream-is-healed-by-the-events-placed-in-its-windows}
 {verified: ArchivedPartialWindowLedgerRowSqlTests.Recheck_ARowOverTwoWindowsHoldingPartOfTheStream_IsProvenWhenEachWindowsPlacedEventsFoldToItsDigestAsync, ArchivedPartialWindowLedgerRowSqlTests.Recheck_AWindowWhoseOriginDigestIsZero_ProvesNothing_EvenWhereThisServiceHoldsNothingEitherAsync, ArchivedPartialWindowLedgerRowSqlTests.Recheck_ARowWhoseWindowHoldsAnEventThisServiceNeverPlacedThere_StaysAsync}
@@ -4399,8 +4768,8 @@ sequenceDiagram
     O->>S: read each object once, while the archive budget admits it
     S-->>O: events, or unreadable (missing, failed check, not held)
     O->>L: select the live part of the selection
-    O-->>C: bundles: archived events first, then live; streams left partial are named
-    Note over C: an event never shipped stays a deficit; the seal never passes it
+    O-->>C: bundles: archived events first, then live, and streams left partial are named
+    Note over C: an event never shipped stays a deficit, and the seal never passes it
 ```
 
 **The budget.** One answer reads at most `Whizbang:Redelivery:MaxArchiveObjectsPerAnswer` archive objects (default
@@ -5762,7 +6131,8 @@ startup audit and its retries).
 
 **Watching it.** `whizbang.stream_integrity.manifest_asks_skipped{origin}` counts skipped asks;
 `whizbang.stream_integrity.manifests_requested` carries `reason` (`nothing_remembered`, `moved`, `bound_reached`,
-`every_cycle` or `sweep`); on the origin, `whizbang.stream_integrity.manifest_answers_unchanged{level}` counts asks
+`every_cycle`, `sweep`, or `stream_starts` for an origin asked because it is due
+[stream start questions](#a-lost-first-event-is-told-from-a-cut), which an unchanged origin is asked all the same); on the origin, `whizbang.stream_integrity.manifest_answers_unchanged{level}` counts asks
 answered without a fold. Migration 459 adds the memo columns to `wh_integrity_seals` and `last_asked_at` to
 `wh_integrity_known_origins`.
 
@@ -6060,7 +6430,8 @@ Now a generation bump says **how far** history was rewritten:
    needed, never higher.
 5. **The consumer's guard lowers the seal only to the floor** (`wh_integrity_seal_guard`). A newer generation whose
    floor counts from the recorded generation or an earlier one keeps a seal at or below the floor and proceeds, and
-   lowers a seal above it to the floor and skips the round in flight (it was asked from the old seal). A known
+   lowers a seal above it to the floor and skips the round in flight (it was asked from the old seal); the audit's walk
+   goes on from the lowered seal at once ([below](#the-audit-that-learns-of-a-rewrite-re-verifies-at-once)). A known
    deficit's ledger row and its first sighting are left alone.
 
 | Case | Seal |
@@ -6102,13 +6473,162 @@ floors of the types it consumes; with none, it adopts the new generation and kee
 | Choice | Why | Verified |
 |---|---|---|
 | A consumer of the rewritten type still lowers to the floor. | #2262's guarantee: a seal never covers a rewritten epoch it verified. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeItConsumes_LowersTheSealToThatTypesFloorAsync} |
-| A rewrite without types lowers every consumer. | A range of history may hold any type. | {verified: OriginRewriteTypeScopeSqlTests.ARangeRewrite_IsRecordedWithoutTypes_AndLowersEveryConsumerAsync} |
+| A rewrite without types lowers every consumer. | A range of history may hold any type. Since [#3046](#a-rewrite-records-only-the-types-it-changed), every writer of the origin's own lane names its types; only the two one-time upgrade passes recorded a rewrite without them. | {verified: OriginRewriteTypeScopeSqlTests.ARangeRewrite_IsRecordedWithoutTypes_AndLowersEveryConsumerAsync} |
 | A log row recorded before types were kept counts as a rewrite without types. | It may have touched any. | {verified: OriginRewriteTypeScopeSqlTests.ARewriteRecordedBeforeTypesWereKept_CountsAsARewriteWithoutTypesAsync} |
 | An answer without the scope (an older origin) counts every rewrite. | An older origin says nothing about types. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutAScope_FromAnOlderOrigin_LowersToTheWholeFloorAsync} |
 | A refold that changes no bucket names no type. | Nothing a consumer verified moved. | {verified: OriginRewriteTypeScopeSqlTests.ARefoldThatChangesNoBucket_NamesNoTypeAsync} |
+| A rewrite of a type another service owns lowers no seal ([#3024](https://github.com/whizbang-lib/whizbang/issues/3024)). | The comparison ignores an origin's counts of a type another service owns ([#2032](#ownership-is-exchanged-on-the-checkpoint)), so its rewrite of that type changes nothing the consumer verified against it. An origin that held a few of another service's events in its own lane and rewrote them, one type at a time, lowered a consumer's seal to the epoch's start each time. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeTheOriginDoesNotOwn_KeepsTheSeal_AndAdoptsTheGenerationAsync, IntegrityManifestReceptorTests.ManifestReceptor_ARewriteOfATypeTheOriginOwns_StillLowersTheSealAsync} |
+
+#### A rewrite re-verifies only the ranges it reached {#a-rewrite-re-verifies-only-the-ranges-it-reached}
+{verified: OriginRewriteRangeSqlTests.ASealedEpochRefold_RecordsTheEpochsRange_ForTheTypesItChangedAsync, OriginRewriteRangeSqlTests.ARangeAboveTheSealedEnd_IsRecordedFromItsStartToItsEnd_WithoutTypesAsync, OriginRewriteRangeSqlTests.TheAnswer_MergesTheRangesOfEveryGenerationSince_PerTypeAsync, OriginRewriteRangeSqlTests.ARowRecordedBeforeRangesWereKept_CountsAsItsFloorsWithNoEndAsync, ConvergenceRewriteTests.AnOriginRewritingItsHistoryTwiceADay_LeavesTheConsumersSealAtTheHeadAfterEveryAuditAsync}
+
+The floor says how low a rewrite reached, not where it ended, so a consumer re-verified everything above it, at most
+`MaxAuditWindowsPerAudit` x `MaxAuditWindowSequences` positions per audit. An origin that rewrote one epoch near the
+start of a long history once per audit interval kept every consumer's seal from ever reaching its head
+([#3024](https://github.com/whizbang-lib/whizbang/issues/3024)). Each generation now also records the ranges of the
+origin's own lane its rewrites reached, per type (migration 1250, `wh_integrity_origin_rewrites.rewritten_ranges`):
+
+| The rewrite | The range recorded |
+|---|---|
+| A sealed epoch refolded (`_wh_fold_digest_epoch`) | The epoch, `[epoch x width, (epoch + 1) x width)`, for each type whose bucket changed; none when no bucket changed |
+| A range of history (`_wh_refold_epochs_covering`, or `_wh_refold_epochs_covering_types` with the types the caller changed) | Its sealed part through the refold of each epoch it covers (above); only the part above the lane's sealed end, over the range itself, for the types the caller names (none named: unknown types, which [no current writer of the origin's own lane](#a-rewrite-records-only-the-types-it-changed) records) |
+| A floor only (an older path's note) | From the floor, with no end known |
+
+The answer since a generation (`wh_integrity_history_rewrite_ranges`) merges the ranges per type, joining overlapping
+and adjacent ones, and keeps at most 64 per type: past that a type's ranges become their span, which re-verifies more,
+never less. The manifest carries them in `IntegrityRewriteScope.Ranges` beside the floors, which keep their meaning for a
+consumer that predates the ranges. A log row recorded before migration 1250 has no ranges: it contributes its floors as
+ranges with no end known, so its consumers re-verify from them as they did when it was written.
+
+#### A seal keeps what a rewrite did not reach {#a-seal-keeps-what-a-rewrite-did-not-reach}
+{verified: SealKeptRangesSqlTests.ARewriteBelowTheSeal_LowersItToTheRangesStart_AndKeepsWhatLiesAboveAsync, SealKeptRangesSqlTests.OverlappingRewrites_LeaveOnlyWhatNeitherReached_VerifiedAsync, SealKeptRangesSqlTests.ARewriteReachingTheHead_LowersTheSeal_AndKeepsNothingAboveItAsync, SealKeptRangesSqlTests.ARewriteWhileARewriteIsReVerified_TrimsTheKeptRanges_AndProceedsAsync, SealKeptRangesSqlTests.TheFloorGuard_OfAnOlderRelease_DropsEveryKeptRangeAboveTheFloorAsync}
+
+**What the seal means is unchanged:** every position below `sealed_through` was verified against the origin's current
+generation. A consumer's guard (migration 1251, `wh_integrity_seal_guard_ranges`) takes the rewritten ranges it counts:
+those of a type it compares against the origin, and those of unknown types. It subtracts them from what it verified (the
+positions below the seal, and what it kept), so:
+
+1. **The seal falls to the first position a rewrite reached below it**, and to nothing lower. The round in flight is
+   skipped, and the audit's walk re-verifies from there at once
+   ([below](#the-audit-that-learns-of-a-rewrite-re-verifies-at-once)).
+2. **What the rewrites did not reach above that point is kept** (`wh_integrity_seals.verified_above_from` and
+   `verified_above_until`): ranges verified against the current generation that are not part of the seal's claim,
+   because positions below them must be verified again first.
+3. **An advance takes back what was kept** (`wh_integrity_advance_seal`): once the seal reaches a kept range, it moves to
+   the range's end, and on through every kept range it then reaches. The walk then goes on from the seal, not from the
+   end of the window it compared, so its budget is spent only on what the rewrites reached.
+4. **Every later rewrite is subtracted from what is kept too**, so a range a rewrite reached after it was kept is
+   verified again before the seal passes it. A rewrite above the seal changes nothing below it: the round in flight
+   stands.
+
+| Case | Seal | Kept |
+|---|---|---|
+| A range of a type the consumer compares reaches below the seal | Falls to the range's start | Whatever lay above, minus every range counted |
+| A range with no end known (a floor) | Falls to its start | Nothing above its start |
+| Only ranges above the seal | Kept; the round proceeds | Minus those ranges |
+| No range the consumer counts | Kept; the generation is adopted | Unchanged |
+| No usable answer (no since, a later since, a generation that went back) | Reset to 0, as before | Nothing |
+
+At most 64 ranges are kept per origin; past that the highest go, which re-asks them and never trusts more.
+
+**Mixed releases.** An origin on an earlier release answers without ranges, and an earlier consumer ignores them: either
+way the guard is 408's, whose definition is now the ranges guard with one range from the floor with no end, so the seal
+falls to the floor as it always did and every range kept above the floor is dropped. A consumer instance on an earlier
+release advances its seal with its own statement, which leaves the kept ranges where they are; the next advance on this
+release takes them. Nothing is trusted that a peer could not see.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The seal stays a prefix; kept ranges sit beside it. | Everything that reads the seal (the walk's start, a cut waiting for the seal, the seal a consumer reports to its origin) reads one sound claim; none of them has to learn about ranges. | {verified: SealKeptRangesSqlTests.ARewriteBelowTheSeal_LowersItToTheRangesStart_AndKeepsWhatLiesAboveAsync} |
+| A rewrite of what is still being re-verified changes nothing. | Those positions are below no claim yet. | {verified: SealKeptRangesSqlTests.ARewriteWhileARewriteIsReVerified_TrimsTheKeptRanges_AndProceedsAsync} |
+| The walk goes on from the seal after an advance took kept ranges. | The kept history is verified against the current generation; asking for it again spends the audit's budget on history no rewrite reached. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AWalkWhoseSealTookItsKeptRanges_GoesOnFromTheSealAsync} |
+| The whole window is re-verified for every consumed type, not only the rewritten one. | The seal is one prefix per origin; a type-level window costs the same whatever types it asks, and a range is small. | {verified: ConvergenceRewriteTests.AnOriginRewritingItsHistoryTwiceADay_LeavesTheConsumersSealAtTheHeadAfterEveryAuditAsync} |
+| An answer without ranges is guarded by the floor. | An origin that predates them says nothing about where a rewrite ended. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerWithoutRanges_FromAnOlderOrigin_IsGuardedByTheFloorAsync} |
+
+#### A rewrite records only the types it changed {#a-rewrite-records-only-the-types-it-changed}
+{verified: RewriteWriterTypeScopeSqlTests.Reclassification_RecordsOnlyTheTypesItReclassified_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.RetiredTypePurge_RecordsOnlyTheRetiredTypes_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.SealedEpochRefold_OfADriftedFold_RecordsOnlyTheDriftedTypeAsync, RewriteWriterTypeScopeSqlTests.LaneRepair_MovingOneTypesEventIntoASealedEpoch_RecordsOnlyItsTypeAsync, RewriteWriterTypeScopeSqlTests.TypeRename_HealedByTheRefold_RecordsTheOldAndNewNamesOnlyAsync, RewriteWriterTypeScopeSqlTests.ArchiveRestore_OfAStreamArchivedBeforeCutsCarried_RecordsOnlyItsTypes_AboveTheSealedEndTooAsync, RewriteWriterTypeScopeSqlTests.RedeliveryReconcile_AdoptingOneTypesEventsIntoTheirOrigin_RecordsOnlyItsTypeAsync, RewriteWriterTypeScopeSqlTests.Exclusion_AndItsReversal_OfAReceivedType_RecordNoRewriteOfThisServicesLaneAsync, RewriteNotesNameTheirTypesGuardTests.EveryRewriteOfThisServicesLane_NamesTheTypesItChangedAsync, RewriteNotesNameTheirTypesGuardTests.EveryWriterOfThisServicesLane_RecordsWhatItChangedAboveTheSealedEndAsync, RewriteWriterTypeScopeSqlTests.Reattribution_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync, RewriteWriterTypeScopeSqlTests.ReturnToThisServicesLane_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync, RewriteWriterTypeScopeSqlTests.SupersedingHistoryWalk_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync, RewriteWriterTypeScopeSqlTests.RedeliveryReconcile_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync, ConvergenceRewriteTests.RetiringATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync, ConvergenceRewriteTests.ReclassifyingATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync, ConvergenceRewriteTests.RestoringAnArchivedStreamOfATypeTheConsumerDoesNotConsume_LeavesItsSealWhereItWasAsync}
+
+Ephemeral reclassification, the retired-type purge and the restore of a stream archived before cuts carried recorded a
+rewrite of every type although each knows which types it touched, so every consumer of the origin lowered its seal for
+history that had not changed ([#3046](https://github.com/whizbang-lib/whizbang/issues/3046)). Every rewrite of sealed
+history now ends in the refold of each epoch it reached, which records exactly the types whose bucket changed; only the
+part of a range rewrite above the lane's sealed end, which no epoch fold describes, takes its types from the caller
+(migration 1250), and every caller that rewrites the origin's own lane names them (migrations 1252 and 1253). Every writer
+of the origin's own history, and how it records:
+
+| Writer | Records |
+|---|---|
+| A write into a sealed epoch, refolded at commit (an event moved into the local lane, a late stamp) | The epoch, for the types whose bucket changed |
+| The drift heal and the seal re-check's refold | The epoch, for the types whose bucket changed |
+| Re-attribution (events stored here without an origin, of a type another service owns) and a return of events written here to this service's lane | The sealed epochs they left or joined, through their refold as above; above the sealed end, each position they left or joined, for its type (migration 1254) |
+| The superseding history walk (a type declared superseding after its history was stored) | The sealed epochs it stamped, through the commit's refold; above the sealed end, each stamped event's position and its key's other copies', for their types (migration 1254) |
+| Origin correction, placement of a carried event, a key's place taken from its origin | Nothing of this service's lane: they change received lanes only |
+| Ephemeral reclassification | Sealed part as above; the part above the sealed end for the types it reclassified and those sharing a superseding key with them (migration 1252) |
+| The retired-type purge | Sealed part as above; the part above the sealed end for the retired types and those sharing a superseding key with them (migration 1252) |
+| An archive cut, a prefix truncate, a stream purge | No range: a cut carries its digest, so no bucket changes. (The prefix truncate was `close_stream` until migration 240.) |
+| An archive restore of a stream archived since cuts carried (460) | No range: the restore takes the events back out of what was carried |
+| An archive restore of a stream archived before 460 | Sealed part as above; the part above the sealed end for the types restored and those sharing a superseding key with them (migration 1253) |
+| The redelivery reconciles (an origin adopting events stored here without one) | The sealed epochs of this service's lane the events left, through their refold as above; above the sealed end, each position they left, for its type (migration 1285) |
+| An exclusion and its reversal | Nothing: they change received lanes only, since an exclusion refuses this service's own events |
+| A type rename (the rename tool) | Nothing when it runs; the drift heal's refold records the old and the new name over each sealed epoch |
+| The one-time upgrade passes: the at-most-once flagging (migration 214) and the mixed-lane recount (988) | For every type, from their lowest position. They stay so: each ran once, called only by its own migration while it applied, with that file's definition, so a later definition would never run |
+
+The stream re-sequence changes stream versions, which no digest reads, and records nothing.
+
+No other writer records a range of unknown types, and none can start to unnoticed: a guard reads every function's latest
+definition and fails one that calls the range refold or the floor note without types (`_wh_refold_epochs_covering`,
+`_wh_note_origin_rewrite`) unless it is listed with why it never rewrites the origin's own lane that way; the list holds
+the redelivery reconciles, the exclusions and the two upgrade passes above. A new writer calls
+`_wh_refold_epochs_covering_types` with the types it changed (`_wh_rewritten_types_of` names them from the events).
+
+**Above the sealed end, every change is recorded too.** A window above the origin's sealed epochs is answered from the
+events, and no epoch's refold describes it. The writers that refold only the sealed epochs they touch, or leave them to
+the commit's refold, recorded nothing for the rest, so a consumer sealed above the change kept a seal over history that
+had changed ([#3046](https://github.com/whizbang-lib/whizbang/issues/3046)). Each now notes the rows it moves while they
+are in the lane (`_wh_note_local_rows_rewritten`: before they leave it, after they join it): each row the rule counts, and
+each row sharing a superseding key with one of them, at its position and its key's place, for its type and slot type, one
+position each. A consumer re-verifies exactly those positions of those types and keeps everything else it verified. A
+second guard fails a function that refolds sealed epochs itself or writes stored events and records nothing, unless it is
+listed with why it changes nothing a window above the sealed end answers: a fold heal, a cut (which carries its digest), a
+field no fold reads, an append, a received lane, or a one-time pass.
+
+| Choice | Why | Verified |
+|---|---|---|
+| One position per changed row, not the span from the first to the last. | A writer can move events far apart (a redelivery of old and new history); the span would re-verify everything between. Ranges merge where they touch, and past 64 per type a type's ranges become their span, which re-verifies more, never less. | {verified: RewriteWriterTypeScopeSqlTests.RedeliveryReconcile_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync} |
+| A key's other copies are recorded with the row. | A key counts once, at its oldest copy's place in the lane, so moving or stamping one copy can move that place to another copy. | {verified: RewriteWriterTypeScopeSqlTests.SupersedingHistoryWalk_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync} |
+| What is sealed, what no fold counts and what is received are left out. | The sealed part is the refold's of each epoch, exactly by type; an ephemeral event is in no window; a received event is another origin's. | {verified: RewriteWriterTypeScopeSqlTests.ALocalRowNote_LeavesOutWhatIsSealed_AndWhatNoFoldCountsAsync} |
+| The reconciles this release no longer calls record too. | An instance of an earlier release calls them during a rolling deploy. | {verified: RewriteWriterTypeScopeSqlTests.RedeliveryReconcile_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync} |
+| The note reads the changed rows' keys by primary key, and the rows sharing them in one scan bounded by their streams (migration 1303). | Joined to the event store on stream, group and key, the note read the whole superseding group index once per changed row under a function's generic plan: the history walk fetched 2,520 rows against its bound of 2,000. A scan with the keys' streams as an array is planned with them as its index condition, at the walk's scale and beside 5,000 superseding rows of another type. | {verified: TypeHistoryWalkSqlTests.TheWalk_ReadsTheTypeThroughItsIndex_NeverTheStoreAsync, TypeHistoryWalkSqlTests.TheWalk_AmongThousandsOfOtherSupersedingEvents_ReadsTheTypeThroughItsIndexAsync} |
+
+#### The audit that learns of a rewrite re-verifies at once {#the-audit-that-learns-of-a-rewrite-re-verifies-at-once}
+{verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_IsAskedAgainFromTheLoweredSeal_InTheSameDeliveryAsync, IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}
+
+The answer the guard skips was asked from the old seal, so it compares nothing. Until
+[#3024](https://github.com/whizbang-lib/whizbang/issues/3024) that was all the audit did with it: the first audit after
+a rewrite only learned of it and lowered the seal, and re-verification started with the next audit, one audit interval
+later. A history that needs N audits to re-verify took N + 1.
+
+Now the audit's walk goes on from the lowered seal in the same delivery (owner's decision, 2026-12-10): the skipped
+answer's window is charged to the walk's budget, since the origin folded it, and the next window is asked from the seal
+the guard just set, naming the generation it adopted, so its answer passes the guard. The walk then runs as any audit's
+walk does, through `MaxAuditWindowsPerAudit` windows of `MaxAuditWindowSequences` positions.
+
+| Choice | Why | Verified |
+|---|---|---|
+| Only the walk's own type-level answer re-asks. | A drill-down, a narrowing or a re-check belongs to a window the walk asks again. | {verified: IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.AStreamLevelAnswerTheGuardSkips_IsNotAskedAgainAsync} |
+| The skipped window counts against the budget. | The origin folded it; and an origin that rewrites between every ask and its answer cannot make one audit ask without end. | {verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.AnAnswerOfAnOriginThatEchoesNoWalk_CountsTheSkippedWindowByNumberAsync} |
+| A quiet answer the guard skips charges nothing. | It folded nothing. | {verified: IntegrityManifestReceptorTests.AQuietAnswerTheGuardSkips_IsAskedAgainFromTheLoweredSeal_ChargingNothingAsync} |
+| The re-ask asks what the audit asks: the types this service consumes and the namespaces it absorbs; a service with neither asks nothing. | An ask for no type is answered quiet and would seal what nothing compared. | {verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_OnAServiceThatConsumesNothing_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_OnAServiceThatOnlyAbsorbs_IsAskedAgainAsync} |
+
+The change is on the consumer alone: the ask is the walk's ordinary next-window ask, so an origin on any release
+answers it as before.
 
 ## Standards compliance (definition of done)
 
+- **Proven by the convergence harness and the era matrix (#3010).** An integrity change merges only when the
+  [convergence harness](./integrity-convergence-harness) converges on its scenario set with the change and did not
+  without it, and the [era matrix](./integrity-convergence-harness#the-era-matrix) has a row for every historical data
+  era the change touches.
 - **AOT / zero reflection.** Type sets, consumed-type derivations, and digest scopes come from the
   generated message-type catalog and the fingerprint registries — no runtime reflection anywhere.
   Digest arithmetic is SQL + plain code; new metadata rides existing generated carriers.
@@ -6447,7 +6967,7 @@ key and touches only the buckets the bundle changed.
 
 #### Events held without an origin sequence {#events-held-without-an-origin-sequence}
 
-{verified: HeldWithoutOriginSequenceTests.PlacedFoldEqualToTheOrigin_MatchesAsync, HeldWithoutOriginSequenceTests.EventsHeldWithoutASequence_ThatCompleteTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.OnlySequencelessEventsHeld_ThatAreTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.MoreMissingThanTheSequencelessEventsCanCover_IsADeficit_WithTheHeldDigestAsync, HeldWithoutOriginSequenceTests.CountsThatFitButDigestsThatDiffer_AreUndecidedAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_ShortPlacedFold_IsADeficitAsBeforeAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_EqualOrLargerPlacedFold_DiffersAsBeforeAsync, IntegrityManifestReceptorTests.WindowedStream_EventsHeldWithoutAnOriginSequence_AreNoDeficit_AndTheFalseRowClearsAsync, IntegrityManifestReceptorTests.WindowedStream_AMissingEventBeyondTheHeldOnes_IsStillADeficit_WithTheHeldDigestAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBucket_IsNeitherReportedNorRepaired_AndItsRowIsDroppedAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBuckets_AreCountedOnTheUnplacedCounterAsync, IntegrityManifestReceptorTests.WindowedStream_MatchingBuckets_NeverAskForHeldEventsAsync, IntegrityManifestReceptorTests.UnwindowedStream_NeverAsksForHeldEventsAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_AdvanceTheSealAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitTheHeldEventsMayFill_IsNotBulkBackfilledAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitBeyondTheHeldEvents_IsBulkBackfilledByWhatIsMissingAsync, IntegrityCheckpointReceptorTests.AShortWindow_TheEventsHeldWithoutASequenceCanFill_IsNoGapAsync, IntegrityCheckpointReceptorTests.AFullWindow_NeverAsksForTheEventsHeldWithoutASequenceAsync, IntegrityCheckpointReceptorTests.AWindowShortByMoreThanTheEventsHeldWithoutASequence_IsStillAGapAsync, IntegrityCheckpointReceptorTests.APendingGap_TheEventsHeldWithoutASequenceFillOnTheRecount_HealsAndForgetsTheLaneAsync, UnsequencedReceivedDigestSqlTests.ByStream_FoldsOnlyTheOriginsSequencelessEventsOfTheNamedStreams_AsTheDigestFoldsDoAsync, UnsequencedReceivedDigestSqlTests.ByType_FoldsPerTenantAndType_AcrossStreamsAsync, UnsequencedReceivedDigestSqlTests.ByStream_UnderAGenericPlan_ReadsTheNamedStreamsRows_NotTheOriginsLaneAsync}
+{verified: HeldWithoutOriginSequenceTests.PlacedFoldEqualToTheOrigin_MatchesAsync, HeldWithoutOriginSequenceTests.EventsHeldWithoutASequence_ThatCompleteTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.OnlySequencelessEventsHeld_ThatAreTheWindow_MatchAsync, HeldWithoutOriginSequenceTests.MoreMissingThanTheSequencelessEventsCanCover_IsADeficit_WithTheHeldDigestAsync, HeldWithoutOriginSequenceTests.CountsThatFitButDigestsThatDiffer_AreUndecidedAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_ShortPlacedFold_IsADeficitAsBeforeAsync, HeldWithoutOriginSequenceTests.NothingHeldWithoutASequence_EqualOrLargerPlacedFold_DiffersAsBeforeAsync, IntegrityManifestReceptorTests.WindowedStream_EventsHeldWithoutAnOriginSequence_AreNoDeficit_AndTheFalseRowClearsAsync, IntegrityManifestReceptorTests.WindowedStream_AMissingEventBeyondTheHeldOnes_IsStillADeficit_WithTheHeldDigestAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBucket_IsNeitherReportedNorRepaired_AndItsRowIsDroppedAsync, IntegrityManifestReceptorTests.WindowedStream_UndecidedBuckets_AreCountedOnTheUnplacedCounterAsync, IntegrityManifestReceptorTests.WindowedStream_MatchingBuckets_NeverAskForHeldEventsAsync, IntegrityManifestReceptorTests.UnwindowedStream_NeverAsksForHeldEventsAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ArePlacedInIt_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ThatNothingPlaces_LeaveTheWindowUnsealedAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitTheHeldEventsMayFill_IsNotBulkBackfilledAsync, IntegrityManifestReceptorTests.WindowedType_ADeficitBeyondTheHeldEvents_IsBulkBackfilledByWhatIsMissingAsync, IntegrityCheckpointReceptorTests.AShortWindow_TheEventsHeldWithoutASequenceCanFill_IsNoGapAsync, IntegrityCheckpointReceptorTests.AFullWindow_NeverAsksForTheEventsHeldWithoutASequenceAsync, IntegrityCheckpointReceptorTests.AWindowShortByMoreThanTheEventsHeldWithoutASequence_IsStillAGapAsync, IntegrityCheckpointReceptorTests.APendingGap_TheEventsHeldWithoutASequenceFillOnTheRecount_HealsAndForgetsTheLaneAsync, UnsequencedReceivedDigestSqlTests.ByStream_FoldsOnlyTheOriginsSequencelessEventsOfTheNamedStreams_AsTheDigestFoldsDoAsync, UnsequencedReceivedDigestSqlTests.ByType_FoldsPerTenantAndType_AcrossStreamsAsync, UnsequencedReceivedDigestSqlTests.ByStream_UnderAGenericPlan_ReadsTheNamedStreamsRows_NotTheOriginsLaneAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.AWindow_TheEphemeralEventsHeldWithoutAPositionComplete_IsNoGapAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.APendingGap_TheEphemeralEventsHeldWithoutAPositionFillOnTheRecount_HealsAsync, IntegrityCheckpointReceptorHeldOutsideDigestsTests.AWindowShortByMoreThanEveryHeldEvent_IsStillAGap_CountingWhatIsHeldAsync, UnsequencedCountedOutsideDigestsSqlTests.Count_CountsTheHeldEventsTheCheckpointCountsAndNoDigestFolds_OnlyAsync}
 
 Until a redelivery fills it, an event that carries its origin but not the origin's commit sequence (the re-attributed
 history above) sits in no window. Windowed comparisons count a consumer's events by that sequence: the checkpoint
@@ -6476,7 +6996,11 @@ Where it applies:
   the type deficit triggers is sized by what is missing beyond the held events, and a deficit the held events may
   fill triggers none.
 - **Checkpoint counts**, and the recount that confirms a pending gap, add the held sequence-less events of a type to
-  the window's count, read only when a bucket reads short.
+  the window's count, read only when a bucket reads short. The held fold is a digest, so it leaves out ephemeral
+  events, which the checkpoint counts; a bucket still short after it also adds the held events the checkpoint counts
+  and no digest folds (`wh_unsequenced_received_counted_outside_digests`, migration 1260, #3045), reading at most the
+  bucket's deficit of them. Before 1260 each ephemeral event published before its origin stamped it read short in every
+  window that held one, and the window was CONFIRMED as a gap although it was complete.
 - **Full-history comparisons** read nothing more: their folds already include every held event.
 
 Why each choice:
@@ -6684,11 +7208,13 @@ sequenceDiagram
    not asked again until [`UnknownRecheckAfter`](#an-unknown-answer-is-asked-again) has passed, and rewinds each perspective whose own replay order the fill changed. A not-yet answer changes nothing: the event is
    asked again on the next lap. One Information line per batch on each side says what it did.
 
-**Only events a comparison reads are asked about (#2862).** The fill asks an origin only about the received events the
-integrity [eligibility rule](#one-eligibility-rule) counts: not ephemeral, not delivered at most once, not excluded from
-integrity, and not of an exempt type (the [audit records](#audit-records-not-digested)). The position of any other event
-decides nothing, so it is never asked about, and the unknown answers recorded for such events before this change are
-forgotten by migration 976.
+**Only events a comparison reads are asked about (#2862, #3045).** The fill asks an origin only about the received
+events a count includes: the checkpoint's rule (`__INTEGRITY_COUNTED_V2__`, [the eligibility rule](#one-eligibility-rule)),
+so not delivered at most once, not excluded from integrity, and not of an exempt type (the
+[audit records](#audit-records-not-digested)). An ephemeral event is asked about: the digests leave it out, but the
+checkpoint counts it, so held without its position it read short in every recount until something positioned it, and
+once repair's attempts were spent nothing did (migration 1260; before it the fill asked by the digest rule). The
+position of any other event decides nothing, so it is never asked about.
 
 **A batch reads past what it does not ask about.** Each request carries up to `BatchSize` events. To fill it, a batch
 reads up to `MaxRowsReadPerBatch` held rows (default 2,000) in the walk's order, skipping rows answered unknown within
@@ -6701,7 +7227,7 @@ passed because no comparison reads them. A cycle with nothing due logs "nothing 
 answers never read as an empty backlog. The answer's line likewise counts events newly answered unknown apart from those
 answered unknown again.
 
-{verified: OriginPositionFillSqlTests.Ask_AsksOnlyEventsADigestCounts_AndPassesTheRestUnaskedAsync, OriginPositionFillSqlTests.Ask_ReadsPastRowsItDoesNotAsk_UpToItsReadBound_SoABatchIsNotSpentOnThemAsync, OriginPositionFillSqlTests.Ask_ABoundReachedBeforeAnyAskableRow_AdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.DropIneligibleUnknowns_ForgetsTheAnswersForEventsNoDigestCounts_AndKeepsTheRestAsync, OriginPositionFillSqlTests.Step_SaysWhatItPassed_SoRepeatedUnknownAnswersReadApartFromNothingToFillAsync, OriginPositionFillSqlTests.AnswerReceptor_SaysHowManyWereAnsweredUnknownAgain_ApartFromTheNewOnesAsync}
+{verified: OriginPositionFillSqlTests.Ask_AsksEveryEventTheCheckpointCounts_EphemeralOnesToo_AndPassesTheRestUnaskedAsync, UnsequencedCountedOutsideDigestsSqlTests.Count_CountsTheHeldEventsTheCheckpointCountsAndNoDigestFolds_OnlyAsync, UnsequencedCountedOutsideDigestsSqlTests.Count_ReadsNoMoreThanItsLimitAsync, OriginPositionFillSqlTests.Ask_ReadsPastRowsItDoesNotAsk_UpToItsReadBound_SoABatchIsNotSpentOnThemAsync, OriginPositionFillSqlTests.Ask_ABoundReachedBeforeAnyAskableRow_AdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.DropIneligibleUnknowns_ForgetsTheAnswersForEventsNoDigestCounts_AndKeepsTheRestAsync, OriginPositionFillSqlTests.Step_SaysWhatItPassed_SoRepeatedUnknownAnswersReadApartFromNothingToFillAsync, OriginPositionFillSqlTests.AnswerReceptor_SaysHowManyWereAnsweredUnknownAgain_ApartFromTheNewOnesAsync}
 
 What the fill keeps consistent:
 
@@ -6714,7 +7240,8 @@ What the fill keeps consistent:
   can reorder a whole stream while one perspective's events keep their order, or keep the stream's order while one
   perspective's events change theirs. For each cursor of the stream (the collective sink's excepted), the origin's
   events of the types its perspective's association rows name (none when it has none: [it reads nothing](#a-rewind-starts-only-from-an-event-the-perspective-reads))
-  are compared before and after the fill by the replay's own rule
+  are compared before and after the fill by the replay's own rule, in the
+  [stream order rule](../fundamentals/event-store/origin-version-order#the-rule-version) in force
   (`ReceivedStreamOrder.FirstSlotTheFillChanges`). When they differ, the cursor is rewound from the first version whose
   slot changed: only that perspective's snapshots at that version or above (or with no version) are deleted, since
   the slots below it fold the same events either way, the cursor is flagged with that trigger and its replay frontier
@@ -6725,21 +7252,71 @@ What the fill keeps consistent:
 - **Never an overwrite.** A position already recorded is kept, whatever an answer says, and an answer fills only events
   this service holds from the answering origin.
 
+**The fill also carries origin stream versions (#2994).** Within one origin's stream, two events that both carry an
+origin stream version are ordered by it, and the commit sequence decides only when either lacks one
+([origin version order](../fundamentals/event-store/origin-version-order)). Events received before versions traveled
+hold a commit sequence and no version, so the same exchange gives them one (migration 1204):
+
+- **The answer carries the version.** For an event the origin wrote and still holds, in its store or its database
+  archive, `wh_origin_positions_of` also answers the stream version it appended the event at
+  (`OriginPosition.StreamVersion`), and its answer says that it answers versions
+  (`OriginPositionsAnswer.AnswersStreamVersions`). An answer to a position request therefore fills the version of the
+  events it positions too.
+- **Versions are asked for on a budget of their own.** Once
+  [stream order rule 2 is in force](../fundamentals/event-store/origin-version-order#the-rule-version), each cycle also
+  sends up to `StreamVersionBatchesPerCycle` requests (default 10) for received events that hold a commit sequence and
+  no version (`wh_origin_version_ask`), one origin at a time in the order of that origin's commit sequence, from its
+  position in `wh_origin_version_walk`. Each request names up to `BatchSize` events and reads up to
+  `MaxRowsReadPerBatch` rows. A backlog of missing positions never starves these requests, and they never spend its
+  budget. While rule 1 is in force nothing is asked.
+- **The version is written only where the event holds none** (`wh_fill_origin_stream_versions`): never an overwrite,
+  only on an event held from the answering origin, and nothing while rule 1 is in force.
+- **This fill declares no rewind.** The scheduled
+  [received-stream re-sequence](../operations/infrastructure/resequencing-received-streams#on-a-schedule) finds each
+  stream whose stored order differs from its version order, stores it and rewinds its perspectives, a capped number per
+  pass.
+- **Either service can be upgraded first.** An origin of an earlier release answers positions and no versions, and
+  its answer does not say it answers them. The asker then sets that origin's walk back to the first named event still
+  held with a commit sequence and no version, and holds the walk until now plus `LapPause`
+  (`wh_origin_version_ask_again`, kept in `wh_origin_version_walk.next_ask_at`). The same history is asked again at the
+  lap pause until the origin is upgraded; until then it is ordered by commit sequence
+  ([either service can be upgraded first](../fundamentals/event-store/origin-version-order#either-service-can-be-upgraded-first)).
+- **An event an origin of this release answers without a version is not asked about again.** The origin no longer
+  holds it (it keeps the event only as a position), and the walk moves on. Setting an origin's `after_sequence` back to
+  0 in `wh_origin_version_walk` asks its history again.
+
+Three lines at Information say what happened. Each request: `Asked origin '{name}' ({id}) for the stream versions of
+{n} received event(s) stored without one (#2994)`. Each answer that filled any: `Gave {n} received event(s) the origin
+stream version '{name}' ({id}) answered (#2994). The received-stream re-sequence stores each stream whose order they
+change and rewinds its perspectives`. Each answer from an origin of an earlier release that set a walk back:
+`'{name}' ({id}) runs a release that answers no origin stream versions (#2994): its received history is asked for them
+again from {time}, and is ordered by commit sequence until it answers`.
+
+{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync, OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync, OriginPositionFillOptionsTests.OriginPositionFill_IsOnByDefault_WithTheDocumentedBoundsAsync, OriginPositionFillOptionsTests.OriginPositionFill_BindsFromItsSectionAsync}
+
 | Setting (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
 | --- | --- | --- |
 | `Enabled` | `true` | Ask and fill. On by default; the walk costs nothing when nothing is held |
 | `BatchSize` | `500` | Held rows one request names |
 | `MaxBatchesPerCycle` | `10` | Requests one maintenance cycle sends |
-| `LapPause` | `00:30:00` | The wait before a finished walk starts over |
+| `LapPause` | `00:30:00` | The wait before a finished walk starts over, and before an origin of an earlier release is asked for its stream versions again |
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
+| `UnknownAnswersBeforeResolution` | `3` | Unknown answers after which an event is resolved: excluded by rule, or escalated to an operator once ([why](#an-event-the-origin-never-stored-is-resolved)). At least 1, checked at host start |
+| `UnknownRecheckBackoffFactor` | `2` | From the resolution bound on, the wait between asks grows by this factor with each unknown answer ([why](#an-event-the-origin-keeps-answering-unknown-backs-off)). Greater than 1 and finite, checked at host start |
 | `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize` |
+| `StreamVersionBatchesPerCycle` | `10` | Requests one maintenance cycle sends for the origin stream versions of received events stored without one, beside `MaxBatchesPerCycle` and never out of it. Zero or less asks for none ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)) |
 
 | Instrument | Kind | Meaning |
 | --- | --- | --- |
 | `whizbang.stream_integrity.origin_positions_unfilled` | Gauge, per `origin_service_id` | Digest-eligible events still held without a position, from the maintained totals, plus the events a cut carried without one ([migration 801](#a-cut-waits-for-a-received-events-position)); falls as fills land |
 | `whizbang.stream_integrity.origin_positions_requested` | Counter, per `origin` | Events named in requests |
 | `whizbang.stream_integrity.origin_positions_filled` | Counter, per `origin` | Positions filled |
-| `whizbang.stream_integrity.origin_positions_not_filled` | Counter, per `origin` and `answer` | `not_yet_stamped` (asked again) or `unknown` (not asked again) |
+| `whizbang.stream_integrity.origin_stream_versions_requested` | Counter, per `origin` | Received events named in requests for their origin stream version (#2994) |
+| `whizbang.stream_integrity.origin_stream_versions_filled` | Counter, per `origin` | Received events given the origin stream version an origin's answer carried (#2994) |
+| `whizbang.stream_integrity.origin_positions_not_filled` | Counter, per `origin` and `answer` | `not_yet_stamped` (asked again next lap) or `unknown` (asked again after `UnknownRecheckAfter`, [backing off](#an-event-the-origin-keeps-answering-unknown-backs-off) from the resolution bound on) |
+| `whizbang.stream_integrity.origin_positions_escalated` | Counter, per `origin` | Events escalated to an operator, each once ([#3015](#an-event-the-origin-keeps-answering-unknown-backs-off)) |
+| `whizbang.stream_integrity.origin_positions_awaiting_operator` | Gauge, per `origin_service_id` | Escalated events still held without a position and not placed |
+| `whizbang.stream_integrity.duplicate_requests_dropped` | Counter, per `kind` | Asks dropped before they were sent, as repeats of one the same cycle sent ([one request per cycle](#one-request-per-cycle)) |
 | `whizbang.stream_integrity.origin_position_rewinds` | Counter | Perspective cursors newly flagged to rewind because a fill changed their own replay order; a cursor already flagged is not counted again |
 | `whizbang.stream_integrity.origin_position_rewinds_skipped` | Counter | Rewinds a fill asked for and skipped, because nothing at or after the changed version that the perspective reads still has a body ([the reap floor](#a-rewind-never-reaches-below-the-reap-floor)) |
 
@@ -6813,6 +7390,20 @@ What does not change, and why it is safe:
 | `CatchUpTarget` | `02:00:00` | The time a catching-up backlog is sized to drain in, at the maintenance interval. Must be positive, checked at host start. |
 
 Watch `origin_positions_unfilled` fall and `origin_positions_requested` rise while a cycle logs that it is catching up.
+
+**The catch-up waits for the rewinds it causes** (#3008). An answer that fills positions and so reorders a stream flags a
+rewind, a full replay, for every perspective cursor on that stream, and those rewinds land on the perspective drain,
+which is not throttled against the fill. At the catch-up pace a large unpositioned history flagged tens of thousands of
+full replays in a few hours, and the drain fell behind. So a catching-up cycle first counts the cursors waiting for a
+rewind, up to `CatchUpMaxPendingRewinds` (default 1,000), in one bounded read of the flagged cursors' index; at the
+ceiling it sends the base budget (`MaxBatchesPerCycle`) instead and logs one Information line saying so, and it catches
+up again once the drain has worked the rewinds down. A cycle that is not catching up reads nothing more. The catch-up is
+safe at its default pace; lowering `CatchUpMaxBatchesPerCycle` is no longer the way to recover.
+{verified: OriginPositionFillSqlTests.Step_ACatchingUpCycle_KeepsToTheBaseBudget_WhileTheRewindsItCausedWaitAsync}
+
+| Key (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
+|---|---|---|
+| `CatchUpMaxPendingRewinds` | `1000` | The perspective rewinds that may wait before a catching-up cycle keeps to the base budget. At least 1, checked at host start. |
 
 ##### Events archived to an object store keep their position {#events-archived-to-an-object-store-keep-their-position}
 
@@ -6915,7 +7506,9 @@ An *unknown* answer is not always final: an origin can come to place an event it
 maintenance step indexed [an object it archived before](#events-archived-to-an-object-store-keep-their-position). So an
 unknown answer stands for `UnknownRecheckAfter` (one day by default), after which the walk asks for the event once more
 and restarts the wait. A still-unknown event is therefore asked once per interval, never on every lap, and a consumer
-that recorded unknown answers before an origin could place them fills them within a day of the origin catching up.
+that recorded unknown answers before an origin could place them fills them within a day of the origin catching up. From
+the [resolution bound](#an-event-the-origin-never-stored-is-resolved) on, the interval
+[grows with each answer](#an-event-the-origin-keeps-answering-unknown-backs-off).
 
 **Design choice: re-ask on an interval, rather than clear the recorded answers on upgrade.** Clearing them once would
 re-ask every event at the moment of the upgrade, before the origin's maintenance step has indexed its older objects, and
@@ -6941,20 +7534,132 @@ Each repeated unknown answer is now counted (migration 910; an answer recorded b
   operator makes ([integrity exclusions](integrity-exclusions#the-past-everything-unresolved-before-a-time)), with `marked_by` `integrity (by rule)` and a reason
   naming the count, and logged at Information (`Excluded {Count} event(s) from integrity by rule: ...`).
 - **Reported for an operator** otherwise: a Warning names the origin and the selection to use
-  (`OriginServiceId = {id}, Unresolved = UnknownAnswers`), and the event is left as it is.
+  (`OriginServiceId = {id}, Unresolved = UnknownAnswers`), and the event is left as it is. It is reported once, and
+  asked again only on a [backoff](#an-event-the-origin-keeps-answering-unknown-backs-off) (#3015).
 
 ```mermaid{caption="An event the origin keeps answering unknown is counted; at the bound it is excluded by rule when its stream holds the origin's copy, and reported for an operator otherwise." tests=["OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WhoseStreamHoldsTheOriginsCopy_IsExcludedByRuleAsync", "OriginPositionFillSqlTests.AnEventAnsweredUnknownPastTheBound_WithNoOriginCopyInItsStream_WaitsForAnOperatorAsync"]}
 flowchart TD
   A[Origin answers unknown] --> B[count one more answer]
   B --> C{answers at least<br/>UnknownAnswersBeforeResolution?}
   C -- no --> D[asked again after UnknownRecheckAfter]
+  C -- yes, after this --> H[asked again on a backoff]
   C -- yes --> E{stream holds a positioned event<br/>of the same origin and type<br/>with the same body?}
   E -- yes --> F[excluded by rule<br/>marked_by: integrity by rule]
-  E -- no --> G[Warning naming the origin<br/>and the selection; left for an operator]
+  E -- no --> G[Warning naming the origin<br/>and the selection, once; left for an operator]
 ```
 
 The eligibility rule does not change: [version 2](#one-eligibility-rule) already leaves an excluded event out. Only
 which events are marked does.
+
+##### An event the origin keeps answering unknown backs off {#an-event-the-origin-keeps-answering-unknown-backs-off}
+
+{verified: OriginPositionUnknownBackoffTests.AnEventTheOriginKeepsAnsweringUnknown_IsAskedOnABackoff_AndEscalatedOnce_FromWhatTheStoreKeepsAsync, OriginPositionFillSqlTests.Ask_PastTheBound_WaitsTheRecheckTimesTheFactorToThePowerOfTheAnswersPastIt_AndWithoutTheBoundAsBeforeAsync, OriginPositionFillSqlTests.Backoff_IsOneBelowTheBound_TheFactorToThePowerPastIt_AndCappedAsync, OriginPositionFillSqlTests.Resolve_EscalatesAnEventLeftForAnOperatorOnce_AndAgainOnlyOnceItsRowIsGoneAsync, OriginPositionFillSqlTests.AnswerReceptor_EscalatesAnEventOnce_WithOneWarningAndOneCount_HoweverOftenItIsAnsweredAsync}
+
+An event [left for an operator](#an-event-the-origin-never-stored-is-resolved) used to be asked of its origin again every
+`UnknownRecheckAfter`, without end, and every answer reported it to the operator again
+([#3015](https://github.com/whizbang-lib/whizbang/issues/3015)). Since migration 1210, from the resolution bound on:
+
+- **The asks back off exponentially.** An event answered unknown *n* times, *n* at or past
+  `UnknownAnswersBeforeResolution`, waits `UnknownRecheckAfter` × `UnknownRecheckBackoffFactor`^(*n* − bound + 1) since it
+  was last asked. At the defaults (a day, a bound of 3, a factor of 2) an event first asked on day 1 is asked on days 1,
+  2 and 3, then 5, 9, 17, 33: about log2 of the days that pass, never one a day.
+- **It is escalated once.** The answer that first leaves the event for an operator escalates it: one Warning
+  ([the message](../operations/diagnostics/error-reference#unknown-answers-await-an-operator)), one count on
+  `whizbang.stream_integrity.origin_positions_escalated`, and the event joins the
+  `whizbang.stream_integrity.origin_positions_awaiting_operator` gauge. Later answers on the backoff report nothing new.
+- **It is kept in the store.** The answer count and the escalation (`escalated_at`) are columns of the event's
+  `wh_origin_position_unknown` row, so a restart or another instance continues where the last left off, and an audit pass
+  touches neither.
+- **New information clears it.** A position the origin answers fills the event, and the held set's trigger deletes its
+  row; an exclusion, by rule or by an operator, deletes the row too; a [verified placement](#an-event-purged-before-its-position-was-kept-is-placed-by-verification)
+  settles the event, which is never asked again and leaves the gauge. An event that comes back after its row went (an
+  exclusion reversed) is resolved from scratch, and escalated afresh if it reaches the bound again.
+
+```mermaid{caption="Past the bound, each unknown answer doubles the wait before the next ask; the answer that reaches the bound escalates the event once." tests=["OriginPositionUnknownBackoffTests.AnEventTheOriginKeepsAnsweringUnknown_IsAskedOnABackoff_AndEscalatedOnce_FromWhatTheStoreKeepsAsync", "OriginPositionFillSqlTests.Resolve_EscalatesAnEventLeftForAnOperatorOnce_AndAgainOnlyOnceItsRowIsGoneAsync"]}
+flowchart LR
+  A[asked] --> B[answered unknown<br/>n times]
+  B --> C{n at or past<br/>the bound?}
+  C -- no --> D[wait UnknownRecheckAfter]
+  C -- yes --> E{escalated_at set?}
+  E -- no --> F[escalate once:<br/>Warning, counter, gauge]
+  E -- yes --> G[nothing new reported]
+  F --> H[wait UnknownRecheckAfter x factor^n-bound+1]
+  G --> H
+  D --> A
+  H --> A
+```
+
+| Setting (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
+| --- | --- | --- |
+| `UnknownRecheckBackoffFactor` | `2` | How much the wait between asks grows with each unknown answer from the bound on. Must be a finite number greater than 1 (checked at host start): a factor of 1 would ask every interval without end |
+
+| Instrument | Kind | Meaning |
+| --- | --- | --- |
+| `whizbang.stream_integrity.origin_positions_escalated` | Counter, per `origin` | Events escalated to an operator; each event once |
+| `whizbang.stream_integrity.origin_positions_awaiting_operator` | Gauge, per `origin_service_id` | Escalated events still held without a position and not placed, read each maintenance cycle |
+
+**Design choice: an exponential backoff, rather than a hard limit.** A limit would stop asking for good, so an origin
+that comes to know the event later (a newer build that places it, an archive it finished indexing, history an operator
+restored) would never be asked again, and the event would wait for an operator although the engine could now settle it.
+A doubling wait still asks such an origin, at a cost that grows with the logarithm of the time that passes: over a
+year, about nine asks of an event, against 365 before. The escalation, not the asking, is what is bounded to once.
+
+**Mixed fleets.** The backoff lives in the asking service's call: an instance of the previous release calls the ask
+without the bound and keeps asking once per `UnknownRecheckAfter`, and reads only the columns of the resolution it knew,
+so it keeps reporting as before. The origin's side and the messages are unchanged, so an origin on either release
+answers either consumer.
+
+**Existing state.** Migration 1210 counts a row answered more than three times (the default bound) as three, once (a
+`wh_settings` marker keeps a re-run from doing it again). Such an event is asked within two days, escalated once by that
+answer, and backs off from there, rather than jumping to a wait of years and never being escalated under the new rule.
+A deployment with a higher bound counts those rows up to it again before they resolve.
+
+##### A walk with nothing to ask parks {#a-walk-with-nothing-to-ask-parks}
+
+{verified: OriginPositionFillSqlTests.Ask_ALapThatAsksNothing_ParksTheWalk_WhichWritesNothingUntilANewlyHeldEventWakesItAsync, OriginPositionFillSqlTests.Ask_AParkedWalk_WakesWhenThePassedEventsBackoffComesDueAsync, OriginPositionFillSqlTests.Ask_AnOriginWithNothingLeftHeld_ParksItsWalk_AndALaterHeldEventWakesItAsync}
+
+Each origin's walk used to start a new lap after every `LapPause`, even when its last lap asked the origin nothing:
+the origin had nothing left held without a position, or every row the lap read was excluded, placed by verification, or
+waiting on its [backoff](#an-event-the-origin-keeps-answering-unknown-backs-off). The same rows were read and the walk's
+row written on every lap without end ([#3029](https://github.com/whizbang-lib/whizbang/issues/3029)).
+
+Since migration 1211, a lap that ends having asked nothing **parks** the walk. It records the origin's held set as it is
+then (the XOR of the digest lanes of its counted events held without a position, and their count, from the maintained
+totals and the unplaced carried events) and a wake time: the earliest backoff of an event the lap passed, never sooner
+than `LapPause`, or none when nothing waits on one. A parked walk is neither read nor written until either:
+
+- **its origin's held set changes**: an event joins it (newly held without a position, so it is asked at the next ask,
+  within one cycle) or leaves it (filled, placed, excluded); or
+- **its wake time comes**: the backed-off event is asked.
+
+Parking is one write, by the lap that parks. Waking reads the walk's origin's totals, one row per type and tenant, per
+ask. The signature of the ask is unchanged, so an instance of the previous release parks its walks too. The form
+without a recheck interval, which releases before migration 800 call, never parks: it cannot say when an unknown answer
+falls due, and a walk it parked would keep a later release from rechecking.
+
+**An ephemeral event wakes a parked walk too (#3045).** The fill asks every event the checkpoint counts, ephemeral
+events included ([only events a comparison reads are asked about](#filling-missing-origin-positions)), but the held set
+a walk parks on is the digests' maintained totals, and a digest leaves an ephemeral event out. So a parked walk also
+wakes at the backoff of an ephemeral event it passed, and when the checkpoint's recount finds an ephemeral event held
+while the walk is parked, with one primary-key write to the walk's row (migrations 1300 and 1301)
+{verified: OriginPositionFillSqlTests.Ask_AParkedWalk_WakesWhenTheBackoffOfAnEphemeralEventItPassedComesDueAsync, OriginPositionFillSqlTests.Count_AnEphemeralEventHeldWhileTheWalkIsParked_WakesTheWalk_WhichAsksItAsync, OriginPositionFillSqlTests.Count_FindingNothing_LeavesAParkedWalkParkedAsync}.
+
+The trade-off is deliberate. Keeping the held set on the maintained totals means the receive path writes nothing more;
+counting ephemeral events into it would add a write to every received ephemeral event. The cost is latency: an
+ephemeral event held while the walk is parked is asked up to one checkpoint interval later than a durable one, which
+wakes the walk at once.
+
+##### One request per cycle {#one-request-per-cycle}
+
+{verified: OriginPositionFillSqlTests.Step_TheSameAskTwiceInOneCycle_IsSentOnce_AndTheRepeatIsDroppedAndCountedAsync, ConvergenceRunnerAskCountTests.OneRequestACycle_BesideTheAuditsManifestAsks_IsNeverReportedAsSentTwiceInACycleAsync}
+
+A maintenance cycle sends a position ask for given events of an origin at most once
+([#3016](https://github.com/whizbang-lib/whizbang/issues/3016)). When the walk starts a new lap inside the cycle (a
+`LapPause` shorter than the cycle takes) before the origin's answer to its first ask has arrived, its next batch names the
+same events again: that batch is dropped before it is sent, counted on
+`whizbang.stream_integrity.duplicate_requests_dropped` (tag `kind` `origin_positions`), and the cycle logs how many it
+dropped. The repair drain groups each tick's ledger rows by origin, tenant, type, window and kind, so it cannot name the
+same request twice in one tick, and needs no guard.
 
 ##### A rewind never reaches below the reap floor {#a-rewind-never-reaches-below-the-reap-floor}
 
@@ -7066,11 +7771,11 @@ count them. Every audit window holding them stays undecided and holds the seal
 Since migration 1176 the consumer places such an event in an epoch, on its own side, when three things are proven. No
 change to the origin or to the wire is involved.
 
-```mermaid{caption="An event answered unknown for good is placed only when its stream is proven, its neighbours bound it to one epoch, and the origin's digest of that epoch verifies the placement; otherwise nothing is placed and the epoch stays reported." tests=["TwoServiceVerifiedPlacementTests.AStreamTheOriginPurgedBeforeItKeptPositions_IsProvenPlacedAndVerified_AndTheSealPassesItAsync", "TwoServiceVerifiedPlacementTests.AnEpochTheConsumerIsShortIn_IsNotPlaced_AndStaysReportedAsync"]}
+```mermaid{caption="An event answered unknown for good is placed only when its stream is proven, its neighbors bound it to one epoch, and the origin's digest of that epoch verifies the placement; otherwise nothing is placed and the epoch stays reported." tests=["TwoServiceVerifiedPlacementTests.AStreamTheOriginPurgedBeforeItKeptPositions_IsProvenPlacedAndVerified_AndTheSealPassesItAsync", "TwoServiceVerifiedPlacementTests.AnEpochTheConsumerIsShortIn_IsNotPlaced_AndStaysReportedAsync"]}
 flowchart TD
   A[Held event answered unknown to the bound] --> B{Stream proven? its held events fold<br/>exactly to the origin's stored bucket}
   B -- no --> P[Ask the origin's stored buckets of the type:<br/>a table-level stream re-check]
-  B -- yes --> C{Positioned neighbours by stream version<br/>both in one epoch?}
+  B -- yes --> C{Positioned neighbors by stream version<br/>both in one epoch?}
   C -- no --> W[Not placed: waits as before]
   C -- yes --> D[Ask the origin's digest of that one epoch]
   D --> E{Epoch fold here with it placed<br/>equals the origin's digest?}
@@ -7085,9 +7790,9 @@ flowchart TD
    counts only while the stored bucket keeps the digest it was proven at.
 2. **The bound.** Within one stream the origin's commit order follows the stream's versions: its stamper numbers each
    stream from its lowest unstamped version, whatever the insert order. So an event's position lies strictly between
-   the positions of its positioned neighbours by version: the version the origin appended each at, when the consumer
+   the positions of its positioned neighbors by version: the version the origin appended each at, when the consumer
    holds it ([every event carries it](../fundamentals/event-store/version-ordering#the-precedence)), and otherwise the
-   version the consumer stored it at. When both neighbours sit in one epoch of the lane, that epoch is asked about. The
+   version the consumer stored it at. When both neighbors sit in one epoch of the lane, that epoch is asked about. The
    bound only chooses the epoch: an event placed in an epoch it does not belong to cannot make that epoch's fold equal
    the origin's, so the verification is what proves the placement.
 3. **The verification.** For each (tenant, type, epoch) of such events the step asks the origin's digest of exactly that
@@ -7115,8 +7820,8 @@ What a placement changes:
 
 | Choice | Why | Verified |
 |---|---|---|
-| Commit order follows stream version within a stream. | It is what makes the neighbours a bound. | {verified: VerifiedPlacementOrderSqlTests.Stamp_WithinOneStream_TheCommitOrderFollowsTheVersion_WhateverTheInsertOrderBatchingAndInterleavingAsync} |
-| Only an event of a proven stream, between positioned neighbours of one epoch, answered unknown to the bound, is a candidate. | Each condition rules out a way the event could belong elsewhere. | {verified: VerifiedPlacementSqlTests.Candidates_OfferOnlyAnEventOfAProvenStream_BetweenPositionedNeighboursOfOneEpoch_AnsweredUnknownToTheBoundAsync} |
+| Commit order follows stream version within a stream. | It is what makes the neighbors a bound. | {verified: VerifiedPlacementOrderSqlTests.Stamp_WithinOneStream_TheCommitOrderFollowsTheVersion_WhateverTheInsertOrderBatchingAndInterleavingAsync} |
+| Only an event of a proven stream, between positioned neighbors of one epoch, answered unknown to the bound, is a candidate. | Each condition rules out a way the event could belong elsewhere. | {verified: VerifiedPlacementSqlTests.Candidates_OfferOnlyAnEventOfAProvenStream_BetweenPositionedNeighboursOfOneEpoch_AnsweredUnknownToTheBoundAsync} |
 | A placement counts in the epoch fold and the aligned window, and leaves the held totals. | The window then folds exactly what the origin answers for the epoch. | {verified: VerifiedPlacementSqlTests.Settle_AVerifiedEpoch_PlacesTheEvent_InTheEpochFoldAndTheAlignedWindow_AndOutOfTheHeldTotalsAsync} |
 | A verification that fails has no side effects. | A placement that does not verify is not made; the epoch is never sealed over. | {verified: VerifiedPlacementSqlTests.Settle_AnEpochThatDoesNotVerify_ChangesNothing_AndIsReportedAsync} |
 | Only an answer over exactly the asked epoch verifies it. | Another window's digest says nothing of the epoch. | {verified: VerifiedPlacementSqlTests.Settle_AnAnswerOverAnotherWindow_IsNotVerified_AndAnUnknownRequestIsNoPlacementAskAsync} |
@@ -7154,6 +7859,47 @@ epochs and hints the width of one, so the origin answers the first as a shortene
 release that receives such an answer reads it as a capped type-level re-check: it heals no type lane, because its
 window does not reach the origin's head, and at most asks the next window of a walk once. An answer that names no
 outstanding ask (answered twice, or replaced by a newer ask) is dropped.
+
+##### A seal never passes an event nobody settled {#a-seal-never-passes-an-event-nobody-settled}
+{verified: VerifiedPlacementSqlTests.PlaceWindow_HeldEventsCompletingOneEpoch_ArePlacedThere_AndTheWindowFoldsTheOriginsDigestAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ThatNothingPlaces_LeaveTheWindowUnsealedAsync, ConvergenceScenarioTests.Scenario_NeverSealsPastAnEventNobodySettledAsync}
+
+A windowed type-level compare folds a window by origin position, which leaves out the events held without one, and places
+them by identity ([#2102](#events-held-without-an-origin-sequence)): when the window's fold with every such event of the
+bucket counted in equals the origin's, they belong in the window. Until
+[#3014](https://github.com/whizbang-lib/whizbang/issues/3014) that match sealed the window, and nothing recorded where
+those events stood: the seal passed events nobody had positioned, placed or excluded. An event of a stream the origin
+purged before it kept positions, whose positioned neighbors sit in two epochs, is one: verified placement cannot choose
+an epoch for it, yet the seal went past it.
+
+By the owner's decision (2A), sealing past such an event is sealing over a mismatch. Now a window that matches only with
+held events counted in seals only once they are placed in it:
+
+- **A window of one epoch places them.** The match is the proof verified placement records: the epoch's fold here with
+  the held events placed equals the origin's digest of the epoch. `wh_verified_placement_place_window` (migration 1220)
+  checks it again in one transaction, bucket by bucket, and records the placements with their epoch and reason, as
+  [above](#an-event-purged-before-its-position-was-kept-is-placed-by-verification). The window then folds the origin's
+  digest on its own evidence and seals.
+- **Only events the origin can no longer position.** Every held event of the bucket must have been answered unknown
+  `UnknownAnswersBeforeResolution` times. One the origin may still position is left to the origin-position fill, since a
+  placement would stop the fill asking for its real position; until then the window waits.
+- **All or nothing.** A window wider than one epoch, a bucket that does not verify, or a held set that is not wholly in
+  the window places nothing. The window is undecided and [narrows](#a-seal-advances-through-the-proven-prefix)
+  toward the epoch the held events complete. Held events spread across epochs that neither this nor verified placement
+  can place keep the seal before them, and are reported, until they are positioned, placed or excluded.
+
+| Choice | Why | Verified |
+|---|---|---|
+| A held-only match seals only once the held events are placed. | A seal never passes an event nobody settled (#3014). | {verified: IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ArePlacedInIt_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ThatNothingPlaces_LeaveTheWindowUnsealedAsync} |
+| Only a window of one epoch places. | A placement names an epoch. | {verified: VerifiedPlacementSqlTests.PlaceWindow_AWindowWiderThanOneEpoch_PlacesNothingAsync} |
+| The origin's digest must equal the epoch's fold with the held set placed. | The proof, checked again where it is recorded. | {verified: VerifiedPlacementSqlTests.PlaceWindow_AnOriginDigestTheHeldEventsDoNotComplete_PlacesNothingAsync, VerifiedPlacementSqlTests.PlaceWindow_ASecondHeldEventOfTheType_MakesTheWindowsProofTooSmall_AndPlacesNothingAsync} |
+| An event the origin may still position is not placed. | The fill gives it its real position. | {verified: VerifiedPlacementSqlTests.PlaceWindow_AHeldEventTheOriginMayStillPosition_PlacesNothingAsync} |
+| A store that cannot place leaves the window unsealed. | The safe default for any other provider. | {verified: WorkCoordinatorDefaultsTests.IntegrityPlaceHeldInWindowAsync_WithoutProviderSupport_PlacesNothingAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply path. The placement reads the origin's held rows through their
+partial index and the one epoch's window fold, and runs only when a window matched with held events counted in.
+
+**Rolling deploys.** One function definition serves every instance. An instance of an earlier release never calls it and
+seals a held-only window as before; the origin is not changed.
 
 #### Events this service authored {#pre-stamp-history-first-hop}
 
@@ -7228,7 +7974,7 @@ bundle's commit, not inside the store path, so live delivery pays nothing for it
 
 ### Events deduplication remembers but the store lost {#remembered-but-missing}
 
-{verified: RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_DeduplicationRemembers_TheStoreLost_IsRestored_AndTheBucketHealsAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_IsStillDropped_EvenAsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_OnAStreamWhoseEarlierHistoryWasTruncated_IsRefused_AndReportedAsync, RedeliveryReconcilerTests.Reconcile_ARestoreTheStoreRefused_MarksTheBucketUnhealableOnce_NamingTheReasonAsync, RedeliveredMissingEventRestoreSqlTests.ARestoredEvent_IsStoredStateOnly_SoTriggerReceptorsThatRanOnItsFirstArrivalDoNotRunAgainAsync, InboxDispatchWorkerCoverageTests.StateOnlyDelivery_IsStored_ButRunsNoTriggerReceptorAsync, InboxDispatchWorkerCoverageTests.OrdinaryDelivery_RunsItsTriggerReceptorsAsync}
+{verified: RedeliveredEventJudgedByWhatIsHeldSqlTests.ARepairedEvent_TheStoreHolds_WhoseDeduplicationRowWasPurged_IsADuplicateAsync, RedeliveredEventJudgedByWhatIsHeldSqlTests.ARepairedEvent_ACutMovedIntoTheArchive_IsRefusedAsTruncated_WhateverDeduplicationRemembersAsync, RedeliveredEventJudgedByWhatIsHeldSqlTests.ARepairedEvent_OfAStreamArchivedWhole_KeepsItsOwnPathAsync, MaintenanceTests.PerformMaintenance_PurgesAStuckInboxRowsDeduplicationRow_SoARedeliveryIsStoredAsNewAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_DeduplicationRemembers_TheStoreLost_IsRestored_AndTheBucketHealsAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_IsStillDropped_EvenAsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ADuplicateOfAStoredEvent_WhoseDeduplicationRowWasPurged_IsStillDropped_AsRepairTrafficAsync, RedeliveredMissingEventRestoreSqlTests.ARepairedEvent_OnAStreamWhoseEarlierHistoryWasTruncated_IsRefused_AndReportedAsync, RedeliveryReconcilerTests.Reconcile_ARestoreTheStoreRefused_MarksTheBucketUnhealableOnce_NamingTheReasonAsync, RedeliveredMissingEventRestoreSqlTests.ARestoredEvent_IsStoredStateOnly_SoTriggerReceptorsThatRanOnItsFirstArrivalDoNotRunAgainAsync, InboxDispatchWorkerCoverageTests.StateOnlyDelivery_IsStored_ButRunsNoTriggerReceptorAsync, InboxDispatchWorkerCoverageTests.OrdinaryDelivery_RunsItsTriggerReceptorsAsync}
 
 Inbox deduplication (`wh_message_deduplication`) records a message id when the message is received. The
 event-store row can be lost afterwards: a fan-out that failed or rolled back in an older version, manual
@@ -7243,11 +7989,20 @@ For repair traffic, deduplication is checked against the event store instead of 
 
 | The child's id is | The store holds it | The inbox holds it | Outcome |
 |---|---|---|---|
-| new | n/a | n/a | Stored, as for any arrival |
-| remembered | yes | n/a | Dropped as a duplicate, as before |
+| new | no | n/a | Stored, as for any arrival |
+| new or remembered | yes | n/a | **Dropped as a duplicate**: deduplication may have forgotten it (#3007, migrations 1230 and 1261) |
+| new or remembered | no; a cut moved it into this side's archive | n/a | **Refused** as truncated, stored settled (migration 1261, #3044): an archived event is held, never stored live again |
 | remembered | no | yes (still pending) | Left alone: the pending row stores it on its next claim |
 | remembered | no | no | **Stored again, state only**, and the bucket heals once it is copied |
-| remembered | no | no, and the stream's earlier history was truncated here | **Refused**: stored settled with the reason, reported once |
+| remembered | no | no, and a recorded cut explains the stream's missing start, or its start is still open | **Refused**: stored settled with the reason, reported once ([told from a lost start](#a-lost-first-event-is-told-from-a-cut), migration 1264) |
+
+Deduplication rows are purged after the retention window (`dedup_retention_days`, 30 days by default), so history
+older than it arrives as a first observation again. A seal's re-answer for an early range, or a bulk backfill of a whole
+window, is exactly that traffic: thousands of events the consumer already stores. Such a child was stored as pending,
+dispatchable inbox work, each one claimed and dispatched only to find its event stored, and the held set crowded out
+other work. Since migration 1230 a redelivery child whose id the event store holds is dropped as a duplicate whatever
+deduplication remembers; the arrival is still counted, so deduplication remembers the id again. The check is one
+primary-key probe, made only for a redelivery child on its first observation.
 
 A restored event is stored **state only**: it is appended and projected, but trigger receptors (the PreInbox
 and PostInbox stages) do not run. Deduplication remembers the message, so the reactions to it already had their
@@ -7259,8 +8014,9 @@ not a redelivery child, keeps relying on deduplication alone, so a live duplicat
 
 One case is refused. [Truncating a stream prefix](../fundamentals/events/event-streams#truncating-a-stream-prefix)
 keeps the truncated events' deduplication rows on purpose, so a redelivered copy is not stored again below the
-truncation point, and a lost event cannot be told apart from a truncated one. When the stream's lowest stored
-version is above 1, the child is stored already settled (processed, never claimed or copied) with
+truncation point. When the stream's lowest stored version is above 1 and a recorded cut explains it, or the stream's
+start is still open ([a lost first event is told from a cut](#a-lost-first-event-is-told-from-a-cut)), the child is
+stored already settled (processed, never claimed or copied) with
 `repair refused: stream prefix truncated` in `wh_inbox_state.error`. The redelivery's reconciliation
 (`wh_reconcile_redelivered_bundle_by_first_hop`, migration 253) counts it per bucket as
 `RedeliveredBucketPresence.RefusedTruncated`, apart from the [first-hop refusals](#pre-stamp-history-first-hop)
@@ -7271,8 +8027,57 @@ is marked as one [repair cannot change](#unhealable-buckets): one Warning names 
 The [reconciliation diagram](#pre-stamp-history) shows where a restored or refused child sits beside origin
 adoption.
 
-The extra checks run only for a redelivery child whose id deduplication has already seen, by primary key and by
-the stream's version index; live delivery evaluates one flag.
+The extra checks run only for a redelivery child, by primary key (the event store's on a first observation, the
+archive's for a child the event store lacks) and by the stream's version index; live delivery evaluates one flag.
+
+**A deduplication row never outlives an event the engine never stored (#3044).** A message's deduplication row is
+written with its inbox row, in one transaction. An inbox row no claim took for `stuck_inbox_retention_days` is purged
+by [maintenance](../operations/infrastructure/maintenance#a-stuck-inbox-row-takes-its-deduplication-row) unprocessed,
+and since migration 1262 its deduplication row goes with it, so a redelivery of the message is a first observation,
+stored as new work, and its reactions run once, as they never did. Before 1262 the deduplication row stayed for
+`dedup_retention_days`: while the row waited, every repair of the event was dropped as a duplicate of a row that never
+ran, and afterwards a repair restored it state only, as an event whose reactions had their chance.
+
+### A lost first event is told from a cut {#a-lost-first-event-is-told-from-a-cut}
+
+{verified: StreamStartSettlementSqlTests.ARepair_OfAStreamThatLostItsFirstEvent_WithNoCutRecorded_IsRestoredAsync, StreamStartSettlementSqlTests.ARepair_OfAStreamWhoseStartIsUnknown_IsRefusedUntilSettledAsync, StreamStartSettlementSqlTests.ARepair_IsRefusedOnlyWhenTheRecordedFloorExplainsTheMissingPrefixAsync, StreamStartSettlementSqlTests.Classify_AReceivedStreamWithNoTraceOfACut_IsMarkedUnknown_UnderItsOriginAsync, StreamStartSettlementSqlTests.SettleAnswers_RecordsEachOriginAnswer_AndReportsWhatNoneCanSettleOnceAsync, ConvergenceStreamStartTests.ALostFirstEvent_TheOriginHolds_IsSettledNotTruncated_AndRepairedAsync, ConvergenceStreamStartTests.ACutThatLeftItsArchive_StaysTruncated_FromLocalEvidenceAsync, ConvergenceStreamStartTests.ACutTheOriginMadeToo_IsSettledByTheOriginsFloorAsync, ConvergenceStreamStartTests.ACutNeitherSideRecorded_IsReportedOnce_AndSettledByTheOperatorAsync, ConvergenceStreamStartTests.AnOriginThatPredatesTheQuestion_LeavesTheStartUnknown_AndReportedOnceAsync}
+
+A consumer stream held from a version above 1 is missing its start, and the event store alone cannot say why: a cut
+removed it on purpose, or it was lost (a failed write, a cleanup, a store restored apart from its deduplication). Before
+#3044 the store read every such stream as truncated, so a repair of a lost first event was refused for good.
+
+Since migration 460 every cut records its floor (`wh_stream_lifecycle.truncated_through_version`). Since migration 1264
+the store refuses a repair child deduplication remembers and the store lost only when the stream's recorded floor
+reaches the version just below the lowest it holds (lowest <= floor + 1: the cut explains the whole missing start), or
+while the stream's start is **open**. With no floor, floor 0, or a floor below the gap, the start was lost, and the
+repair is stored again, state only, as any [remembered but missing](#remembered-but-missing) event is.
+
+A cut before 460 recorded no floor. Those streams are settled in three tiers, each through one function,
+`wh_settle_stream_start`, so a floor is recorded the same way whoever decides:
+
+| Tier | Who | Settles |
+|---|---|---|
+| 1 | The upgrade (migration 1263, once) | From local evidence: the archive's or an archive manifest's versions below what is held, the [uncarried cut record](#a-cut-that-carried-nothing-is-announced), a carried digest bucket or the engine's record of removing the first event. With no trace the start is left open, under the origin of the stream's lowest received event. |
+| 2 | The origin | The next type-level audit ask carries the open streams (`RequestIntegrityManifest.StreamStartQuestions`, at most 500, and an origin due them is asked even when nothing else moved). The origin answers on every chunk where it holds each from, live or archived, and how far it cut each (`IntegrityManifest.StreamStarts`). The consumer records the answer before it compares: held from version 1 is **not truncated** (floor 0, and the same audit repairs it); a recorded cut is **truncated** at the origin's floor. |
+| 3 | An operator | An origin that holds neither, or one that predates the question, leaves the start open; each is reported once with a Warning and settled with [`whizbang streams settle-start`](../operations/infrastructure/settling-stream-starts#runbook). |
+
+Never a guess: an answer without `StreamStarts` (an origin on an older release) leaves every start it was asked about
+open and reported, and an open start is asked about again a week later, so an origin upgraded since is heard. An older
+consumer never asks, and an older origin ignores the question; both directions of a rolling deploy stay correct.
+
+The upgrade's classification reads each lifecycle row's lowest version once, through the stream index. Measured on a
+development fleet of 18 service databases, it found no received durable stream held from above version 1 without a
+recorded floor: every such received stream held only ephemeral events (reaped by their time to live, never repaired),
+and every local one either recorded its floor or lost its first event to the superseding reaper.
+
+The convergence harness runs each tier through the whole engine (`ConvergenceStreamStartTests`, and the five stream start scenarios of `ConvergenceScenarios`).
+
+**Two rules stay as they are, by decision (#3044).** An ordinary transport redelivery of an id deduplication remembers
+is still dropped on deduplication alone; only repair traffic is judged against the store
+(`RedeliveredMissingEventRestoreSqlTests.OrdinaryTraffic_DeduplicationRemembers_TheStoreLost_IsDroppedAsBeforeAsync`).
+And the digest and checkpoint eligibility rules stay separate by design (an ephemeral event is checkpoint-counted and
+never digested); what keeps them honest is that every comparison reads one rule on both sides, never one rule on one
+side and the other on the other ([one eligibility rule](#one-eligibility-rule)).
 
 ### Repaired events and receptors {#repaired-events-and-receptors}
 
@@ -7730,6 +8535,71 @@ this heals the history an earlier release split.
 **Rolling deploys.** The request and answer fields are new and optional. An origin on an earlier release answers no
 bucket, and an asker on one asks for none; both behave as before.
 
+##### Another service's events are never taken for this one's {#another-services-events-are-never-taken-for-this-ones}
+
+{verified: WrittenHereOriginRestorationSqlTests.RestoreProven_AnEventWhoseFirstHopNamesTheOrigin_StaysUnderItAsync, TwoServiceLaneSplitRealShapeTests.CopiesOfTheOriginsEvents_ItHoldsUnderTheConsumersLane_StayUnderTheOriginAsync}
+
+Both proofs above assume that an event the origin holds under the asker's lane was written by the asker. It is not
+always so ([#3047](https://github.com/whizbang-lib/whizbang/issues/3047)). A service that is both a consumer and an
+origin held another service's events under ids that service never stored as its own (a composite's children under the
+ids a receiver derived before [#2266](https://github.com/whizbang-lib/whizbang/issues/2266)), and a release before
+#2032 shipped them back, named as its own, so the writer stored the copies under the consumer's lane. The lane return
+then took them for the consumer's own: it moved them into the consumer's own lane, beside their siblings held under the
+writer, inside epochs the consumer had already sealed. Each move refolded those epochs and recorded a rewrite of the
+consumer's history ([a rewrite lowers only the seals of the types it touched](#a-rewrite-lowers-only-the-seals-of-the-types-it-touched)),
+one event type per answer, so the consumer's own consumers re-verified from far below the head.
+
+```mermaid{caption="The writer holds copies of its own events under the consumer's lane. The lane return used to take them for the consumer's own and rewrite its sealed history; their first hop names the writer, so they now stay where they are." tests=["WrittenHereOriginRestorationSqlTests.RestoreProven_AnEventWhoseFirstHopNamesTheOrigin_StaysUnderItAsync", "TwoServiceLaneSplitRealShapeTests.CopiesOfTheOriginsEvents_ItHoldsUnderTheConsumersLane_StayUnderTheOriginAsync"]}
+graph LR
+    subgraph Writer["Writer (the origin)"]
+        W1["X1: its own copy"]
+        W2["L1: a copy shipped back,<br/>held under the consumer's lane"]
+    end
+    subgraph Consumer["Consumer (an origin too)"]
+        C1["L1 under the writer's lane<br/>(first hop: the writer)"]
+        C2["Own lane, sealed epochs"]
+    end
+    W2 -. "held as received from the consumer" .-> C1
+    C1 -- "before: returned, a rewrite per type" --> C2
+    C1 -- "now: stays, its first hop names the writer" --> C1
+```
+
+**The first hop decides.** The event records who wrote it: its first hop, read wherever it is kept (the row, its
+route, its staged form; a fan-out child's only when the composite it derives from caused it), resolved to a known
+origin or a service that announced owned domains. An event whose first hop names a known service other than this one
+was written there, whatever lane another store keeps a copy in, and the return leaves it where it is
+(`wh_restore_proven_written_here`, which both proofs end in; migration 1275). An event whose first hop names this
+service, or no known service, is returned as before. A copy left under the writer is a copy of the writer's event,
+and is settled with its siblings by [the handling of composite children derived before #2266](#composite-children-derived-before-2266).
+
+##### Another service's events leave the local lane together {#another-services-events-leave-the-local-lane-together}
+
+{verified: WrittenHereOriginRestorationSqlTests.ReturnToWriters_MovesEveryLocalRowItsFirstHopSaysAnotherServiceWrote_InOneRewriteAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_ARowWrittenHereOrNamingNoKnownService_StaysAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_StopsAtItsLimit_LowestPositionFirstAsync, MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_OncePerOwnershipMapAsync, MisattributedOriginCorrectionSqlTests.Step_WithOnlyTheDatabaseRegistered_ReturnsAnotherServicesEventsAsync, ConvergenceLaneSplitTests.OriginEventsAnEarlierReleaseMovedIntoTheConsumersOwnLane_GoBackToTheOrigin_InOneRewriteAsync}
+
+What an earlier release's lane return already moved stays in the local lane until something files it under its writer.
+The [re-attribution walk](#re-attribution) would, but it walks forward from a cursor that had passed those rows, and
+starts over only when the ownership map changes, then one window of history per transaction: the rows would leave a
+few at a time, each window recording a rewrite of its own. Left alone, such rows would also keep the lane return and
+the walk taking them back and forth across lanes.
+
+So the [`misattributed-origin-correction` step](#misattributed-origin-correction) returns them together, once per
+ownership map:
+
+1. **The candidate types** are the local lane's types (from its closed epochs and its rows above them, or from its
+   stream buckets before any epoch closed) that another service owns, by the same rule the walk uses.
+2. **The rows** of those types in the local lane whose first hop names a known service other than this one move to
+   that service's lane, at most `ReattributionBatchSize` of them, lowest position first, in one transaction
+   (`wh_integrity_return_to_writers`, migration 1276), with the walk's bookkeeping: no origin position (the writer fills
+   it when asked), digests through the shared fold, a fan-out child marked as moved on its first hop's word, and both
+   lanes' ledger buckets re-armed.
+3. **One rewrite.** The store refolds each sealed epoch the rows left once, at commit, and records one rewrite of its
+   history, naming the moved types.
+4. **Once per map.** A pass that moves fewer rows than its bound records the ownership map's fingerprint in
+   `wh_settings` (`integrity_returned_to_writers_fingerprint`), and the step does nothing more until the map changes.
+   Each return is logged at Warning with its type and writer, and counted with the corrections.
+
+A row whose first hop names this service, or no known service, stays: it was written here, or nothing says otherwise.
+
 ### An origin that does not own the type {#an-origin-that-does-not-own-the-type}
 
 Re-attribution fixes events stored with **no** origin. This section is about events stored under the **wrong** one.
@@ -7912,7 +8782,11 @@ children by that prefix without reading a body.
 
 1. **The asker sends what it holds.** When it asks again for ids the origin answered unknown, it sends, under each such
    id's composite prefix, every event it holds from that origin, with its ordinal and its version-free type
-   (`RequestOriginPositions.HeldUnderAskedPrefixes`, read by `wh_legacy_held_children`).
+   (`RequestOriginPositions.HeldUnderAskedPrefixes`, read by `wh_legacy_held_children`). An event it
+   [excluded from integrity](./integrity-exclusions) is left out (migration 1191,
+   [#2991](https://github.com/whizbang-lib/whizbang/issues/2991)): an operator's exclusion, or a duplicate child excluded
+   by rule because the stream already holds the origin's positioned copy. It is nothing the origin has to place, and
+   sent, it made the asker hold one child more than the origin's copies and left every child of the composite unknown.
 2. **The origin reads its own copies** under each prefix (`wh_legacy_child_copies`): the events it wrote there before
    the release first ran on it.
 3. **It places a prefix's children only by an exact correspondence**, compared over the types the asker holds (a
@@ -7937,6 +8811,7 @@ is placed on the next daily re-ask, with no operator exclusion.
 | Exact correspondence or nothing. | A partial match could place a child at another child's position, which is worse than unknown: an unknown child waits, a misplaced one is sealed over. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AnythingButAnExactCorrespondence_LeavesThePrefixUnknownAsync, LegacyCompositeChildPositionSqlTests.PositionsOf_AReceiverMissingAChild_LeavesThePrefixUnknownAsync, LegacyCompositeChildPositionSqlTests.PositionsOf_ATypeMismatchAtOneRank_LeavesThePrefixUnknownAsync} |
 | Compared over the types the asker holds. | A partial consumer holds only the types it consumes; a type it never received says nothing about the ones it did. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_OnlyTheAskedUnknownIdsAreAnswered_AndAnUnheldTypeIsLeftOutOfTheComparisonAsync} |
 | An event both sides hold under the same id is left out of both. | It is already placed; counting it on one side only would break the correspondence. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AnEventTheReceiverHoldsUnderTheOriginsOwnId_IsLeftOutOfBothSidesAsync} |
+| An event the asker excluded from integrity is not sent. | It is nothing to place, and one more held child than the origin's copies breaks the correspondence for the whole composite. It still counts towards the bound, as the origin's read of its own copies counts every event. | {verified: LegacyCompositeChildPositionSqlTests.Held_LeaveOutAnEventExcludedFromIntegrity_ButStillCountItTowardsTheBoundAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_PlacesTheRemainingChildrenAsync} |
 | Types compare version-free. | Either side may hold a versioned rendering from a build no current build renders. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AVersionedNameOnEitherSide_ComparesVersionFreeAsync} |
 | The receiver's ordinal may only lead, by a lead that never shrinks. | A null child adds a position on the receiver's side only; any other pattern is not the null-gap shape. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_TheNullGapShape_PlacesEachChildAtItsOwnCopy_ByRankAsync} |
 | Bounded per prefix. | One composite of thousands of children must not make one ask unbounded; a prefix past the bound is named in the log instead. | {verified: OriginPositionFillSqlTests.Step_SendsEveryEventHeldFromTheOriginUnderThePrefixOfEachUnknownAnswer_AndLeavesOutAPrefixAtTheBoundAsync, LegacyCompositeChildPositionSqlTests.Copies_VisitAtMostTheBoundPerPrefix_ByPrimaryKeyRange_NeverAScanAsync} |
@@ -7952,6 +8827,168 @@ It runs only when the new field is absent; with it, the correspondence alone dec
 
 **Rolling deploys.** An origin on an earlier release ignores the field and answers as before; an asker on an earlier
 release does not send it and gets the earlier answer.
+
+##### A placed child folds under the origin's id {#a-placed-child-folds-under-the-origins-id}
+{verified: PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync, PlacedChildOriginIdSqlTests.AFill_IntoASealedEpoch_RefoldsItUnderTheOriginsId_AtCommitAsync, PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync, PlacedChildOriginIdSqlTests.AnExcludedPurgedArchivedOrRepositionedChild_StopsBeingCorrected_WithNothingToUndoAsync, PlacedChildOriginIdSqlTests.TheFold_IsAFunctionOfTheRows_NotOfHowOftenTheCorrectionIsReadOrRecordedAsync, PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_AndIsNeverRewrittenAsync, PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync, PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
+
+A child placed by correspondence keeps the legacy id it is held under. Every windowed fold hashes the event id
+(`_wh_digest_lane`, combined per bucket by XOR), while the origin folds its own copy's id at that position, so the
+receiver's windowed type fold never equaled the origin's and its seal never advanced past a placed child
+([#2991](https://github.com/whizbang-lib/whizbang/issues/2991), migration 1192).
+
+**The fix.** The origin answers each child it placed by correspondence (or by the older recompute) with its copy's own
+id, `OriginPosition.OriginEventId`. The receiver:
+
+1. **Records it, never re-keys.** The fill writes the position and, in the same transaction, records the legacy id, the
+   origin, the origin's id and the answered position in `wh_placed_child_origin_ids`
+   (`wh_record_placed_child_origin_ids`). It also touches the sealed epochs those positions sit in, so the commit
+   refolds them with the record in place.
+2. **Corrects through one helper.** `_wh_placed_child_corrections` reads the record joined to the event row and returns,
+   per tenant, type and stream of a range of the lane, the XOR that turns each child's four digest lanes from its legacy
+   id into the origin's id, with a count of 0. The epoch fold (`_wh_epoch_buckets`), the epoch-served type fold's open
+   window (`compute_type_digests_epoch`), the windowed type fold's live ranges (`compute_type_digests_epoch_window`; its
+   sealed run is the epochs' own folds) and both windowed stream folds add it to their own fold.
+3. **Derives every removal.** The helper counts a child only while its row is still at the answered position of that
+   lane, counts no superseding key and is digest-eligible, under the fold's own type filter, settle cutoff and streams.
+   An excluded, purged, archived or moved child stops being corrected with nothing to undo, and a fold is a function of
+   the current rows, however often the correction is read or recorded.
+
+```mermaid{caption="A placed composite child: the fill records the origin's id beside its position, and every windowed fold and the epoch refold read the correction, so the window equals the origin's." tests=["PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync", "PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync", "PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync"]}
+flowchart LR
+  A["Origin answers position + its own id"] --> F["Fill: position written"]
+  F --> R["Record: legacy id, origin id, position (same transaction)"]
+  R --> T["Touch sealed epochs"]
+  T --> C["Commit refold reads the helper"]
+  R --> W["Windowed folds read the helper"]
+  C --> S["Window equals the origin's; the seal passes"]
+  W --> S
+```
+
+| Choice | Why | Verified |
+|---|---|---|
+| Record the origin's id beside the position; never re-key the event. | The id the event is stored under is what the inbox's dedup, the perspectives, the archive and every other reader of the row know it by. Re-keying would rewrite all of them; a correction leaves every one as it is. | {verified: PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync} |
+| The record and the fill are one transaction. | A position without its origin's id folds the legacy id, and an id recorded for a position never written corrects nothing; neither half may outlive the other. | {verified: PlacedChildOriginIdSqlTests.TheRecord_AndTheFill_AreOneTransactionAsync} |
+| A correction derived from the rows, not a bookkept adjustment. | A stored adjustment would have to be undone by every path that excludes, purges, archives or moves the event. Joined to the row on every read, it simply stops applying. | {verified: PlacedChildOriginIdSqlTests.AnExcludedPurgedArchivedOrRepositionedChild_StopsBeingCorrected_WithNothingToUndoAsync, PlacedChildOriginIdSqlTests.TheFold_IsAFunctionOfTheRows_NotOfHowOftenTheCorrectionIsReadOrRecordedAsync} |
+| One helper, and every windowed fold reads it. | The folds that hash an event id over a window of origin positions were found by machine; a fold that skipped the correction would disagree with the others. A guard fails if one stops reading it, or if anything else reads the record. | {verified: PlacedChildOriginIdReadGuardTests.TheRecord_IsReadOnlyThroughTheOneHelper_AndEveryWindowedFoldReadsItAsync} |
+| The epoch fold reads it, though a drain write can reach the epoch fold. | A write that lands in a sealed epoch refolds that epoch at commit ([what keeps a seal true](#what-keeps-a-seal-true)), and the refold must keep the correction or it would undo it. The read is one range of the record's index, bounded by the lane and the epoch, once per fold of the epoch however many rows the drain stores, and nothing is written: with the record empty or populated the chain writes exactly what it wrote before, and with it empty the refold is the plain fold of the epoch's events. The emit, claim and inbox store paths never read the record. | {verified: PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync} |
+
+**Mixed versions.** The field is optional in both directions. An origin on an earlier release answers no id: the
+receiver places the child as before, records nothing, and the child folds under its own id, so its window is reported
+and never sealed over. A receiver on an earlier release ignores the field.
+{verified: PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
+
+**The stored digest.** The stored per-stream digest (`wh_stream_digests`) is kept by the event store's own fold under
+the id each event is held under, and is never rewritten: it differs from the origin's by exactly the placed children.
+Its readers name that difference as known ([below](#a-stored-digest-differing-only-by-placed-children-is-known)).
+{verified: PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_AndIsNeverRewrittenAsync}
+
+###### A placed child without its origin's id is asked for it again {#a-placed-child-without-its-origins-id-is-asked-for-it-again}
+
+{verified: PlacedChildReaskSqlTests.Ask_TakesThePlacedChildrenOfAnIdentityStream_AtMostThreeTimes_WithADoublingWaitAsync, PlacedChildReaskSqlTests.Ask_ForgetsAChildOnceItsIdIsRecorded_AndAsksNothingWithoutAnIdentityRowAsync, PlacedChildReaskSqlTests.Ask_AChildTheOriginAnswered_IsNotAskedAgain_AndOneWhoseAnswerWasLostIsAsync, PlacedChildReaskSqlTests.HeldSet_IsWhatTheAskerHoldsUnderTheAskedIdsPrefixesAsync, PlacedChildReaskSqlTests.Release_RemovesOnlyTheIdentityRowsOfTheGivenEventsStreamsAsync, PlacedChildReaskSqlTests.AnIdentityRow_ExplainsItsWindow_AsAnUncomparableRowDoesAsync, PlacedChildReaskSqlTests.Fill_RecordingAPlacedChildsOriginId_ReleasesItsStreamsIdentityRow_AndTheReaskForgetsItAsync, PlacedChildReaskSqlTests.Fill_AnAnswerNamingNoOriginId_LeavesTheIdentityRowAsync, PlacedChildReaskSqlTests.Fill_AnAnswerWithStreamVersions_RecordsItsOriginOnce_AndOnlyThenAreItsChildrenAskedAsync, OriginPositionFillSqlTests.Step_AsksThePlacedChildrenOfAnIdentityStream_WithTheHeldSetOfTheirOwnPrefix_AndOnceAsync, OriginPositionFillSqlTests.Step_AStreamVersionAskOfOnlyReaskedChildren_IsNotSentAsync}
+A child placed while either side ran a release that kept no origin id for it (an origin before migration 1192 named
+none; an earlier consumer release dropped it) folds under its legacy id, and its stream is recorded as an
+[equal-count difference](#an-equal-count-difference-seen-the-same-way-twice). Once both sides run this release, the
+position fill asks the origin again (migration 1305):
+
+- **What is asked.** Each event of an origin, held in a stream recorded that way, that shares its composite prefix with
+  another held event and has no origin id recorded. The fill sends it with the held set of the asked prefixes, so the
+  origin places each child by correspondence and names its own id, which the fill records.
+- **Only an origin that answers as this release.** An origin is asked only once it has answered this service as a
+  release that names its ids does: a positions answer carrying stream versions (#2994, which came after the ids of
+  1192). An origin still on an earlier release, which names no id, is never asked. An origin that answers is
+  recorded once (`wh_origin_answers_ids`); a child it answered is not asked again, so only a child whose answer was
+  lost is.
+- **Bounded.** Each child is asked at most three times, the wait doubling after each ask from
+  `OriginPositionFill.UnknownRecheckAfter`. An answer that names no id leaves the identity row in place.
+- **Recording the id releases the stream.** Once the fill records origin ids for a stream's children, the stream's
+  identity row is removed, so the next audit compares the stream again and finds it equal; the children stop being
+  asked. A recorded stream seen the same way again before that is left out of the report without a second warning.
+
+**Cost.** The ask reads the ledger's identity rows (few) and their streams' held events through the stream index, once
+per fill cycle; nothing on the emit, claim, inbox or apply path. **Rolling deploys.** An earlier release neither asks
+nor records identity rows. An origin rolled back after it answered as this release answers without its ids, and the
+child is asked at most three times.
+
+##### A stored digest differing only by placed children is known {#a-stored-digest-differing-only-by-placed-children-is-known}
+{verified: PlacedChildStoredDigestSqlTests.TheStoredDigest_DiffersOnlyByThePlacedChildren_AndTheStoredCorrectionSaysExactlyThatAsync, PlacedChildStoredDigestSqlTests.TheStoredDigestHeal_ProvesAStreamExplainedByItsPlacements_AndNeverOneWithAnotherDifferenceAsync, PlacedChildStoredDigestSqlTests.AStreamWithNoPlacement_IsHealedOnlyByItsOwnStoredDigest_AsBeforeAsync, IntegrityPlacementExplanationTests.Explains_OnlyADigestEqualToTheOriginsOnceCorrected_WithTheSameCountAsync, IntegrityPlacementExplanationTests.Record_CountsTheKnownBuckets_ByOriginAndLevel_AndNothingWhenThereAreNoneAsync, IntegrityPlacementExplanationTests.ForAsync_AWholeHistoryAnswer_ReadsTheCorrectionsOfTheBucketsThatDiffer_ByStreamAndByTypeAsync, IntegrityPlacementExplanationTests.ForAsync_AWindowedAnswer_NothingThatDiffers_OrNoStore_ExplainsNothingAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync}
+
+The windowed folds read a placed child under its origin's id, but the stored per-stream digest still folds the legacy
+id. Two paths read the stored digest: the comparison of a table-level manifest (the whole-history answer an older peer
+asks for, at the type level and the stream level), and the stored-digest heal that closes a ledger row whose bucket the
+stored digest proves ([an archived stream is healed by its stored digest](#an-archived-stream-is-healed-by-its-stored-digest),
+and its [re-check on a back-off](#a-repair-given-up-on-is-asked-again-on-a-back-off)). Until
+[#3035](https://github.com/whizbang-lib/whizbang/issues/3035) (migrations 1240 to 1242) both reported a stream holding
+placed children on every pass, and the heal never closed its rows.
+
+**The rule.** The stored digest is not re-keyed and no writer changes: every writer of it runs on the emit or inbox
+path. Its readers name the difference instead, exactly:
+
+1. **The correction.** `wh_placed_child_stored_corrections` returns, per bucket (by stream, or per tenant and type under
+   the empty stream), the XOR that reads each recorded child of the bucket under its origin's id in all four lanes,
+   count unchanged. It counts a child the stored digest still folds: one stored at its answered position, counting no
+   superseding key and digest-eligible, and one a cut removed and carried
+   ([below](#a-placed-child-archived-after-its-placement)).
+2. **Known, explained by placement.** A bucket whose stored digest equals the origin's once the correction is applied,
+   in both hash lanes and with the same count, differs from it only by the placements. The table-level comparison
+   (`IntegrityPlacementExplanation`) treats it as matched: nothing is reported, no stream is drilled down into, nothing
+   asks repair for it, and its ledger row is healed. It logs the buckets at Information and counts them in
+   `whizbang.stream_integrity.placement_explained_buckets`, tagged by origin and level.
+3. **The heal.** `_wh_integrity_local_matches_origin`, which every ledger heal comparing the stored digest reads, matches
+   a bucket whose stored digest equals the origin digest as it is or once the correction is applied, so a row of such a
+   stream is closed.
+
+```mermaid{caption="A stored digest compared with the origin's: a difference the placements explain exactly is known and healed, anything else is reported." tests=["PlacedChildStoredDigestSqlTests.TheStoredDigestHeal_ProvesAStreamExplainedByItsPlacements_AndNeverOneWithAnotherDifferenceAsync", "IntegrityPlacementExplanationTests.Explains_OnlyADigestEqualToTheOriginsOnceCorrected_WithTheSameCountAsync"]}
+flowchart LR
+  O["Origin's stored digest"] --> C{"Equal to mine?"}
+  M["My stored digest (legacy ids)"] --> C
+  C -- yes --> K["Matched"]
+  C -- no --> X["Apply the placements' correction"]
+  X --> E{"Equal, lanes and count?"}
+  E -- yes --> N["Known, explained by placement: not reported, row healed"]
+  E -- no --> D["A difference: reported, repaired"]
+```
+
+| Choice | Why | Verified |
+|---|---|---|
+| Name the difference; never re-key the child or correct the stored digest. | Every writer of the stored digest would need the correction, most of them on the emit and inbox paths, where a per-row read of the record is not allowed, and a persisted correction would have to be undone by every path that excludes, purges, archives or moves the event. The readers are few and off the hot paths. | {verified: PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_AndIsNeverRewrittenAsync, PlacedChildOriginIdReadGuardTests.NoHotWritePath_ReadsThePlacedChildRecordAsync} |
+| The explanation is exact. | Equality after the correction, in both lanes and with the same count, leaves no room for anything else: a missing event, an extra one or a child the origin no longer counts is still reported. | {verified: PlacedChildStoredDigestSqlTests.TheStoredDigestHeal_ProvesAStreamExplainedByItsPlacements_AndNeverOneWithAnotherDifferenceAsync, IntegrityPlacementExplanationTests.Explains_OnlyADigestEqualToTheOriginsOnceCorrected_WithTheSameCountAsync} |
+| Read only when a bucket differs, and only for a whole-history answer. | A comparison where everything matches reads nothing more; a windowed answer needs nothing, since its folds already read each child under the origin's id. | {verified: IntegrityPlacementExplanationTests.ForAsync_AWindowedAnswer_NothingThatDiffers_OrNoStore_ExplainsNothingAsync} |
+| Counted and logged, never reported. | An operator can still see that a stream holds placed children, without an alarm or a ledger row that nothing could ever close. | {verified: IntegrityPlacementExplanationTests.Record_CountsTheKnownBuckets_ByOriginAndLevel_AndNothingWhenThereAreNoneAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync} |
+
+**Mixed versions.** The correction is read by this service, against any origin's answer: an older peer's table-level
+manifest request is answered as before, and its answer is compared with the correction. An instance of an earlier
+release compares without it and reports such a stream, as before.
+
+##### A placed child archived after its placement {#a-placed-child-archived-after-its-placement}
+{verified: PlacedChildStoredDigestSqlTests.AChildArchivedAfterPlacement_IsStillKnown_AndEveryEpochRefoldedAfterTheCutFoldsTheOriginsIdAsync, PlacedChildStoredDigestSqlTests.AChildArchivedInAnOpenEpoch_IsReadUnderTheOriginsId_ByTheOpenWindowAndTheWindowedFoldAsync, PlacedChildStoredDigestSqlTests.ARestoredStream_IsCorrectedByItsRowsAgain_AndRefoldsAsBeforeTheCutAsync, PlacedChildRefoldChainSqlTests.ADrainWriteIntoASealedEpoch_WritesNothingMore_AndReadsTheRecordAFixedNumberOfTimes_EmptyOrPopulatedAsync}
+
+A cut ([cuts carry their digest](#cuts-carry-their-digest)) removes a placed child's row and carries its digest under the
+id it was held under: the stream's bucket keeps it, and the epoch it sat in records it in `wh_digest_epoch_removed`. The
+correction of 1192 is read from the row, which is gone, so an epoch refolded after the cut read the legacy id again and
+its window disagreed with the origin's for good.
+
+**The rule** (migration 1240). The record keeps each child's bucket (tenant, type, stream), written by the fill. A child
+with a record and no row, its bucket recorded and no exclusion mark, is one a cut carried: a cut carries only
+digest-eligible events. `_wh_placed_child_epoch_corrections` corrects it beside the children still stored, in one read
+of the record, and the type-level folds read it with the removed rows they count: the epoch fold for its epoch, the
+open window for the epochs above the frontier, and the windowed type fold for each removed row its window counts, and
+for nothing else. The stored-digest correction counts it too, so the stream stays known. A restore puts the row back
+and takes its part out of the removed row, and the child is corrected by its row again, never twice.
+
+**Known limit.** A child archived after migration 1192 and before 1240 has no bucket recorded, so it is not corrected:
+its window is reported, never sealed over.
+
+##### A placed child excluded after its placement {#a-placed-child-excluded-after-its-placement}
+{verified: PlacedChildStoredDigestSqlTests.AChildExcludedAfterPlacement_LeavesTheOriginsAnswerUnderTheOriginsId_AndIsCorrectedNoMoreAsync}
+
+An exclusion ([integrity exclusions](./integrity-exclusions#cross-service-agreement)) takes the event out of this side's
+folds, and the comparison removes the same event from the origin's answer by its lanes. Those were the mark's own id,
+the legacy id for a placed child, while the origin counts its copy under its own. The adjusted answer kept the copy and
+lost an id the origin never held, so every window holding the child was reported.
+
+**The rule** (migration 1241). `wh_integrity_exclusion_adjustment` removes a mark on a placed child under the origin's
+id the record names for the position the mark holds; any other mark under its own id. The excluded child leaves the
+stored digest and every fold, and stops being corrected.
 
 #### An origin answers every request {#an-origin-answers-every-request}
 {verified: RedeliveryRequestReceptorTests.Receptor_ARequestForATypeItDoesNotOwn_IsAnsweredWithAnEmptyBundleNamingItNotServedAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedAndUnownedTypes_ShipsTheOwned_AndNamesTheRestOnTheLastBundleAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForOwnedTypesOnly_NamesNothingNotServedAsync, RedeliveryRequestReceptorTests.Receptor_EmptySelection_AnswersWithOneEmptyBundleAsync, RedeliveryRequestReceptorTests.Receptor_AnAnswerThatSelectsNothing_EndsWithOneEmptyBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AnAnswerThatCarriedNothing_PublishesOneEmptyLastBundleAsync, RedeliveryPumpWindowTests.CompleteWhole_AfterBundles_NamesTheTypesNotServedOnTheLastBundleOnlyAsync, RedeliveryReconcilerNotServedTests.Reconcile_AnAnswerNamingATypeNotServed_ForgetsThatOriginsRowsOfItAloneAsync, RedeliveryReconcilerNotServedTests.NotServedEventTypes_RoundTripsOnTheWire_AndIsAbsentFromAnOlderOriginsBundleAsync}
@@ -8644,6 +9681,7 @@ silently unfireable.
 | `coverage_gaps_needing_operator` (tags `perspective`, `reason`) | Local coverage gaps reported for an operator and not auto-rebuilt: `state_based` (a rebuild refuses the stream) or `unchanged_after_rebuild` (an earlier auto-rebuild left the gap unchanged and the audit is backing off). See [auto-repair spends its budget on gaps a rebuild can fix](#coverage-gaps-needing-an-operator). |
 | `digest_buckets_verified`, `digest_drift_healed` (tag `kind`) | The trust-but-verify sweep: buckets checked, and drift it healed (an unaccounted write path — investigate `kind`). |
 | `unplaced_buckets` (tag `origin`) | Windowed stream buckets a comparison left undecided because this service holds some of their events without the origin's commit sequence. None is recorded or repaired; the full-history comparison decides those streams. Falls to zero as redeliveries fill the sequences. See [events held without an origin sequence](#events-held-without-an-origin-sequence). |
+| `placement_explained_buckets` (tags `origin`, `level`) | Buckets a whole-history comparison found differing only by composite children placed by correspondence: known, explained by their recorded placements, never reported or kept open. Stays as long as the stored digest holds such children, which is for good. See [a stored digest differing only by placed children is known](#a-stored-digest-differing-only-by-placed-children-is-known). |
 | `stream_digest_drift_corrected` (tag `kind`) | Stream digest buckets the [id-lane backfill](#id-lane-backfill) found disagreeing with their events and corrected (`drift_updated`, `drift_removed`, `drift_added`), each also a Warning with both values. Non-zero means a write path changed digests without [the shared fold](#one-digest-fold). |
 
 ### Reading a recovery

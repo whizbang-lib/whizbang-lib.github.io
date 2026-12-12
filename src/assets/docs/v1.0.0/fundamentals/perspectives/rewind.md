@@ -13,6 +13,8 @@ tags: >-
   startup-scan, observability, operational, cursor-generation, origin-marks
 codeReferences:
   - src/Whizbang.Core/Perspectives/ReplayEventOrder.cs
+  - src/Whizbang.Core/Perspectives/StreamOrderRule.cs
+  - src/Whizbang.Data.Postgres/Migrations/1202_AnEventAfterTheCursorIsJudgedByTheStreamOrderRuleInForce.sql
   - src/Whizbang.Core/Perspectives/PerspectiveRewindOptions.cs
   - src/Whizbang.Core/Perspectives/PerspectiveSnapshotOptions.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
@@ -54,6 +56,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/917_AReadModelOutOfReplayOrderIsRewoundOnce.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.FollowsOriginOrder.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.VersionFirst.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderVersionFirstTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/FollowsCursorOrderTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveReplayReadsAfterStartTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderTests.cs
@@ -316,6 +320,9 @@ flowchart TD
     U --> Flag
     Walk --> Flag
 ```
+
+**Under stream order rule 2** ([origin version order](../event-store/origin-version-order), migration 1201) two events of an origin that both carry an origin stream version are ordered by it, so the test reads the version marks first: with every applied event of the origin versioned, a versioned late event is a straggler exactly when an applied version is after its own, whatever the commit sequences say. An update that arrives after its creating event is then no straggler though its commit sequence is the lower one. Elsewhere the test above stands, which declares when either position places an applied event after the late one. While an instance of an earlier release is live, rule 1 is in force and the test is the one above, unchanged.
+{verified: CursorOriginMarksSqlTests.UnderRuleTwo_AnUpdateArrivingAfterItsCreatingEvent_IsNoStraggler_ThoughItsSequenceIsLowerAsync, CursorOriginMarksSqlTests.UnderRuleTwo_TheMarks_DeclareWhenTheReplayNeedsIt_AndExactlyThatWhenEveryEventIsVersionedAsync}
 
 The completion writes the marks in the statement that already writes the cursor: a live run's merged in, a rewind's recomputed from the events it replayed. A cursor made by the perspective's first run has complete marks. One made by another writer, or one that existed before the marks did, has none yet: for it the chain still walks the stream's applied events of the origin, as migration 901 does, until its next rewind recomputes them. Wherever the cursor's fold is the replay's order, the marks and the walk decide alike.
 
@@ -602,6 +609,16 @@ Each apply pass orders its batch in two steps (`ReplayEventOrder`).
 
 {verified: ReplayEventOrderTests.Order_WhenCommitSequencesRunBackwardAgainstVersions_FollowsTheStreamsVersionsAsync, ReplayEventOrderTests.Order_WhenOneOriginStampsEveryEvent_FollowsOriginOrderOverVersionOrderAsync, ReplayEventOrderTests.Order_WhenAnOriginsEventsArriveOutOfOrderAmongLocalEvents_PutsThemInOriginOrderInTheirSlotsAsync, ReplayEventOrderTests.Order_WhenTwoOriginsInterleave_EachFollowsItsOwnOriginOrder_AndTheInterleavingIsArrivalAsync, ReplayEventOrderTests.Order_WhenStreamVersionsDecideTheLocalOrder_OriginEventsStillTakeOriginOrderInTheirSlotsAsync, ReplayEventOrderTests.Order_AMixedStream_GivesTheSameResultForEveryArrangementOfTheBatchAsync, ReplayEventOrderTests.Order_WhenOneOriginsSequencesTieInAMixedStream_BreaksOnTheIdAsync, PerspectiveApplyIdempotencyTests.RewindAndRun_StampsRunBackwardAgainstTheStream_FoldsInStreamOrderAsync}
 
+**Which position is the origin's order (#2994).** An origin's event carries two positions: the commit sequence above and the stream version the origin appended it at (`SourceStreamVersion`). Which is read first is the [stream order rule](../event-store/origin-version-order) in force, asked once at the start of each replay:
+
+| Rule in force | One origin's events, in its places |
+|---|---|
+| 2, once every live instance of the service has reached it | By origin stream version for two events that both carry one. An event without a version goes before the first versioned event it precedes: by commit sequence when both carry one, by id otherwise |
+| 1, until then | By commit sequence. An event without one is placed by its origin stream version, or by its id when neither carries a version |
+
+Commit sequences stamped before the origin's stamper followed a stream's versions can be inverted within a stream: a creating event with a higher sequence than a later update. Rule 1 replayed the update first, and a perspective that ignores an update for a stream with no row dropped it. Rule 2 replays the creating event first. A stream whose events carry no versions replays exactly as before.
+{verified: ReplayEventOrderVersionFirstTests.Order_ACreatingEventStampedAfterItsUpdate_ReplaysFirst_ByItsOriginVersionAsync, ReplayEventOrderVersionFirstTests.Order_ACreatingEventStampedAfterItsUpdate_ARowThatDropsUpdatesWithoutARow_EndsWithTheUpdatesValueAsync, ReplayEventOrderVersionFirstTests.Order_AStreamWhoseEventsCarryNoOriginVersions_StillOrdersByTheOriginsSequenceAsync, ReplayEventOrderVersionFirstTests.Order_TwoOriginsOnOneStream_KeepTheirInterleaving_EachInItsOwnVersionOrderAsync}
+
 **An origin's event with no origin position (#2379)** is still that origin's event. A producer that publishes before
 its stamper reaches the row sends a position of 0; such an event is dealt into its origin's places too, merged among the
 positioned ones on its id, which the origin minted when it produced the event (events of one millisecond carry ids in no
@@ -627,7 +644,9 @@ in the old order, so it removes them all, and flags every cursor on the stream (
 stream's first event as the trigger, its replay frontier cleared and that trigger queued. The snapshot floor sits below
 the trigger, and nothing sits below the first event, so the rewind replays the whole stream. A completion of work
 claimed before the re-sequence cannot settle the flag: the queued trigger is below its cursor and is flagged again as a
-straggler.
+straggler. The scheduled re-sequence declares at most `Whizbang:ReceivedStreamResequence:MaxRewindsPerPass` of these
+rewinds a pass (default 100), so a store with many streams to repair drains over several passes
+([mode and the cap on rewinds](../../operations/infrastructure/resequencing-received-streams#on-a-schedule)).
 {verified: ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync}
 
 ### Below the row's position: the runner rewinds too {#below-position}
@@ -823,8 +842,10 @@ Each check now asks the receive chain's own rule, read from the cursor's [origin
 
 - **the cursor's event is of the pending event's origin**, and
 - **the pending event comes after every applied event of that origin** by the marks: strict (an applied event never
-  follows itself) and sound (true only where the marks prove it; a pending event without a position is judged to follow
-  only when nothing applied of its origin carries a position or a version).
+  follows itself) and sound (true only where the marks prove it; under rule 1 a pending event without a position is
+  judged to follow only when nothing applied of its origin carries a position or a version, and
+  [under rule 2](../event-store/origin-version-order#an-event-without-a-version-is-never-judged-to-follow) one without
+  a version never is).
 
 | Check | What it does with an event that follows |
 |---|---|
@@ -833,6 +854,23 @@ Each check now asks the receive chain's own rule, read from the cursor's [origin
 | The immediate completion (`complete_perspective_cursor_work`) | Does not count the row as a straggler. |
 | The batched completion (`update_perspective_cursors`) | Does not hold the cursor before the row. |
 | The runner's idempotency filter | Applies the event, neither dropping it as applied nor rewinding for it, only when the verdict names the commit sequence its row records; the row's checkpoint never records less, so every event at or below it still reads as applied. |
+
+**Under stream order rule 2** (migration 1202) the same function judges by the
+[rule in force](../event-store/origin-version-order#every-place-that-decides-a-position), in which two versioned events
+are ordered by their versions alone:
+
+| Pending event | Follows when |
+|---|---|
+| Carries a version | No applied version is at or after its own, **and** either every applied event of its origin is versioned and positioned, or its position is above every applied position and no applied unpositioned id sorts above its own |
+| Carries no version | Never. The rewind decides, as it did before #2933 |
+
+An event without a version is placed against the origin's versioned events by all of them, applied or not. A versioned
+event the cursor has not applied yet can sit between it and an applied event, and the marks hold neither, so the marks
+cannot prove that it follows. A producer of this release always sends a version, so this covers only history and
+events from a producer of an earlier release. The rule stays sound: where the marks cannot tell, the answer is no and
+the caller keeps the rewind, which is correct, only not always needed. Under rule 1 the rule above stands, unchanged.
+The function keeps its signature, so the checks in the table call it as they did.
+{verified: CursorOriginMarksSqlTests.TheFollowsRule_UnderRuleTwo_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync}
 
 **Why the cursor's event must be of the row's origin.** A replay keeps local events, and the interleaving of different
 origins, where they were stored. A row stored below a local event, or below another origin's, that the run applied
@@ -1040,9 +1078,9 @@ perspective cursor once and, for each whose applied order differs from the repla
   origin's events dealt, in the origin's order, into the places that origin holds ([one order for a
   stream](#one-order-for-a-stream)).
 - For each cursor it reads the events its perspective applied (of the types the perspective reads, at or below the
-  cursor) and compares the two orders, placing an event received without its commit sequence by its
-  [origin stream version](../event-store/version-ordering#the-precedence), as the replay does. The first event whose
-  place differs is the trigger: a rewind from it replays every misplaced event.
+  cursor) and compares the two orders, placing each event by [the precedence](../event-store/version-ordering#the-precedence)
+  of the stream order rule in force, as the replay does. The first event whose place differs is the trigger: a rewind
+  from it replays every misplaced event.
 - A cursor whose [origin marks](#origin-marks) are complete was replayed, or straggler-checked, under the current rule
   and is skipped. So is the collective sink's cursor, and one whose last event the store no longer holds.
 
@@ -1217,6 +1255,8 @@ Meter: **`Whizbang.Perspectives`** (defined in `PerspectiveMetrics`).
 | `whizbang.perspective.replay_order_catch_up.remaining` | Gauge | | Cursors the transitional replay-order catch-up's walk has still to read ([replay-order catch-up](#replay-order-catch-up)) |
 | `whizbang.perspective.replay_order_catch_up.out_of_order` | Counter | | Cursors the catch-up found applied in an order other than the replay order |
 | `whizbang.perspective.replay_order_catch_up.declared` | Counter | | Rewinds the catch-up declared |
+| `whizbang.perspective.received_stream_resequence.out_of_order` | Counter | `mode` | Received streams the scheduled [re-sequence](../../operations/infrastructure/resequencing-received-streams#on-a-schedule) found out of their origins' order: `declare` (it stored them) or `dry_run` (it only counted) |
+| `whizbang.perspective.received_stream_resequence.declared` | Counter | | Perspective rewinds the scheduled re-sequence declared |
 | `whizbang.perspective.cursor_generation_mismatches` | Counter | `perspective_name` | Fetched work whose cursor generation differed from the cursor the worker held: a writer asked for a rewind after the worker read the cursor, so the worker read it again ([the cursor generation](#cursor-generation)). A rate close to the rate of rewinds other writers ask for is expected; one far above it names a writer that raises the generation with no rewind following |
 
 The `has_snapshot` tag on the `rewinds` counter reflects snapshot-**store** availability, not actual usage (see [Snapshot-usage caveat](#snapshot-usage-caveat)). A failed rewind also increments the shared `whizbang.perspective.errors` counter.
