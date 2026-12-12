@@ -274,6 +274,11 @@ deadline, for the running report, and when that does not answer either it names 
 ago, is still running`) together with the source's last answer and its age (`last answer: Operational 19s ago`). A
 source that ignores cancellation therefore has at most one report in flight per instance, however often it is probed.
 
+A report that stopped because an earlier probe's deadline canceled it says nothing about the dependency now. A probe
+that joined it and gets back only that abandonment therefore asks the source again, within its own deadline, instead of
+reporting the earlier probe's failure as its own (#3088). Without this, the first probe after a dependency recovers
+could still read Degraded.
+
 The deadline and the window are measured on the `TimeProvider` registered in the container (`TimeProvider.System`
 when none is), so a test can drive both with a fake clock. A probe whose own caller gives up (the request is aborted)
 is canceled, and the report it started is stopped.
