@@ -192,6 +192,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1204_ReceivedHistoryIsGivenItsOriginStreamVersion.sql
   - src/Whizbang.Data.Postgres/Migrations/1275_AnEventAnotherServiceWroteStaysInItsLane.sql
   - src/Whizbang.Data.Postgres/Migrations/1276_EventsAnotherServiceWroteLeaveTheLocalLaneTogether.sql
+  - src/Whizbang.Core/Messaging/SettledIdentityDifference.cs
+  - src/Whizbang.Data.Postgres/Migrations/1303_ALocalRowNoteReadsTheKeysRowsInOneBoundedScan.sql
+  - src/Whizbang.Data.Postgres/Migrations/1304_AnIdentityDifferenceSeenTwiceIsRecordedOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1305_APlacedChildWithoutItsOriginsIdIsAskedForItAgain.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LaneReturnWriterSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceLaneSplitTests.cs
@@ -1665,6 +1669,39 @@ held this way continues beyond it.
 stream; the consumer records only for an answer that names such a stream, and asks whether a mismatch is one it learned
 once per mismatched (tenant, type) of a windowed comparison a recorded loss did not explain, through the ledger's primary
 key.
+
+##### An equal-count difference seen the same way twice is recorded once {#an-equal-count-difference-seen-the-same-way-twice}
+
+{verified: SettledIdentityDifferenceSqlTests.Record_MarksOnlyARowReportedBeforeWithTheSameDigests_AsALossNoRepairChangesAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnEqualCountDifferenceSeenTheSameWayTwice_IsRecordedOnce_AndNotReportedAgainAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnEqualCountDifferenceWhoseDigestsMoved_IsNotRecordedAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWholeHistoryEqualCountDifference_IsNeverOfferedAsync}
+
+A windowed stream-level compare can find a stream that holds as many events as the origin's under other identities:
+equal count, different fold. No redelivery changes it, since a redelivery brings what the consumer already holds as
+many of, and the inbox drops it. Such a stream was reported as a divergence every audit, which drilled its window down,
+warned, narrowed toward it and re-recorded its ledger row. The shape is real: a composite child placed under its
+legacy id while either side ran a release that kept no origin id for it (#3010).
+
+Now such a stream is recorded once, as a stream the origin cannot compare is (migration 1304):
+
+- **Only on the second identical sighting.** When an earlier audit reported the same stream bucket with exactly the
+  same origin and local digests, and the row is neither a deficit nor already a loss, the consumer marks it
+  [no repair changes](#unhealable-buckets): `unhealable_at` and `lost_at` set, `lost_reason` `identity`, with the
+  window. A difference seen once, or one whose digests moved since, may be one the engine is still resolving (a lane
+  return, a fill), and is reported as before.
+- **Left out of the report, warned about once.** The coordinator call
+  (`IWorkCoordinator.IntegrityRecordSettledIdentityDifferencesAsync`) returns a `SettledIdentityDifference` for each
+  bucket: `RecordedNow` true when this call recorded it, false when an earlier call did with the same digests. Either
+  way the bucket is left out of every report; only a newly recorded one is warned about. The window's type-level
+  difference is then learned as above and not drilled again, and the seal's narrowing stops below the row. The window
+  is never sealed over.
+- **Only for a windowed compare.** A whole-history (table-level) answer never offers such a bucket.
+- **Released, not only recorded.** The `identity` reason is kept apart from `uncomparable` so the row can be released
+  once the difference is resolved: a composite child without its origin's id is
+  [asked for it again](#a-placed-child-without-its-origins-id-is-asked-for-it-again), and recording the id removes the
+  stream's identity row, so the next audit compares the stream again and finds it equal.
+
+**Cost.** One primary-key read and write of each offered row, only for a windowed stream-level compare that found an
+equal-count difference; nothing on the emit, claim, inbox or apply path. **Rolling deploys.** An earlier release never
+records such a row and keeps drilling the window, as before.
 
 #### A consumer reports the seal it holds {#a-consumer-reports-the-seal-it-holds}
 {verified: IntegrityManifestReceptorTests.RequestReceptor_AWalksFifthWindow_RecordsTheSealTheConsumerHolds_NotTheWindowsStartAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersFirstWindow_RecordsItsStart_WhichIsTheSealAsync, IntegrityManifestReceptorTests.RequestReceptor_AnOlderConsumersContinuationWindow_RecordsNothingAsync, IntegrityManifestReceptorTests.RequestReceptor_ARecheckOrAStreamLevelAsk_RecordsNothingAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWalkThatGoesOnPastAnUnverifiedWindow_ReportsTheSealItHolds_NotWhereItStandsAsync}
@@ -6561,6 +6598,7 @@ field no fold reads, an append, a received lane, or a one-time pass.
 | A key's other copies are recorded with the row. | A key counts once, at its oldest copy's place in the lane, so moving or stamping one copy can move that place to another copy. | {verified: RewriteWriterTypeScopeSqlTests.SupersedingHistoryWalk_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync} |
 | What is sealed, what no fold counts and what is received are left out. | The sealed part is the refold's of each epoch, exactly by type; an ephemeral event is in no window; a received event is another origin's. | {verified: RewriteWriterTypeScopeSqlTests.ALocalRowNote_LeavesOutWhatIsSealed_AndWhatNoFoldCountsAsync} |
 | The reconciles this release no longer calls record too. | An instance of an earlier release calls them during a rolling deploy. | {verified: RewriteWriterTypeScopeSqlTests.RedeliveryReconcile_OfEventsAboveTheSealedEnd_RecordsTheirPositionsAndTypeAsync} |
+| The note reads the changed rows' keys by primary key, and the rows sharing them in one scan bounded by their streams (migration 1303). | Joined to the event store on stream, group and key, the note read the whole superseding group index once per changed row under a function's generic plan: the history walk fetched 2,520 rows against its bound of 2,000. A scan with the keys' streams as an array is planned with them as its index condition, at the walk's scale and beside 5,000 superseding rows of another type. | {verified: TypeHistoryWalkSqlTests.TheWalk_ReadsTheTypeThroughItsIndex_NeverTheStoreAsync, TypeHistoryWalkSqlTests.TheWalk_AmongThousandsOfOtherSupersedingEvents_ReadsTheTypeThroughItsIndexAsync} |
 
 #### The audit that learns of a rewrite re-verifies at once {#the-audit-that-learns-of-a-rewrite-re-verifies-at-once}
 {verified: IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_IsAskedAgainFromTheLoweredSeal_InTheSameDeliveryAsync, IntegrityManifestReceptorTests.AnAuditWindowTheGuardSkips_AfterTheBudgetIsSpent_IsNotAskedAgainAsync, IntegrityManifestReceptorTests.ANarrowingOrRecheckAnswerTheGuardSkips_IsNotAskedAgainAsync, ConvergenceRewriteTests.OnceTheOriginStopsRewriting_TheSealReturnsToTheHead_InTheAuditsItsHistoryNeedsAsync}
@@ -7598,6 +7636,18 @@ Parking is one write, by the lap that parks. Waking reads the walk's origin's to
 ask. The signature of the ask is unchanged, so an instance of the previous release parks its walks too. The form
 without a recheck interval, which releases before migration 800 call, never parks: it cannot say when an unknown answer
 falls due, and a walk it parked would keep a later release from rechecking.
+
+**An ephemeral event wakes a parked walk too (#3045).** The fill asks every event the checkpoint counts, ephemeral
+events included ([only events a comparison reads are asked about](#filling-missing-origin-positions)), but the held set
+a walk parks on is the digests' maintained totals, and a digest leaves an ephemeral event out. So a parked walk also
+wakes at the backoff of an ephemeral event it passed, and when the checkpoint's recount finds an ephemeral event held
+while the walk is parked, with one primary-key write to the walk's row (migrations 1300 and 1301)
+{verified: OriginPositionFillSqlTests.Ask_AParkedWalk_WakesWhenTheBackoffOfAnEphemeralEventItPassedComesDueAsync, OriginPositionFillSqlTests.Count_AnEphemeralEventHeldWhileTheWalkIsParked_WakesTheWalk_WhichAsksItAsync, OriginPositionFillSqlTests.Count_FindingNothing_LeavesAParkedWalkParkedAsync}.
+
+The trade-off is deliberate. Keeping the held set on the maintained totals means the receive path writes nothing more;
+counting ephemeral events into it would add a write to every received ephemeral event. The cost is latency: an
+ephemeral event held while the walk is parked is asked up to one checkpoint interval later than a durable one, which
+wakes the walk at once.
 
 ##### One request per cycle {#one-request-per-cycle}
 
@@ -8831,6 +8881,33 @@ and never sealed over. A receiver on an earlier release ignores the field.
 the id each event is held under, and is never rewritten: it differs from the origin's by exactly the placed children.
 Its readers name that difference as known ([below](#a-stored-digest-differing-only-by-placed-children-is-known)).
 {verified: PlacedChildOriginIdSqlTests.TheStoredStreamDigest_StillHoldsTheLegacyIds_AndIsNeverRewrittenAsync}
+
+###### A placed child without its origin's id is asked for it again {#a-placed-child-without-its-origins-id-is-asked-for-it-again}
+
+{verified: PlacedChildReaskSqlTests.Ask_TakesThePlacedChildrenOfAnIdentityStream_AtMostThreeTimes_WithADoublingWaitAsync, PlacedChildReaskSqlTests.Ask_ForgetsAChildOnceItsIdIsRecorded_AndAsksNothingWithoutAnIdentityRowAsync, PlacedChildReaskSqlTests.Ask_AChildTheOriginAnswered_IsNotAskedAgain_AndOneWhoseAnswerWasLostIsAsync, PlacedChildReaskSqlTests.HeldSet_IsWhatTheAskerHoldsUnderTheAskedIdsPrefixesAsync, PlacedChildReaskSqlTests.Release_RemovesOnlyTheIdentityRowsOfTheGivenEventsStreamsAsync, PlacedChildReaskSqlTests.AnIdentityRow_ExplainsItsWindow_AsAnUncomparableRowDoesAsync, PlacedChildReaskSqlTests.Fill_RecordingAPlacedChildsOriginId_ReleasesItsStreamsIdentityRow_AndTheReaskForgetsItAsync, PlacedChildReaskSqlTests.Fill_AnAnswerNamingNoOriginId_LeavesTheIdentityRowAsync, PlacedChildReaskSqlTests.Fill_AnAnswerWithStreamVersions_RecordsItsOriginOnce_AndOnlyThenAreItsChildrenAskedAsync, OriginPositionFillSqlTests.Step_AsksThePlacedChildrenOfAnIdentityStream_WithTheHeldSetOfTheirOwnPrefix_AndOnceAsync, OriginPositionFillSqlTests.Step_AStreamVersionAskOfOnlyReaskedChildren_IsNotSentAsync}
+A child placed while either side ran a release that kept no origin id for it (an origin before migration 1192 named
+none; an earlier consumer release dropped it) folds under its legacy id, and its stream is recorded as an
+[equal-count difference](#an-equal-count-difference-seen-the-same-way-twice). Once both sides run this release, the
+position fill asks the origin again (migration 1305):
+
+- **What is asked.** Each event of an origin, held in a stream recorded that way, that shares its composite prefix with
+  another held event and has no origin id recorded. The fill sends it with the held set of the asked prefixes, so the
+  origin places each child by correspondence and names its own id, which the fill records.
+- **Only an origin that answers as this release.** An origin is asked only once it has answered this service as a
+  release that names its ids does: a positions answer carrying stream versions (#2994, which came after the ids of
+  1192). An origin still on an earlier release, which names no id, is never asked. An origin that answers is
+  recorded once (`wh_origin_answers_ids`); a child it answered is not asked again, so only a child whose answer was
+  lost is.
+- **Bounded.** Each child is asked at most three times, the wait doubling after each ask from
+  `OriginPositionFill.UnknownRecheckAfter`. An answer that names no id leaves the identity row in place.
+- **Recording the id releases the stream.** Once the fill records origin ids for a stream's children, the stream's
+  identity row is removed, so the next audit compares the stream again and finds it equal; the children stop being
+  asked. A recorded stream seen the same way again before that is left out of the report without a second warning.
+
+**Cost.** The ask reads the ledger's identity rows (few) and their streams' held events through the stream index, once
+per fill cycle; nothing on the emit, claim, inbox or apply path. **Rolling deploys.** An earlier release neither asks
+nor records identity rows. An origin rolled back after it answered as this release answers without its ids, and the
+child is asked at most three times.
 
 ##### A stored digest differing only by placed children is known {#a-stored-digest-differing-only-by-placed-children-is-known}
 {verified: PlacedChildStoredDigestSqlTests.TheStoredDigest_DiffersOnlyByThePlacedChildren_AndTheStoredCorrectionSaysExactlyThatAsync, PlacedChildStoredDigestSqlTests.TheStoredDigestHeal_ProvesAStreamExplainedByItsPlacements_AndNeverOneWithAnotherDifferenceAsync, PlacedChildStoredDigestSqlTests.AStreamWithNoPlacement_IsHealedOnlyByItsOwnStoredDigest_AsBeforeAsync, IntegrityPlacementExplanationTests.Explains_OnlyADigestEqualToTheOriginsOnceCorrected_WithTheSameCountAsync, IntegrityPlacementExplanationTests.Record_CountsTheKnownBuckets_ByOriginAndLevel_AndNothingWhenThereAreNoneAsync, IntegrityPlacementExplanationTests.ForAsync_AWholeHistoryAnswer_ReadsTheCorrectionsOfTheBucketsThatDiffer_ByStreamAndByTypeAsync, IntegrityPlacementExplanationTests.ForAsync_AWindowedAnswer_NothingThatDiffers_OrNoStore_ExplainsNothingAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_FoldsTheOriginsIds_AndTheSealPassesThemAsync}

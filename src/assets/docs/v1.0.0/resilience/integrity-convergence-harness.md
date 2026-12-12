@@ -217,8 +217,9 @@ upgraded, with an instance of this build live on each side, so the stream order 
 version first) and the origin stream version walk and the re-sequence by the rule in force meet the shape
 {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}.
 
-The set holds 26 scenarios. The last column is what each did before its fixes, as the scenario records it; with the
-integrity round merged, every one of them is expected to converge under both rules.
+The set holds 26 scenarios. The last column is what each did before its fixes, as the scenario records it. With the
+integrity round merged, every one converges under both rules: all 53 scenario runs pass (each scenario under rule 1 and
+rule 2, and the never-sealed-past check).
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -324,8 +325,9 @@ Every era and scenario runs with every capability, one test per capability so ea
 on the 4,000-wide volume scenario, where placing the healthy tenants past the audit's reach would add 20,000 events to a
 shape the small ones already cover; a guard keeps one test per capability
 {verified: ConvergenceCapabilityTests.TheMatrix_RunsEveryCapability_ByATestOfItsOwnAsync}. The matrix is every shape
-(22 eras and 26 scenarios) under each of the eight capabilities, less that one run: 383 runs, all of them, so nothing is
-sampled. It was 223 runs over the first 28 shapes, about twelve minutes on one machine. Each run prints what its capability did, passing or
+(22 eras and 26 scenarios) under each of the eight capabilities, less that one run, all of them, so nothing is
+sampled, and with the integrity round merged every cell passes. It was 223 runs over the first 28 shapes, about twelve
+minutes on one machine. Each run prints what its capability did, passing or
 not, because a disturbance that never fired proves nothing. Each capability is also proven on a pair that converges
 without it: the traffic is written and stored as it is written, and one seed writes one traffic
 {verified: ConvergenceCapabilityTests.LiveTraffic_TheSameSeed_WritesTheSameTrafficAsync}; the restarts and losses fire
@@ -357,7 +359,7 @@ what the capabilities found besides.
 | `restarts`, `lost-in-flight` | Nothing new: each restart and loss fired (mid-audit in every shape, mid-repair and mid-positions in about half), and every shape ends as it does without them. Nothing held in memory is needed to converge, and a lost answer is asked again. | |
 | `clock-skew` | Nothing new. | |
 | `rolling-deploy` | The stream order gate held rule 1 on each store while an earlier instance was live there and latched rule 2 once none was, in every shape. The legacy composite-child shapes stop at the children instead of sealing over them, as with an earlier peer below. | #2994 |
-| `earlier-origin`, `earlier-consumer` | With either side on the earlier release, the legacy composite-child shapes stop at `LegacyChildPlacedUnderItsLegacyId` (correctly, without sealing over), because the origin id of a placed child (#2991) is neither sent nor read. But they do not stop quietly: the consumer drills down into the same window, records the same mismatch and logs the same divergence warning every audit, with nothing to repair. **Still open after the integrity round:** no change in the round addresses it, so these runs stay red. | #2991, #3015 |
+| `earlier-origin`, `earlier-consumer` | With either side on the earlier release, the legacy composite-child shapes stop at `LegacyChildPlacedUnderItsLegacyId` (correctly, without sealing over), because the origin id of a placed child (#2991) is neither sent nor read. But they do not stop quietly: the consumer drills down into the same window, records the same mismatch and logs the same divergence warning every audit, with nothing to repair. **Fixed by migrations 1304 and 1305:** a stream holding as many events as the origin's under other identities, seen the same way by two audits, is [recorded once](/v1.0.0/resilience/stream-integrity#an-equal-count-difference-seen-the-same-way-twice) and its window not drilled again; once both sides run this release, the children are [asked for their origin's id again](/v1.0.0/resilience/stream-integrity#a-placed-child-without-its-origins-id-is-asked-for-it-again), and recording it releases the stream. | #2991, #3010 |
 | `tenants` | The broken tenant held the seal, and every divergence more than one audit's reach above it was never compared, so the healthy tenants were never repaired. **Fixed by #3051:** a window above a stuck seal that verifies on its own is kept beside the seal, and each audit spends one window on the blocker and the rest of its budget where the last audit's walk stopped, so the healthy tenants are repaired on schedule ([an audit walks past a window it cannot seal](/v1.0.0/resilience/stream-integrity#an-audit-walks-past-a-window-it-cannot-seal)). The broken tenant was not recorded either: the drill-down of the window holding the purged event found no stream, and it and its warning repeated every audit; where an unwindowed stream comparison ran, the ledger row was given up and re-armed without end. **Fixed by #3052:** the origin counts what it purged at stream level and names the purged streams in its answer, and the consumer records the loss once and stops asking ([an event the origin purged is a recorded loss](/v1.0.0/resilience/stream-integrity#an-event-the-origin-purged-is-a-recorded-loss)). | #3051, #3052 |
 
 Each finding has a run that reproduces it on a pair that converges without it. A blocker never holds back the repair
@@ -367,7 +369,7 @@ fixed point within a bound derived from the audit's reach
 the whole tenants shape is `Tenants_OneBrokenTenant_DoesNotHoldTheHealthyTenantsBackAsync`, and the purged event's
 `AnEventTheOriginPurgedBeforeTheConsumerReceivedIt_IsRecorded_AndNotAskedForEveryCycleAsync`, which also runs on a base
 of its own ([above](#the-scenario-set)). The earlier-peer finding is the legacy composite-child scenarios' runs with
-`earlier-origin`, red until it is fixed.
+`earlier-origin` and `earlier-consumer`.
 
 ### What the earlier release is {#the-earlier-release}
 
@@ -382,8 +384,10 @@ that release does differently at the boundaries the harness can see:
 - **Not simulated.** Its own code for the steps both releases have: the side runs this build's audit, repair, fill and
   maintenance code, over the one schema both releases share. For the re-sequence that is exact while rule 1 is in force,
   because migration 1203 keeps the function an earlier release calls equal to this build's apply of a rule 1 plan. After
-  the switch an earlier instance is refused at startup (migration 1207, option A on the round); the run that drives the
-  startup gate over the earlier heartbeat, and the lossy rollback back to rule 1, is written and still marked pending.
+  the switch an earlier instance is refused at startup (migration 1207, option A on the round): an earlier instance
+  stands down, started once with `Whizbang:Startup:Platform:AllowLossyRollback=true` it rolls 1207 back to 1200 and the
+  switch with it, and the pair converges again under rule 1 with nothing sealed over
+  {verified: ConvergenceCapabilityTests.AfterTheSwitch_AnEarlierInstanceIsRefusedAtStartup_AndAllowLossyRollbackReturnsThePairToRuleOneAsync}.
 
 ### What else is not simulated {#capability-limits}
 
@@ -539,8 +543,9 @@ covered are refolded and the generation bumped (#3037). The reachable cousin of 
 detail later rolled off, has scenarios of its own ([above](#the-scenario-set)).
 
 Twelve eras converged through the whole engine when the harness landed, among them the lane-split era once the pair ran
-as a host runs. The other ten were red, each for the reason below, and each is fixed by the integrity round, so with the
-round merged every era is expected to converge under both stream order rules:
+as a host runs. The other ten were red, each for the reason below, and each is fixed by the integrity round. With the
+round merged every era converges under both stream order rules: all 67 era runs pass (each era's fixture against its
+recognizer, its run through the whole engine under rule 1 and under rule 2, and the column guard).
 
 | Era | Where the run ended before the round | Fixed by |
 |---|---|---|
