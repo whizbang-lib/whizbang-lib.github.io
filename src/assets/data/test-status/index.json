@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "49039376018",
-    "sha": "85eb634a3ee9c32f72a9363b7f595b61cd36b508",
+    "runId": "49043075351",
+    "sha": "6da5c5299bb62cd4462a6426f49837c83830aa7a",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2848",
-    "completedAt": "2026-12-12T23:29:12.063Z"
+    "libraryVersion": "0.4522.0-alpha.2861",
+    "completedAt": "2026-12-13T00:08:59.282Z"
   },
   "total": {
-    "passed": 53666,
+    "passed": 53702,
     "failed": 0,
     "skipped": 12
   },
@@ -33,7 +33,7 @@
       "skipped": 3
     },
     "postgres-central": {
-      "passed": 17,
+      "passed": 32,
       "failed": 0,
       "skipped": 0
     },
@@ -68,7 +68,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 28086,
+      "passed": 28107,
       "failed": 0,
       "skipped": 8
     }
@@ -172,7 +172,7 @@
     },
     "Whizbang.CLI.Tests": {
       "file": "Whizbang.CLI.Tests.json",
-      "passed": 80,
+      "passed": 83,
       "failed": 0,
       "skipped": 0
     },
@@ -190,13 +190,13 @@
     },
     "Whizbang.Central.Integration.Tests": {
       "file": "Whizbang.Central.Integration.Tests.json",
-      "passed": 17,
+      "passed": 32,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Central.Tests": {
       "file": "Whizbang.Central.Tests.json",
-      "passed": 20,
+      "passed": 38,
       "failed": 0,
       "skipped": 0
     },
