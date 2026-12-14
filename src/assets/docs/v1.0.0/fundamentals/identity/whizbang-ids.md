@@ -1283,6 +1283,9 @@ without it cannot build a model that holds a collection of ids {verified: Whizba
 Every query that compares an id matches either form: equality, `Contains`, ordering, a collection element, a collection
 of ids, document containment in either containment mode, and the predicates of `ExecuteUpdate` and `ExecuteDelete`
 {verified: WhizbangIdDocumentStorageTests.Whizbang_EveryIdQueryFindsARowStillInTheObjectFormAsync, WhizbangIdDocumentStorageTests.Whizbang_OrderingByAnIdSortsRowsInEitherStoredFormAsync, WhizbangIdDocumentStorageTests.Whizbang_ExecuteUpdateSetsAnIdAsAUuidString_AndItsIdPredicateMatchesBothFormsAsync, StrongIdScalarRewriteIntegrationTests.AnIdPredicate_FindsObjectFormRows_BeforeTheRewriteAndFromAnOldWriterAfterItSettlesAsync, GraphQLWhizbangIdFilterIndexTests.IdEquality_FindsBothFormsThroughTheDocumentIndex_InEitherContainmentModeAsync}.
+That includes an id read from another document and tested against a collection of ids, as in
+`r.Data.RelatedIds.Contains(o.Data.OrderId)` across two rows: the id tested for is read in either form too
+{verified: StreamIdPrimaryKeyIntegrationTests.StrongId_NonStreamIdInACorrelatedCollection_ReadsEitherStoredFormAsync}.
 An `ExecuteUpdate` that sets an id writes it in the form the fleet reads, as SaveChanges does: the object form while the
 [switch](#stored-form-switch) is off, the UUID string once it is on, decided each time the statement runs (a compiled
 query is cached for the life of the process), and JSON `null` for no id
