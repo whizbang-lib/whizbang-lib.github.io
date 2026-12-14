@@ -1,7 +1,7 @@
 ---
 title: Physical Fields
 pageType: concept
-verifiedAgainstCommit: 9f5d61dbf
+verifiedAgainstCommit: ec5e0b069
 verifiedDate: 2026-12-13
 version: 1.0.0
 category: Perspectives
@@ -106,7 +106,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/InitOnlyPhysicalFieldHydrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/SplitHydratorHookedWriteTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/SplitClassSnapshotRewindTests.cs
-lastMaintainedCommit: '9f5d61dbf'
+lastMaintainedCommit: 'ec5e0b069'
 ---
 
 # Physical Fields

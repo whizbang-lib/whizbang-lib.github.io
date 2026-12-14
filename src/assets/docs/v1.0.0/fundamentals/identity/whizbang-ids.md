@@ -1,8 +1,8 @@
 ---
 title: "WhizbangIds: Strongly-Typed Identity Values"
 pageType: concept
-verifiedAgainstCommit: '120540769'
-verifiedDate: 2026-12-01
+verifiedAgainstCommit: 'ec5e0b069'
+verifiedDate: 2026-12-13
 version: 1.0.0
 category: "Core Concepts"
 order: 24
@@ -121,7 +121,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/ThirdPartyGuidInterceptionTests.cs
   - tests/Whizbang.Generators.Tests/GuidUsageAnalyzerTests.cs
   - tests/Whizbang.Migrate.Tests/Transformers/GuidToTrackedGuidTransformerTests.cs
-lastMaintainedCommit: '120540769'
+lastMaintainedCommit: 'ec5e0b069'
 ---
 
 # WhizbangIds: Strongly-Typed Identity Values
