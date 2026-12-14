@@ -2599,7 +2599,7 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 These option types are parameters to individual API calls, not startup configuration — they never bind from `IConfiguration`:
 
 - `DispatchOptions` — per-dispatch cancellation, timeout, perspective-wait, and scheduling (`ScheduledFor`)
-- `CollectiveApplyOptions` — what one handler's apply does differently from [`CollectiveDefaults`](#collectives): coverage of records that are not plain live records, batch size and statement timeout; set on the spec a handler returns ([collective options](../../fundamentals/messaging/collective-events#collective-options))
+- `CollectiveApplyOptions`: what one handler's apply does differently from [`CollectiveDefaults`](#collectives): coverage of records that are not plain live records, batch size and statement timeout; set on the spec a handler returns ([collective options](../../fundamentals/messaging/collective-events#collective-options))
 - `MessageBodyUploadOptions` / `MessageBodyDownloadOptions` / `MessageBodyDeleteOptions` — per-call body-store knobs (metadata, TTL, byte caps, provider hints)
 - `PerspectiveSyncOptions` — filter tree and timeout for one synchronization call
 - `ApplyStackQueryOptions` — filters for one apply-stack query
