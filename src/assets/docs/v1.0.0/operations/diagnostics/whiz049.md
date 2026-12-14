@@ -39,9 +39,10 @@ record whose marker says deleted aside as a deleted record.
 
 The backfill reads **one** member per model. A second `[SoftDeleteMarker]` would be ignored, and the records that only
 the second member marks would stay live after the upgrade, returned by every default read. WHIZ049 reports the second
-and every later marker, at the member that declares it. Members are read in declaration order, as the generator that
-resolves the marker reads them, so the first marked member is the one the backfill maps. Properties and fields both
-count.
+and every later marker, at the member that declares it. Members are read in declaration order, so the first marked
+member is the one the backfill maps. Properties and fields both count. The analyzer reads the members a type declares
+itself: a marker on a base class and another on a class derived from it are not reported, so keep the marker on one
+class of the hierarchy.
 
 {verified: SoftDeleteMarkerAnalyzerTests.ASecondMarker_IsAnError_AtTheSecondMemberAsync, SoftDeleteMarkerAnalyzerTests.OneMarker_OrNone_IsNotReported_AndAFieldCountsAsAMemberAsync}
 
