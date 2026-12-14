@@ -931,6 +931,28 @@ flowchart TD
 | The maintenance worker publishes the effective policies to `wh_settings` (`archived_stream_rows`, one `name=policy` per line) on every tick, before the sweep's idle gate, rewriting the whole value each time. A line that names no policy is ignored. | The archive runs inside the database, where this process's options cannot reach; rewriting the whole value makes a removed policy stop applying, and a hand edit can never fail an archive. Until the first tick of a new deployment an archive reads the policies stored before. | {verified: MaintenanceWorkerArchivedStreamRowsSyncTests.EveryTick_PublishesThePolicies_EvenWhenTheSweepIsDeferredAsync, ArchivedStreamRowPoliciesTests.SettingFor_WritesOneNameAndPolicyPerLine_UnderItsKeyAsync, ArchivedStreamRowsSqlTests.AHandEditedSetting_ThatNamesNoPolicy_KeepsTheRowAsync} |
 | A policy value is bound by its name only, ignoring case; a number, an unknown name, a nested section or a perspective name holding `=` or a line break fails the start naming the key. | A misread policy must fail where it is configured, not at the first archive. | {verified: ArchivedStreamRowsOptionsBinderTests.Bind_AValueThatNamesNoPolicy_IsRefusedNamingTheKeyAsync, ArchivedStreamRowsOptionsBinderTests.Bind_ASectionInPlaceOfAValue_IsRefusedNamingTheKeyAsync, ArchivedStreamRowsOptionsBinderTests.Bind_ANameTheStoredSettingCannotCarry_IsRefusedNamingTheKeyAsync} |
 
+### Every life of a stream {#perspective-rows-lives}
+
+{verified: SoftDeleteStoreSqlTests.ArchivingAStream_TakesEveryLife_AndARestoreBringsThemAllBackAsync, ArchivedLivesStreamPathsSqlTests.UnderKeep_AStreamArchivedWhole_LeavesItsArchivedDeletedRecordsWhereTheyAreAsync, ArchivedLivesStreamPathsSqlTests.UnderDrop_AStreamArchivedWhole_DropsItsArchivedDeletedRecords_AndAHeldStreamKeepsThemAsync, ArchivedLivesStreamPathsSqlTests.UnderArchive_AStreamArchivedWhole_TakesItsArchivedDeletedRecords_AndARestoreBringsThemBackArchivedAsync, ArchivedLivesStreamPathsSqlTests.UnderArchive_DeletingTheArchive_DeletesTheArchivedDeletedRecordsItTookAsync, ArchivedLivesStreamPathsSqlTests.UnderArchive_PurgingTheArchivedStream_RemovesTheArchivedDeletedRecordsItTookAsync, DapperArchivedLivesTests.AStreamArchivedWhole_TakesItsArchivedRecords_AndItsRestoreBringsThemBack_NotIntoTheTableAsync}
+
+A perspective that [soft-deletes](../perspectives/perspectives-with-actions#soft-delete) keeps a stream's deleted records
+beside its live one. A whole-stream archive under `Archive` takes **every life** of the stream into
+`wh_event_archive_rows`: a stream with one record is stored as that record, a stream with several as an array of them,
+and a restore puts every one back.
+
+A deleted record can also have left the table on its own before the stream is archived
+([`ArchiveSeparately`](../perspectives/perspectives-with-actions#retention-of-deleted-records), migration 1351). Those
+records follow the stream's policy too:
+
+| Policy | A whole-stream archive does to the stream's separately archived deleted records |
+|---|---|
+| `Keep` | Leaves them where they are, in `wh_perspective_archived_lives` |
+| `Drop` | Drops them, unless an active row hold keeps the stream |
+| `Archive` | Takes them with the stream (`wh_event_archive_rows.archived_lives`); a restore brings them back still archived, not into the table. Deleting the archive or purging the stream removes them |
+
+A [lossy rollback](../../operations/infrastructure/migrations#perspective-record-lives) to a release before lives turns
+each archived array of lives back into its live record, the form that release restores.
+
 **Known limits.** A row is written back over its table's current shape: a column added since the archive takes `NULL`,
 so a `NOT NULL` column added without a default makes the restore fail, and nothing is lost (the restore rolls back
 whole). Under the [Azure Blob store](#the-azure-blob-store) the archived rows stay in the service's database, as the

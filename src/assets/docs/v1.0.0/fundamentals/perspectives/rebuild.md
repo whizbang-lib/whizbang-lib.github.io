@@ -1098,6 +1098,12 @@ compare equal to another empty one and read as "changed nothing".
 A digest is evidence about a rebuild, not part of it: if it cannot be computed the rebuild still succeeds
 and the fields are simply absent, which reads as "not known".
 
+A stream of a perspective that [soft-deletes](perspectives-with-actions#soft-delete) can have several records: its live
+record and its deleted ones. The digest hashes each record with its life (`deleted_id` and `deleted_at`), so a record
+moved from the live life to a deleted one digests differently even when its content is the same, and the same lives
+digest the same.
+{verified: PerspectiveRowDigestIntegrationTests.ARecordMovedToADeletedLife_DigestsDifferently_AndTheSameLivesDigestTheSameAsync}
+
 ## Recursive models after an upgrade {#recursive-models-after-upgrade}
 
 Releases before [#2112](https://github.com/whizbang-lib/whizbang/issues/2112) stored a perspective model that holds a
