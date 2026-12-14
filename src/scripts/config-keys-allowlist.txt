@@ -28,3 +28,5 @@ Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Id  # TEMPORARY: r
 Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Pepper  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
 Whizbang:DataProtection:KeyDatabase:SubjectPepper  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
 Whizbang:DataProtection:KeyDatabase:SubjectPepperId  # TEMPORARY: read by the whizbang pull request for #3065; remove once it merges
+Whizbang:Collectives  # TEMPORARY: read by the whizbang pull request for #3028 (CollectiveDefaults); remove once it merges and its configuration-keys.txt lists the keys
+Whizbang:Perspectives:SoftDelete  # TEMPORARY: read by the whizbang pull request for #3063 (PerspectiveSoftDeleteOptions); remove once it merges and its configuration-keys.txt lists the keys

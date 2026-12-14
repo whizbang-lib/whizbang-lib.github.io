@@ -300,6 +300,8 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:DetachedStages` | `DetachedStageOptions` | Automatic (`TryAddWhizbangDefaults`, so every host) |
 | `Whizbang:Perspectives:Snapshots`, `Whizbang:Perspectives:Rewind`, `Whizbang:Perspectives:StreamLock` | `PerspectiveSnapshotOptions`, `PerspectiveRewindOptions`, `PerspectiveStreamLockOptions` | Automatic (worker pipeline) |
 | `Whizbang:Perspectives:Rebuild` | `PerspectiveRebuildOptions` | Automatic |
+| `Whizbang:Perspectives:SoftDelete` | `PerspectiveSoftDeleteOptions` | Automatic; see [PerspectiveSoftDeleteOptions](#perspective-soft-delete-options) |
+| `Whizbang:Collectives` | `CollectiveDefaults` | Automatic (registered by both collective-event drivers); see [CollectiveDefaults](#collectives) |
 | `Whizbang:Operations` | `OperationLedgerOptions` | Automatic; read by the Postgres drivers' background rebuild worker; see [Operations ledger](#operation-ledger-options) |
 | `Whizbang:Workers:PerspectiveAffinity` | `PerspectiveStreamAffinityOptions` | Automatic (worker pipeline) |
 | `Whizbang:AspNet:Availability`, `Whizbang:AspNet:Correlation`, `Whizbang:AspNet:SecurityHeaders` | `WhizbangAvailabilityOptions`, `WhizbangCorrelationOptions`, `WhizbangSecurityHeadersOptions` | Automatic (`AddWhizbangAspNet`, folded into `AddWhizbang`) |
@@ -549,7 +551,7 @@ A named database follows the same pattern: `Whizbang__Postgres__reporting__Comma
 Two timeouts are not per connection:
 
 - **Work coordinator** (claims, commit batches): fixed at 180 s by the EF Core driver on the `db` connection, so a short application timeout cannot cancel a commit batch.
-- **Collective apply**: a server-side `statement_timeout`, `CollectiveApplyStatementTimeoutSeconds` under [Postgres Databases](#postgres-databases), the one timeout a connection string cannot carry through a transaction pooler.
+- **Collective apply**: a server-side `statement_timeout`, `StatementTimeoutSeconds` under [`Whizbang:Collectives`](#collectives), the one timeout a connection string cannot carry through a transaction pooler.
 
 `Whizbang:Postgres:CommandTimeoutSeconds` directly under the section is retired: it never reached a command, and one value for every connection would put a query timeout on schema initialization. Startup logs a warning naming the per-connection keys when it is set. {verified: PostgresOptionsConfigurationTests.RetiredCommandTimeoutSeconds_IsReportedAtStartupAsync}
 
@@ -1754,6 +1756,44 @@ Re-delivery (repair) pump bounds. **Configure:** bound automatically from `Whizb
 | `MaxFlaggedRewindsCarriedPerPass` | `int` | `1000` | `Whizbang__Perspectives__Rewind__MaxFlaggedRewindsCarriedPerPass` | The most cursors flagged `RewindRequired` with no queued work that one maintenance pass carries (queues their trigger), and the statement size the startup scan carries them in; zero or less carries none. **Details:** [a flag with no queued work](../../fundamentals/perspectives/rewind#a-flag-with-no-queued-work) |
 | `FlaggedRewindCarryRetryInterval` | `TimeSpan` | `01:00:00` | `Whizbang__Perspectives__Rewind__FlaggedRewindCarryRetryInterval` | How long a carried flag waits before it is carried again, so a rewind that keeps failing is retried at that cadence |
 
+### PerspectiveSoftDeleteOptions {#perspective-soft-delete-options}
+
+Where the deleted records of a perspective that [soft-deletes](../../fundamentals/perspectives/perspectives-with-actions#soft-delete)
+are kept. **Configure:** bound automatically from `Whizbang:Perspectives:SoftDelete`; `services.Configure<PerspectiveSoftDeleteOptions>(…)`
+also applies. A perspective's `[DeletedLives]` outranks it, field by field. **Details:**
+[retention of deleted records](../../fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records).
+{verified: ProcessWideOptionsBindingTests.PerspectiveSoftDeleteOptions_EveryKeyBinds_AndUnconfiguredKeepsDeletedRecordsWithTheStreamAsync, SoftDeleteRetentionTests.APerspectivesAttribute_OutranksTheConsumersDefault_FieldByFieldAsync}
+
+| Property | Type | Default | Environment variable | Purpose |
+|----------|------|---------|----------------------|---------|
+| `DeletedLives` | `DeletedLivesRetention` | `KeepUntilStreamArchived` | `Whizbang__Perspectives__SoftDelete__DeletedLives` | `KeepUntilStreamArchived` keeps deleted records in the table until the stream is archived; `ArchiveSeparately` moves each out once it has been deleted longer than `ArchiveDeletedLivesAfter` |
+| `ArchiveDeletedLivesAfter` | `TimeSpan` | `30.00:00:00` | `Whizbang__Perspectives__SoftDelete__ArchiveDeletedLivesAfter` | How long a deleted record stays in the table under `ArchiveSeparately` |
+
+### CollectiveDefaults {#collectives}
+
+The consumer's norm for every [collective apply](../../fundamentals/messaging/collective-events#collective-options):
+its coverage of records that are not plain live records, and its execution bounds. **Configure:** bound automatically
+from `Whizbang:Collectives` (enums by name); `services.Configure<CollectiveDefaults>(…)` before `AddWhizbang()` sets values
+a present key overrides, and one after it has the last word. A handler's `[CollectiveApplyFor]` and the spec's
+per-apply `CollectiveApplyOptions` override it field by field. The settings are process-wide. The values are checked
+when the defaults are first resolved: a coverage treatment of `Inherit`, or a `BatchSize` below 1, fails naming the
+section.
+{verified: CollectiveDefaultsRegistrationTests.CollectiveDefaults_TheBuiltInOnes_OrTheConsumersConfiguredOnesAsync, CollectiveDefaultsRegistrationTests.CollectiveDefaults_ThatInherit_AreRefusedAsync, CollectiveOptionsResolutionTests.Resolve_TakesEachFieldFromTheMostSpecificLayerThatSetsItAsync, CollectiveOptionsResolutionTests.Validate_DefaultsThatInheritOrBatchNothing_AreRefusedAsync}
+
+| Property | Type | Default | Environment variable | Purpose |
+|----------|------|---------|----------------------|---------|
+| `SoftDeletedRows` | `SoftDeletedRowTreatment` | `Apply` | `Whizbang__Collectives__SoftDeletedRows` | What an apply does with a soft-deleted record: `Apply`, `Defer` or `Skip`. Recorded on each apply; only `Apply`'s behavior is in force today, `Defer` and `Skip` are planned ([coverage](../../fundamentals/messaging/collective-events#coverage)) |
+| `ArchivedRows` | `AbsentRowTreatment` | `Defer` | `Whizbang__Collectives__ArchivedRows` | What an apply does with a record archived with its stream: `Defer` or `Skip`. Recorded on each apply; planned to take effect ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)) |
+| `EvictedRows` | `AbsentRowTreatment` | `Defer` | `Whizbang__Collectives__EvictedRows` | What an apply does with a record evicted by row retention: `Defer` or `Skip`. Recorded on each apply; planned to take effect |
+| `BatchSize` | `int` | `1000` | `Whizbang__Collectives__BatchSize` | Rows mutated per batched collective-apply `UPDATE`; at least 1 |
+| `StatementTimeoutSeconds` | `int?` | `null` | `Whizbang__Collectives__StatementTimeoutSeconds` | Server-side `statement_timeout` (`SET LOCAL`) per batch; `null` keeps the server or role default |
+| `SerializeApplies` | `bool` | `true` | `Whizbang__Collectives__SerializeApplies` | Each batch takes an exclusive advisory lock on (table, scope), serializing applies to the same table and scope across instances; global only |
+| `LockWaitSeconds` | `int?` | `30` | `Whizbang__Collectives__LockWaitSeconds` | How long a batch waits for the apply lock before giving up; `null` waits unbounded; global only |
+| `LockWaitRenewals` | `int` | `5` | `Whizbang__Collectives__LockWaitRenewals` | How many more waits a batch takes, renewing its lease before each; global only |
+| `ReplaySpecCacheCapacity` | `int` | `4096` | `Whizbang__Collectives__ReplaySpecCacheCapacity` | Collectives whose compiled specs one rebuild or rewind keeps, least recently used out; `0` compiles every fold ([a replay compiles each collective once](../../fundamentals/messaging/collective-events#replay-compiles-each-collective-once)) |
+| `RedecisionWarnThreshold` | `int` | `1000` | `Whizbang__Collectives__RedecisionWarnThreshold` | How many applies one rewind may decide again after a history change before it warns, naming the row ([a history change decides again](../../fundamentals/messaging/collective-events#a-history-change-decides-again)) |
+| `MaxCatchUpAppliesPerRewind` | `int` | `512` | `Whizbang__Collectives__MaxCatchUpAppliesPerRewind` | Reserved for the planned catch-up of records that were away ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)); nothing reads it yet |
+
 ### PerspectiveRebuildOptions
 
 Settings of every perspective rebuild, whatever its mode. **Configure:** bound automatically from `Whizbang:Perspectives:Rebuild`; `services.Configure<PerspectiveRebuildOptions>(…)` also applies. **Details:** [Batched reads](../../fundamentals/perspectives/rebuild#batched-reads).
@@ -2321,7 +2361,7 @@ Dedicated long-lived PostgreSQL connections for background workers, bypassing a 
 
 ### PostgresOptions
 
-Connection retry, command timeout, and collective-apply bounds for the PostgreSQL driver. **Configure:** `services.Configure<PostgresOptions>(…)`, then bound from `Whizbang:Postgres` (every database) and `Whizbang:Postgres:<database>` (one database, overriding it), where `<database>` is the connection-string name the EF Core Postgres driver registers ([Postgres Databases](#postgres-databases)). The Dapper driver's registration lambda stays code-configured. **Details:** no dedicated page yet.
+Connection retry and command timeout for the PostgreSQL driver. **Configure:** `services.Configure<PostgresOptions>(…)`, then bound from `Whizbang:Postgres` (every database) and `Whizbang:Postgres:<database>` (one database, overriding it), where `<database>` is the connection-string name the EF Core Postgres driver registers ([Postgres Databases](#postgres-databases)). The Dapper driver's registration lambda stays code-configured. **Details:** no dedicated page yet.
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
@@ -2331,9 +2371,13 @@ Connection retry, command timeout, and collective-apply bounds for the PostgreSQ
 | `BackoffMultiplier` | `double` | `2.0` | `Whizbang__Postgres__<database>__BackoffMultiplier` | Backoff multiplier |
 | `RetryIndefinitely` | `bool` | `true` | `Whizbang__Postgres__<database>__RetryIndefinitely` | Retry forever until connect or cancellation |
 | `MaxInFlightCommands` | `int` | `50` | `Whizbang__Postgres__<database>__MaxInFlightCommands` | Cap on concurrent work-coordinator calls per process; post-configured into `WorkCoordinatorGateOptions.MaxConcurrent` (see [WorkCoordinatorGateOptions](#workcoordinatorgateoptions)), so it is the effective gate cap whenever a Postgres driver is registered; 0 disables the gate |
-| `CollectiveApplyBatchSize` | `int` | `1000` | `Whizbang__Postgres__<database>__CollectiveApplyBatchSize` | Rows mutated per batched collective-apply UPDATE |
-| `CollectiveApplyStatementTimeoutSeconds` | `int?` | `null` | `Whizbang__Postgres__<database>__CollectiveApplyStatementTimeoutSeconds` | Server-side `statement_timeout` per collective-apply batch |
-| `CollectiveReplaySpecCacheCapacity` | `int` | `4096` | `Whizbang__Postgres__<database>__CollectiveReplaySpecCacheCapacity` | Collectives whose compiled specs one rebuild or rewind keeps for the rows after the first, least recently used out; `0` compiles every fold ([a replay compiles each collective once](../../fundamentals/messaging/collective-events#replay-compiles-each-collective-once)) |
+
+:::updated
+The collective-apply settings left `PostgresOptions` ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)):
+its `CollectiveApplyBatchSize`, `CollectiveApplyStatementTimeoutSeconds` and `CollectiveReplaySpecCacheCapacity` are
+now `BatchSize`, `StatementTimeoutSeconds` and `ReplaySpecCacheCapacity` under [`Whizbang:Collectives`](#collectives),
+process-wide rather than per database. Move a value set under `Whizbang:Postgres` (or a database's section) there.
+:::
 
 ## Security and Scope
 
@@ -2555,7 +2599,7 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 These option types are parameters to individual API calls, not startup configuration — they never bind from `IConfiguration`:
 
 - `DispatchOptions` — per-dispatch cancellation, timeout, perspective-wait, and scheduling (`ScheduledFor`)
-- `CollectiveApplyOptions` — batch size, statement timeout, and advisory-lock serialization for one collective apply
+- `CollectiveApplyOptions` — what one handler's apply does differently from [`CollectiveDefaults`](#collectives): coverage of records that are not plain live records, batch size and statement timeout; set on the spec a handler returns ([collective options](../../fundamentals/messaging/collective-events#collective-options))
 - `MessageBodyUploadOptions` / `MessageBodyDownloadOptions` / `MessageBodyDeleteOptions` — per-call body-store knobs (metadata, TTL, byte caps, provider hints)
 - `PerspectiveSyncOptions` — filter tree and timeout for one synchronization call
 - `ApplyStackQueryOptions` — filters for one apply-stack query
