@@ -13,13 +13,21 @@ codeReferences:
 
 # Model Actions - Perspective Deletion Support
 
-**ModelAction** enables perspectives to signal what action should be taken on a model after applying an event. This supports the full lifecycle of read models including creation, updates, soft deletes, and hard deletes (purges).
+**ModelAction** enables perspectives to signal what action should be taken on a model after applying an event. This supports the full lifecycle of read models including creation, updates, soft deletes, undeletes, new lives, and hard deletes (purges).
+
+:::updated
+Soft delete is Whizbang's ([#3063](https://github.com/whizbang-lib/whizbang/issues/3063)): `ModelAction.Delete` moves the
+stream's record aside as a deleted record keyed by the deleting event, and the model needs no `DeletedAt` of its own.
+The released page, [Perspectives with Actions](../../v1.0.0/fundamentals/perspectives/perspectives-with-actions.md#soft-delete),
+is the reference for the shipped behavior; this draft's soft-delete sections follow it.
+:::
 
 ## Core Concept
 
 When a perspective applies an event, it may need to do more than just update the model:
 - **Update** the model with new data (default behavior)
-- **Soft delete** the model (set `DeletedAt` timestamp)
+- **Soft delete** the model (Whizbang keeps it as a deleted record, out of default reads)
+- **Undelete** it, or start a **new life** beside the deleted records
 - **Hard delete** the model (permanently remove from database)
 - **Skip update** when no changes are needed
 
@@ -39,18 +47,26 @@ public enum ModelAction {
   /// <summary>No action - keep model as-is or use returned model.</summary>
   None = 0,
 
-  /// <summary>Soft delete - set DeletedAt timestamp on model.</summary>
+  /// <summary>Soft delete - the live record becomes a deleted record, keyed by this event.</summary>
   Delete = 1,
 
-  /// <summary>Hard delete - remove model from database entirely.</summary>
-  Purge = 2
+  /// <summary>Hard delete - remove every record of the stream from the database.</summary>
+  Purge = 2,
+
+  /// <summary>Recreate a purged row, or start a new life beside the deleted records.</summary>
+  Resurrect = 3,
+
+  /// <summary>Make the most recent deleted record live again.</summary>
+  Undelete = 4
 }
 ```
 
 **Action Semantics**:
 - `None`: Standard behavior - upsert the returned model (or keep existing if null)
-- `Delete`: Soft delete - model remains in database with `DeletedAt` timestamp set
-- `Purge`: Hard delete - model is permanently removed from database
+- `Delete`: Soft delete - the record stays in the database as a deleted record (`deleted_id`, `deleted_at`); later events are skipped until an `Undelete` or `Resurrect`
+- `Purge`: Hard delete - every record of the stream is permanently removed from database
+- `Resurrect`: A purged row is recreated, or a deleted stream starts a new life
+- `Undelete`: The most recent deleted record becomes live again
 
 ---
 
@@ -207,28 +223,20 @@ ApplyResult<OrderView> result3 = (updatedModel, ModelAction.None);          // F
 
 ### Soft Delete (`ModelAction.Delete`)
 
-Model remains in database with `DeletedAt` timestamp:
+The record stays in the database as a deleted record, keyed by the deleting event's id and dated at its time. The model
+needs no `DeletedAt`:
 
-```csharp
-// Model must have DeletedAt property
-public record OrderView {
-    [StreamKey]
-    public Guid OrderId { get; init; }
-    public string Status { get; init; } = string.Empty;
-    public DateTimeOffset? DeletedAt { get; init; }  // Required for soft delete
-}
-
-// Perspective signals soft delete
-public class OrderPerspective : IPerspectiveFor<OrderView, OrderCancelled> {
-    public (OrderView, ModelAction) Apply(OrderView current, OrderCancelled @event) {
-        // Set DeletedAt and signal Delete action
-        var deleted = current with { DeletedAt = @event.CancelledAt };
-        return (deleted, ModelAction.Delete);
+```csharp{title="Soft delete from an Apply" description="Returning Delete moves the record aside as a deleted record; Whizbang keeps the deleted state." framework="NET10" category="Perspectives" difficulty="BEGINNER" tags=["perspectives", "soft-delete", "model-action"] tests=["SoftDeleteRunnerTests.Delete_MovesTheLiveRecordAside_KeyedByTheDeletingEvent_AndDatedAtItsTimeAsync"]}
+public class OrderPerspective : IPerspectiveWithActionsFor<OrderView, OrderCancelled> {
+    public ApplyResult<OrderView> Apply(OrderView current, OrderCancelled @event) {
+        return ModelAction.Delete;
     }
 }
 ```
 
-**Result**: Model row updated with `deleted_at` timestamp. Lenses can filter out deleted records.
+**Result**: The live record becomes a deleted record. Lenses return live records by default and read deleted ones with
+`IncludeDeleted()`, `OnlyDeleted()` or `GetByIdAsync(id, deletedId)`. See
+[soft delete](../../v1.0.0/fundamentals/perspectives/perspectives-with-actions.md#soft-delete).
 
 ### Hard Delete (`ModelAction.Purge`)
 
@@ -284,7 +292,8 @@ var (appliedModel, action) = ApplyEvent(perspective, updatedModel, @event);
 
 switch (action) {
     case ModelAction.Delete:
-        // Soft delete: keep model (may have DeletedAt set by perspective)
+        // Soft delete: the live record becomes a deleted record holding this model,
+        // and later events on the stream are skipped until an Undelete or Resurrect
         updatedModel = appliedModel ?? updatedModel;
         break;
 
@@ -334,7 +343,6 @@ public record OrderView {
     public string CustomerId { get; init; } = string.Empty;
     public string Status { get; init; } = string.Empty;
     public DateTime? ShippedAt { get; init; }
-    public DateTimeOffset? DeletedAt { get; init; }
 }
 
 // Perspective handling all event types
@@ -361,12 +369,9 @@ public class OrderPerspective :
         };
     }
 
-    // Soft delete - returns tuple (model with DeletedAt, Delete action)
+    // Soft delete - the deleted record holds this final model
     public (OrderView, ModelAction) Apply(OrderView current, OrderCancelled @event) {
-        var deleted = current with {
-            Status = "Cancelled",
-            DeletedAt = @event.CancelledAt
-        };
+        var deleted = current with { Status = "Cancelled" };
         return (deleted, ModelAction.Delete);
     }
 
@@ -426,13 +431,14 @@ public class OrderPerspective :
 - Use `ModelAction.Delete` for soft deletes (preserves audit trail)
 - Use `ModelAction.Purge` for GDPR/data retention compliance
 - Return `null` with `ModelAction.None` to skip unnecessary upserts
-- Add `DateTimeOffset? DeletedAt` property to models that support soft delete
+- Read deleted records on purpose with `IncludeDeleted()` or `OnlyDeleted()`; default reads return live records
+- Return `Undelete` or `Resurrect` from the event that brings a deleted record back
 - Test deletion scenarios in unit tests (pure functions, no mocking needed)
 
 ### DON'T
 
 - Use `Purge` when you need audit history (soft delete instead)
-- Forget to set `DeletedAt` on the model when using `Delete` action
+- Mark the model deleted with a field of its own and filter by hand; Whizbang keeps the deleted state
 - Mix deletion logic with complex updates (keep Apply methods focused)
 - Call `PurgeAsync` directly from perspectives (runner handles this)
 
