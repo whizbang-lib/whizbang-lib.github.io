@@ -605,7 +605,7 @@ public class OrderSummaryProjection
 }
 ```
 
-`CollectiveSpec<TModel>` is the same small consumer-owned record the [collective events](../messaging/collective-events)
+`CollectiveSpec<TModel>` is the spec type Whizbang ships, the one the [collective events](../messaging/collective-events)
 page shows. One `Targets` serves every fan-out of the model when they share a key. A perspective that needs a
 different key per foreign event implements `Targets` explicitly, once per interface:
 
