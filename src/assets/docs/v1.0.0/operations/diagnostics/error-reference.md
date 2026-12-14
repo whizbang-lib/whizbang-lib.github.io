@@ -1108,6 +1108,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ046 | Error | [DeriveFrom On A WhizbangId That Refuses UUIDv7](whiz046.md) |
 | WHIZ047 | Warning | [Saga Projection Does Not Apply How A Run Ends](whiz047.md) |
 | WHIZ048 | Warning | [WhizbangId Versions Narrowed](whiz048.md) |
+| WHIZ049 | Error | [A Model Declares More Than One Soft-Delete Marker](whiz049.md) |
 | WHIZ050 | Retired | [Public API Missing Tests](whiz050.md) (retired: never reported, ID never reused) |
 | WHIZ051 | Retired | [Invalid Test Reference](whiz051.md) (retired: never reported, ID never reused) |
 | WHIZ052 | Retired | [Test Link Discovered](whiz052.md) (retired: never reported, ID never reused) |
