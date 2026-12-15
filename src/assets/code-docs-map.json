@@ -1,7 +1,7 @@
 {
   "2": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 441,
+    "line": 443,
     "symbol": "2",
     "docs": "data/event-store#history-conversion"
   },
@@ -965,6 +965,12 @@
     "symbol": "StreamGroupRegistryTestSeam",
     "docs": "fundamentals/perspectives/row-retention#stream-groups"
   },
+  "DrainingOutboxTestHost": {
+    "file": "src/Whizbang.Testing/Workers/DrainingOutboxTestHost.cs",
+    "line": 22,
+    "symbol": "DrainingOutboxTestHost",
+    "docs": "testing/multi-service-harness"
+  },
   "HostedWorkers": {
     "file": "src/Whizbang.Testing/Workers/HostedWorkers.cs",
     "line": 16,
@@ -1072,6 +1078,12 @@
     "line": 18,
     "symbol": "LockStoreContractTests",
     "docs": "fundamentals/locks/named-locks"
+  },
+  "SubjectKeyStoreContractTests": {
+    "file": "src/Whizbang.Testing/Contracts/SubjectKeyStoreContractTests.cs",
+    "line": 21,
+    "symbol": "SubjectKeyStoreContractTests",
+    "docs": "fundamentals/security/subject-data-protection#an-age-bound-is-honored-or-refused"
   },
   "ContainerSetupReport": {
     "file": "src/Whizbang.Testing/Containers/ContainerSetupReport.cs",
@@ -3001,13 +3013,13 @@
   },
   "make": {
     "file": "src/Whizbang.Generators/DiagnosticDescriptors.cs",
-    "line": 1701,
+    "line": 1720,
     "symbol": "make",
     "docs": "operations/diagnostics/whiz019"
   },
   "properties": {
     "file": "src/Whizbang.Generators/DiagnosticDescriptors.cs",
-    "line": 1735,
+    "line": 1754,
     "symbol": "properties",
     "docs": "operations/diagnostics/whiz035"
   },
@@ -3677,6 +3689,12 @@
     "symbol": "SagaProjectionClosingAnalyzer",
     "docs": "fundamentals/sagas/closing-the-books#projections-apply-every-end"
   },
+  "SoftDeleteMarkerAnalyzer": {
+    "file": "src/Whizbang.Generators/Analyzers/SoftDeleteMarkerAnalyzer.cs",
+    "line": 16,
+    "symbol": "SoftDeleteMarkerAnalyzer",
+    "docs": "operations/diagnostics/whiz049"
+  },
   "StreamIdAttributeAnalyzer": {
     "file": "src/Whizbang.Generators/Analyzers/StreamIdAttributeAnalyzer.cs",
     "line": 23,
@@ -3943,19 +3961,19 @@
   },
   "ConcurrentIndexDefinition": {
     "file": "src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs",
-    "line": 19,
+    "line": 20,
     "symbol": "ConcurrentIndexDefinition",
     "docs": "operations/infrastructure/migrations#indexes-built-after-the-migrations"
   },
   "ConcurrentIndexOutcome": {
     "file": "src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs",
-    "line": 24,
+    "line": 25,
     "symbol": "ConcurrentIndexOutcome",
     "docs": "operations/infrastructure/migrations#indexes-built-after-the-migrations"
   },
   "ConcurrentIndexBuild": {
     "file": "src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs",
-    "line": 64,
+    "line": 65,
     "symbol": "ConcurrentIndexBuild",
     "docs": "operations/infrastructure/migrations#indexes-built-after-the-migrations"
   },
@@ -4927,19 +4945,19 @@
   },
   "_drainAsync": {
     "file": "src/Whizbang.Data.Postgres/PostgresObjectArchiveStore.cs",
-    "line": 790,
+    "line": 799,
     "symbol": "_drainAsync",
     "docs": "fundamentals/events/archive-store#purging-a-stream-archived-to-blob"
   },
   "IndexArchivedPositionsBatchAsync": {
     "file": "src/Whizbang.Data.Postgres/PostgresObjectArchiveStore.cs",
-    "line": 824,
+    "line": 833,
     "symbol": "IndexArchivedPositionsBatchAsync",
     "docs": "resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position"
   },
   "_lookupIdsAsync": {
     "file": "src/Whizbang.Data.Postgres/PostgresObjectArchiveStore.cs",
-    "line": 894,
+    "line": 903,
     "symbol": "_lookupIdsAsync",
     "docs": "resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position"
   },
@@ -4960,18 +4978,6 @@
     "line": 80,
     "symbol": "MaxInFlightCommands",
     "docs": "fundamentals/work-coordinator/configuration-reference#max-in-flight-commands"
-  },
-  "CollectiveApplyBatchSize": {
-    "file": "src/Whizbang.Data.Postgres/PostgresOptions.cs",
-    "line": 91,
-    "symbol": "CollectiveApplyBatchSize",
-    "docs": "fundamentals/messaging/collective-events"
-  },
-  "CollectiveReplaySpecCacheCapacity": {
-    "file": "src/Whizbang.Data.Postgres/PostgresOptions.cs",
-    "line": 100,
-    "symbol": "CollectiveReplaySpecCacheCapacity",
-    "docs": "fundamentals/messaging/collective-events"
   },
   "PostgresOptionsConfiguration": {
     "file": "src/Whizbang.Data.Postgres/PostgresOptionsConfiguration.cs",
@@ -5053,7 +5059,7 @@
   },
   "PostgresStreamPurger": {
     "file": "src/Whizbang.Data.Postgres/PostgresStreamPurger.cs",
-    "line": 21,
+    "line": 22,
     "symbol": "PostgresStreamPurger",
     "docs": "operations/infrastructure/purging-streams"
   },
@@ -5879,6 +5885,78 @@
     "symbol": "PerspectiveCursorFenceSql",
     "docs": "fundamentals/perspectives/rewind#order-guarantee"
   },
+  "PerspectiveDeletedLivesArchiveCycle": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveDeletedLivesArchive.cs",
+    "line": 20,
+    "symbol": "PerspectiveDeletedLivesArchiveCycle",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records"
+  },
+  "PerspectiveDeletedLivesArchiveStep": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveDeletedLivesArchive.cs",
+    "line": 53,
+    "symbol": "PerspectiveDeletedLivesArchiveStep",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records"
+  },
+  "PerspectiveLifeKeyStage": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs",
+    "line": 15,
+    "symbol": "PerspectiveLifeKeyStage",
+    "docs": "operations/infrastructure/migrations#perspective-record-lives"
+  },
+  "PerspectiveLifeKeyMigration": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs",
+    "line": 38,
+    "symbol": "PerspectiveLifeKeyMigration",
+    "docs": "operations/infrastructure/migrations#perspective-record-lives"
+  },
+  "PerspectiveLifeKeyMigrationStep": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs",
+    "line": 90,
+    "symbol": "PerspectiveLifeKeyMigrationStep",
+    "docs": "operations/infrastructure/migrations#perspective-record-lives"
+  },
+  "PerspectiveLivesGateStep": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs",
+    "line": 316,
+    "symbol": "PerspectiveLivesGateStep",
+    "docs": "operations/infrastructure/migrations#perspective-record-lives"
+  },
+  "PerspectiveSoftDeleteBackfill": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs",
+    "line": 380,
+    "symbol": "PerspectiveSoftDeleteBackfill",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#upgrading-a-model-that-marked-itself-deleted"
+  },
+  "PerspectiveSoftDeleteBackfillStep": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs",
+    "line": 460,
+    "symbol": "PerspectiveSoftDeleteBackfillStep",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#upgrading-a-model-that-marked-itself-deleted"
+  },
+  "PerspectiveLifeKeyShape": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeys.cs",
+    "line": 11,
+    "symbol": "PerspectiveLifeKeyShape",
+    "docs": "operations/infrastructure/migrations#perspective-record-lives"
+  },
+  "PerspectiveLifeKeys": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeys.cs",
+    "line": 39,
+    "symbol": "PerspectiveLifeKeys",
+    "docs": "operations/infrastructure/migrations#perspective-record-lives"
+  },
+  "PerspectiveDeletedLifeRead": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeSql.cs",
+    "line": 17,
+    "symbol": "PerspectiveDeletedLifeRead",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
+  },
+  "PerspectiveLifeSql": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeSql.cs",
+    "line": 25,
+    "symbol": "PerspectiveLifeSql",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
+  },
   "PerspectiveRebuildHoldSql": {
     "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveRebuildHoldSql.cs",
     "line": 14,
@@ -5893,20 +5971,26 @@
   },
   "OrdersOnEventId": {
     "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveRowVersionCommands.cs",
-    "line": 81,
+    "line": 90,
     "symbol": "OrdersOnEventId",
     "docs": "fundamentals/perspectives/versioned-apply"
   },
+  "HistoryChangeGuard": {
+    "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveRowVersionCommands.cs",
+    "line": 109,
+    "symbol": "HistoryChangeGuard",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
+  },
   "ReadForApplyManySql": {
     "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveRowVersionCommands.cs",
-    "line": 153,
+    "line": 190,
     "symbol": "ReadForApplyManySql",
     "docs": "fundamentals/perspectives/write-modes#state-source"
   },
-  "_applyReadAtAsync": {
+  "ApplyReadAtAsync": {
     "file": "src/Whizbang.Data.Postgres/Perspectives/PerspectiveRowVersionCommands.cs",
-    "line": 165,
-    "symbol": "_applyReadAtAsync",
+    "line": 202,
+    "symbol": "ApplyReadAtAsync",
     "docs": "fundamentals/perspectives/write-modes#state-source"
   },
   "PerspectiveWriteFence": {
@@ -6353,15 +6437,21 @@
     "symbol": "PerspectiveSubjectIdsStartupStep",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
+  "PostgresPendingSubjectErasureCatalog": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/PostgresPendingSubjectErasureCatalog.cs",
+    "line": 17,
+    "symbol": "PostgresPendingSubjectErasureCatalog",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
   "PostgresSubjectErasureRegistration": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectErasureRegistration.cs",
-    "line": 16,
+    "line": 17,
     "symbol": "PostgresSubjectErasureRegistration",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
   "PostgresSubjectErasureStore": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectErasureStore.cs",
-    "line": 23,
+    "line": 24,
     "symbol": "PostgresSubjectErasureStore",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
@@ -6371,17 +6461,29 @@
     "symbol": "PostgresSubjectKeyStore",
     "docs": "fundamentals/security/subject-data-protection#the-key-database"
   },
-  "AS": {
+  "IdentityAsync": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectKeyStore.cs",
-    "line": 293,
-    "symbol": "AS",
+    "line": 365,
+    "symbol": "IdentityAsync",
     "docs": "fundamentals/security/central-service#destroy-audit"
+  },
+  "VerifyKeyEncryptionKeysAsync": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectKeyStore.cs",
+    "line": 465,
+    "symbol": "VerifyKeyEncryptionKeysAsync",
+    "docs": "fundamentals/security/subject-data-protection#rotating-the-key-encryption-key"
   },
   "SubjectKeyDatabaseRefusedException": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectKeyStore.cs",
-    "line": 423,
+    "line": 997,
     "symbol": "SubjectKeyDatabaseRefusedException",
     "docs": "fundamentals/security/subject-data-protection#the-key-database"
+  },
+  "SubjectKeyEncryptionKeyRetiredException": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectKeyStore.cs",
+    "line": 1021,
+    "symbol": "SubjectKeyEncryptionKeyRetiredException",
+    "docs": "fundamentals/security/subject-data-protection#rotating-the-key-encryption-key"
   },
   "RestoredSubjectIds": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/RestoredSubjectIds.cs",
@@ -6389,11 +6491,47 @@
     "symbol": "RestoredSubjectIds",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
+  "ScheduledSubjectErasureReceptor": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/ScheduledSubjectErasureReceptor.cs",
+    "line": 26,
+    "symbol": "ScheduledSubjectErasureReceptor",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "ScheduledSubjectErasureReceptorRegistrar": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/ScheduledSubjectErasureReceptor.cs",
+    "line": 59,
+    "symbol": "ScheduledSubjectErasureReceptorRegistrar",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "ISubjectPepperSource": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectIdentity.cs",
+    "line": 14,
+    "symbol": "ISubjectPepperSource",
+    "docs": "fundamentals/security/subject-data-protection#pseudonymized-subject-ids"
+  },
   "SubjectKeyDatabaseOptions": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseOptions.cs",
     "line": 14,
     "symbol": "SubjectKeyDatabaseOptions",
     "docs": "fundamentals/security/subject-data-protection#configuration"
+  },
+  "PseudonymizeSubjects": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseOptions.cs",
+    "line": 57,
+    "symbol": "PseudonymizeSubjects",
+    "docs": "fundamentals/security/subject-data-protection#rotating-the-key-encryption-key"
+  },
+  "RetiredSubjectPepper": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseOptions.cs",
+    "line": 120,
+    "symbol": "RetiredSubjectPepper",
+    "docs": "fundamentals/security/subject-data-protection#pseudonymized-subject-ids"
+  },
+  "RetiredKeyEncryptionKey": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseOptions.cs",
+    "line": 131,
+    "symbol": "RetiredKeyEncryptionKey",
+    "docs": "fundamentals/security/subject-data-protection#rotating-the-key-encryption-key"
   },
   "SubjectKeyDatabaseServiceCollectionExtensions": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseServiceCollectionExtensions.cs",
@@ -6403,15 +6541,33 @@
   },
   "SubjectKeyDatabaseStartupStep": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyDatabaseStartupStep.cs",
-    "line": 15,
+    "line": 17,
     "symbol": "SubjectKeyDatabaseStartupStep",
     "docs": "fundamentals/security/subject-data-protection#the-key-database"
+  },
+  "SubjectKeyRewrapStatus": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyRewrap.cs",
+    "line": 17,
+    "symbol": "SubjectKeyRewrapStatus",
+    "docs": "fundamentals/security/central-service#backend-migration"
+  },
+  "SubjectKeyRewrapBatch": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/SubjectKeyRewrap.cs",
+    "line": 33,
+    "symbol": "SubjectKeyRewrapBatch",
+    "docs": "fundamentals/security/subject-data-protection#rotating-the-key-encryption-key"
   },
   "ArchivedCollectiveStreams": {
     "file": "src/Whizbang.Data.Postgres/Collective/ArchivedCollectiveStreams.cs",
     "line": 18,
     "symbol": "ArchivedCollectiveStreams",
     "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveAbsenceSql": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveAbsenceSql.cs",
+    "line": 18,
+    "symbol": "CollectiveAbsenceSql",
+    "docs": "fundamentals/messaging/collective-events#absences"
   },
   "CollectiveApplyContention": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyContention.cs",
@@ -6457,19 +6613,43 @@
   },
   "CollectiveApplyBatch": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs",
-    "line": 169,
+    "line": 228,
     "symbol": "CollectiveApplyBatch",
     "docs": "fundamentals/messaging/collective-events#resuming-an-apply"
   },
+  "CollectiveApplyStamping": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs",
+    "line": 265,
+    "symbol": "CollectiveApplyStamping",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "LiveRecordFilter": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs",
+    "line": 297,
+    "symbol": "LiveRecordFilter",
+    "docs": "fundamentals/messaging/collective-events#soft-deleted-records"
+  },
+  "CollectiveApplyRecording": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs",
+    "line": 317,
+    "symbol": "CollectiveApplyRecording",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveApplyRecord": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs",
+    "line": 336,
+    "symbol": "CollectiveApplyRecord",
+    "docs": "fundamentals/messaging/collective-events"
+  },
   "CollectiveApplyCursor": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs",
-    "line": 198,
+    "line": 346,
     "symbol": "CollectiveApplyCursor",
     "docs": "fundamentals/messaging/collective-events#resuming-an-apply"
   },
   "CollectiveApplyBatchResult": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs",
-    "line": 206,
+    "line": 354,
     "symbol": "CollectiveApplyBatchResult",
     "docs": "fundamentals/messaging/collective-events#resuming-an-apply"
   },
@@ -6479,11 +6659,41 @@
     "symbol": "CollectiveApplyReach",
     "docs": "fundamentals/messaging/collective-events#collective-replay-from-a-start"
   },
+  "CollectiveCoverageBits": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveCoverageBits.cs",
+    "line": 12,
+    "symbol": "CollectiveCoverageBits",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "CollectiveDecisionSql": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveDecisionSql.cs",
+    "line": 19,
+    "symbol": "CollectiveDecisionSql",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
+  },
+  "CollectiveDrift": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveDriftReportStep.cs",
+    "line": 22,
+    "symbol": "CollectiveDrift",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
+  "CollectiveDriftReportStep": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveDriftReportStep.cs",
+    "line": 35,
+    "symbol": "CollectiveDriftReportStep",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
   "CollectiveElementUpsertSql": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveElementUpsertSql.cs",
     "line": 23,
     "symbol": "CollectiveElementUpsertSql",
     "docs": "fundamentals/messaging/collective-events#keyed-array-elements"
+  },
+  "CollectiveFingerprintChecks": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveFingerprintChecks.cs",
+    "line": 15,
+    "symbol": "CollectiveFingerprintChecks",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
   },
   "Compile": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveInMemoryEvaluator.cs",
@@ -6493,9 +6703,33 @@
   },
   "CollectiveInMemoryExecutorFactory": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveInMemoryExecutor.cs",
-    "line": 52,
+    "line": 66,
     "symbol": "CollectiveInMemoryExecutorFactory",
     "docs": "fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind"
+  },
+  "CollectiveLegacySettling": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveLegacySettling.cs",
+    "line": 42,
+    "symbol": "CollectiveLegacySettling",
+    "docs": "fundamentals/messaging/collective-events#settling-legacy-applies"
+  },
+  "CollectiveLosses": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveLosses.cs",
+    "line": 35,
+    "symbol": "CollectiveLosses",
+    "docs": "fundamentals/messaging/collective-events#a-collective-whose-payload-is-gone"
+  },
+  "CollectiveModelRegistrationStartupStep": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveModelRegistrationStartupStep.cs",
+    "line": 34,
+    "symbol": "CollectiveModelRegistrationStartupStep",
+    "docs": "fundamentals/messaging/collective-events#absences"
+  },
+  "CollectiveOpenPassesStep": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveOpenPassesStep.cs",
+    "line": 15,
+    "symbol": "CollectiveOpenPassesStep",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
   },
   "CollectivePhysicalColumns": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectivePhysicalColumns.cs",
@@ -6515,15 +6749,45 @@
     "symbol": "CollectivePredicateSqlCompiler",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "CollectivePurgeSql": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectivePurgeSql.cs",
+    "line": 14,
+    "symbol": "CollectivePurgeSql",
+    "docs": "fundamentals/messaging/collective-events#absences"
+  },
+  "CollectiveRecapture": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveRecapture.cs",
+    "line": 47,
+    "symbol": "CollectiveRecapture",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "CollectiveRecapturePass": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveRecapture.cs",
+    "line": 615,
+    "symbol": "CollectiveRecapturePass",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "CollectiveRecaptureServiceCollectionExtensions": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveRecaptureServiceCollectionExtensions.cs",
+    "line": 16,
+    "symbol": "CollectiveRecaptureServiceCollectionExtensions",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "CollectiveRedecisionScope": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveRedecisionScope.cs",
+    "line": 32,
+    "symbol": "CollectiveRedecisionScope",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
   "CollectiveReplayApplier": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.cs",
-    "line": 44,
+    "line": 52,
     "symbol": "CollectiveReplayApplier",
     "docs": "fundamentals/messaging/collective-events"
   },
   "CollectiveReplaySpecCache": {
     "file": "src/Whizbang.Data.Postgres/Collective/CollectiveReplaySpecCache.cs",
-    "line": 53,
+    "line": 68,
     "symbol": "CollectiveReplaySpecCache",
     "docs": "fundamentals/messaging/collective-events#replay-compiles-each-collective-once"
   },
@@ -6532,6 +6796,36 @@
     "line": 31,
     "symbol": "CollectiveSetterValues",
     "docs": "fundamentals/messaging/collective-events#replay-compiles-each-collective-once"
+  },
+  "CollectiveSiblingReads": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveSiblingReads.cs",
+    "line": 16,
+    "symbol": "CollectiveSiblingReads",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "CollectiveStampPruneStep": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveStampPruneStep.cs",
+    "line": 46,
+    "symbol": "CollectiveStampPruneStep",
+    "docs": "fundamentals/messaging/collective-events#stamp-retention"
+  },
+  "CollectiveStampingGateStep": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveStampingGateStep.cs",
+    "line": 17,
+    "symbol": "CollectiveStampingGateStep",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveStamps": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveStamps.cs",
+    "line": 134,
+    "symbol": "CollectiveStamps",
+    "docs": "fundamentals/messaging/collective-events#stamped-applies-on-replay"
+  },
+  "CollectiveStreamRetention": {
+    "file": "src/Whizbang.Data.Postgres/Collective/CollectiveStreamRetention.cs",
+    "line": 15,
+    "symbol": "CollectiveStreamRetention",
+    "docs": "fundamentals/messaging/collective-events#a-collective-stream-keeps-its-history"
   },
   "FanOutMisses": {
     "file": "src/Whizbang.Data.Postgres/Collective/FanOutMisses.cs",
@@ -6589,7 +6883,7 @@
   },
   "VectorConfigurationRegistry": {
     "file": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-    "line": 2360,
+    "line": 2366,
     "symbol": "VectorConfigurationRegistry",
     "docs": "extending/features/vector-search#auto-config"
   },
@@ -6655,13 +6949,13 @@
   },
   "UpdateMetadataInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1166,
+    "line": 1265,
     "symbol": "UpdateMetadataInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
   "UpdateScopeInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1184,
+    "line": 1283,
     "symbol": "UpdateScopeInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
@@ -6833,6 +7127,18 @@
     "symbol": "EFCoreMessageTypeRegistryPopulator",
     "docs": "fundamentals/identity/pinned-identity"
   },
+  "EFCorePerspectiveLives": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveLives.cs",
+    "line": 15,
+    "symbol": "EFCorePerspectiveLives",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#reading-deleted-records"
+  },
+  "LensRecords": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveLives.cs",
+    "line": 65,
+    "symbol": "LensRecords",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#reading-deleted-records"
+  },
   "EFCorePerspectiveRebuildHolds": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveRebuildHolds.cs",
     "line": 18,
@@ -6853,25 +7159,25 @@
   },
   "EXISTS": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveSnapshotStore.cs",
-    "line": 196,
+    "line": 214,
     "symbol": "EXISTS",
     "docs": "fundamentals/perspectives/snapshots"
   },
   "PruneOldSnapshotsAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveSnapshotStore.cs",
-    "line": 225,
+    "line": 243,
     "symbol": "PruneOldSnapshotsAsync",
     "docs": "fundamentals/events/ephemeral-events#the-tip-snapshot"
   },
   "CreateTipSnapshotAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveSnapshotStore.cs",
-    "line": 239,
+    "line": 257,
     "symbol": "CreateTipSnapshotAsync",
     "docs": "fundamentals/events/ephemeral-events#the-tip-snapshot"
   },
   "DeleteTipSnapshotFromAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveSnapshotStore.cs",
-    "line": 256,
+    "line": 292,
     "symbol": "DeleteTipSnapshotFromAsync",
     "docs": "fundamentals/events/ephemeral-events#the-tip-snapshot"
   },
@@ -6901,7 +7207,7 @@
   },
   "EFCorePostgresLensQuery": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresLensQuery.cs",
-    "line": 235,
+    "line": 217,
     "symbol": "EFCorePostgresLensQuery",
     "docs": "fundamentals/lenses/multi-model-queries"
   },
@@ -6913,49 +7219,49 @@
   },
   "_absentFromStagingAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 260,
+    "line": 455,
     "symbol": "_absentFromStagingAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "_absentFromStaging": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 300,
+    "line": 496,
     "symbol": "_absentFromStaging",
     "docs": "fundamentals/perspectives/write-modes#state-source"
   },
   "UpsertAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 401,
+    "line": 598,
     "symbol": "UpsertAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "unrecognized": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 416,
+    "line": 613,
     "symbol": "unrecognized",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "fix": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 505,
+    "line": 702,
     "symbol": "fix",
     "docs": "fundamentals/identity/whizbang-ids#hash-derived-ids"
   },
   "UpsertWithPhysicalFieldsAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 583,
+    "line": 780,
     "symbol": "UpsertWithPhysicalFieldsAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "PerspectiveScope": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 598,
+    "line": 795,
     "symbol": "PerspectiveScope",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "FlushAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 621,
+    "line": 818,
     "symbol": "FlushAsync",
     "docs": "fundamentals/perspectives/write-modes#prepare-and-commit"
   },
@@ -7387,103 +7693,103 @@
   },
   "database": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 403,
+    "line": 405,
     "symbol": "database",
     "docs": "operations/infrastructure/storage-maintenance#server-wide-admission-of-heavy-work"
   },
   "archive": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 406,
+    "line": 408,
     "symbol": "archive",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
   "queued": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 422,
+    "line": 424,
     "symbol": "queued",
     "docs": "fundamentals/events/archive-store#repairing-replicas"
   },
   "traces": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 426,
+    "line": 428,
     "symbol": "traces",
     "docs": "fundamentals/events/archive-store#restore-requests"
   },
   "open": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 448,
+    "line": 450,
     "symbol": "open",
     "docs": "fundamentals/event-store/origin-version-order#the-rule-version"
   },
   "default": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 466,
+    "line": 487,
     "symbol": "default",
     "docs": "data/event-store#packing-history"
   },
   "rule": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 482,
+    "line": 508,
     "symbol": "rule",
     "docs": "fundamentals/events/system-events#audit-body"
   },
   "types": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 487,
+    "line": 513,
     "symbol": "types",
     "docs": "fundamentals/events/superseding-events#history-stored-before-the-declaration"
   },
   "more": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 497,
+    "line": 523,
     "symbol": "more",
     "docs": "fundamentals/events/retired-event-types"
   },
   "owner": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 503,
+    "line": 529,
     "symbol": "owner",
     "docs": "fundamentals/perspectives/rewind#perspectives-no-longer-registered"
   },
   "lane": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 514,
+    "line": 540,
     "symbol": "lane",
     "docs": "resilience/stream-integrity#an-origin-that-does-not-own-the-type"
   },
   "audit": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 519,
+    "line": 545,
     "symbol": "audit",
     "docs": "resilience/stream-integrity#events-written-here-returned"
   },
   "pins": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 524,
+    "line": 550,
     "symbol": "pins",
     "docs": "resilience/stream-integrity#a-seal-nothing-audits"
   },
   "one": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 529,
+    "line": 555,
     "symbol": "one",
     "docs": "resilience/stream-integrity#a-seal-repair-gave-up-on"
   },
   "checks": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 535,
+    "line": 561,
     "symbol": "checks",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "ids": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 558,
+    "line": 584,
     "symbol": "ids",
     "docs": "resilience/integrity-exclusions"
   },
   "migration": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 610,
+    "line": 636,
     "symbol": "migration",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
@@ -7795,7 +8101,7 @@
   },
   "StreamIdPrimaryKeyRewriter": {
     "file": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/StreamIdPrimaryKeyRewriter.cs",
-    "line": 59,
+    "line": 70,
     "symbol": "StreamIdPrimaryKeyRewriter",
     "docs": "fundamentals/perspectives/physical-fields#stream-id-filters"
   },
@@ -7807,7 +8113,7 @@
   },
   "UseWhizbangPhysicalFields": {
     "file": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/WhizbangDbContextOptionsBuilderExtensions.cs",
-    "line": 43,
+    "line": 44,
     "symbol": "UseWhizbangPhysicalFields",
     "docs": "fundamentals/perspectives/physical-fields"
   },
@@ -7951,7 +8257,7 @@
   },
   "EFCorePostgresPerspectiveRowDigest": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/EFCorePostgresPerspectiveRowDigest.cs",
-    "line": 38,
+    "line": 44,
     "symbol": "EFCorePostgresPerspectiveRowDigest",
     "docs": "fundamentals/perspectives/rebuild#rebuild-row-digest"
   },
@@ -8005,13 +8311,13 @@
   },
   "StrongIdScalarTable": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/StrongIdScalarRewrite.cs",
-    "line": 32,
+    "line": 47,
     "symbol": "StrongIdScalarTable",
     "docs": "fundamentals/identity/whizbang-ids#stored-form"
   },
   "StrongIdScalarRewrite": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/StrongIdScalarRewrite.cs",
-    "line": 62,
+    "line": 77,
     "symbol": "StrongIdScalarRewrite",
     "docs": "fundamentals/identity/whizbang-ids#stored-form"
   },
@@ -8035,13 +8341,13 @@
   },
   "WhizbangIdConvention": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/WhizbangIdConvention.cs",
-    "line": 34,
+    "line": 35,
     "symbol": "WhizbangIdConvention",
     "docs": "fundamentals/identity/whizbang-ids#stored-form"
   },
   "Configure": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/WhizbangIdConvention.cs",
-    "line": 114,
+    "line": 115,
     "symbol": "Configure",
     "docs": "fundamentals/identity/whizbang-ids#stored-form-switch"
   },
@@ -8155,7 +8461,7 @@
   },
   "something": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Functions/WhizbangDbContextOptionsExtensions.cs",
-    "line": 170,
+    "line": 172,
     "symbol": "something",
     "docs": "fundamentals/perspectives/query-translation"
   },
@@ -8195,6 +8501,12 @@
     "symbol": "helpers",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "EFCoreCollectiveQuery": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Collective/CollectiveEventApplier.cs",
+    "line": 169,
+    "symbol": "EFCoreCollectiveQuery",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
   "CollectiveSettersRewriter": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Collective/CollectiveSettersRewriter.cs",
     "line": 53,
@@ -8207,9 +8519,15 @@
     "symbol": "EFCoreCollectiveAdapter",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "_renderAsync": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Collective/EFCoreCollectiveAdapter.cs",
+    "line": 91,
+    "symbol": "_renderAsync",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
   "context": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Collective/EFCoreCollectiveAdapter.cs",
-    "line": 96,
+    "line": 164,
     "symbol": "context",
     "docs": "fundamentals/messaging/collective-events#resuming-an-apply"
   },
@@ -8224,12 +8542,6 @@
     "line": 16,
     "symbol": "EFCoreCollectiveExecutorFactory",
     "docs": "fundamentals/perspectives/multi-stream#how-a-fan-out-applies-live"
-  },
-  "EFCoreCollectiveQuery": {
-    "file": "src/Whizbang.Data.EFCore.Postgres/Collective/EFCoreCollectiveQuery.cs",
-    "line": 19,
-    "symbol": "EFCoreCollectiveQuery",
-    "docs": "fundamentals/messaging/collective-events"
   },
   "EFCoreCollectiveSessionAccessor": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Collective/EFCoreCollectiveSessionAccessor.cs",
@@ -8309,6 +8621,12 @@
     "symbol": "DapperPartitionMaintenanceStep",
     "docs": "operations/infrastructure/partitioned-ledgers"
   },
+  "DapperPerspectiveAssociations": {
+    "file": "src/Whizbang.Data.Dapper.Postgres/DapperPerspectiveAssociations.cs",
+    "line": 24,
+    "symbol": "DapperPerspectiveAssociations",
+    "docs": "fundamentals/perspectives/registry"
+  },
   "DapperPerspectiveRebuildHolds": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPerspectiveRebuildHolds.cs",
     "line": 17,
@@ -8323,9 +8641,15 @@
   },
   "NpgsqlConnection": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPerspectiveSnapshotStore.cs",
-    "line": 85,
+    "line": 103,
     "symbol": "NpgsqlConnection",
     "docs": "fundamentals/events/archive-store#rewind-past-an-archived-snapshot"
+  },
+  "DapperPerspectiveStoreFactory": {
+    "file": "src/Whizbang.Data.Dapper.Postgres/DapperPerspectiveStoreFactory.cs",
+    "line": 16,
+    "symbol": "DapperPerspectiveStoreFactory",
+    "docs": "fundamentals/perspectives/registry"
   },
   "DapperPerspectiveStreamLocker": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPerspectiveStreamLocker.cs",
@@ -8377,7 +8701,7 @@
   },
   "DapperPostgresPerspectiveStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresPerspectiveStore.cs",
-    "line": 24,
+    "line": 25,
     "symbol": "DapperPostgresPerspectiveStore",
     "docs": "fundamentals/perspectives/perspectives"
   },
@@ -8455,9 +8779,15 @@
   },
   "PostgresSchemaInitializer": {
     "file": "src/Whizbang.Data.Dapper.Postgres/PostgresSchemaInitializer.cs",
-    "line": 21,
+    "line": 22,
     "symbol": "PostgresSchemaInitializer",
     "docs": "operations/infrastructure/migrations"
+  },
+  "RegistrationLiveness": {
+    "file": "src/Whizbang.Data.Dapper.Postgres/PostgresSchemaInitializer.cs",
+    "line": 128,
+    "symbol": "RegistrationLiveness",
+    "docs": "fundamentals/perspectives/registry"
   },
   "AddWhizbangPostgres": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
@@ -8467,43 +8797,43 @@
   },
   "_addSchemaInitialization": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 565,
+    "line": 576,
     "symbol": "_addSchemaInitialization",
     "docs": "data/turnkey-initialization"
   },
   "_addUnsupportedFeatureRefusals": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 598,
+    "line": 609,
     "symbol": "_addUnsupportedFeatureRefusals",
     "docs": "data/drivers#what-dapper-refuses-at-startup"
   },
   "AddStreamPurge": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 639,
+    "line": 650,
     "symbol": "AddStreamPurge",
     "docs": "operations/infrastructure/purging-streams"
   },
   "ProbeDatabaseName": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 791,
+    "line": 826,
     "symbol": "ProbeDatabaseName",
     "docs": "operations/infrastructure/postgres-extensions#startup-report"
   },
   "_addTableStatistics": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 869,
+    "line": 904,
     "symbol": "_addTableStatistics",
     "docs": "operations/observability/metrics#table-statistics"
   },
   "_addClaimedEmissionStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 908,
+    "line": 943,
     "symbol": "_addClaimedEmissionStore",
     "docs": "fundamentals/dispatcher/publish-once"
   },
   "_addDeadLetterRecoveryService": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 934,
+    "line": 969,
     "symbol": "_addDeadLetterRecoveryService",
     "docs": "operations/dead-letter-queue/recovery"
   },
@@ -8512,6 +8842,12 @@
     "line": 37,
     "symbol": "DapperCollectiveEventApplier",
     "docs": "fundamentals/messaging/collective-events"
+  },
+  "Fingerprint": {
+    "file": "src/Whizbang.Data.Dapper.Postgres/Collective/DapperCollectiveEventApplier.cs",
+    "line": 310,
+    "symbol": "Fingerprint",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
   },
   "DapperCollectiveEventExecutor": {
     "file": "src/Whizbang.Data.Dapper.Postgres/Collective/DapperCollectiveEventExecutor.cs",
@@ -8629,175 +8965,175 @@
   },
   "_isOwnedNamespace": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 1281,
+    "line": 1292,
     "symbol": "_isOwnedNamespace",
     "docs": "fundamentals/dispatcher/routing#owned-domain-routing"
   },
   "too": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 1312,
+    "line": 1323,
     "symbol": "too",
     "docs": "fundamentals/perspectives/perspective-sync#dispatcher-integration"
   },
   "SetSyncContext": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 1358,
+    "line": 1369,
     "symbol": "SetSyncContext",
     "docs": "fundamentals/perspectives/perspective-sync"
   },
   "_waitForPerspectivesIfNeededAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 1442,
+    "line": 1469,
     "symbol": "_waitForPerspectivesIfNeededAsync",
     "docs": "fundamentals/perspectives/event-completion#dispatcher-integration"
   },
   "_awaitPerspectiveSyncIfNeededAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 2183,
+    "line": 2210,
     "symbol": "_awaitPerspectiveSyncIfNeededAsync",
     "docs": "fundamentals/dispatcher/rpc-extraction"
   },
   "interface": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 3413,
+    "line": 3440,
     "symbol": "interface",
     "docs": "fundamentals/dispatcher/message-cascade#routed-message-cascading"
   },
   "_mintEmissionId": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 3519,
+    "line": 3546,
     "symbol": "_mintEmissionId",
     "docs": "fundamentals/dispatcher/message-cascade#every-dispatch-path-derives"
   },
   "_generatedStreamOf": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 3576,
+    "line": 3603,
     "symbol": "_generatedStreamOf",
     "docs": "fundamentals/dispatcher/message-cascade#every-dispatch-path-derives"
   },
   "_newMessageIdFor": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 3629,
+    "line": 3656,
     "symbol": "_newMessageIdFor",
     "docs": "fundamentals/dispatcher/message-cascade#every-dispatch-path-derives"
   },
   "ProcessTagsIfEnabledAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 4012,
+    "line": 4039,
     "symbol": "ProcessTagsIfEnabledAsync",
     "docs": "fundamentals/messages/message-tags#processing"
   },
   "_invokeImmediateDetachedReceptorsAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 4071,
+    "line": 4098,
     "symbol": "_invokeImmediateDetachedReceptorsAsync",
     "docs": "fundamentals/lifecycle/lifecycle-stages#immediate-async"
   },
   "_invokePostLifecycleReceptorsAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 4149,
+    "line": 4176,
     "symbol": "_invokePostLifecycleReceptorsAsync",
     "docs": "fundamentals/lifecycle/lifecycle-stages#post-lifecycle"
   },
   "ArgumentNullException": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 4407,
+    "line": 4434,
     "symbol": "ArgumentNullException",
     "docs": "fundamentals/sagas/completion-orchestration"
   },
   "CascadeMessageAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 4598,
+    "line": 4625,
     "symbol": "CascadeMessageAsync",
     "docs": "fundamentals/dispatcher/message-cascade#cascade-to-outbox"
   },
   "_recordLocalDispatchAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 4869,
+    "line": 4896,
     "symbol": "_recordLocalDispatchAsync",
     "docs": "fundamentals/receptors/exactly-once-firing"
   },
   "FanOutCompositeLocallyAtPublishAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 4944,
+    "line": 4971,
     "symbol": "FanOutCompositeLocallyAtPublishAsync",
     "docs": "fundamentals/messaging/composite-events#publish-time-local-fan-out"
   },
   "PublishToOutboxDynamicAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 5191,
+    "line": 5218,
     "symbol": "PublishToOutboxDynamicAsync",
     "docs": "fundamentals/dispatcher/message-cascade#auto-cascade-to-outbox"
   },
   "_declarePriority": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 5338,
+    "line": 5365,
     "symbol": "_declarePriority",
     "docs": "fundamentals/messaging/message-priority#declaration"
   },
   "CascadeMessageIdFor": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 5463,
+    "line": 5490,
     "symbol": "CascadeMessageIdFor",
     "docs": "fundamentals/dispatcher/message-cascade#every-dispatch-path-derives"
   },
   "CascadeByRuntimeTypeAsync": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 5478,
+    "line": 5505,
     "symbol": "CascadeByRuntimeTypeAsync",
     "docs": "fundamentals/dispatcher/message-cascade#auto-cascade-to-outbox"
   },
   "_holdInOpenWork": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 5800,
+    "line": 5827,
     "symbol": "_holdInOpenWork",
     "docs": "fundamentals/receptors/command-refusal#work-that-outlives-the-receptor"
   },
   "DispatchOptions": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 6480,
+    "line": 6507,
     "symbol": "DispatchOptions",
     "docs": "fundamentals/dispatcher/dispatcher#publishmanyasync"
   },
   "saw": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 6613,
+    "line": 6640,
     "symbol": "saw",
     "docs": "fundamentals/dispatcher/dispatcher#deferred-publishing"
   },
   "admitted": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 6850,
+    "line": 6877,
     "symbol": "admitted",
     "docs": "fundamentals/security/security#receptor-permission-gate"
   },
   "EnterReceptorLocks": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 6888,
+    "line": 6915,
     "symbol": "EnterReceptorLocks",
     "docs": "fundamentals/locks/named-locks#acquire-then-compensate"
   },
   "EnterLocalReceptorHandling": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 6950,
+    "line": 6977,
     "symbol": "EnterLocalReceptorHandling",
     "docs": "fundamentals/identity/whizbang-ids#a-receptor-invoked-locally"
   },
   "return": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 7001,
+    "line": 7028,
     "symbol": "return",
     "docs": "fundamentals/dispatcher/message-cascade#cascade-security-context"
   },
   "_holdingVoid": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 7121,
+    "line": 7158,
     "symbol": "_holdingVoid",
     "docs": "fundamentals/receptors/command-refusal#a-local-caller"
   },
   "Log": {
     "file": "src/Whizbang.Core/Dispatcher.cs",
-    "line": 7166,
+    "line": 7206,
     "symbol": "Log",
     "docs": "fundamentals/dispatcher/dispatcher#synchronous-invocation"
   },
@@ -9553,37 +9889,37 @@
   },
   "ClaimWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/ClaimWorker.cs",
-    "line": 1581,
+    "line": 1598,
     "symbol": "ClaimWorkerOptions",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
   "MaxOutboxRowsPerBatch": {
     "file": "src/Whizbang.Core/Workers/ClaimWorker.cs",
-    "line": 1696,
+    "line": 1713,
     "symbol": "MaxOutboxRowsPerBatch",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
   "OutboxRunLength": {
     "file": "src/Whizbang.Core/Workers/ClaimWorker.cs",
-    "line": 1710,
+    "line": 1727,
     "symbol": "OutboxRunLength",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
   "OutboxHeadOverfetch": {
     "file": "src/Whizbang.Core/Workers/ClaimWorker.cs",
-    "line": 1727,
+    "line": 1744,
     "symbol": "OutboxHeadOverfetch",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
   "MaxOutstandingOutboxRows": {
     "file": "src/Whizbang.Core/Workers/ClaimWorker.cs",
-    "line": 1735,
+    "line": 1752,
     "symbol": "MaxOutstandingOutboxRows",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
   "MinimumWorkShare": {
     "file": "src/Whizbang.Core/Workers/ClaimWorker.cs",
-    "line": 1864,
+    "line": 1881,
     "symbol": "MinimumWorkShare",
     "docs": "fundamentals/work-coordinator/claim-loop#fresh-and-re-taken-work"
   },
@@ -10697,6 +11033,12 @@
     "symbol": "NullPartitionAssignmentSource",
     "docs": "fundamentals/work-coordinator/partition-assignment"
   },
+  "OccurrenceRunAs": {
+    "file": "src/Whizbang.Core/Workers/OccurrenceRunAs.cs",
+    "line": 27,
+    "symbol": "OccurrenceRunAs",
+    "docs": "fundamentals/temporal/temporal-engine#the-principal-an-occurrence-runs-as"
+  },
   "OnlineRewriteTools": {
     "file": "src/Whizbang.Core/Workers/OnlineRewriteTools.cs",
     "line": 15,
@@ -10807,49 +11149,49 @@
   },
   "CreateDefaultGovernor": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 109,
+    "line": 116,
     "symbol": "CreateDefaultGovernor",
     "docs": "operations/workers/publisher-worker"
   },
   "_drainStreamBatchAsync": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 435,
+    "line": 442,
     "symbol": "_drainStreamBatchAsync",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "LogLocalServiceIdLookupFailed": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1551,
+    "line": 1604,
     "symbol": "LogLocalServiceIdLookupFailed",
     "docs": "messaging/work-coordinator#local-service-identity"
   },
   "OutboxDrainWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1723,
+    "line": 1776,
     "symbol": "OutboxDrainWorkerOptions",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "ContinueStreamRuns": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1744,
+    "line": 1797,
     "symbol": "ContinueStreamRuns",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "MaxContinuationRounds": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1751,
+    "line": 1804,
     "symbol": "MaxContinuationRounds",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "MaxConcurrentStreams": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1787,
+    "line": 1840,
     "symbol": "MaxConcurrentStreams",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "PublishTimeoutSeconds": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1878,
+    "line": 1931,
     "symbol": "PublishTimeoutSeconds",
     "docs": "operations/dead-letter-queue/internal-dlq"
   },
@@ -10858,6 +11200,12 @@
     "line": 23,
     "symbol": "OutboxFlushFailureRecorder",
     "docs": "extending/internals/outbox-batch-strategy#when-a-flush-fails"
+  },
+  "OutboxLifecycleReach": {
+    "file": "src/Whizbang.Core/Workers/OutboxLifecycleReach.cs",
+    "line": 17,
+    "symbol": "OutboxLifecycleReach",
+    "docs": "fundamentals/temporal/temporal-engine#how-an-occurrence-reaches-its-receptor"
   },
   "OutboxPublishWorker": {
     "file": "src/Whizbang.Core/Workers/OutboxPublishWorker.cs",
@@ -12823,7 +13171,7 @@
   },
   "MessageTagRegistry": {
     "file": "src/Whizbang.Core/Tags/MessageTagRegistry.cs",
-    "line": 26,
+    "line": 27,
     "symbol": "MessageTagRegistry",
     "docs": "fundamentals/messages/message-tags#registry"
   },
@@ -12904,6 +13252,12 @@
     "line": 27,
     "symbol": "TagPayloadSizeConfigurationBinder",
     "docs": "fundamentals/messages/message-tags"
+  },
+  "TagPayloadWriter": {
+    "file": "src/Whizbang.Core/Tags/TagPayloadWriter.cs",
+    "line": 37,
+    "symbol": "TagPayloadWriter",
+    "docs": "fundamentals/messages/message-tags#payload"
   },
   "TagPolicyConfigurationException": {
     "file": "src/Whizbang.Core/Tags/TagPolicyConfigurationException.cs",
@@ -15595,7 +15949,7 @@
   },
   "ApplyResult": {
     "file": "src/Whizbang.Core/Perspectives/ApplyResult.cs",
-    "line": 73,
+    "line": 74,
     "symbol": "ApplyResult",
     "docs": "fundamentals/perspectives/perspectives-with-actions"
   },
@@ -15635,11 +15989,17 @@
     "symbol": "CollectiveApplyEntry",
     "docs": "fundamentals/messaging/collective-events"
   },
-  "AppliesTo": {
+  "SoftDeletedRowsOverride": {
     "file": "src/Whizbang.Core/Perspectives/CollectiveApplyEntry.cs",
     "line": 82,
-    "symbol": "AppliesTo",
+    "symbol": "SoftDeletedRowsOverride",
     "docs": "fundamentals/messaging/collective-events#resuming-an-apply"
+  },
+  "AppliesTo": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveApplyEntry.cs",
+    "line": 102,
+    "symbol": "AppliesTo",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
   },
   "CollectiveScopeHandling": {
     "file": "src/Whizbang.Core/Perspectives/CollectiveApplyForAttribute.cs",
@@ -15665,29 +16025,143 @@
     "symbol": "CollectiveApplyLockBusyException",
     "docs": "fundamentals/messaging/collective-events"
   },
-  "CollectiveApplyOptions": {
-    "file": "src/Whizbang.Core/Perspectives/CollectiveApplyOptions.cs",
-    "line": 18,
-    "symbol": "CollectiveApplyOptions",
-    "docs": "fundamentals/messaging/collective-events"
-  },
-  "LockWaitRenewals": {
-    "file": "src/Whizbang.Core/Perspectives/CollectiveApplyOptions.cs",
-    "line": 89,
-    "symbol": "LockWaitRenewals",
-    "docs": "fundamentals/messaging/collective-events"
-  },
-  "ReplaySpecCacheCapacity": {
-    "file": "src/Whizbang.Core/Perspectives/CollectiveApplyOptions.cs",
-    "line": 113,
-    "symbol": "ReplaySpecCacheCapacity",
-    "docs": "fundamentals/messaging/collective-events#replay-compiles-each-collective-once"
-  },
   "CollectiveChangedProperties": {
     "file": "src/Whizbang.Core/Perspectives/CollectiveChangedProperties.cs",
     "line": 17,
     "symbol": "CollectiveChangedProperties",
     "docs": "fundamentals/messages/message-tags#changed-properties"
+  },
+  "SoftDeletedRowTreatment": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 18,
+    "symbol": "SoftDeletedRowTreatment",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "AbsentRowTreatment": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 38,
+    "symbol": "AbsentRowTreatment",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveSpec": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 56,
+    "symbol": "CollectiveSpec",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveApplyOptions": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 70,
+    "symbol": "CollectiveApplyOptions",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "ResolvedCollectiveOptions": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 101,
+    "symbol": "ResolvedCollectiveOptions",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveSpecFingerprints": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 145,
+    "symbol": "CollectiveSpecFingerprints",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
+  "CollectiveRecaptureResult": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 154,
+    "symbol": "CollectiveRecaptureResult",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveRecaptureRefusal": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 177,
+    "symbol": "CollectiveRecaptureRefusal",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "ICollectiveRecapture": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 185,
+    "symbol": "ICollectiveRecapture",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveFingerprint": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveCoverage.cs",
+    "line": 202,
+    "symbol": "CollectiveFingerprint",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveDefaults": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 20,
+    "symbol": "CollectiveDefaults",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "LockWaitRenewals": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 116,
+    "symbol": "LockWaitRenewals",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "ReplaySpecCacheCapacity": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 140,
+    "symbol": "ReplaySpecCacheCapacity",
+    "docs": "fundamentals/messaging/collective-events#replay-compiles-each-collective-once"
+  },
+  "RedecisionWarnThreshold": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 150,
+    "symbol": "RedecisionWarnThreshold",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
+  },
+  "StampPruneBatchSize": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 158,
+    "symbol": "StampPruneBatchSize",
+    "docs": "fundamentals/messaging/collective-events#stamp-retention"
+  },
+  "StampPruneMaxBatchesPerCycle": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 166,
+    "symbol": "StampPruneMaxBatchesPerCycle",
+    "docs": "fundamentals/messaging/collective-events#stamp-retention"
+  },
+  "RecaptureBatchSize": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 174,
+    "symbol": "RecaptureBatchSize",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "FingerprintCheckCapacity": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 192,
+    "symbol": "FingerprintCheckCapacity",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
+  "DriftReportCountCap": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 201,
+    "symbol": "DriftReportCountCap",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
+  "Resolve": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 244,
+    "symbol": "Resolve",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "Validate": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 280,
+    "symbol": "Validate",
+    "docs": "fundamentals/messaging/collective-events"
+  },
+  "CollectiveDefaultsValidator": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveDefaults.cs",
+    "line": 316,
+    "symbol": "CollectiveDefaultsValidator",
+    "docs": "fundamentals/messaging/collective-events"
   },
   "CollectiveDispatcher": {
     "file": "src/Whizbang.Core/Perspectives/CollectiveDispatcher.cs",
@@ -15700,6 +16174,24 @@
     "line": 11,
     "symbol": "CollectiveExecutors",
     "docs": "fundamentals/perspectives/multi-stream#how-a-fan-out-applies-live"
+  },
+  "RebuildOutcome": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveReplayLosses.cs",
+    "line": 7,
+    "symbol": "RebuildOutcome",
+    "docs": "fundamentals/perspectives/rebuild#reading-the-result"
+  },
+  "CollectiveLoss": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveReplayLosses.cs",
+    "line": 28,
+    "symbol": "CollectiveLoss",
+    "docs": "fundamentals/messaging/collective-events#a-collective-whose-payload-is-gone"
+  },
+  "CollectiveReplayLosses": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveReplayLosses.cs",
+    "line": 36,
+    "symbol": "CollectiveReplayLosses",
+    "docs": "fundamentals/messaging/collective-events#a-collective-whose-payload-is-gone"
   },
   "CollectiveReplayStart": {
     "file": "src/Whizbang.Core/Perspectives/CollectiveReplayStart.cs",
@@ -15724,6 +16216,42 @@
     "line": 70,
     "symbol": "AssociationEntriesJson",
     "docs": "fundamentals/messaging/collective-events#fan-out-rows"
+  },
+  "CollectiveAbsenceKind": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveRowAbsences.cs",
+    "line": 10,
+    "symbol": "CollectiveAbsenceKind",
+    "docs": "fundamentals/messaging/collective-events#absences"
+  },
+  "CollectiveRowAbsenceChange": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveRowAbsences.cs",
+    "line": 45,
+    "symbol": "CollectiveRowAbsenceChange",
+    "docs": "fundamentals/messaging/collective-events#absences"
+  },
+  "CollectiveRowAbsences": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveRowAbsences.cs",
+    "line": 72,
+    "symbol": "CollectiveRowAbsences",
+    "docs": "fundamentals/messaging/collective-events#absences"
+  },
+  "CollectiveRowDecisionSet": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveRowDecisions.cs",
+    "line": 29,
+    "symbol": "CollectiveRowDecisionSet",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
+  },
+  "CollectiveRowRedecision": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveRowDecisions.cs",
+    "line": 53,
+    "symbol": "CollectiveRowRedecision",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
+  "CollectiveRowDecisions": {
+    "file": "src/Whizbang.Core/Perspectives/CollectiveRowDecisions.cs",
+    "line": 65,
+    "symbol": "CollectiveRowDecisions",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
   },
   "CollectiveWhereComposer": {
     "file": "src/Whizbang.Core/Perspectives/CollectiveWhereComposer.cs",
@@ -15937,9 +16465,9 @@
   },
   "CollectiveDispatchResult": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveDispatcher.cs",
-    "line": 67,
+    "line": 62,
     "symbol": "CollectiveDispatchResult",
-    "docs": "fundamentals/messaging/collective-events"
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
   },
   "ICollectiveEventExecutor": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveEventExecutor.cs",
@@ -15959,11 +16487,35 @@
     "symbol": "ICollectiveInMemoryExecutor",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "ApplySettersToRow": {
+    "file": "src/Whizbang.Core/Perspectives/ICollectiveInMemoryExecutor.cs",
+    "line": 37,
+    "symbol": "ApplySettersToRow",
+    "docs": "fundamentals/messaging/collective-events#stamped-applies-on-replay"
+  },
+  "Matches": {
+    "file": "src/Whizbang.Core/Perspectives/ICollectiveInMemoryExecutor.cs",
+    "line": 53,
+    "symbol": "Matches",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
+  },
   "ICollectiveInMemoryExecutorFactory": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveInMemoryExecutorFactory.cs",
     "line": 13,
     "symbol": "ICollectiveInMemoryExecutorFactory",
     "docs": "fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind"
+  },
+  "CollectiveLegacySettleResult": {
+    "file": "src/Whizbang.Core/Perspectives/ICollectiveLegacySettling.cs",
+    "line": 10,
+    "symbol": "CollectiveLegacySettleResult",
+    "docs": "fundamentals/messaging/collective-events#settling-legacy-applies"
+  },
+  "ICollectiveLegacySettling": {
+    "file": "src/Whizbang.Core/Perspectives/ICollectiveLegacySettling.cs",
+    "line": 20,
+    "symbol": "ICollectiveLegacySettling",
+    "docs": "fundamentals/messaging/collective-events#settling-legacy-applies"
   },
   "ICollectiveQuery": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveQuery.cs",
@@ -15979,19 +16531,19 @@
   },
   "ApplyInMemory": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
-    "line": 55,
+    "line": 51,
     "symbol": "ApplyInMemory",
-    "docs": "fundamentals/messaging/collective-events#collective-replay-from-a-start"
+    "docs": "fundamentals/messaging/collective-events#stamped-applies-on-replay"
   },
   "IsInFlight": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
-    "line": 77,
+    "line": 109,
     "symbol": "IsInFlight",
     "docs": "fundamentals/perspectives/rebuild#blue-green"
   },
   "FoldsFanOutsInto": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveReplayApplier.cs",
-    "line": 101,
+    "line": 133,
     "symbol": "FoldsFanOutsInto",
     "docs": "fundamentals/perspectives/multi-stream#fan-out-on-rebuild-and-rewind"
   },
@@ -16039,7 +16591,7 @@
   },
   "ICollectiveSpecSetters": {
     "file": "src/Whizbang.Core/Perspectives/ICollectiveSpec.cs",
-    "line": 68,
+    "line": 74,
     "symbol": "ICollectiveSpecSetters",
     "docs": "fundamentals/messaging/collective-events"
   },
@@ -16177,67 +16729,67 @@
   },
   "StreamsRefused": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 127,
+    "line": 128,
     "symbol": "StreamsRefused",
     "docs": "fundamentals/perspectives/rebuild#reading-the-result"
   },
   "StreamsPurged": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 135,
+    "line": 156,
     "symbol": "StreamsPurged",
     "docs": "fundamentals/perspectives/rebuild#terminal-purges"
   },
   "StreamsSkipped": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 145,
+    "line": 166,
     "symbol": "StreamsSkipped",
     "docs": "fundamentals/perspectives/rebuild#archived-data"
   },
   "StreamsAlreadyCorrect": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 155,
+    "line": 176,
     "symbol": "StreamsAlreadyCorrect",
     "docs": "fundamentals/perspectives/rebuild#reading-the-result"
   },
   "StreamsWriteRefused": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 163,
+    "line": 184,
     "symbol": "StreamsWriteRefused",
     "docs": "fundamentals/perspectives/rebuild#reading-the-result"
   },
   "StreamsWithoutModel": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 173,
+    "line": 194,
     "symbol": "StreamsWithoutModel",
     "docs": "fundamentals/perspectives/rebuild#reading-the-result"
   },
   "StreamsWithoutEvents": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 183,
+    "line": 204,
     "symbol": "StreamsWithoutEvents",
     "docs": "fundamentals/perspectives/rebuild#reading-the-result"
   },
   "StreamsFailed": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 193,
+    "line": 214,
     "symbol": "StreamsFailed",
     "docs": "fundamentals/perspectives/rebuild#reading-the-result"
   },
   "RebuildOrigin": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 241,
+    "line": 262,
     "symbol": "RebuildOrigin",
     "docs": "fundamentals/perspectives/perspectives#rebuild-events"
   },
   "ArchivedData": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 251,
+    "line": 272,
     "symbol": "ArchivedData",
     "docs": "fundamentals/perspectives/rebuild#archived-data"
   },
   "RebuildTrigger": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs",
-    "line": 260,
+    "line": 281,
     "symbol": "RebuildTrigger",
     "docs": "fundamentals/perspectives/perspectives#rebuild-events"
   },
@@ -16267,9 +16819,9 @@
   },
   "BootstrapSnapshotAsync": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRunner.cs",
-    "line": 372,
+    "line": 318,
     "symbol": "BootstrapSnapshotAsync",
-    "docs": "fundamentals/perspectives/snapshots#bootstrap"
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
   },
   "IPerspectiveRunnerRegistry": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRunnerRegistry.cs",
@@ -16295,6 +16847,18 @@
     "symbol": "MixedStreams",
     "docs": "fundamentals/events/ephemeral-events#allowing-mixed-streams"
   },
+  "ServiceName": {
+    "file": "src/Whizbang.Core/Perspectives/IPerspectiveRunnerRegistry.cs",
+    "line": 80,
+    "symbol": "ServiceName",
+    "docs": "fundamentals/events/ephemeral-events#allowing-mixed-streams"
+  },
+  "KeepsNoRewindFloor": {
+    "file": "src/Whizbang.Core/Perspectives/IPerspectiveRunnerRegistry.cs",
+    "line": 107,
+    "symbol": "KeepsNoRewindFloor",
+    "docs": "fundamentals/events/ephemeral-events#snapshots-follow-what-a-read-model-consumes"
+  },
   "IPerspectiveSnapshotStore": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveSnapshotStore.cs",
     "line": 13,
@@ -16303,25 +16867,25 @@
   },
   "GetLatestSnapshotAsync": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveSnapshotStore.cs",
-    "line": 92,
+    "line": 118,
     "symbol": "GetLatestSnapshotAsync",
     "docs": "fundamentals/work-coordinator/commit-sequence"
   },
   "GetLatestSnapshotBeforeEventInStreamOrderAsync": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveSnapshotStore.cs",
-    "line": 119,
+    "line": 145,
     "symbol": "GetLatestSnapshotBeforeEventInStreamOrderAsync",
     "docs": "fundamentals/work-coordinator/commit-sequence"
   },
   "PerspectiveSnapshotFloor": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveSnapshotStore.cs",
-    "line": 343,
+    "line": 392,
     "symbol": "PerspectiveSnapshotFloor",
     "docs": "fundamentals/events/archive-store#rewind-past-an-archived-snapshot"
   },
   "IsTip": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveSnapshotStore.cs",
-    "line": 349,
+    "line": 398,
     "symbol": "IsTip",
     "docs": "fundamentals/perspectives/snapshots#collectives"
   },
@@ -16339,7 +16903,7 @@
   },
   "PerspectiveStoredRow": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveStateSource.cs",
-    "line": 156,
+    "line": 172,
     "symbol": "PerspectiveStoredRow",
     "docs": "fundamentals/perspectives/write-modes#state-source"
   },
@@ -16348,6 +16912,30 @@
     "line": 14,
     "symbol": "IPerspectiveStore",
     "docs": "fundamentals/perspectives/perspectives"
+  },
+  "RemoveDeletedLivesAsync": {
+    "file": "src/Whizbang.Core/Perspectives/IPerspectiveStore.cs",
+    "line": 477,
+    "symbol": "RemoveDeletedLivesAsync",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
+  },
+  "RemoveArchivedLivesAsync": {
+    "file": "src/Whizbang.Core/Perspectives/IPerspectiveStore.cs",
+    "line": 507,
+    "symbol": "RemoveArchivedLivesAsync",
+    "docs": "fundamentals/perspectives/write-modes#state-source"
+  },
+  "IPerspectiveStoreFactory": {
+    "file": "src/Whizbang.Core/Perspectives/IPerspectiveStoreFactory.cs",
+    "line": 14,
+    "symbol": "IPerspectiveStoreFactory",
+    "docs": "fundamentals/perspectives/registry"
+  },
+  "PerspectiveStoreServiceCollectionExtensions": {
+    "file": "src/Whizbang.Core/Perspectives/IPerspectiveStoreFactory.cs",
+    "line": 29,
+    "symbol": "PerspectiveStoreServiceCollectionExtensions",
+    "docs": "fundamentals/perspectives/registry"
   },
   "IPerspectiveStreamFold": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveStreamFold.cs",
@@ -16561,7 +17149,7 @@
   },
   "ModelAction": {
     "file": "src/Whizbang.Core/Perspectives/ModelAction.cs",
-    "line": 47,
+    "line": 48,
     "symbol": "ModelAction",
     "docs": "fundamentals/perspectives/perspectives-with-actions"
   },
@@ -16627,14 +17215,20 @@
   },
   "PerspectiveDocumentModel": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveDocumentModels.cs",
-    "line": 11,
+    "line": 12,
     "symbol": "PerspectiveDocumentModel",
     "docs": "fundamentals/perspectives/stored-form-migrations#declared-names"
   },
   "PerspectiveDocumentModels": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveDocumentModels.cs",
-    "line": 20,
+    "line": 21,
     "symbol": "PerspectiveDocumentModels",
+    "docs": "fundamentals/perspectives/stored-form-migrations#declared-names"
+  },
+  "TryGetTable": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveDocumentModels.cs",
+    "line": 46,
+    "symbol": "TryGetTable",
     "docs": "fundamentals/perspectives/stored-form-migrations#declared-names"
   },
   "PerspectiveFanOutEntry": {
@@ -16678,6 +17272,18 @@
     "line": 15,
     "symbol": "PerspectiveIndexMethod",
     "docs": "fundamentals/perspectives/physical-fields"
+  },
+  "PerspectiveLifeLedger": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveLifeLedger.cs",
+    "line": 27,
+    "symbol": "PerspectiveLifeLedger",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
+  },
+  "PerspectiveLives": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveLives.cs",
+    "line": 21,
+    "symbol": "PerspectiveLives",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
   },
   "PerspectiveMemberDefaultRegistry": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveMemberDefaultRegistry.cs",
@@ -16871,6 +17477,36 @@
     "symbol": "PerspectiveRowForm",
     "docs": "operations/testing/read-model-sql#seeding-through-the-store"
   },
+  "PerspectiveRowHistoryChange": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveRowHistoryChange.cs",
+    "line": 14,
+    "symbol": "PerspectiveRowHistoryChange",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
+  },
+  "PerspectiveRowLife": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveRowLife.cs",
+    "line": 32,
+    "symbol": "PerspectiveRowLife",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
+  },
+  "PerspectiveStoredLife": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveRowLife.cs",
+    "line": 73,
+    "symbol": "PerspectiveStoredLife",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
+  },
+  "PerspectiveArchivedLife": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveRowLife.cs",
+    "line": 88,
+    "symbol": "PerspectiveArchivedLife",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records"
+  },
+  "PerspectiveLivesKeyPendingException": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveRowLife.cs",
+    "line": 98,
+    "symbol": "PerspectiveLivesKeyPendingException",
+    "docs": "operations/infrastructure/migrations#perspective-record-lives"
+  },
   "PerspectiveRowRetentionConfigurator": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRowRetentionConfigurator.cs",
     "line": 17,
@@ -16921,55 +17557,61 @@
   },
   "elsewhere": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 383,
+    "line": 390,
     "symbol": "elsewhere",
     "docs": "fundamentals/perspectives/rebuild#batched-reads"
   },
   "reads": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 546,
+    "line": 555,
     "symbol": "reads",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "_orderForApplyAsync": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 684,
+    "line": 693,
     "symbol": "_orderForApplyAsync",
     "docs": "fundamentals/perspectives/write-modes#prepare-and-commit"
   },
   "_isPurgedForApplyAsync": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 1266,
+    "line": 1344,
     "symbol": "_isPurgedForApplyAsync",
     "docs": "fundamentals/perspectives/perspectives-with-actions#purge-stays-purged"
   },
   "_savePartialProgressAsync": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 2385,
+    "line": 2725,
     "symbol": "_savePartialProgressAsync",
     "docs": "fundamentals/perspectives/apply-exactly-once#a-failed-write-is-never-checkpointed"
   },
   "EvictedRowFloor": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 2837,
+    "line": 3209,
     "symbol": "EvictedRowFloor",
     "docs": "fundamentals/events/superseding-events#what-a-rebuild-keeps"
   },
+  "_deletedArchiveExtentAsync": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
+    "line": 3291,
+    "symbol": "_deletedArchiveExtentAsync",
+    "docs": "fundamentals/messaging/collective-events#recapturing-recorded-decisions"
+  },
   "_fromSnapshotJsonAsync": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 3243,
+    "line": 3659,
     "symbol": "_fromSnapshotJsonAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "full": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 3337,
+    "line": 3753,
     "symbol": "full",
     "docs": "fundamentals/perspectives/rewind#overwrite-only"
   },
   "ReplayOutcome": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs",
-    "line": 3996,
+    "line": 4673,
     "symbol": "ReplayOutcome",
     "docs": "fundamentals/perspectives/rewind#overwrite-only"
   },
@@ -16996,6 +17638,42 @@
     "line": 40,
     "symbol": "EphemeralMaxSnapshotsPerStream",
     "docs": "fundamentals/events/ephemeral-events"
+  },
+  "PerspectiveSoftDeleteMarker": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteMarkers.cs",
+    "line": 13,
+    "symbol": "PerspectiveSoftDeleteMarker",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#upgrading-a-model-that-marked-itself-deleted"
+  },
+  "PerspectiveSoftDeleteMarkers": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteMarkers.cs",
+    "line": 21,
+    "symbol": "PerspectiveSoftDeleteMarkers",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#upgrading-a-model-that-marked-itself-deleted"
+  },
+  "DeletedLivesRetention": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteOptions.cs",
+    "line": 7,
+    "symbol": "DeletedLivesRetention",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records"
+  },
+  "PerspectiveSoftDeleteOptions": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteOptions.cs",
+    "line": 26,
+    "symbol": "PerspectiveSoftDeleteOptions",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records"
+  },
+  "DeletedLivesAttribute": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteOptions.cs",
+    "line": 44,
+    "symbol": "DeletedLivesAttribute",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records"
+  },
+  "PerspectiveSoftDeleteRetention": {
+    "file": "src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteOptions.cs",
+    "line": 63,
+    "symbol": "PerspectiveSoftDeleteRetention",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records"
   },
   "PerspectiveStagedRowState": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveStagingLoad.cs",
@@ -17143,13 +17821,13 @@
   },
   "PreparedPerspectiveApply": {
     "file": "src/Whizbang.Core/Perspectives/PreparedPerspectiveApply.cs",
-    "line": 59,
+    "line": 65,
     "symbol": "PreparedPerspectiveApply",
     "docs": "fundamentals/perspectives/write-modes#prepare-and-commit"
   },
   "PerPair": {
     "file": "src/Whizbang.Core/Perspectives/PreparedPerspectiveApply.cs",
-    "line": 114,
+    "line": 120,
     "symbol": "PerPair",
     "docs": "fundamentals/perspectives/write-modes#write-behind"
   },
@@ -17212,6 +17890,12 @@
     "line": 90,
     "symbol": "FillChangesTheOrder",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
+  },
+  "RedecidedCollectiveEvent": {
+    "file": "src/Whizbang.Core/Perspectives/RedecidedCollectiveEvent.cs",
+    "line": 19,
+    "symbol": "RedecidedCollectiveEvent",
+    "docs": "fundamentals/messaging/collective-events#a-history-change-decides-again"
   },
   "ReplayEventOrder": {
     "file": "src/Whizbang.Core/Perspectives/ReplayEventOrder.cs",
@@ -17290,6 +17974,12 @@
     "line": 21,
     "symbol": "SplitPhysicalFieldRegistry",
     "docs": "fundamentals/perspectives/physical-fields"
+  },
+  "StampedCollectiveEvent": {
+    "file": "src/Whizbang.Core/Perspectives/StampedCollectiveEvent.cs",
+    "line": 19,
+    "symbol": "StampedCollectiveEvent",
+    "docs": "fundamentals/messaging/collective-events#stamped-applies-on-replay"
   },
   "StoredFormAttribute": {
     "file": "src/Whizbang.Core/Perspectives/StoredFormAttribute.cs",
@@ -18247,13 +18937,13 @@
   },
   "TransportRegistration": {
     "file": "src/Whizbang.Core/OperatingMode/OperatingModeTransportGuard.cs",
-    "line": 261,
+    "line": 268,
     "symbol": "TransportRegistration",
     "docs": "operations/operating-mode/framework-behavior#transport-guard"
   },
   "ProtectedNamespaceException": {
     "file": "src/Whizbang.Core/OperatingMode/OperatingModeTransportGuard.cs",
-    "line": 341,
+    "line": 348,
     "symbol": "ProtectedNamespaceException",
     "docs": "operations/operating-mode/environment-fence#protected-namespaces"
   },
@@ -19321,19 +20011,31 @@
   },
   "UpdateReplayOrderCatchUpRemaining": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 115,
+    "line": 131,
     "symbol": "UpdateReplayOrderCatchUpRemaining",
     "docs": "fundamentals/perspectives/rewind#metrics"
   },
-  "RewindStarted": {
+  "SetCollectiveStamps": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 206,
-    "symbol": "RewindStarted",
-    "docs": "fundamentals/perspectives/rewind#metrics"
+    "line": 252,
+    "symbol": "SetCollectiveStamps",
+    "docs": "fundamentals/perspectives/rewind#perspectives-no-longer-registered"
+  },
+  "them": {
+    "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
+    "line": 362,
+    "symbol": "them",
+    "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
+  },
+  "UpdateCollectiveLegacyUnsettled": {
+    "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
+    "line": 384,
+    "symbol": "UpdateCollectiveLegacyUnsettled",
+    "docs": "fundamentals/messaging/collective-events#settling-legacy-applies"
   },
   "SetWriteBehindSize": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 281,
+    "line": 398,
     "symbol": "SetWriteBehindSize",
     "docs": "fundamentals/perspectives/rewind#metrics"
   },
@@ -19979,12 +20681,6 @@
     "symbol": "NotificationConnectionStringResolver",
     "docs": "fundamentals/work-coordinator/notifications-and-pgbouncer"
   },
-  "Resolve": {
-    "file": "src/Whizbang.Core/Notifications/NotificationConnectionStringResolver.cs",
-    "line": 95,
-    "symbol": "Resolve",
-    "docs": "operations/configuration/configuration-reference#connection-roles"
-  },
   "NotifySubscriptionRegistry": {
     "file": "src/Whizbang.Core/Notifications/NotifySubscriptionRegistry.cs",
     "line": 17,
@@ -20501,6 +21197,18 @@
     "symbol": "CollectiveScope",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "CollectiveStreamDependent": {
+    "file": "src/Whizbang.Core/Messaging/CollectiveStreamRetainedException.cs",
+    "line": 22,
+    "symbol": "CollectiveStreamDependent",
+    "docs": "fundamentals/messaging/collective-events#a-collective-stream-keeps-its-history"
+  },
+  "CollectiveStreamRetainedException": {
+    "file": "src/Whizbang.Core/Messaging/CollectiveStreamRetainedException.cs",
+    "line": 45,
+    "symbol": "CollectiveStreamRetainedException",
+    "docs": "fundamentals/messaging/collective-events#a-collective-stream-keeps-its-history"
+  },
   "CommandRefusal": {
     "file": "src/Whizbang.Core/Messaging/CommandRefusal.cs",
     "line": 19,
@@ -20941,9 +21649,9 @@
   },
   "MetadataJson": {
     "file": "src/Whizbang.Core/Messaging/HeartbeatRequest.cs",
-    "line": 88,
+    "line": 118,
     "symbol": "MetadataJson",
-    "docs": "fundamentals/identity/whizbang-ids#stored-form"
+    "docs": "fundamentals/work-coordinator/partition-assignment#ownership-by-map"
   },
   "HeldWritesWatch": {
     "file": "src/Whizbang.Core/Messaging/HeldWritesWatch.cs",
@@ -21509,15 +22217,21 @@
     "symbol": "StreamPurgeRequest",
     "docs": "operations/infrastructure/purging-streams"
   },
+  "ForceCollectiveLoss": {
+    "file": "src/Whizbang.Core/Messaging/IStreamPurger.cs",
+    "line": 63,
+    "symbol": "ForceCollectiveLoss",
+    "docs": "fundamentals/messaging/collective-events#forcing-a-purge"
+  },
   "StreamPurgeReport": {
     "file": "src/Whizbang.Core/Messaging/IStreamPurger.cs",
-    "line": 92,
+    "line": 102,
     "symbol": "StreamPurgeReport",
     "docs": "operations/infrastructure/purging-streams"
   },
   "StreamPurgeBatch": {
     "file": "src/Whizbang.Core/Messaging/IStreamPurger.cs",
-    "line": 126,
+    "line": 136,
     "symbol": "StreamPurgeBatch",
     "docs": "operations/infrastructure/purging-streams"
   },
@@ -22217,21 +22931,27 @@
     "symbol": "QueueIndexNames",
     "docs": "operations/infrastructure/storage-maintenance#queue-index-leftovers"
   },
+  "IWorkCoordinatorStrategy": {
+    "file": "src/Whizbang.Core/Messaging/IWorkCoordinatorStrategy.cs",
+    "line": 16,
+    "symbol": "IWorkCoordinatorStrategy",
+    "docs": "data/work-coordinator-strategies"
+  },
   "QueueOutboxMessageAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinatorStrategy.cs",
-    "line": 37,
+    "line": 38,
     "symbol": "QueueOutboxMessageAsync",
     "docs": "extending/internals/outbox-batch-strategy"
   },
   "WorkCoordinatorStrategy": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinatorStrategy.cs",
-    "line": 103,
+    "line": 104,
     "symbol": "WorkCoordinatorStrategy",
     "docs": "data/work-coordinator-strategies"
   },
   "WorkCoordinatorOptions": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinatorStrategy.cs",
-    "line": 147,
+    "line": 148,
     "symbol": "WorkCoordinatorOptions",
     "docs": "data/work-coordinator-strategies"
   },
@@ -25229,6 +25949,12 @@
     "symbol": "IScopedLensAccess",
     "docs": "fundamentals/lenses/scoped-queries#scoped-lens-access"
   },
+  "NoDeletedRecords": {
+    "file": "src/Whizbang.Core/Lenses/IScopedLensAccess.cs",
+    "line": 41,
+    "symbol": "NoDeletedRecords",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#reading-deleted-records"
+  },
   "IScopedLensFactory": {
     "file": "src/Whizbang.Core/Lenses/IScopedLensFactory.cs",
     "line": 32,
@@ -25306,6 +26032,12 @@
     "line": 13,
     "symbol": "LensQueryFactory",
     "docs": "fundamentals/lenses/scoped-queries"
+  },
+  "expiry": {
+    "file": "src/Whizbang.Core/Lenses/PerspectiveRow.cs",
+    "line": 139,
+    "symbol": "expiry",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
   },
   "IsSystem": {
     "file": "src/Whizbang.Core/Lenses/PerspectiveScope.cs",
@@ -26159,6 +26891,12 @@
     "symbol": "DataProtectionServiceCollectionExtensions",
     "docs": "fundamentals/security/subject-data-protection#registration"
   },
+  "AddWhizbangSubjectRetention": {
+    "file": "src/Whizbang.Core/DataProtection/DataProtectionServiceCollectionExtensions.cs",
+    "line": 66,
+    "symbol": "AddWhizbangSubjectRetention",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
   "ProtectedFieldEnvelope": {
     "file": "src/Whizbang.Core/DataProtection/IFieldCipher.cs",
     "line": 16,
@@ -26189,29 +26927,149 @@
     "symbol": "ISubjectStreamLocator",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
+  "ISubjectErasureAnnouncer": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectErasureAnnouncer.cs",
+    "line": 17,
+    "symbol": "ISubjectErasureAnnouncer",
+    "docs": "fundamentals/security/central-service#erasure-notifications"
+  },
+  "ISubjectErasureScheduler": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectErasureScheduler.cs",
+    "line": 18,
+    "symbol": "ISubjectErasureScheduler",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "IPendingSubjectErasureCatalog": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectErasureScheduler.cs",
+    "line": 80,
+    "symbol": "IPendingSubjectErasureCatalog",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
   "ISubjectKeyCache": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
     "line": 22,
     "symbol": "ISubjectKeyCache",
     "docs": "fundamentals/security/subject-data-protection#the-key-cache"
   },
+  "RevokeVersions": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
+    "line": 46,
+    "symbol": "RevokeVersions",
+    "docs": "fundamentals/security/subject-data-protection#the-key-cache"
+  },
+  "Forget": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
+    "line": 56,
+    "symbol": "Forget",
+    "docs": "fundamentals/security/subject-data-protection#the-key-cache"
+  },
   "IKeyLease": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 45,
+    "line": 66,
     "symbol": "IKeyLease",
     "docs": "fundamentals/security/subject-data-protection#the-key-cache"
   },
   "SubjectKeyCacheOptions": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 59,
+    "line": 85,
     "symbol": "SubjectKeyCacheOptions",
+    "docs": "fundamentals/security/subject-data-protection#data-key-versions"
+  },
+  "MaxAge": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
+    "line": 110,
+    "symbol": "MaxAge",
     "docs": "fundamentals/security/subject-data-protection#configuration"
+  },
+  "ISubjectKeyRotator": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 27,
+    "symbol": "ISubjectKeyRotator",
+    "docs": "fundamentals/security/subject-data-protection#key-rotation"
+  },
+  "SubjectKeyRotation": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 60,
+    "symbol": "SubjectKeyRotation",
+    "docs": "fundamentals/security/subject-data-protection#key-rotation"
+  },
+  "SubjectKeyReencryptionOptions": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 65,
+    "symbol": "SubjectKeyReencryptionOptions",
+    "docs": "fundamentals/security/subject-data-protection#eager-re-encryption"
+  },
+  "SealedDocumentKind": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 85,
+    "symbol": "SealedDocumentKind",
+    "docs": "fundamentals/security/subject-data-protection#eager-re-encryption"
+  },
+  "SealedDocument": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 109,
+    "symbol": "SealedDocument",
+    "docs": "fundamentals/security/subject-data-protection#eager-re-encryption"
+  },
+  "SubjectKeyReencryption": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 122,
+    "symbol": "SubjectKeyReencryption",
+    "docs": "fundamentals/security/subject-data-protection#eager-re-encryption"
+  },
+  "SubjectKeyReencryptionRecord": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 144,
+    "symbol": "SubjectKeyReencryptionRecord",
+    "docs": "fundamentals/security/subject-data-protection#eager-re-encryption"
+  },
+  "ISubjectKeyReencryptionStore": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs",
+    "line": 155,
+    "symbol": "ISubjectKeyReencryptionStore",
+    "docs": "fundamentals/security/subject-data-protection#eager-re-encryption"
   },
   "ISubjectKeyStore": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyStore.cs",
     "line": 23,
     "symbol": "ISubjectKeyStore",
     "docs": "fundamentals/security/subject-data-protection#the-key-store"
+  },
+  "GetManyAsync": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyStore.cs",
+    "line": 157,
+    "symbol": "GetManyAsync",
+    "docs": "fundamentals/security/subject-data-protection#an-age-bound-is-honored-or-refused"
+  },
+  "ISubjectRetentionSweeper": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectRetentionSweeper.cs",
+    "line": 24,
+    "symbol": "ISubjectRetentionSweeper",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
+  "SubjectRetentionSweepResult": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectRetentionSweeper.cs",
+    "line": 37,
+    "symbol": "SubjectRetentionSweepResult",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
+  "SubjectRetentionPolicyResult": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectRetentionSweeper.cs",
+    "line": 56,
+    "symbol": "SubjectRetentionPolicyResult",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
+  "SubjectRetentionSweepLock": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectRetentionSweeper.cs",
+    "line": 66,
+    "symbol": "SubjectRetentionSweepLock",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
+  "MeteredSubjectErasureCascade": {
+    "file": "src/Whizbang.Core/DataProtection/MeteredSubjectErasureCascade.cs",
+    "line": 14,
+    "symbol": "MeteredSubjectErasureCascade",
+    "docs": "operations/observability/metrics#subject-data-protection"
   },
   "ProtectedDataException": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedDataException.cs",
@@ -26269,7 +27127,7 @@
   },
   "ProtectedPayloadLease": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs",
-    "line": 386,
+    "line": 397,
     "symbol": "ProtectedPayloadLease",
     "docs": "fundamentals/security/subject-data-protection#how-it-works"
   },
@@ -26285,11 +27143,41 @@
     "symbol": "ProtectedTypes",
     "docs": "fundamentals/security/subject-data-protection#how-it-works"
   },
+  "ScheduledSubjectErasure": {
+    "file": "src/Whizbang.Core/DataProtection/ScheduledSubjectErasure.cs",
+    "line": 27,
+    "symbol": "ScheduledSubjectErasure",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "PendingSubjectErasure": {
+    "file": "src/Whizbang.Core/DataProtection/ScheduledSubjectErasure.cs",
+    "line": 56,
+    "symbol": "PendingSubjectErasure",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "SubjectErasureSchedule": {
+    "file": "src/Whizbang.Core/DataProtection/ScheduledSubjectErasure.cs",
+    "line": 65,
+    "symbol": "SubjectErasureSchedule",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "SubjectDataProtectionMetrics": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectDataProtectionMetrics.cs",
+    "line": 14,
+    "symbol": "SubjectDataProtectionMetrics",
+    "docs": "operations/observability/metrics#subject-data-protection"
+  },
   "SubjectEraser": {
     "file": "src/Whizbang.Core/DataProtection/SubjectEraser.cs",
-    "line": 17,
+    "line": 19,
     "symbol": "SubjectEraser",
     "docs": "fundamentals/security/subject-data-protection#erasing-a-subject"
+  },
+  "EraseManyAsync": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectEraser.cs",
+    "line": 29,
+    "symbol": "EraseManyAsync",
+    "docs": "fundamentals/security/central-service#erasure-notifications"
   },
   "SubjectErasure": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasure.cs",
@@ -26351,23 +27239,35 @@
     "symbol": "SubjectErasureFollower",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
+  "_evictAsync": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs",
+    "line": 75,
+    "symbol": "_evictAsync",
+    "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
+  },
   "SequenceSeen": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs",
-    "line": 127,
+    "line": 140,
     "symbol": "SequenceSeen",
     "docs": "fundamentals/security/central-service#the-erasure-feed"
   },
   "SubjectErasureFollowerProgress": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs",
-    "line": 254,
+    "line": 282,
     "symbol": "SubjectErasureFollowerProgress",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
   "SubjectErasureFollowerFault": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs",
-    "line": 263,
+    "line": 291,
     "symbol": "SubjectErasureFollowerFault",
     "docs": "fundamentals/security/subject-data-protection#a-stalled-cascade"
+  },
+  "SubjectErasureFollowerPrerequisite": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureFollower.cs",
+    "line": 301,
+    "symbol": "SubjectErasureFollowerPrerequisite",
+    "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
   "SubjectErasureFollowerOptions": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureFollowerOptions.cs",
@@ -26381,11 +27281,53 @@
     "symbol": "SubjectErasureHealthSource",
     "docs": "fundamentals/security/subject-data-protection#a-stalled-cascade"
   },
+  "SubjectErasureNotice": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureNotice.cs",
+    "line": 20,
+    "symbol": "SubjectErasureNotice",
+    "docs": "fundamentals/security/central-service#erasure-notifications"
+  },
+  "SubjectErasureTopic": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureNotice.cs",
+    "line": 34,
+    "symbol": "SubjectErasureTopic",
+    "docs": "fundamentals/security/central-service#erasure-notifications"
+  },
+  "SubjectErasureOrigin": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureOrigin.cs",
+    "line": 11,
+    "symbol": "SubjectErasureOrigin",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "SubjectErasureLevel": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureOrigin.cs",
+    "line": 28,
+    "symbol": "SubjectErasureLevel",
+    "docs": "operations/observability/metrics#subject-data-protection"
+  },
+  "SubjectErasureOrigins": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureOrigin.cs",
+    "line": 48,
+    "symbol": "SubjectErasureOrigins",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
+  "SubjectErasureScheduler": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectErasureScheduler.cs",
+    "line": 16,
+    "symbol": "SubjectErasureScheduler",
+    "docs": "fundamentals/security/subject-data-protection#scheduled-erasure"
+  },
   "SubjectKey": {
     "file": "src/Whizbang.Core/DataProtection/SubjectKey.cs",
     "line": 11,
     "symbol": "SubjectKey",
     "docs": "fundamentals/security/subject-data-protection#subject-keys"
+  },
+  "CreateRandom": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectKey.cs",
+    "line": 51,
+    "symbol": "CreateRandom",
+    "docs": "fundamentals/security/subject-data-protection#data-key-versions"
   },
   "SubjectKeyCache": {
     "file": "src/Whizbang.Core/DataProtection/SubjectKeyCache.cs",
@@ -26399,17 +27341,53 @@
     "symbol": "SubjectKeyLeaseScope",
     "docs": "fundamentals/security/subject-data-protection#how-it-works"
   },
+  "SubjectKeyRotator": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectKeyRotator.cs",
+    "line": 20,
+    "symbol": "SubjectKeyRotator",
+    "docs": "fundamentals/security/subject-data-protection#key-rotation"
+  },
   "SubjectKeySelector": {
     "file": "src/Whizbang.Core/DataProtection/SubjectKeySelector.cs",
     "line": 11,
     "symbol": "SubjectKeySelector",
     "docs": "fundamentals/security/subject-data-protection#bulk-operations"
   },
+  "Origin": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectKeySelector.cs",
+    "line": 31,
+    "symbol": "Origin",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
   "SubjectKeyStoreStartupStep": {
     "file": "src/Whizbang.Core/DataProtection/SubjectKeyStoreStartupStep.cs",
     "line": 29,
     "symbol": "SubjectKeyStoreStartupStep",
     "docs": "fundamentals/security/subject-data-protection#registration"
+  },
+  "SubjectRetentionPolicy": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectRetentionOptions.cs",
+    "line": 17,
+    "symbol": "SubjectRetentionPolicy",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
+  "SubjectRetentionOptions": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectRetentionOptions.cs",
+    "line": 50,
+    "symbol": "SubjectRetentionOptions",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
+  "SubjectRetentionSweeper": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectRetentionSweeper.cs",
+    "line": 18,
+    "symbol": "SubjectRetentionSweeper",
+    "docs": "fundamentals/security/subject-data-protection#retention"
+  },
+  "SubjectRetentionWorker": {
+    "file": "src/Whizbang.Core/DataProtection/SubjectRetentionWorker.cs",
+    "line": 24,
+    "symbol": "SubjectRetentionWorker",
+    "docs": "fundamentals/security/subject-data-protection#retention"
   },
   "IApplicationSchemaObjects": {
     "file": "src/Whizbang.Core/Data/IApplicationSchemaObjects.cs",
@@ -26635,31 +27613,31 @@
   },
   "AddDeadLetterLogging": {
     "file": "src/Whizbang.Core/Configuration/ProcessWideOptionsBinding.cs",
-    "line": 174,
+    "line": 194,
     "symbol": "AddDeadLetterLogging",
     "docs": "operations/configuration/configuration-reference#dead-letter-logging"
   },
   "AddEventStoreMetadata": {
     "file": "src/Whizbang.Core/Configuration/ProcessWideOptionsBinding.cs",
-    "line": 191,
+    "line": 211,
     "symbol": "AddEventStoreMetadata",
     "docs": "data/event-store#stored-metadata"
   },
   "AddRetiredEventTypes": {
     "file": "src/Whizbang.Core/Configuration/ProcessWideOptionsBinding.cs",
-    "line": 205,
+    "line": 225,
     "symbol": "AddRetiredEventTypes",
     "docs": "fundamentals/events/retired-event-types#declaring-a-retired-type"
   },
   "AddDatabaseFailureEscalation": {
     "file": "src/Whizbang.Core/Configuration/ProcessWideOptionsBinding.cs",
-    "line": 248,
+    "line": 268,
     "symbol": "AddDatabaseFailureEscalation",
     "docs": "fundamentals/workers/transient-database-failures#when-the-database-keeps-failing"
   },
   "AddDatabaseAvailability": {
     "file": "src/Whizbang.Core/Configuration/ProcessWideOptionsBinding.cs",
-    "line": 265,
+    "line": 285,
     "symbol": "AddDatabaseAvailability",
     "docs": "fundamentals/workers/transient-database-failures#database-unavailable"
   },
@@ -27473,6 +28451,12 @@
     "symbol": "SignalTagAttribute",
     "docs": "fundamentals/messages/message-tags#signal-tag"
   },
+  "SoftDeleteMarkerAttribute": {
+    "file": "src/Whizbang.Core/Attributes/SoftDeleteMarkerAttribute.cs",
+    "line": 17,
+    "symbol": "SoftDeleteMarkerAttribute",
+    "docs": "fundamentals/perspectives/perspectives-with-actions#upgrading-a-model-that-marked-itself-deleted"
+  },
   "StoredAsJsonArrayAttribute": {
     "file": "src/Whizbang.Core/Attributes/StoredAsJsonArrayAttribute.cs",
     "line": 23,
@@ -28259,15 +29243,33 @@
     "symbol": "TokenCredentialTokenSource",
     "docs": "fundamentals/security/central-service#cloud-identity"
   },
+  "AzureKeyVaultCentralOptions": {
+    "file": "src/Whizbang.Central.AzureKeyVault/AzureKeyVaultCentralOptions.cs",
+    "line": 16,
+    "symbol": "AzureKeyVaultCentralOptions",
+    "docs": "fundamentals/security/central-service#azure-key-vault"
+  },
+  "AzureKeyVaultCentralServiceCollectionExtensions": {
+    "file": "src/Whizbang.Central.AzureKeyVault/AzureKeyVaultCentralServiceCollectionExtensions.cs",
+    "line": 14,
+    "symbol": "AzureKeyVaultCentralServiceCollectionExtensions",
+    "docs": "fundamentals/security/central-service#azure-key-vault"
+  },
   "CentralEndpoints": {
     "file": "src/Whizbang.Central/CentralEndpoints.cs",
     "line": 24,
     "symbol": "CentralEndpoints",
     "docs": "fundamentals/security/central-service#endpoints"
   },
+  "ICentralVaultKeyCatalog": {
+    "file": "src/Whizbang.Central/CentralKeyProtection.cs",
+    "line": 73,
+    "symbol": "ICentralVaultKeyCatalog",
+    "docs": "fundamentals/security/central-service#why-the-kek-is-in-the-vault"
+  },
   "CentralServiceCollectionExtensions": {
     "file": "src/Whizbang.Central/CentralServiceCollectionExtensions.cs",
-    "line": 17,
+    "line": 19,
     "symbol": "CentralServiceCollectionExtensions",
     "docs": "fundamentals/security/central-service#hosting-shapes"
   },
@@ -28295,11 +29297,29 @@
     "symbol": "CentralDestroyRecord",
     "docs": "fundamentals/security/central-service#destroy-audit"
   },
+  "ICentralKeyBackend": {
+    "file": "src/Whizbang.Central/ICentralKeyBackend.cs",
+    "line": 26,
+    "symbol": "ICentralKeyBackend",
+    "docs": "fundamentals/security/central-service#key-backends"
+  },
   "ICentralKeyDestroyer": {
     "file": "src/Whizbang.Central/ICentralKeyDestroyer.cs",
     "line": 14,
     "symbol": "ICentralKeyDestroyer",
     "docs": "fundamentals/security/central-service#destroy-audit"
+  },
+  "ICentralKeyVault": {
+    "file": "src/Whizbang.Central/ICentralKeyVault.cs",
+    "line": 17,
+    "symbol": "ICentralKeyVault",
+    "docs": "fundamentals/security/central-service#key-backends"
+  },
+  "CentralVaultWrappedKey": {
+    "file": "src/Whizbang.Central/ICentralKeyVault.cs",
+    "line": 35,
+    "symbol": "CentralVaultWrappedKey",
+    "docs": "fundamentals/security/central-service#key-rotation"
   },
   "WhizbangCentralOptions": {
     "file": "src/Whizbang.Central/WhizbangCentralOptions.cs",
@@ -28309,7 +29329,7 @@
   },
   "CentralTrustedIssuer": {
     "file": "src/Whizbang.Central/WhizbangCentralOptions.cs",
-    "line": 77,
+    "line": 98,
     "symbol": "CentralTrustedIssuer",
     "docs": "fundamentals/security/central-service#cloud-identity"
   },
