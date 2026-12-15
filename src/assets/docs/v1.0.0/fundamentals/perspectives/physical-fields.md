@@ -1,8 +1,8 @@
 ---
 title: Physical Fields
 pageType: concept
-verifiedAgainstCommit: 2087858d7
-verifiedDate: 2026-11-30
+verifiedAgainstCommit: ec5e0b069
+verifiedDate: 2026-12-13
 version: 1.0.0
 category: Perspectives
 codeReferences:
@@ -106,7 +106,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/InitOnlyPhysicalFieldHydrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/SplitHydratorHookedWriteTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/SplitClassSnapshotRewindTests.cs
-lastMaintainedCommit: '0a29f1a5'
+lastMaintainedCommit: 'ec5e0b069'
 ---
 
 # Physical Fields
@@ -540,16 +540,34 @@ public class PhysicalFieldQueryInterceptor : IQueryExpressionInterceptor {
 ## Filters on the stream id {#stream-id-filters}
 
 A row's `id` column is its stream id, and the model's `[StreamId]` property starts out as the same value. A filter on a
-`Guid` `[StreamId]` property is answered by the primary key as well as the document: for each top-level `AND` part
+`[StreamId]` property, a `Guid` or a strongly-typed id, is answered by the primary key as well as the document: for each top-level `AND` part
 that compares the stream id with a value, or tests it against a set, the same test on the row's `id` is added beside
 the document test, in the row form and after `Select(r => r.Data)`
 {verified: StreamIdPrimaryKeySqlTests.RowForm_StreamIdEquality_AddsPrimaryKeyAsync, StreamIdPrimaryKeySqlTests.ProjectedForm_AfterOrderBy_AddsPrimaryKeyAsync, StreamIdPrimaryKeySqlTests.ProjectedForm_StreamIdContains_AddsPrimaryKeyAsync}.
 The document test is kept, so a filter never finds a row by its id that it would not find by its document
 {verified: StreamIdPrimaryKeySqlTests.ProjectedForm_StreamIdEquality_KeepsTheDocumentPredicateAsync}. A comparison
 with null, a stream-id test under `OR`, and an inequality are left to the document
-{verified: StreamIdPrimaryKeySqlTests.NullableStreamId_EqualsNull_IsLeftAloneAsync, StreamIdPrimaryKeySqlTests.StreamIdUnderOr_IsLeftAloneAsync, StreamIdPrimaryKeySqlTests.StreamIdInequality_IsLeftAloneAsync}. A stream id that is a `string` or a strongly-typed id is left to the document as well: the row's
-`id` is a `Guid`, so only a `Guid` or `Guid?` `[StreamId]` is registered for the rewrite
+{verified: StreamIdPrimaryKeySqlTests.NullableStreamId_EqualsNull_IsLeftAloneAsync, StreamIdPrimaryKeySqlTests.StreamIdUnderOr_IsLeftAloneAsync, StreamIdPrimaryKeySqlTests.StreamIdInequality_IsLeftAloneAsync}.
+A model whose stream id is not registered, or is a `string`, is left to the document as well: the row's `id` is a
+`uuid`, so only a `Guid` or a strongly-typed id, or the nullable of either, is rewritten
 {verified: StreamIdPrimaryKeySqlTests.UnregisteredModel_IsLeftAloneAsync}.
+
+#### Strongly-typed stream ids {#stream-id-strong-ids}
+
+A `[StreamId]` property whose type is a [`[WhizbangId]`](../identity/whizbang-ids) gets the same treatment as a `Guid`
+one, including the shape a GraphQL filter writes after `Select(r => r.Data)`
+{verified: StreamIdPrimaryKeySqlTests.StrongId_RowForm_StreamIdEquality_AddsPrimaryKeyAsync, StreamIdPrimaryKeySqlTests.StrongId_ProjectedForm_AfterOrderBy_AddsPrimaryKeyAsync, StreamIdPrimaryKeySqlTests.StrongId_ProjectedForm_StreamIdContains_AddsPrimaryKeyAsync}.
+An equality compares `id` with the value's Guid, so it reads `id = @value`; a set, and a read or sort of the id, read
+`id` as the id type, which EF Core writes as `id::uuid`. PostgreSQL drops that cast when it parses the query, so the
+primary key still answers the filter and supplies the order
+{verified: StreamIdPrimaryKeyIntegrationTests.StrongId_ProjectedPointRead_PlansOnThePrimaryKeyAsync, StreamIdPrimaryKeyIntegrationTests.StrongId_ProjectedSetRead_PlansOnThePrimaryKeyAsync, StreamIdPrimaryKeyIntegrationTests.StrongId_SortOnTheStreamId_PlansOnThePrimaryKeyAsync}.
+The document test beside the key reads the id in either [stored form](../identity/whizbang-ids#stored-form), so a row
+still holding the object form `{"Value": ...}` is found as before
+{verified: StreamIdPrimaryKeyIntegrationTests.StrongId_ProjectedPointRead_FindsTheRowInEitherStoredFormAsync}, and an
+id read back from `id` goes through the stored form's unchecked load, so a row id the type's version rule refuses is
+read, not rejected {verified: StreamIdPrimaryKeyIntegrationTests.StrongId_RefusedVersion_ProjectedStreamIdRead_LoadsTheIdUncheckedAsync}.
+The null rules are the same as for a `Guid?` stream id
+{verified: StreamIdPrimaryKeyIntegrationTests.StrongId_NullComparison_StillFindsTheDocumentWithNoStreamIdAsync}.
 
 ### Reads of the stream id {#stream-id-reads}
 
@@ -575,8 +593,8 @@ rows.Select(r => r.Data).GroupBy(x => x.OrderId).Select(g => new { g.Key, Count 
 Filters are unchanged: a `Where` keeps its document test beside the primary key, as described above, also when it
 sits inside a read, such as a `Count(x => ...)` or a subquery over a group's members
 {verified: StreamIdPrimaryKeySqlTests.FilterOnStreamId_StillKeepsTheDocumentTestAsync, StreamIdPrimaryKeySqlTests.GroupedMembers_CountWhereStreamId_KeepsTheDocumentTestAsync, StreamIdPrimaryKeySqlTests.SubqueryInsideAProjection_KeepsItsFilterAndReadsItsIdAsync}.
-A model with no registered `Guid` stream id, and any other `Guid` property, are still read from the document
-{verified: StreamIdPrimaryKeySqlTests.UnregisteredModel_Select_KeepsTheDocumentAsync, StreamIdPrimaryKeySqlTests.ProjectedSelect_AnotherGuidMember_KeepsTheDocumentAsync}.
+A model with no registered stream id, and any other `Guid` or strongly-typed id property, are still read from the document
+{verified: StreamIdPrimaryKeySqlTests.UnregisteredModel_Select_KeepsTheDocumentAsync, StreamIdPrimaryKeySqlTests.ProjectedSelect_AnotherGuidMember_KeepsTheDocumentAsync, StreamIdPrimaryKeySqlTests.StrongId_AnotherStrongIdMember_IsLeftAloneAsync}.
 
 The perspective runner writes a row at its stream id and seeds the model's `[StreamId]` from it, so for a model that
 keeps that contract the value read is the same. A second physical column that duplicates the primary key, added only

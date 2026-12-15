@@ -520,6 +520,56 @@ rewrite every key's wrap, so map them behind the authorization the deployment us
 
 {verified: CentralKeyMigrationTests.AMigrationStoppedPartWay_Resumes_AndEveryKeyEndsUnderTheVault_WithItsMaterialAndAgeUnchangedAsync, CentralKeyMigrationTests.AnErasureMidMigration_RemovesTheKeyFromBothBackends_AndTheFeedRecordsItOnceAsync, CentralKeyMigrationTests.AKeyCreatedMidMigration_IsWrappedUnderTheVault_AndIsNotLeftToMigrateAsync, CentralKeyMigrationTests.AKeyNoConfiguredBackendUnwraps_StopsTheBatch_NamingIt_AndABadRequestIsRefusedAsync, CentralCommandTests.MigrateKeys_StartsAnotherPassWhileKeysRemain_AndFailsWhenAPassReWrapsNothingAsync}
 
+## Key rotation {#key-rotation}
+
+Rotating the central service's key encryption key is the [backend migration](#backend-migration) with the same backend
+on both sides: the same `whizbang central migrate-keys` command, the same endpoints, the same resumable batches. Every
+subject key (every version of each), every index key, every signing key and the keys the vault holds move under the new
+key encryption key; no data is touched.
+
+**A new configured key encryption key.** Set the new `KeyEncryptionKey` with a new `KeyEncryptionKeyId`, keep the old one
+under `Whizbang:DataProtection:KeyDatabase:RetiredKeyEncryptionKeys`, run `migrate-keys` until it reports nothing left,
+then remove the retired key. The report counts keys by the key encryption key they are under (`byKeyEncryptionKey`); the
+old one can go once it is no longer listed.
+
+**A new Key Vault key version.** Rotate the key in Key Vault (manually or by its rotation policy) and run `migrate-keys`.
+The vault holds one key per vault key that wraps every data key in process, and the pepper when it holds that; each is
+stored wrapped under the exact vault key version that wrapped it. The migration re-wraps each under the current version
+(`vaultKeyVersion`), and the report counts those still under an earlier one (`vaultKeysRemaining`). When it reports 0,
+the earlier version can be disabled in Key Vault. The data keys themselves stay wrapped under the vault-held key, so a
+vault key version rotation costs one vault call per held key, not one per data key.
+
+**Retiring too early stops the service.** When it becomes ready, the central service unwraps one key, and one signing
+key, under each key encryption key other than the current one. If none of the configured backends can, it does not
+start: `SubjectKeyEncryptionKeyRetiredException` names the key encryption key and how many keys are still under it.
+
+| Report field | Meaning |
+|---|---|
+| `keyEncryptionKeyId` | The key encryption key new keys are wrapped under |
+| `byKeyEncryptionKey` | How many keys (subject keys and every version of each, index keys, signing keys) each key encryption key wraps |
+| `vaultKeyVersion` | The vault key's current version, when a vault is registered |
+| `vaultKeysRemaining` | Keys the vault holds that are still wrapped under an earlier version of its key |
+| `remaining` | Everything still to re-wrap or convert, the above included; `0` when the rotation is complete |
+
+{verified: CentralKeyRotationTests.ANewConfiguredKeyEncryptionKey_ReWrapsEveryKeyIndexKeyAndSigningKey_CountedByKeyEncryptionKeyAsync, CentralKeyRotationTests.RetiringAKeyEncryptionKeyEarly_StopsTheCentralServiceAtStartup_EvenForASigningKeyAloneAsync, CentralKeyRotationTests.ANewVaultKeyVersion_ReWrapsTheKeysTheVaultHolds_SoTheOldVersionCanBeDisabledAsync, AzureKeyVaultCentralTests.ANewKeyVersion_BecomesTheCurrentVersion_AndWhatTheOldOneWrappedStillUnwrapsAsync}
+
+**Data-key versions through the central service.** A service rotates a data key, reads every version of a key, and
+retires an earlier version through the same client and key store it uses for everything else (see
+[key rotation](subject-data-protection#key-rotation)):
+
+| Route | Grant | Does |
+|---|---|---|
+| `POST /whizbang/central/keys/versions` | `keys:read` | Every version of each key asked for, oldest first |
+| `POST /whizbang/central/keys/rotate` | `keys:destroy` | A new current version of each key that exists; a write, refused in an operating mode that accepts none |
+| `POST /whizbang/central/keys/versions/retire` | `keys:destroy` | Destroys the named earlier versions (`dryRun` previews); never a current version, never an erasure |
+
+Rotating and retiring are logged with the calling service and identity. A retired version is not an erasure, so it does
+not appear in the erasure feed or the destroy audit. A service asks for earlier versions only of a key past its first,
+which only a central service that rotates can have made, so a service on this release reads keys from an earlier
+central service as before.
+
+{verified: CentralSubjectKeyStoreContractTests.ARotatedKey_KeepsEveryVersionReadable_RetiringOneDestroysItAlone_AndAnErasureDestroysThemAllAsync, PostgresSubjectKeyStoreContractTests.ARotatedKey_KeepsEveryVersionReadable_RetiringOneDestroysItAlone_AndAnErasureDestroysThemAllAsync}
+
 ## The client {#the-client}
 
 `AddWhizbangCentralClient()` makes the central service the service's `ISubjectKeyStore`, with the key cache over it, so
@@ -634,7 +684,6 @@ encryption key also wraps the central service's signing keys.
 
 :::planned
 - **More key backends**: HashiCorp Vault and AWS KMS, as companion packages behind the same seam (`ICentralKeyVault`).
-- **Key rotation**: a new KEK version on a schedule, with keys re-wrapped lazily.
 - Later, still optional, the same host carries central operating mode, feature flags and configuration.
 :::
 
