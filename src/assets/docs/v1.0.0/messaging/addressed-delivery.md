@@ -27,6 +27,11 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Addressing/PgConsumerDirectoryStore.cs
   - src/Whizbang.Data.Postgres/Migrations/931_EachServiceKeepsAConsumerDirectory.sql
   - src/Whizbang.Hosting.AspNet/AddressedDeliveryEndpoints.cs
+  - src/Whizbang.Core/Addressing/IntegrityCapability.cs
+  - src/Whizbang.Core/Messaging/HeartbeatRequest.cs
+  - src/Whizbang.Data.Postgres/IntegrityLevelReportStep.cs
+  - src/Whizbang.Data.Postgres/Migrations/1309_AnOriginAnnouncesItNamesItsChildIds.sql
+  - src/Whizbang.Data.Postgres/Migrations/1338_EachLiveInstanceIsCountedByTheIntegrityLevelItAnnounces.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Addressing/KeepSetTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Addressing/ConsumerDirectoryTests.cs
@@ -48,6 +53,10 @@ testReferences:
   - tests/Whizbang.Hosting.AspNet.Component.Tests/AddressedDeliveryEndpointsTests.cs
   - tests/Whizbang.Transports.AzureServiceBus.Integration.Tests/AddressedDeliveryBrokerSpikeTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Integration.Tests/AddressedDeliveryBrokerSpikeTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityLevelHeartbeatSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PlacedChildReaskSqlTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/HeartbeatRequestStoredFormLevelTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Startup/StartupStatusReporterFleetTests.cs
 ---
 
 # Addressed Delivery
@@ -192,6 +201,74 @@ A redo the broker refuses is logged and the checkpoint goes on; a later checkpoi
 {verified: AddressedDeliveryHandshakeTests.Checkpoint_ARedoThatCannotBeSent_IsLogged_AndTheCheckpointGoesOnAsync}.
 A lost message or a stalled subscription therefore heals with no traffic of its own. The field is additive and is not
 part of any integrity rule, so the rule-semantics version does not move.
+
+## The integrity capability {#the-integrity-capability}
+
+Some [stream integrity](../resilience/stream-integrity) questions can be answered only by a release that knows how. The
+clearest case is a composite child a consumer placed under its legacy id: only an origin that names the id it holds
+the child under can resolve it ([the placed-child re-ask](../resilience/stream-integrity#a-placed-child-without-its-origins-id-is-asked-for-it-again)).
+So each service says what its integrity answers can do, as a level, and the handshake carries it. The level is
+negotiated the way the protocol version is: a receiver clamps what it hears to the highest level its own release knows,
+and a message without the field (an older release) reads as level 0
+{verified: AddressedDeliveryHandshakeTests.IntegrityCapability_Negotiate_ClampsToWhatThisReleaseKnowsAsync}.
+
+| Level | Constant | Meaning |
+|-------|----------|---------|
+| 0 | `IntegrityCapability.NONE` | Nothing announced: an older release, or a driver that answers no integrity asks. |
+| 1 | `IntegrityCapability.NAMES_COMPOSITE_CHILD_IDS` | On request, it names the id it holds a composite child under, at the position a consumer holds the child under its own legacy id. The PostgreSQL drivers register this level. |
+
+**One source, three carriers.** An instance's level is the one its driver registered
+(`IntegrityCapabilityAnnouncement`), negotiated, or 0 without a registration
+{verified: AddressedDeliveryHandshakeTests.IntegrityCapability_LevelOf_IsTheRegisteredLevelNegotiated_AndNoneWithoutOneAsync}.
+Three things read that same value:
+
+- **The hello and each reply to one** (`AddressedDeliveryHello.IntegrityLevel`, `AddressedDeliveryHere.IntegrityLevel`)
+  {verified: AddressedDeliveryHandshakeTests.Hello_AndHere_CarryTheIntegrityLevelTheServiceRegistered_AndNoneWithoutARegistrationAsync}.
+  The hello goes out on startup and on maintainer assignment, so the field adds no periodic traffic. The receiver
+  records the latest level each service announced in its own database (`wh_service_integrity_capabilities`, one row per
+  service, under the service's normalized name), so a restart keeps it
+  {verified: AddressedDeliveryHandshakeTests.AHelloOrAReply_RecordsTheSendersLevel_TheLatestHeard_AndAMissingOneAsNoneAsync}
+  {verified: PlacedChildReaskSqlTests.Ask_AnAnnouncementRecordedByTheDirectoryStore_SurvivesARestartAsync}. A consumer asks
+  an origin for its placed children's ids only once that origin announced level 1, or answered a positions ask as a
+  release that names ids does {verified: PlacedChildReaskSqlTests.Ask_AnOriginWhoseHelloAnnouncedItNamesIds_IsAsked_BeforeAnyAnswerAsync}
+  {verified: PlacedChildReaskSqlTests.Ask_AnOriginThatAnnouncedNothing_IsNeverAskedAsync}. This matters under
+  [stream order rule 1](../fundamentals/event-store/origin-version-order), where a consumer whose held events all carry a
+  position sends its origin no position ask at all, so no answer would ever tell it the origin's release.
+- **Each integrity answer** (`OriginPositionsAnswer.IntegrityLevel`). The service-level announcement is only the
+  latest one heard, and during a rolling deploy an older copy of the origin can answer beside newer ones. So the
+  consumer judges each answer by the level the answering instance put on it, and counts it only for the questions that
+  level can answer: [An answer counts only for the questions its level can answer](../resilience/stream-integrity#an-answer-counts-only-for-the-questions-its-level-can-answer).
+- **Each heartbeat**, as `integrity_level` in the instance's registry metadata, beside `stream_order_level` and the
+  other level markers {verified: HeartbeatRequestStoredFormLevelTests.IntegrityLevel_IsTheLevelTheDriverPasses_NegotiatedAndNeverTheCallersAsync}
+  {verified: IntegrityLevelHeartbeatSqlTests.ThePostgresDriver_BeatsAtTheLevelItRegistered_AndRegistersTheReportStepAsync}
+  {verified: IntegrityLevelHeartbeatSqlTests.TheDapperHeartbeat_SaysTheLevelItsHostRegistered_AndNoneWithoutOneAsync}.
+  This one is for operators: it shows which instances of a service run which level while a deploy rolls. The fleet
+  section of [`/whizbang/startup`](../operations/startup/startup-status) shows it per instance as `integrityLevel`,
+  absent for an instance of an earlier release {verified: IntegrityLevelHeartbeatSqlTests.TheFleet_ShowsEachInstancesIntegrityLevel_AndNoneForOneThatAnnouncedNoneAsync}
+  {verified: StartupStatusReporterFleetTests.TheFleetSection_ShowsEachInstancesIntegrityLevel_AsItsSourceReadItAsync},
+  and the `integrity-level-report` maintenance step publishes `whizbang.stream_integrity.instances_by_level` each cycle:
+  the live instances at each level (attribute `level`; an earlier release counts as level 0)
+  {verified: IntegrityLevelHeartbeatSqlTests.InstancesByLevel_CountsLiveInstancesByTheLevelEachAnnounces_AnUnreadableOneAsNoneAsync}
+  {verified: IntegrityLevelHeartbeatSqlTests.Step_PublishesTheCountsToTheGauge_EachCycleAsync}. The marker is
+  reported only: nothing waits on it, and answers are still judged by the level on the answer itself.
+
+```mermaid{caption="The integrity level: registered once per instance, carried by the hello, each answer and each heartbeat, and read for a different purpose by each receiver." tests=["AddressedDeliveryHandshakeTests.Hello_AndHere_CarryTheIntegrityLevelTheServiceRegistered_AndNoneWithoutARegistrationAsync", "PlacedChildReaskSqlTests.Ask_AnOriginWhoseHelloAnnouncedItNamesIds_IsAsked_BeforeAnyAnswerAsync", "OriginPositionFillSqlTests.AnswerReceptor_ACompositeChildsUnknownBelowTheLevel_IsNotEvidence_AndIsCountedAsIncompatibleAsync", "IntegrityLevelHeartbeatSqlTests.Step_PublishesTheCountsToTheGauge_EachCycleAsync"]}
+flowchart LR
+  reg["IntegrityCapabilityAnnouncement<br/>(registered by the driver)"] --> lvl["IntegrityCapability.LevelOf<br/>(negotiated, 0 without one)"]
+  lvl --> hello["Hello / reply<br/>IntegrityLevel"]
+  lvl --> answer["OriginPositionsAnswer<br/>IntegrityLevel"]
+  lvl --> beat["Heartbeat metadata<br/>integrity_level"]
+  hello --> rec["Consumer records the latest level<br/>per service: who may be asked for ids"]
+  answer --> judge["Consumer counts the answer only<br/>for questions its level can answer"]
+  beat --> ops["/whizbang/startup fleet section<br/>and instances_by_level gauge"]
+```
+
+**Upgrade.** Nothing to configure. `EFCoreWorkCoordinator` and `DapperWorkCoordinator` take the registered
+`IntegrityCapabilityAnnouncement` as an optional last constructor argument, and the drivers pass it. In a mixed fleet,
+an older origin's hello carries no level and records 0, so it is never asked for ids (unless it answered as a release
+that names them); while a new copy announces and an old copy answers, the old copy's answers spend nothing and the new
+copy's settle the question {verified: PlacedChildReaskSqlTests.Ask_ANewCopyAnnounces_WhileAnOldCopyAnswers_TheOldCopysAnswersSpendNothing_AndTheNewCopysSettlesItAsync}.
+An older consumer never reads the level.
 
 ## The directory {#the-directory}
 

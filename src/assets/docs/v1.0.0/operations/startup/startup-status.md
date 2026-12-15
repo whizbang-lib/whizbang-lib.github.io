@@ -125,7 +125,7 @@ All three serve the same `StartupStatusReport`, built by one shared reporter —
 The report has two sections because the endpoint gets reached two different ways:
 
 - **`instance`** — the process that answered this request: current step, the ordered step list with status, duration and outcome, and whether its pipeline is complete and ready. Read from memory, so it is exact and current.
-- **`fleet`**: every live instance, from the database: version, lifecycle phase, [capabilities held](capabilities-and-duties), whether it is evicted, seconds since it was last heard from, and its [assignment](#instance-assignments) with the partitions it owns.
+- **`fleet`**: every live instance, from the database: version, lifecycle phase, [capabilities held](capabilities-and-duties), whether it is evicted, seconds since it was last heard from, its [assignment](#instance-assignments) with the partitions it owns, and its [integrity capability level](../../messaging/addressed-delivery#the-integrity-capability) (`integrityLevel`, absent for an instance of a release before it was reported) {verified: StartupStatusReporterFleetTests.TheFleetSection_ShowsEachInstancesIntegrityLevel_AsItsSourceReadItAsync}.
 
 Behind a load balancer, the fleet section is what makes checking a rolling deployment one request instead of curling repeatedly and hoping to reach each pod; the instance section is what identifies *which* instance answered — and the responder appears in both, its id being the key that finds its row among the rest.
 
