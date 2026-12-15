@@ -27,6 +27,7 @@ codeReferences:
   - src/Whizbang.Sagas.Generators/SagaGenerator.cs
   - src/Whizbang.Sagas.Contracts/SignalsOutcomeAttribute.cs
 testReferences:
+  - tests/Whizbang.Sagas.Component.Tests/Services/SagaFrameworkEventRoutingTests.cs
   - tests/Whizbang.Generators.Tests/Sagas/SagaEventStreamIdLayoutTests.cs
   - tests/Whizbang.Sagas.Tests/BaseSagaServiceTests.cs
   - tests/Whizbang.Sagas.Tests/SagaCompletionGuardTests.cs
@@ -133,8 +134,12 @@ services.AddBulkOrderImportSaga();
 Registering a saga brings its defaults. `AddSagaService<TService>(...)` and a `[Saga]`'s generated `Add{Saga}()` both
 call `TryAddWhizbangSagas()`, which registers the saga infrastructure when the container does not have it: the host's
 `SagaOptions` bound from `Whizbang:Sagas`, the saga metrics when the host has metrics, the per-item stream id deriver,
-the default `ISagaEventEmitter`, the routers for ticks, deadlines and cancels with their subscriptions, and the
-maintenance steps. A container with only a saga's registration resolves the saga's service.
+the default `ISagaEventEmitter`, the routers for ticks, deadlines and cancels, the cancel command's subscription, and
+the maintenance steps. A container with only a saga's registration resolves the saga's service. The subscriptions to
+the saga framework events (the watchdog tick, the abandon deadline and the reclaim trigger) come from the saga's own
+registration, `AddSagaService` or the generated receivers, not from `AddWhizbangSagas`: a service that calls
+`AddWhizbangSagas` and runs no saga does not subscribe to the shared saga topic
+([only a service that runs a saga subscribes](./completion-orchestration#only-a-saga-service-subscribes)).
 
 `AddWhizbangSagas(configure)` is the way to customize. It is idempotent and order-independent with the saga
 registrations: every call, before or after them, applies to the container's one options instance. The per-item stream
