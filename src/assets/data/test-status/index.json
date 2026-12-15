@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "49617360523",
-    "sha": "5ed6c32ae7a0d8983670193e506d5ead8e461b6e",
+    "runId": "49631101256",
+    "sha": "a8f05b0d3663bf0dee65a7c5fb0037238d468195",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2918",
-    "completedAt": "2026-12-15T18:58:05.342Z"
+    "libraryVersion": "0.4522.0-alpha.2930",
+    "completedAt": "2026-12-15T19:57:07.801Z"
   },
   "total": {
-    "passed": 53884,
+    "passed": 53899,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7001,
+      "passed": 7003,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 0
     },
     "servicebus-ecommerce": {
-      "passed": 93,
+      "passed": 95,
       "failed": 0,
       "skipped": 0
     },
@@ -68,7 +68,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 28183,
+      "passed": 28194,
       "failed": 0,
       "skipped": 8
     }
@@ -82,7 +82,7 @@
     },
     "ECommerce.AzureServiceBus.Integration.Tests": {
       "file": "ECommerce.AzureServiceBus.Integration.Tests.json",
-      "passed": 93,
+      "passed": 95,
       "failed": 0,
       "skipped": 0
     },
@@ -106,7 +106,7 @@
     },
     "ECommerce.Integration.TestUtilities.Tests": {
       "file": "ECommerce.Integration.TestUtilities.Tests.json",
-      "passed": 7,
+      "passed": 10,
       "failed": 0,
       "skipped": 0
     },
@@ -202,7 +202,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5502,
+      "passed": 5503,
       "failed": 0,
       "skipped": 0
     },
@@ -466,13 +466,13 @@
     },
     "Whizbang.Testing.Tests": {
       "file": "Whizbang.Testing.Tests.json",
-      "passed": 306,
+      "passed": 314,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.AzureServiceBus.Component.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Component.Tests.json",
-      "passed": 205,
+      "passed": 206,
       "failed": 0,
       "skipped": 0
     },
