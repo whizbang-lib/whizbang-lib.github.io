@@ -1286,6 +1286,10 @@ of ids, document containment in either containment mode, and the predicates of `
 That includes an id read from another document and tested against a collection of ids, as in
 `r.Data.RelatedIds.Contains(o.Data.OrderId)` across two rows: the id tested for is read in either form too
 {verified: StreamIdPrimaryKeyIntegrationTests.StrongId_NonStreamIdInACorrelatedCollection_ReadsEitherStoredFormAsync}.
+This also applies to polymorphic perspective models mapped as scalar `jsonb` columns (including `Ordering`,
+nullable comparisons, indexed array elements, client `Contains`, and `ExecuteDelete`), as well as collective updates
+and inherited properties on derived polymorphic types
+{verified: WhizbangIdDocumentStorageTests.Polymorphic_OrderingByAnIdSortsRowsInEitherStoredFormAsync, CollectiveDispatcherEFCoreIntegrationTests.DispatchAsync_PolymorphicTableWithStrongIds_MatchesBothFormsAndWritesGateFormAsync}.
 An `ExecuteUpdate` that sets an id writes it in the form the fleet reads, as SaveChanges does: the object form while the
 [switch](#stored-form-switch) is off, the UUID string once it is on, decided each time the statement runs (a compiled
 query is cached for the life of the process), and JSON `null` for no id
@@ -1420,8 +1424,9 @@ live instance reads the UUID string {verified: StrongIdDocumentGateTests.TheStat
 
 #### The rewrite {#stored-form-rewrite}
 
-Rows a release before this one stored in the object form, including ids in dictionary keys and values, are rewritten a
-batch at a time. Each batch commits on its own under the rewrite's own advisory lock, not the schema lock, so a starting
+Rows a release before this one stored in the object form, including ids in dictionary keys and values and ids on derived
+polymorphic model types (`PolymorphismOptions.DerivedTypes`), are rewritten a batch at a time
+{verified: StrongIdScalarRewriteIntegrationTests.APolymorphicModelsIds_IncludingDerivedTypeIds_AreDiscoveredAndRewrittenAsync}. Each batch commits on its own under the rewrite's own advisory lock, not the schema lock, so a starting
 instance's schema pass never waits on a running batch
 {verified: StrongIdScalarRewriteIntegrationTests.AStartingInstance_DoesNotWaitOnARunningSliceAsync}. Each batch records
 in `wh_stored_form_migrations` (as `strong-id-scalar:<table>:<shape>`) the last primary key it reached. Startup runs one
