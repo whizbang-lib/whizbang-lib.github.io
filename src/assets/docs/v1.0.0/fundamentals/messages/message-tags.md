@@ -445,7 +445,7 @@ public sealed class ChangeNotificationHook(INotifier notifier) : IMessageTagHook
 
 {verified: CollectiveChangedPropertiesTests.Of_ReadsEverySetterInWrittenOrder_EachOnceAsync, CollectiveChangedPropertiesTests.Of_NamesANestedMemberByItsPathAsync, MessageChangesTests.ForEvent_ReportsTheEventsOwnPropertiesAsync, MessageChangesTests.For_ACompositeEvent_ReportsEachInnerEventAsync, ReceptorInvokerTagProcessorScopeTests.InvokeAsync_PassesTheContextsChangesToTheTagProcessorAsync}
 
-### Payload Structure
+### Payload Structure {#payload}
 
 The payload is a flat JSON object built from two sources:
 
@@ -474,6 +474,34 @@ public record OrderCreatedEvent(Guid OrderId, Guid CustomerId, decimal Total, st
 //   "version": 2
 // }
 ```
+
+#### How values are written {#payload-values}
+
+Each extracted property is written by its value's runtime type, without reflection, so payloads build the same way
+under native AOT as under the JIT:
+
+- **Primitives** (`string`, `Guid`, numbers, `bool`, `char`, `DateTime`, `DateTimeOffset`, `Uri`, `JsonElement`)
+  and `null` are written as `System.Text.Json` writes them by default: nulls are written, numbers keep their full
+  precision, strings use the default encoder, and a `Uri` is its original string.
+- **Anything else** (records, lists, dictionaries, enums) is written through the `JsonTypeInfo` the registered
+  contexts generate for its type: the same metadata the message uses on the transport. Nulls inside it are
+  written too.
+- **A member declared as a collection interface** (`IReadOnlyList<T>`, `IEnumerable<T>`) is written as an array
+  even when its value's own type has no metadata, such as a collection expression or a LINQ query: the member's
+  declared type is used instead.
+- **A strong id** (a `[WhizbangId]` type), at the top level or nested, is its UUID string, as the transport writes
+  it. Earlier releases wrote it as `{"Value": "..."}`, so a client that read `Value` now reads the string.
+- **Keys** are the C# property names, in the order the tag lists them (or declaration order when `Properties`
+  is omitted). Inside a nested object, keys come in the order the generated contexts write that type everywhere
+  else, not necessarily source order.
+- **`ExtraJson`** keys replace a property of the same name where it stood; the others follow the properties.
+
+A property whose value's type and declared type are both unknown to every registered context fails the payload
+with an `InvalidOperationException` naming the type. Every message type and the types it carries are registered
+when the message is, so this does not happen for a message the generators accept; leave such a property out of
+`Properties` if it ever does.
+
+{verified: TagPayloadWriterTests.PayloadBuilder_EveryValueShape_WritesTheBytesTheObjectBagWroteAsync, TagPayloadWriterTests.PayloadBuilder_ExtraJson_ReplacesInPlaceAndAppendsTheRestAsTheBagDidAsync, TagPayloadWriterTests.WriteValue_TypeNoContextDescribes_ThrowsNamingTheTypeAsync, TagPayloadWriterTests.PayloadBuilder_DeclaredCollectionInterfaceAndUri_WritesTheBytesTheObjectBagWroteAsync, TagPayloadWriterTests.PayloadBuilder_StrongId_WritesTheUuidStringTheTransportWritesAsync, MessageTagDiscoveryGeneratorTests.Generator_PayloadBuilder_WritesThroughThePayloadWriterNotAnObjectBagAsync}
 
 ### Accessing Payload Data
 
