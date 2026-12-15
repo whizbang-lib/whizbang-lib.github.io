@@ -19,6 +19,10 @@ codeReferences:
   - scripts/integrity/Export-ConvergenceSnapshot.ps1
   - scripts/integrity/convergence-snapshot-export.sql
   - scripts/integrity/convergence-snapshot-tables.json
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/StatementWorkMeter.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceRunner.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/IntegrityEras.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceScenarios.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceScenarioTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceSnapshotTests.cs
@@ -38,6 +42,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceStreamStartTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceLaneSplitTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceAnonymizedSnapshotTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceProductionVolumeTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/StatementWorkMeterTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceStepFailureTests.cs
 ---
 
 # Integrity convergence harness
@@ -116,7 +123,7 @@ Each run ends in a verdict with four parts, and a fifth when the run has [capabi
 |---|---|
 | Outcome | **Sealed** (the seal reached the origin's sealable head: the end of its closed epochs) or **Stopped** |
 | First blocker | for a stopped pair, the lowest blocking position's kind, from the table below |
-| Liveness | **NoFixedPoint**, **RepeatsWithoutProgress**, **RepeatedAsk**, **DuplicateAskWithinACycle**, **AskedPastTheBound**, **EscalatedMoreThanOnce**, **WarnsWithoutProgress**, **IntegrityTrafficBecameHandlerWork**, **FalseGapAlarm**, **RememberedButNotHeld**, **DrillDownNamedNoStream** ([below](#liveness-findings)) |
+| Liveness | **NoFixedPoint**, **RepeatsWithoutProgress**, **RepeatedAsk**, **DuplicateAskWithinACycle**, **AskedPastTheBound**, **EscalatedMoreThanOnce**, **WarnsWithoutProgress**, **IntegrityTrafficBecameHandlerWork**, **FalseGapAlarm**, **RememberedButNotHeld**, **DrillDownNamedNoStream**, **MaintenanceStepFailed** ([below](#liveness-findings)) |
 | Sealed over a difference | must be false: a difference below the seal, or, on a sealed pair, a blocker the census could not position: an event the seal passed that nobody positioned, placed or excluded with a recorded reason (#3014). A blocker positioned at or above the seal was not passed by it, so a pair sealed to its sealable head with an open epoch above it is not sealed over |
 | Capability findings | what a run's [capabilities](#capabilities) found; none without them |
 
@@ -136,7 +143,7 @@ stopped pair names its first blocker
 | PositionMismatch | The consumer holds the event at a position the origin did not write it at. | |
 | LegacyChildUnplaced | The consumer holds a composite child under the id it derived before #2266, unpositioned. | #2962 |
 | LegacyChildUnplacedBesideExcludedDuplicate | As above, beside an excluded duplicate of the same composite. | #2991 |
-| LegacyChildPlacedUnderItsLegacyId | Placed at the origin's position, but a fold still hashes the legacy id: no origin id was recorded for the child, or the recorded placements do not explain the stored digest exactly. A stream they do explain is listed as known, not blocking. | #2991, #3035 |
+| LegacyChildPlacedUnderItsLegacyId | Placed at the origin's position, but a fold still hashes the legacy id: no origin id was recorded for the child, or the recorded placements do not explain the stored digest exactly. A stream they do explain is listed as known, not blocking. Accepted as a stop only while a side runs an earlier release: with both sides on this one the origin names the child's id and the consumer asks for it, so the pair must seal past it (round 11) {verified: ConvergenceVerdictTests.AStopAtALegacyChildPlacedUnderItsLegacyId_IsAcceptedOnlyWithAnEarlierReleaseOnASideAsync, ConvergenceVerdictTests.AStopAtAnotherNamedBlocker_IsStillAccepted_AndAnUnexplainedOneNeverAsync}. | #2991, #3035, #3067 |
 | PurgedBeforePositionsKeptUnplaced | An event of a stream the origin purged before it kept positions, neither positioned nor placed. | #2967, #2979 |
 | UnknownToOrigin | An event the origin never stored under any id the census can relate it to. | #2818 |
 | Unexplained | No difference in the stores, yet the seal stopped short. Always a defect in the engine or the harness. | |
@@ -195,6 +202,13 @@ engine's own counts, so a detector cannot share the mistake it looks for.
   and a type fold no stream accounts for is reported as one
   {verified: ConvergenceDrillDownFindingTests.ATypeFoldNoStreamAccountsFor_IsReportedAsADrillDownThatNamedNoStreamAsync}.
 
+- **MaintenanceStepFailed**: a step threw in two consecutive cycles (#3068, #3087). The runner runs each step as the
+  maintenance worker does: a step that throws is recorded and the cycle goes on, so every other step still runs. A step
+  that keeps throwing never does its work, and nothing repeats for the other detectors to see, so the second failure in
+  a row is a finding of its own, naming the step and what it threw. A step that throws once and then succeeds is none.
+  This is how a source that timed out every cycle on a shared dev deployment would have shown in the harness; the engine's
+  side of it is [a task that keeps failing is reported](/v1.0.0/operations/infrastructure/maintenance#a-task-that-keeps-failing-is-reported)
+  {verified: ConvergenceStepFailureTests.AStepThatFailsEveryCycle_IsALivenessFinding_AndTheOtherStepsStillRunAsync, ConvergenceStepFailureTests.AStepThatFailsOnce_ThenSucceeds_IsNoFindingAsync}.
 ### Reading a report {#reading-a-report}
 
 A failing scenario prints its report. It names the verdict, the seal and how far the origin can be sealed, every
@@ -217,9 +231,9 @@ upgraded, with an instance of this build live on each side, so the stream order 
 version first) and the origin stream version walk and the re-sequence by the rule in force meet the shape
 {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}.
 
-The set holds 26 scenarios. The last column is what each did before its fixes, as the scenario records it. With the
-integrity round merged, every one converges under both rules: all 53 scenario runs pass (each scenario under rule 1 and
-rule 2, and the never-sealed-past check).
+The set holds 31 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
+11, all 53 runs of the first 26 passed (each scenario under rule 1 and rule 2, and the never-sealed-past check); round 11
+adds the last five rows, for 63 runs.
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -249,6 +263,11 @@ rule 2, and the never-sealed-past check).
 | `an-origin-that-predates-the-question-leaves-the-start-unknown` | The origin runs a release that cannot answer for a stream's start | #3044 | the start could not be classified; now it stays open and is reported once |
 | `archived-history-redelivered-past-the-deduplication-window` | A window's redelivery brings events the consumer archived, their deduplication rows past retention | #3044 | the inbox took them as new work instead of as events it holds |
 | `consumer-restored-from-an-earlier-backup` | The consumer's store restored from a backup taken partway through the origin's history, which the origin had already delivered once | #3044 | converged: everything written after the backup's point is re-sent and accepted |
+| `purged-whole-stream-held-unpositioned` | The consumer holds a stream the origin purged whole before it kept positions, every event without its position, beside another such event of the bucket in a later epoch | #3071 | verified placement needs positioned neighbors and the window proof needs every held event of the bucket, so no epoch was proven and the seal stopped at the first |
+| `purged-whole-stream-held-unpositioned-across-two-epochs` | The same, the stream's events spread across two epochs | #3071 | as above |
+| `held-stream-starts-whose-epochs-differ` | The held starts of three streams belong to two epochs | #3075 | the window proof placed a bucket all or none in one epoch, so neither epoch was proven and the seal stopped at the first start |
+| `legacy-children-placed-before-their-origin-ids-were-kept` | Composites of three children the consumer holds under the ids it derived before #2266, placed at the origin's positions before origin ids were kept | #2991, #3067 | the re-ask probed the store per held child for a sibling under its composite prefix; on a store far larger than the origin's lane that read the whole lane per child and timed out (the pair is too small to show it; the [production-volume cell](#the-production-volume-cell) and the re-ask's plan-shape test do) |
+| `legacy-children-placed-before-their-origin-ids-were-kept-one-child-type-per-composite` | The same, the consumer consuming only the first child's type, so it holds one child per composite prefix | #2991, #3067 | the sibling probe never selected a child held alone: the stream stayed an identity difference and the seal stopped at the first child (`LegacyChildPlacedUnderItsLegacyId`) |
 
 The stream start shapes are also run as focused tests, one per tier of
 [telling a lost first event from a cut](/v1.0.0/resilience/stream-integrity#a-lost-first-event-is-told-from-a-cut)
@@ -302,6 +321,48 @@ Two things make these runs honest:
   rewrite lowered nothing asserts the cycle logged no "history generation changed" event (event 61), the guard's own
   account of a lowering.
 
+## The production-volume cell {#the-production-volume-cell}
+
+{verified: ConvergenceProductionVolumeTests.AtProductionVolume_NoStatementReadsTheLanePerCall_AndThePairSealsAsync, StatementWorkMeterTests.AStatementReadingTheEventTablePerCall_IsAFinding_NamingItsStep_AndALookupByKeyIsNotAsync}
+
+Harness lanes hold tens to hundreds of rows, so a maintenance statement whose cost grows with the lane passes every
+scenario in microseconds. The day after round 10 went out, two such statements timed out on every maintenance pass of a
+shared dev deployment's largest consumer, about 17 million events (#3067, #3069), and one of them stopped the whole
+origin-position fill with it (#3068). The harness had passed both. So one cell runs the whole engine at production
+volume, and its assertion is on the **work** each statement does, never on the wall clock (the owner's decision): a
+wall-clock bound passes on a fast machine and fails on a loaded one, and either way says nothing about how the cost
+grows.
+
+- **The volume.** The pair shares an origin lane of 100,000 events in 10,000 streams, written straight to the origin's
+  store as history it holds and received at the consumer with the origin's positions and stream versions, and the
+  consumer writes a lane of its own as large, so the steps that read the local lane run at volume too. Each store's
+  digests are folded from its events before the run, and the whole engine then runs to its fixed point.
+- **The meter.** A `StatementWorkMeter` capability reads `pg_stat_statements` just before and just after each step, so
+  what it attributes to a step is that step's own statements, never the census the runner takes between cycles. The
+  measure is the shared buffers each statement touched (hit or read), which the database counts for every completed
+  statement whatever the machine's load. A statement is a finding when its mean call touches at least as many buffers as
+  one pass over its store's event table (`wh_event_store`, its size read once before the first cycle): its cost grows
+  with the lane. A lookup by key is never one.
+- **The backstop.** The production command timeout (30 seconds) and a 10-second lock timeout are set on both stores, as
+  a backstop that must never fire: a step that fails twice in a row, whether a statement ran past the timeout or waited
+  on a lock, is the [`MaintenanceStepFailed`](#liveness-findings) liveness finding.
+- **The verdict.** No statement over the bound, no step failing, and the pair converges.
+
+At 100,000 events the meter found statements doing a full pass per call. Each is a bounded, index-driven form in
+round 11:
+
+| Statement | Now | Where |
+|---|---|---|
+| The coverage-gap walk | `MaxCoverageWalkStreamsPerQuery` streams per query | [Stream integrity](/v1.0.0/resilience/stream-integrity#coverage-audit-exclusions-and-paging) |
+| The misattributed-origin correction, and its type-list query | the batch read once, as a range; the types from the type index | [A batch costs its batch](/v1.0.0/resilience/stream-integrity#misattributed-origin-correction) |
+| The received-stream re-sequence, on both sides | one index descent and one probe per stream of its window (migration 1328) | [Re-sequencing received streams](/v1.0.0/operations/infrastructure/resequencing-received-streams) |
+| The written-here restoration | the batch read once (migration 1326) | [A batch costs its batch](/v1.0.0/resilience/stream-integrity#misattributed-origin-correction) |
+
+The re-ask of placed children and the return of other services' events from the local lane, the two statements that
+timed out on the deployment, have plan-shape and buffer-bound tests of their own
+{verified: PlacedChildReaskSqlTests.Ask_OnALargeOriginLane_ReadsTheIdentityStreamsByTheStreamIndex_NeverTheOriginLaneAsync, LaneReturnWriterSqlTests.ReturnToWriters_OnALargeLane_ReadsAtMostItsPagePerCallAsync}.
+The cell is an integration test in its own shard: the seed and the run take minutes at this volume.
+
 ## Capabilities {#capabilities}
 
 A replayed history is static: once the pair is built, nothing writes, restarts or upgrades. A deployed pair converges
@@ -325,10 +386,9 @@ Every era and scenario runs with every capability, one test per capability so ea
 on the 4,000-wide volume scenario, where placing the healthy tenants past the audit's reach would add 20,000 events to a
 shape the small ones already cover; a guard keeps one test per capability
 {verified: ConvergenceCapabilityTests.TheMatrix_RunsEveryCapability_ByATestOfItsOwnAsync}. The matrix is every shape
-(22 eras and 26 scenarios) under each of the eight capabilities, all of them, so nothing is sampled. With the
-integrity round merged, all 383 capability-matrix runs pass (48 shapes × 8 capabilities, less tenants on the volume
-scenario, excluded for its size). It was 223 runs over the first 28 shapes, about twelve
-minutes on one machine. Each run prints what its capability did, passing or
+(24 eras and 31 scenarios) under each of the eight capabilities, all of them, so nothing is sampled: 439 runs (55 shapes
+× 8 capabilities, less tenants on the volume scenario, excluded for its size). Before round 11 all 383 runs over the
+first 48 shapes passed; it was 223 runs over the first 28 shapes, about twelve minutes on one machine. Each run prints what its capability did, passing or
 not, because a disturbance that never fired proves nothing. Each capability is also proven on a pair that converges
 without it: the traffic is written and stored as it is written, and one seed writes one traffic
 {verified: ConvergenceCapabilityTests.LiveTraffic_TheSameSeed_WritesTheSameTrafficAsync}; the restarts and losses fire
@@ -516,7 +576,7 @@ gap. A guard fails when a row or a cell is missing, when a linked test does not 
 changes without the count being changed with it
 {verified: IntegrityEraMatrixGuardTests.TheGaps_AreTheOnesKnown_SoClosingOneLowersTheCountAndNoneIsAddedSilentlyAsync}.
 
-Every one of the 22 eras has a fixture, proven by its recognizer. The two declaration eras run against a declared
+Every one of the 24 eras has a fixture, proven by its recognizer. The two declaration eras run against a declared
 catalog (a type declared ephemeral, and a type declared superseding by the engine's registry) that the harness gives
 the pair, since a store does not hold the catalog's declarations. Each era is also run through the whole engine, every
 mechanism at once, and must converge {verified: IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync};
@@ -525,7 +585,7 @@ upgraded: the base pair and the era's fixture are written under stream order rul
 live on each side, so the cycle's gate latches rule 2 (origin stream version first), and the origin stream version walk
 and the re-sequence by the rule in force meet the era. That run must converge too, and both sides must have switched,
 since a run whose gate never opened would prove nothing about rule 2
-{verified: IntegrityEraFixtureTests.EachEra_AfterTheFleetOrdersByOriginStreamVersion_RunThroughTheWholeEngine_ConvergesAsync}. The matrix holds 22 eras and 8 mechanisms: 35
+{verified: IntegrityEraFixtureTests.EachEra_AfterTheFleetOrdersByOriginStreamVersion_RunThroughTheWholeEngine_ConvergesAsync}. The matrix holds 24 eras and 8 mechanisms: 39
 cells that cannot occur, each with its reason, no recorded gap, and a test for every other cell.
 
 The pair runs as a deployed one does: the origin's checkpoint worker sends real checkpoints, announcing the domains the
@@ -558,6 +618,18 @@ recognizer, its run through the whole engine under rule 1 and under rule 2, and 
 
 Some of what once held eras red was the harness's own: requests counted from one combined list read earlier cycles'
 position asks and redeliveries as new. Counted kind by kind, no era sends a request twice in a cycle.
+
+Round 11 adds two eras an older restore wrote, found on a shared dev deployment:
+
+| Era | What the earlier release wrote | Settled by |
+|---|---|---|
+| `RestoredAfterRollOffUnderTheLegacyUncarry` | A stream restored after its carried detail rolled off, by the restore before migration 1255: it folded the events into the bucket a second time and left them in their epochs' removed part, so the bucket and the sealed epochs count them twice | [the doubled-bucket repair](/v1.0.0/resilience/stream-integrity#a-bucket-an-older-restore-counted-twice) (#3072) {verified: CutsCarryTheirDigestSqlTests.AMarkedBucket_IsRecomputedFromTheStreamsEvents_AndVerifiedBeforeItIsWrittenAsync} |
+| `ReceivedUnpositionedArchivedThenRestoredUnderTheLegacyUncarry` | Received events a cut carried to epoch -1 without their positions, some later placed into their epochs, then restored by the restore before 1255: held live, counted twice in their buckets, and still counted as removed where their cut put them | [the removed-row give-back](/v1.0.0/resilience/stream-integrity#a-removed-count-with-no-event-behind-it) (#3074) {verified: CutsCarryTheirDigestSqlTests.ADoubledEventCutWithoutItsPosition_IsGivenBackFromTheOpenWindow_NotFromTheEpochItsPositionNowNamesAsync} |
+
+Each is recognized by a query over the consumer's store and written by its fixture, and every mechanism's cell for it is
+closed by its run through the whole engine or a reason it cannot occur. The census's own reading of a pair was also
+corrected for both: an archived event a cut carried without its position is held where its placement put it, and a
+consumer of one child type of a composite is compared only on the types it consumes.
 
 ## Limits {#limits}
 

@@ -23,7 +23,9 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/StreamOrderRule.cs
   - src/Whizbang.Core/Observability/PerspectiveMetrics.cs
   - src/Whizbang.Data.Postgres/Migrations/1203_TheResequenceStoresAStreamByTheRuleInForce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1328_TheResequenceWindowReadsOnlyItsStreams.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.Window.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReceivedStreamOrderTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.cs
@@ -109,6 +111,16 @@ A stream in none of these shapes is already in its origins' order. Under rule 2 
 candidate, whatever its commit sequences say. The window can mark a stream whose order is right (under rule 1,
 positioned events in their origin's order whose ids run backward); the re-sequence then reads it and moves nothing.
 {verified: ReceivedStreamResequenceSqlTests.Window_MarksEveryStreamThePlannerWouldMove_AndNoStreamInOrder_OverEveryArrangementAsync, ReceivedStreamResequenceSqlTests.Resequence_AStreamTheWindowMarksWhoseOrderIsRight_IsNotMovedAsync, ReceivedStreamResequenceSqlTests.Resequence_StreamsAlreadyInOrder_AreExaminedAndLeftUntouchedAsync, ReceivedStreamResequenceSqlTests.Window_UnderRuleTwo_MarksEveryStreamThePlannerWouldMove_AndNoPureStreamInOrderAsync}
+
+**A window reads its own streams, nothing else of the store** (migration 1328, #3087). The window gathered the store's
+distinct streams after the walk's position and joined them to the event table for their received events. Under the
+generic plan a prepared caller settles into, or on a store whose statistics trail a bulk load, that join was planned as
+a scan of the whole event table, so at production volume every window of a hundred streams read the store about twice.
+The window now finds its streams one index descent at a time (the first stream after the last, through
+`idx_event_store_stream`), reads each stream's received events by that stream's own probe of the same index, whatever
+the statistics say, and reads the stream order rule once per call. What it marks, its skip reasons and its order are
+unchanged, and no index is added.
+{verified: ReceivedStreamResequenceSqlTests.Window_OnALargeStore_ReadsAtMostItsWindowPerCallAsync}
 
 ## On a live system {#on-a-live-system}
 
