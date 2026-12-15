@@ -328,7 +328,8 @@ At the `AfterReceptorCompletion` call site, tag processing is skipped when:
 - `EnableTagProcessing` is set to `false` (default is `true`)
 - `TagProcessingMode` is not `AfterReceptorCompletion` (i.e. tags are processed later, during the lifecycle)
 - No hook resolver / scope factory is configured
-- No tags are registered for the message type
+- No tags are registered for the message type (checked per message type via `MessageTagRegistry.HasTagsFor`, keeping untagged void `LocalInvokeAsync` calls on the zero-allocation fast path even with default options)
+{verified: DispatcherLocalInvokeGeneratedStreamAllocationTests.LocalInvokeAsync_Void_DefaultOptions_MessageWithNoTags_TakesZeroAllocationFastPathAsync}
 
 ## Tag Context {#tag-context}
 

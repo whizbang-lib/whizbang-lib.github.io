@@ -133,6 +133,22 @@ code of yours that needs the schema waits on it (a worker of your own is registe
 stage-by-stage comparison and the upgrade note: before this release the schema was migrated inside
 `AddWhizbangPostgres`, and the gate never opened on a Dapper host.
 
+### Turnkey standard perspectives {#turnkey-perspectives}
+
+{verified: DapperTurnkeyPerspectiveTests.Host_WithAddWhizbangAndAddWhizbangPostgresOnly_ProcessesStandardAndNestedPerspectivesEndToEndAsync, DapperPerspectiveAssociationTests.Initializer_WithStandardAndNestedPerspectives_RegistersMessageAssociationsAsync, DapperPerspectiveAssociationTests.Initializer_WhenAssociationsUnchanged_SkipsReconciliationAndReportsCurrentAsync}
+
+`AddWhizbangPostgres` registers standard `IPerspectiveFor<TModel, ...>` perspectives automatically through the shared
+driver-neutral registration:
+
+- Invokes `PerspectiveRunnerCallbackRegistry.InvokeRegistration(services)` so source-generated perspective runners,
+  `IPerspectiveRunnerRegistry`, and typed `IPerspectiveStore<TModel>` instances (backed by `IPerspectiveStoreFactory` and
+  `DapperPerspectiveStoreFactory`) are registered without extra consumer calls.
+- Registers `ITimeProvider`, `IPerspectiveSyncSignaler`, `AddWhizbangWorkers()`, and the default
+  `IWorkCoordinatorStrategy` via `TryAdd*` when not already registered.
+- At host startup, `PostgresSchemaInitializer` reconciles `wh_message_associations` for standard, nested, collective,
+  and fan-out perspectives using `register_message_associations(jsonb, varchar)` and tracks the association batch hash
+  per service in `wh_schema_migrations` so unchanged startups skip re-registration.
+
 ### What the Dapper work coordinator runs {#coordinator-parity}
 
 {verified: WorkCoordinatorDriverParityTests.EveryDefaultBodiedMember_IsImplementedByDapper_OrAllowListedWithAReasonAsync, DapperStreamIntegrityRefusalTests.ASwitchConfiguredOn_RefusesTheHost_NamingTheFeatureTheKeyAndTheReasonAsync}
