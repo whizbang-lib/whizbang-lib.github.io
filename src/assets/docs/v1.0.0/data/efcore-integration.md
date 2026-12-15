@@ -837,17 +837,17 @@ public class OrderServiceIntegrationTests {
 
 ---
 
-## Native AOT Support
+## Trimming and Native AOT {#trimming-and-aot}
 
-:::new
-Whizbang's EF Core integration is **fully AOT-compatible** with zero reflection. The schema generation system uses source generators to pre-generate all SQL at build time.
-:::
+Whizbang's EF Core schema setup needs no reflection: source generators emit all of its SQL at build time.
 
-**Whizbang EF Core** is designed for Native AOT compilation from the ground up:
-- ✅ **Zero Reflection**: All schema SQL pre-generated at build time
-- ✅ **Embedded Resources**: Core infrastructure schema shipped as embedded SQL
-- ✅ **Source Generators**: Perspective tables generated from discovered types
-- ✅ **No IL3050 Warnings**: Fully compatible with `PublishAot=true`
+| Publish mode | EF Core stores |
+|---|---|
+| JIT | Supported |
+| Trimmed (`PublishTrimmed=true`) | Supported. The query and migration services Whizbang swaps into EF Core keep their constructors through the trimmer {verified: ReplaceServiceTrimRootsTests.ReplaceServiceCallers_EveryReplacement_KeepsItsConstructorsForTheTrimmerAsync} |
+| Native AOT (`PublishAot=true`) | **Not yet.** The service stops at startup with `Model building is not supported when publishing with NativeAOT. Use a compiled model.` |
+
+Native AOT under EF Core needs a compiled model and precompiled queries. Whizbang can't produce either today: its JSONB functions are registered with custom translations, which `dbcontext optimize` refuses, and several of its own queries build expression trees at runtime. Making the EF Core stores native-AOT ready is planned ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
 
 ### How It Works
 
@@ -944,28 +944,26 @@ public static partial class OrderDbContextSchemaExtensions {
 }
 ```
 
-### Publishing with AOT
+### Publishing trimmed
 
-Enable Native AOT in your `.csproj`:
+Enable trimming in your `.csproj`:
 
-```xml{title="Publishing with AOT" description="Enable Native AOT in your `." category="Implementation" difficulty="BEGINNER" tags=["Data", "Xml", "Publishing", "AOT"]}
+```xml{title="Publishing trimmed" description="Enable trimming in your .csproj" category="Implementation" difficulty="BEGINNER" tags=["Data", "Xml", "Publishing", "Trimming"]}
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <PublishAot>true</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
   </PropertyGroup>
 </Project>
 ```
 
 Build and publish:
 
-```bash{title="Publishing with AOT (2)" description="Build and publish:" category="Implementation" difficulty="BEGINNER" tags=["Data", "Bash", "Publishing", "AOT"]}
+```bash{title="Publishing trimmed (2)" description="Build and publish:" category="Implementation" difficulty="BEGINNER" tags=["Data", "Bash", "Publishing", "Trimming"]}
 dotnet publish -c Release -r linux-x64
 ```
 
-**Result**: Self-contained executable with no reflection, fast startup, and minimal memory footprint.
-
-### Benefits of AOT Schema Generation
+### Benefits of Build-Time Schema Generation
 
 | Benefit | Description |
 |---------|-------------|
