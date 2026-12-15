@@ -19,6 +19,15 @@ codeReferences:
   - src/Whizbang.Core/Workers/DeadLetterRecoveryWorker.cs
   - src/Whizbang.Core/Messaging/IDeadLetterRecoveryService.cs
   - src/Whizbang.Data.Postgres/Migrations/127_DlqCanaryCampaigns.sql
+  - src/Whizbang.Data.Postgres/Migrations/1332_ACanaryCampaignOutlivesTheProcessThatStartedIt.sql
+  - src/Whizbang.Data.Postgres/Migrations/1334_AnOperatorSettlesAHeldCohort.sql
+  - src/Whizbang.Data.Postgres/PostgresDeadLetterRecoveryService.cs
+  - src/Whizbang.Data.EFCore.Postgres/EFCoreDeadLetterRecoveryService.cs
+  - src/Whizbang.Hosting.AspNet/DeadLetterOperatorEndpoints.cs
+testReferences:
+  - tests/Whizbang.Core.Component.Tests/Workers/DeadLetterCanaryCampaignTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DlqCanaryCampaignSqlTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/DeadLetterOperatorEndpointsTests.cs
 ---
 
 # Canary Recovery
@@ -60,7 +69,8 @@ are an operator decision until an operator makes one.
    cohort's message types** — a cohort can span dozens of types (34 observed in the
    incident that motivated this design), and an all-one-type probe set would hide a split.
    Probes simply return to Pending due-now; the **normal paced scans re-drive them** under
-   housekeeping arbitration. Campaigns never bypass pacing.
+   housekeeping arbitration. Campaigns never bypass pacing. A probe always gets **at least one recovery attempt**,
+   whatever its failure reason's rule allows ([below](#every-probe-gets-an-attempt)).
 4. **Verdict.** Evaluated on the scan cadence. A probe that recovered and stayed recovered
    succeeded. A probe whose message **dead-lettered again** after the campaign started
    failed — the round trip is the evidence, and coming back is the failure. Probes still
@@ -92,6 +102,53 @@ mode always wins. Two boundaries keep this honest:
 Failed individual recoveries also back off **exponentially** (policy cooldown × 2^attempts,
 capped at 24 hours) instead of metronomically.
 
+## Every probe gets an attempt {#every-probe-gets-an-attempt}
+
+{verified: DeadLetterCanaryCampaignTests.AProbeOfAZeroAttemptReason_IsRedrivenOnceAsync}
+
+A probe is the campaign's evidence, so the recovery scan gives each probe of a running campaign at least one attempt,
+even when its failure reason's [recovery rule](./recovery#default-policy-by-failure-reason) allows none. Several
+reasons allow none, because retrying them blind would only be refused again: an archived or sealed stream, a mixed
+stream, a poison redelivery loop, a receptor denial, a missing security context. Before #3080 the scan's exhaustion
+check re-held each such probe before re-driving it, so the probe never ran, the verdict stayed `Pending`, and the
+campaign never concluded: a cohort whose cause a deploy had fixed stayed held. Rows that are not probes keep their
+reason's rule.
+
+## Every campaign is evaluated by its own generation {#campaigns-outlive-their-process}
+
+{verified: DeadLetterCanaryCampaignTests.APendingCampaignOfAnEarlierGeneration_IsEvaluatedOrClosedAsync, DeadLetterCanaryCampaignTests.APendingCampaignOfTheCurrentGeneration_IsEvaluatedAgain_NotAbandonedAsync, DeadLetterCanaryCampaignTests.ACampaignAnotherWorkerClosedFirst_IsNotReportedAbandonedHereAsync, DlqCanaryCampaignSqlTests.UnresolvedCampaigns_AreListedWithTheirGenerationAndProbes_AndAResolvedOneIsNotAsync, DlqCanaryCampaignSqlTests.AbandoningACampaign_ClosesIt_AndKeepsOneAbandonedCampaignPerCohortAsync, DlqCanaryCampaignSqlTests.AbandoningAResolvedCampaign_ChangesNothingAsync}
+
+The recovery worker used to keep the campaigns it was evaluating in memory, for its own build generation only. A
+deploy replaced the process, so every campaign still pending was orphaned: never evaluated again, and kept by the
+retention as unfinished work, one more row per held cohort per deploy.
+
+Now each scan reads every campaign with no verdict from the store (`wh_unresolved_canary_campaigns`, migration 1332),
+oldest first, with the generation that started it and its probes, and evaluates each **by that generation**:
+
+| The campaign | What the scan does |
+|---|---|
+| Its probes concluded (any generation) | Acts on the verdict: `Pass` releases the cohort, `Fail` keeps it held, `Mixed` starts the trickle, each in the campaign's own generation. |
+| Still pending, of this process's generation | Evaluated again next scan; its probes get their attempt. A campaign whose probe rows were all destroyed is probed again. |
+| Still pending, of a generation no longer running | Closed as **`Abandoned`** (`CanaryVerdictKind.Abandoned`, 4): nothing of its generation is left to conclude it. |
+
+An `Abandoned` campaign:
+
+- **spends no generation budget.** Only a `Fail` counts toward `GenerationBudget`, so a cohort is never condemned
+  because deploys came faster than its probes concluded;
+- **is not a `Pass`,** so its cohort is neither released nor condemned by it, and the new generation's own campaign
+  (an automatic canary on a new generation, or an operator's) decides;
+- **is finished,** so the retention removes it once its cohort is gone, as any finished campaign. A cohort keeps at
+  most one abandoned campaign: closing one removes the cohort's earlier abandoned ones.
+
+An abandoned campaign is logged at Information:
+`Canary campaign {Fingerprint} of generation {Generation} was still pending and nothing of its generation is left to conclude it; closed as abandoned by generation {Current} (#3080)`.
+A campaign another worker closed first is not reported again.
+
+`IDeadLetterRecoveryService.ListUnresolvedCampaignsAsync` and `AbandonCampaignAsync` carry this. Their defaults, for a
+store written before them, return `null` and `false`; the worker then keeps to the campaigns it started itself, as
+before. During a rolling deploy an older instance keeps evaluating its own generation's campaigns from memory;
+`evaluate_canary_campaign` never overwrites a verdict, so the two never conflict.
+
 ## Mixed cohorts: trickle release
 
 A `Mixed` verdict no longer parks the cohort outright — it earns trust in doublings:
@@ -112,6 +169,9 @@ Every wave lands on `whizbang.dead_letters.release_waves{cohort, outcome=clean|h
 - `POST /whizbang/dlq/cohorts/{fingerprint}/release?staggerMinutes=30` — releases a cohort
   through the **same staggered-eligibility path** the campaigns use. There is no firehose
   endpoint, by design.
+- `POST /whizbang/dlq/cohorts/{fingerprint}/give-up?note=…`: settles every held row of a cohort that will never be
+  retried as permanently failed, with the note, in one call
+  ([give up a cohort](./operator-api#cohort-give-up)).
 
 ## Stack history — trends that outlive the dead letters
 
@@ -139,7 +199,8 @@ visible maintenance facet, not just a log line.
 The campaign record (`wh_dlq_probe_campaigns`, one row per fingerprint x build
 generation) is durable. A pod restarting mid-campaign resumes evaluating the existing
 probes — starting a campaign is idempotent per generation and never mints a second probe
-set.
+set. A deploy that replaces the generation leaves no campaign orphaned: the next generation evaluates it by its own
+generation, or closes it as `Abandoned` ([above](#campaigns-outlive-their-process)).
 
 ## Configuration
 
