@@ -55,7 +55,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageRaceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveOptionsRecaptureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectivePayloadLossTests.cs
-lastMaintainedCommit: '9cfca346b'
+lastMaintainedCommit: '4bbbfc6f1'
 ---
 
 # Integrity convergence harness
@@ -259,7 +259,7 @@ proves:
 |---|---|---|
 | `CollectiveStampingConvergenceTests` | H1 to H15 | A late sink and a late runner, history changes before and after a decision (H3 to H8), a removal under an anchor (H7), new streams after an apply (H9, H10), a record's lives (H11), a retried and recovered apply, two handlers, an ordering key, two models |
 | `CollectiveStampingRetentionTests` | H16 to H30 | Anchors archived or purged, blue-green rebuilds, the mixed fleet (H19), the stamp sequence's order across backends (H28), a snapshot above a re-decision point (H30), the stamp prune and the retention gates (H17, H21), an evicted record's stamps (H26), a record archived and restored (H27), and settling a legacy collective (H29) |
-| `CollectiveCoverageSoftDeleteTests` | H39 to H43 | Soft-deleted records under each [coverage](../fundamentals/messaging/collective-events#coverage) treatment |
+| `CollectiveCoverageSoftDeleteTests` | H39 to H41, H43, H44 | Soft-deleted records under each [coverage](../fundamentals/messaging/collective-events#coverage) treatment |
 | `CollectiveCoverageAbsenceTests`, `CollectiveCoverageRaceTests` | H31 to H38, H42, H44 to H52 | Records that were [away](../fundamentals/messaging/collective-events#absences) (archived, dropped, evicted) and their catch-up, capped (H44) and across tenants (H46), and the races between a departure or a return and a batch, in both orders (H33 to H35, H42) |
 | `CollectiveOptionsRecaptureTests` | H53 to H62 | Layered options and the record of what an apply ran with; fingerprint mismatches and recapture |
 | `CollectivePayloadLossTests` | | A stamped collective that cannot be read, a legacy collective whose payload is gone, and a stamped collective an operator forced away |
@@ -376,7 +376,7 @@ Two things make these runs honest:
 
 ## The production-volume cell {#the-production-volume-cell}
 
-{verified: ConvergenceProductionVolumeTests.AtProductionVolume_NoStatementReadsTheLanePerCall_AndThePairSealsAsync, StatementWorkMeterTests.AStatementReadingTheEventTablePerCall_IsAFinding_NamingItsStep_AndALookupByKeyIsNotAsync}
+{verified: ConvergenceProductionVolumeTests.AtProductionVolume_NoStatementReadsTheLanePerCall_AndThePairSealsAsync, StatementWorkMeterTests.AStatementReadingTheEventTablePerCall_IsAFinding_NamingItsStep_AndALookupByKeyIsNotAsync, StatementWorkMeterTests.TheEpochClosingStatement_IsJudgedAgainstOneEpochsFold_AndEveryOtherAgainstOneLanePassAsync, StatementWorkMeterTests.TheBound_IsOneEpochsFold_ForTheClosingStatementOnly_RoundedUpPerEventAsync}
 
 Harness lanes hold tens to hundreds of rows, so a maintenance statement whose cost grows with the lane passes every
 scenario in microseconds. The day after round 10 went out, two such statements timed out on every maintenance pass of a
@@ -396,6 +396,17 @@ grows.
   statement whatever the machine's load. A statement is a finding when its mean call touches at least as many buffers as
   one pass over its store's event table (`wh_event_store`, its size read once before the first cycle): its cost grows
   with the lane. A lookup by key is never one.
+- **The per-epoch rule.** Closing a digest epoch has to read every event in it, so the epoch-closing statement is held
+  to one epoch's fold instead of one lane pass: the epoch width times the store's buffers per event (its event table and
+  the two indexes an epoch is read through), plus a fixed 2,500 buffers for finding the lanes, the epoch's bucket rows
+  and the catalog pages a session reads to plan the closure on its first call. A closure that runs once per `EpochWidth`
+  events costs the same per event however long the lane grows, so one epoch's fold per statement is the right bound; a
+  statement that folded a second epoch, or read its one epoch twice, is still over it and is a finding.
+- **A blocked lane at volume.** One of the consumer's own events in its last due local epoch is made to arrive a day
+  later, so that epoch, a whole epoch of events to read, stays blocked through the run, and the received lane's frontier
+  is seeded as the most recently advanced, so the closure visits the blocked local lane first while the received lane's
+  epoch is still due. A statement that read the blocked epoch and then closed the other lane's would read two epochs. The
+  cell asserts the epochs before the blocked one closed and the blocked one stayed open.
 - **The backstop.** The production command timeout (30 seconds) and a 10-second lock timeout are set on both stores, as
   a backstop that must never fire: a step that fails twice in a row, whether a statement ran past the timeout or waited
   on a lock, is the [`MaintenanceStepFailed`](#liveness-findings) liveness finding.
@@ -410,10 +421,13 @@ round 11:
 | The misattributed-origin correction, and its type-list query | the batch read once, as a range; the types from the type index | [A batch costs its batch](/v1.0.0/resilience/stream-integrity#misattributed-origin-correction) |
 | The received-stream re-sequence, on both sides | one index descent and one probe per stream of its window (migration 1328) | [Re-sequencing received streams](/v1.0.0/operations/infrastructure/resequencing-received-streams) |
 | The written-here restoration | the batch read once (migration 1326) | [A batch costs its batch](/v1.0.0/resilience/stream-integrity#misattributed-origin-correction) |
+| Closing digest epochs | one read of each epoch, its fold answering whether it is settled (migration 1329); one epoch per statement, up to the cycle's cap, the heal once per cycle (migration 1337); a lane found blocked read once per cycle | [One epoch per closure statement](/v1.0.0/resilience/stream-integrity#one-epoch-per-closure-statement) |
+| The return of other services' events from the local lane | a resumable walk: one page of `ReattributionBatchSize` rows per call from a kept key, its first hops read together, parked at the high-water at the lane's end (migration 1345) | [Another service's events leave the local lane together](/v1.0.0/resilience/stream-integrity#another-services-events-leave-the-local-lane-together) |
 
 The re-ask of placed children and the return of other services' events from the local lane, the two statements that
-timed out on the deployment, have plan-shape and buffer-bound tests of their own
-{verified: PlacedChildReaskSqlTests.Ask_OnALargeOriginLane_ReadsTheIdentityStreamsByTheStreamIndex_NeverTheOriginLaneAsync, LaneReturnWriterSqlTests.ReturnToWriters_OnALargeLane_ReadsAtMostItsPagePerCallAsync}.
+timed out on the deployment, also have plan-shape and buffer-bound tests of their own, as does the re-ask's reading of
+unflagged legacy children
+{verified: PlacedChildReaskSqlTests.Ask_OnALargeOriginLane_ReadsTheIdentityStreamsByTheStreamIndex_NeverTheOriginLaneAsync, PlacedChildReaskSqlTests.Ask_UnflaggedLegacyChildren_OnALargeStore_OneCallReadsAtMostItsPage_ByTheStreamIndexAsync, LaneReturnWriterSqlTests.ReturnToWriters_OnALargeLane_ReadsAtMostItsPagePerCallAsync, MisattributedOriginCorrectionSqlTests.ReturnWalk_OnALargeLocalLaneTheOriginWroteNoneOf_ReadsOnePagePerCall_UnderAPassOverTheTableAsync}.
 The cell is an integration test in its own shard: the seed and the run take minutes at this volume.
 
 ## Capabilities {#capabilities}

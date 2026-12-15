@@ -5,6 +5,7 @@ verifiedAgainstCommit: 883113615
 verifiedDate: 2026-10-03
 order: 7
 codeReferences:
+  - src/Whizbang.Core/Perspectives/RedecidedCollectiveEvent.cs
   - src/Whizbang.Core/Messaging/ICollectiveEvent.cs
   - src/Whizbang.Core/Perspectives/CollectiveRoutingAssociations.cs
   - src/Whizbang.Core/Messaging/CollectiveEventBase.cs
@@ -106,6 +107,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1370_ARecaptureDecidesRecordedCollectivesAgain.sql
   - src/Whizbang.Data.Postgres/Migrations/1371_LegacyCollectiveAppliesAreSettledOnce.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveAbsenceEpisodeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectivePhysicalCoalesceIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutRoutingSqlTests.cs
@@ -191,7 +193,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveLegacySettlingTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyCoverageFilterTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
-lastMaintainedCommit: '9cfca346b'
+lastMaintainedCommit: '4bbbfc6f1'
 ---
 
 # Collective events
@@ -2030,7 +2032,7 @@ setters, its stamp deleted), and under `Defer` it joins the record's open absenc
 
 ### Absences: a record away, and its return {#absences}
 
-{verified: CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync, CollectiveCoverageAbsenceTests.H36_NewGenerationAppend_PendingAppliesFoldBeforeTheNewEventAsync, CollectiveCoverageAbsenceTests.H37_AutoRestoreAfterARefusedWrite_CatchesUpBeforeTheRedrivenWriteAsync, CollectiveCoverageAbsenceTests.H38_EvictedRowWokenByAnEvent_CaughtUpBeforeTheWakingEvent_OrNotAsync, CollectiveCoverageAbsenceTests.H44_MorePendingAppliesThanTheCap_CatchUpInSeveralRewinds_ToTheSameRowAsync, CollectiveCoverageAbsenceTests.AnArchivedWholeStream_RecordsItsRecordsAbsence_WithTheCollectivesInFlight_AndDeletingTheArchiveClosesItAsync, CollectiveCoverageSoftDeleteTests.H41_SoftDeletedRow_Defer_UndeletedLater_CaughtUpAfterTheUndeleteEventAsync}
+{verified: CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync, CollectiveCoverageAbsenceTests.H36_NewGenerationAppend_PendingAppliesFoldBeforeTheNewEventAsync, CollectiveCoverageAbsenceTests.H37_AutoRestoreInline_CatchesUpBeforeTheAppendedWriteFoldsAsync, CollectiveCoverageAbsenceTests.H38_EvictedRowWokenByAnEvent_CaughtUpBeforeTheWakingEvent_OrNotAsync, CollectiveCoverageAbsenceTests.H44_MorePendingAppliesThanTheCap_CatchUpInSeveralRewinds_ToTheSameRowAsync, CollectiveCoverageAbsenceTests.AnArchivedWholeStream_RecordsItsRecordsAbsence_WithTheCollectivesInFlight_AndDeletingTheArchiveClosesItAsync, CollectiveCoverageSoftDeleteTests.H41_SoftDeletedRow_Defer_UndeletedLater_CaughtUpAfterTheUndeleteEventAsync}
 
 A record **leaves the covered set** when it is soft deleted under an apply that defers deleted records, when its stream
 is archived whole and its table drops or archives it (the `Drop` or `Archive` row policy), or when row retention evicts
@@ -2097,14 +2099,18 @@ flagged until its catch-up has run. Where the record returns:
 | How it left | It returns | The return point |
 |---|---|---|
 | Soft deleted | The undelete event | Right after the undelete event |
-| Archived whole (`Archive` policy) | The [restore](../events/archive-store#restoring-an-archive), or an `AutoRestore` the append triggered | The event it left on, before the redriven write |
-| Dropped with its stream (`Drop` policy), or evicted | The replay that makes the record again (the wake from its floor snapshot) | The event it left on, before the events that woke it |
+| Archived whole (`Archive` policy) | The [restore](../events/archive-store#restoring-an-archive), or the `AutoRestore` an append runs inline, in the write's own call | The event it left on, before the appended write |
+| Dropped with its stream (`Drop` policy) | The restore of its stream: the cursor the `Drop` policy deleted is made again at the return point and flagged, so the rewind that makes the record again catches it up | The event it left on |
+| Evicted | The replay that makes the record again (the wake from its floor snapshot) | The event it left on, before the events that woke it |
 | Its stream started a [new generation](../events/archive-store#new-generation) | The new generation, its parked cursor brought back live and flagged | Before the new generation's first event |
 
 The rewind folds the record to the return point and, in apply order, decides each **pending** apply there: an apply of
 the record's model and tenant (or with no tenant) whose recorded coverage defers the state the record was in, whose
 collective committed after `left_mark` or was unfinished then, at or before the return, that passed the record while it
-was away, and that left no stamp on it, hot or archived. The predicate is evaluated on the record as it is at that point,
+was away, and that left no stamp on it, hot or archived. A collective the commit-order stamper has not reached yet at
+the return has no commit sequence to compare; it can only be newer than the departure (one that reached the record
+before it left would have left a stamp), so it counts as after it, and the passed-the-record and no-stamp checks still
+filter it. Its stream's archive is held for the return the same way. The predicate is evaluated on the record as it is at that point,
 after the earlier pending applies; a match folds the setters and writes a stamp anchored at the return point. Then the
 rewind folds the record's events after the return point and writes the record, its stamps and the absence's progress in
 one statement. The pending collectives are read by id, through the archive when their stream is archived.
@@ -2141,12 +2147,42 @@ await h.ReturnAsync(a, policy);                    // restore (Archive) or recre
 // every catch-up stamp anchors at events[^1], the event the record left on, and live, rewind and rebuild agree.
 ```
 
-**Archived stamps come back with the record.** A restore returns the record with the history it was archived with, and
-the stamps archived beside that history come back with it, so a rewind of the restored record folds both its earlier
-stamps and its catch-up stamps. A record that left before stamping has no absence record: at its return it is treated
-as having left at the stamping floor (the first stamped apply), so every stamped apply that ran while it was away is
-pending, and its legacy applies fold by the rule before stamping.
-{verified: CollectiveStampingRetentionTests.H27_RowArchivedAndRestored_UnderArchiveOrDrop_BothCatchUpAsync, CollectiveCoverageAbsenceTests.H49_RowArchivedBeforeTheUpgrade_RestoredAfterStampedApplies_LeftAtTheStampingFloorAsync}
+**Where the return is marked, and why the departure is not marked the same way.** A return is marked where commit order
+stands: the commit-order stamper's sequence, never below the highest commit sequence the hot rows hold
+(`_wh_commit_order_mark`, migration 1390). An archive takes a stream's newest rows out of the hot store, so a collective
+archived whole before the return sat above a mark read from the hot rows alone, and the catch-up passed it over. The
+departure stays at the hot maximum. The two marks err in opposite directions on purpose and must not be unified:
+
+| Mark | Reads | Errs | Why that direction is safe |
+|---|---|---|---|
+| Departure (`left_mark`) | The highest commit sequence the hot rows hold | Low | The catch-up covers a wider range, and the no-stamp check leaves out what already reached the record. Marked at the sequence instead, it would sit above an apply committing just after the departure with a lower sequence, which would then never be caught up |
+| Return (`returned_mark`) | Where commit order stands | High | A stamp in flight can put the sequence ahead of what is committed, but that only admits a collective whose apply must already have passed the record, with no stamp on it, to be pending |
+
+{verified: CollectiveStampsSqlTests.AReturn_IsMarkedWhereCommitOrderStands_SoACollectiveArchivedBeforeItIsPendingAsync, CollectiveStampsSqlTests.ADeparture_IsMarkedAtTheHotMaximum_SoAnApplyAboveItIsCaughtUp_ThoughTheSequenceRanAheadAsync, CollectiveCoverageAbsenceTests.H47_APendingAppliesCollectiveStreamArchivedWhole_ReadThroughTheArchive_DeletionRefusedAsync}
+
+**A restore returns archived and dropped records.** The restore of a stream archived whole (and the
+[`AutoRestore`](../events/archive-store#restoring-an-archive) an append runs inline) returns every record the archive
+moved out (migration 1390): an archived record at the event it left on, and a dropped one too. The `Drop` policy deleted
+the dropped record's cursors, so each of the model's perspectives without a parked cursor gets one made again at the
+return point and flagged, and the rewind that makes the record again catches it up.
+{verified: CollectiveStampArchiveTests.ARestore_ReturnsTheRecordsTheArchiveMovedOut_AndBringsTheirStampsBackHotAsync, CollectiveCoverageAbsenceTests.ARestoreUnderDrop_ReturnsTheDroppedRecord_WithACursorFlaggedForItsCatchUpAsync, CollectiveStampingRetentionTests.H27_RowArchivedAndRestored_UnderArchiveOrDrop_BothCatchUpAsync, CollectiveCoverageAbsenceTests.H37_AutoRestoreInline_CatchesUpBeforeTheAppendedWriteFoldsAsync}
+
+**Archived stamps come back hot.** A restore, or a [new generation](../events/archive-store#new-generation) of the
+stream, moves the record's stamps kept beside the archive back to the hot table, keyed as they were; a stamp the hot
+table already holds wins. A rewind of the returned record then folds both its earlier stamps and its catch-up stamps.
+{verified: CollectiveStampArchiveTests.ARestore_ReturnsTheRecordsTheArchiveMovedOut_AndBringsTheirStampsBackHotAsync, CollectiveStampArchiveTests.ANewGeneration_BringsTheArchivedStampsBackHotAsync}
+
+**A record moved out before absences existed.** A record archived or dropped before its release recorded absences has
+no absence row. The restore and the new generation record one for it before the archived rows go back, as having left
+at the stamping floor (the first stamped apply, `left_mark` 0), for a record of a registered collective model. So every
+stamped apply that ran while it was away is pending at its return, and its legacy applies fold by the rule before
+stamping.
+{verified: CollectiveCoverageAbsenceTests.ARestoredRecordWithNoAbsence_ReturnsAsHavingLeftAtTheStampingFloorAsync, CollectiveCoverageAbsenceTests.H49_RowArchivedBeforeTheUpgrade_RestoredAfterStampedApplies_LeftAtTheStampingFloorAsync}
+
+**A collective the stamper has not reached is still caught up.** The commit-order stamper can lag behind the apply, so
+at a record's return an apply's collective may have no commit sequence yet. It counts as after the departure (above),
+so the returned record still gets it, and the retention gate keeps its stream's archive until it has.
+{verified: CollectiveCoverageAbsenceTests.ACollectiveTheStamperHasNotReachedAtTheReturn_IsStillCaughtUpAsync, CollectiveStampsSqlTests.Pending_TakesAnApplyWhoseCollectiveTheStamperHasNotReachedAsync, CollectiveRetentionGateTests.AnAbsence_AwaitsAnApplyWhoseCollectiveTheStamperHasNotReachedAsync}
 
 **When an absence ends without a return.** Deleting a stream's archive closes the open absences of its records: with the
 archive gone they can never come back from it. A `ModelAction.Purge` removes the record's absences with its stamps, and
@@ -2291,6 +2327,15 @@ spec".
 stream's first hot event, after its snapshots at or above the archived event are deleted, so the rewind reads below the
 cut through the archive. A record archived whole is caught up at its return instead.
 {verified: CollectiveRecaptureTests.ARecordWhoseAnchorIsArchived_IsFlaggedFromItsFirstHotEvent_AndRewoundThroughTheArchiveAsync}
+
+**An apply the record was away for is decided at its return.** A recapture carries its target's whole coverage, and
+while it decides a request the replay reads the record's episodes away that ended in a return from its absence rows,
+the one source of where they were. An apply that passed the record while it was archived, dropped or evicted is
+decided at the record's return under the target's treatment of that state: `Defer` decides it there, and `Skip` leaves
+it out, whatever its predicate says (`RedecidedCollectiveEvent.LeftOut`, true on such a decision). Any other apply keeps
+its commit-order cut. Before this, a recapture carried only the soft-deleted treatment of its target, so an apply caught
+up at an archived or evicted record's return kept its stamp under a target that skips that state.
+{verified: CollectiveAbsenceEpisodeTests.AnApplyThatPassedTheRecordWhileAway_IsPlacedAtTheReturn_OrLeftOutUnderSkipAsync, CollectiveAbsenceEpisodeTests.AnApplyNoEpisodeCovers_OrWhoseReturnIsNotFolded_KeepsItsCutAsync, CollectiveOptionsRecaptureTests.H56_Evicted_ReDecideOn_TheCaughtUpApplyIsDropped_UnderTheTargetsSkipAsync}
 
 A soft-deleted record is reached by a re-decision only under `SoftDeletedRows = Apply`, a history change's re-decision
 included. An apply whose handler is gone is dropped from every record and keeps its recorded options.

@@ -7,6 +7,7 @@ order: 4
 description: Cross-service anti-entropy — continuity checkpoints, digest audits, and idempotent re-delivery repair; report-only by default, self-healing as the opt-in
 tags: 'stream-integrity, anti-entropy, re-delivery, backfill, digest, manifest, continuity, checkpoint, repair, cross-service, bootstrap'
 codeReferences:
+  - src/Whizbang.Core/Messaging/DigestEpochClosureCycle.cs
   - src/Whizbang.Rules/TypeRules.cs
   - src/Whizbang.Rules/RuleSet.cs
   - src/Whizbang.Rules/RuleSemantics.cs
@@ -226,6 +227,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/OriginNotices.cs
   - src/Whizbang.Core/Addressing/IntegrityCapability.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochLaneDiscoverySqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochSqlTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerEpochClosureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LaneReturnWriterSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceLaneSplitTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityEpochGridTests.cs
@@ -1734,7 +1739,7 @@ Now such a stream is recorded once, as a stream the origin cannot compare is (mi
 - **Only on the second identical sighting.** When an earlier audit reported the same stream bucket with exactly the
   same origin and local digests, and the row is neither a deficit nor already a loss, the consumer marks it
   [no repair changes](#unhealable-buckets): `unhealable_at` and `lost_at` set, `lost_reason` `identity_unresolved`
-  since migration 1310 (`identity` before it; [identity unresolved is not a loss](#identity-unresolved-is-not-a-loss)),
+  since migration 1341 (`identity` before it; [identity unresolved is not a loss](#identity-unresolved-is-not-a-loss)),
   with the window. A difference seen once, or one whose digests moved since, may be one the engine is still resolving (a lane
   return, a fill), and is reported as before.
 - **Left out of the report, warned about once.** The coordinator call
@@ -1764,7 +1769,7 @@ the types and the positions, and the origin can still name each child's id. Reco
 that were really a gap in the identity map, one the [placed-child re-ask](#a-placed-child-without-its-origins-id-is-asked-for-it-again)
 exists to close ([#3070](https://github.com/whizbang-lib/whizbang/issues/3070)).
 
-Since migration 1310 such a row is **identity unresolved** (`lost_reason` `identity_unresolved`). The state is stricter
+Since migration 1341 such a row is **identity unresolved** (`lost_reason` `identity_unresolved`). The state is stricter
 than a loss, never looser:
 
 1. **The seal never passes an unresolved event.** The row keeps the unhealable and lost marks a loss has, so the window
@@ -1800,7 +1805,7 @@ stateDiagram-v2
   end note
 ```
 
-**Upgrade.** Rows recorded as `identity` before migration 1310 were never resolved either, so they become unresolved
+**Upgrade.** Rows recorded as `identity` before migration 1341 were never resolved either, so they become unresolved
 once (a `wh_settings` marker keeps a re-run from doing it again) and are asked again. **Rolling deploys.** An earlier
 release's audit records `identity`, which this release reads as a loss and the earlier one as before.
 
@@ -1813,7 +1818,7 @@ release's audit records `identity`, which this release reads as a loss and the e
 {verified: IdentityUnresolvedSettlementTests.Settle_RecordsEachUnresolvedRowOfTheNamedOrigin_AsAnOperatorSettledLoss_WithTheNoteAndTimeAsync, IdentityUnresolvedSettlementTests.Settle_IsBoundedPerCall_AndResumesFromItsCursorAsync, IdentityUnresolvedSettlementTests.Settle_RefusesWithoutAnOriginAReasonOrWhoAsked_OrPastItsBoundsAsync, IdentityUnresolvedSettlementTests.Settle_RefusesInTheStoreWhatItCannotAuditAsync, IdentityUnresolvedSettlementTests.ASettledRow_IsNamedAgainAsARecordedRowIs_NotMarkedAgainAsync, IdentityUnresolvedSettlementTests.ASettledRow_ExplainsItsWindowAsALossDoes_AndIsReleasedIfTheOriginNamesTheIdsAfterAllAsync, IdentityUnresolvedSettlementTests.ThePostgresDriver_RegistersTheSettlement_AndNoMaintenanceStepSettlesAsync, IdentityUnresolvedSettlementEndpointsTests.Post_ReachesTheApi_AndAnswersOkWithWhatWasSettledAndTheCursorAsync, IdentityUnresolvedSettlementEndpointsTests.Post_ARefusedOrUnreadableRequest_AnswersBadRequestAsync}
 
 Nothing settles identity-unresolved rows automatically, by design. For an origin that will never name its children's
-ids, such as a retired service, an operator can settle them with an explicit, audited command (migration 1313):
+ids, such as a retired service, an operator can settle them with an explicit, audited command (migration 1342):
 `IIdentityUnresolvedSettlement`, registered by both PostgreSQL drivers, and an opt-in endpoint.
 
 - **It requires the origin, a reason and who asked.** A call without any of them, or with a bound outside 1 to 10,000,
@@ -6324,8 +6329,9 @@ Three deliberate design points:
 - **Derived at closure, not on the write path.** The local lane's `commit_sequence` is stamped
   asynchronously after emit, so emit-time epoch assignment is impossible — and the emit chain is
   the hottest path in the system. Closure rides the maintenance cycle
-  (`CloseDigestEpochsAsync`, bounded by `MaxEpochClosuresPerMaintenanceCycle`) and recomputes each
-  epoch once; the emit chain is byte-identical to before.
+  (`CloseDigestEpochCycleAsync`, one epoch per statement up to `Sealing:MaxClosuresPerCycle`; see
+  [one epoch per closure statement](#one-epoch-per-closure-statement)) and reads each epoch once; the emit chain is
+  byte-identical to before.
 - **The redelivery guard.** An epoch closes only when the lane's settled max lies beyond it AND no
   *unsettled* event sits inside its range — redelivery can land a **fresh** event carrying an
   **old** origin sequence, and a settled-max frontier alone would seal over it.
@@ -6509,11 +6515,64 @@ flowchart LR
 |---|---|---|
 | `Sealing:Enabled` | `true` | Close and seal epochs. Off only on engines that serve no integrity manifests |
 | `Sealing:EpochWidth` | `100000` | Sequence positions per epoch. Written to the store's `integrity_epoch_width` before each closure pass; a lane pins the width in effect when it is first closed, so a later change affects only lanes met afterwards. Must be at least 1 |
-| `Sealing:MaxClosuresPerCycle` | `64` | Epochs closed per maintenance cycle across all lanes. Must be at least 1 |
+| `Sealing:MaxClosuresPerCycle` | `64` | Epochs closed per maintenance cycle across all lanes. The cycle reads one epoch per statement, one it closes or one it finds blocked by an unsettled event (a lane found blocked is skipped for the rest of the cycle), so this is also the most closure statements a cycle makes; it stops at the first that neither closes nor finds anything ([one epoch per closure statement](#one-epoch-per-closure-statement)). Must be at least 1 |
 
 **Why the width is pinned per lane.** An epoch is `floor(sequence / width)`; a new width would remap every boundary a
 lane already sealed and make its folds meaningless. Before #2353 the width had no configuration path at all, only the
 `wh_settings` row.
+
+##### One epoch per closure statement {#one-epoch-per-closure-statement}
+{verified: DigestEpochLaneDiscoverySqlTests.CloseDigestEpochs_OnTheLocalLane_ReadsTheEpochOnce_ItsFoldAnswersWhetherItIsSettledAsync, DigestEpochLaneDiscoverySqlTests.CloseDigestEpochs_OnAConsumer_ReadsEachEpochOnce_ReceivedAndLocalAsync, DigestEpochSqlTests.CloseDigestEpochs_ABudgetOfOne_ClosesOneEpoch_AndVisitsNoLaneAfterItAsync, MaintenanceWorkerEpochClosureTests.MaintenanceCycle_ClosesOneEpochPerCall_UpToItsCapAsync, MaintenanceWorkerEpochClosureTests.MaintenanceCycle_StopsAtTheFirstCallThatClosesNothingAsync, MaintenanceWorkerEpochClosureTests.MaintenanceCycle_HealsOnce_BesideItsClosuresAsync, SealedEpochLateWriteSqlTests.AClosureStatement_LeavesTheHealQueue_ToItsCycleAsync, SealedEpochLateWriteSqlTests.ACycle_ThatClosesSeveralEpochs_HealsOnce_WithItsBudgetAsync, MaintenanceWorkerEpochClosureTests.MaintenanceCycle_ReadsABlockedLaneOnce_ClosesTheOthers_AndTheNextCycleReadsItAgainAsync, DigestEpochSqlTests.Coordinator_ACycle_ReadsABlockedLaneOnce_ClosesTheOthers_AndTheNextCycleReadsItAgainAsync}
+
+Closing an epoch has to read every event in it, so its cost is one epoch's fold, and it runs once per `EpochWidth`
+events of a lane: its cost per event stays constant however long the lane grows. At production volume two things made
+a closure statement cost more than that ([#3087](https://github.com/whizbang-lib/whizbang/issues/3087)):
+
+- **The epoch was read twice.** The [redelivery guard](#epoch-seals-the-substrate) asked whether an unsettled event
+  (one inside the settle window, such as a redelivered event carrying an old origin position) sat in the epoch by reading
+  every event in it, and the fold then read them all again. Since migration 1329 the fold answers the question from its
+  own read, and writes nothing when an unsettled event is there: each epoch closed costs one read of its events. What is
+  checked is unchanged (every event in the epoch, counted by the digest or not, against the settle window), and a
+  stalled lane's escape still forces its first blocked epoch through, the only path that reads the range a second time.
+- **One statement closed every epoch due.** The maintenance cycle called the closure once with its whole cap, so a store
+  that had fallen behind folded several epochs in one statement. Since migration 1337 the cycle
+  (`DigestEpochClosureCycle.CloseDigestEpochCycleAsync`, the one path every host takes) calls the closure once per
+  epoch, with a budget of one, up to `Sealing:MaxClosuresPerCycle` calls, and a call whose budget is spent visits no
+  further lane (no frontier pinned, no settled maximum read). The next call takes the lane that has waited longest, as
+  before. The option keeps its meaning: epochs closed per cycle.
+
+**A blocked lane is read once per cycle.** A lane whose next epoch holds an event inside the settle window has not
+advanced, so it has waited longest and sorts first, and each one-epoch statement of a cycle would read that epoch again
+before closing another lane's. So a closure statement counts an epoch it finds blocked as the epoch it read, ends there,
+and reports the lane; the cycle passes the lanes its earlier statements found blocked to its later ones, which skip
+them. The list lives in the cycle, in memory: nothing stores it, and the next cycle reads each blocked lane once again.
+The cycle stops at the first statement that neither closes an epoch nor finds a lane blocked. The closure's body is
+`wh_close_digest_epochs` (migration 1337), which takes the lanes to skip and answers the epochs closed and the lanes it
+found blocked; `close_digest_epochs` keeps its signature and answer through it, with no lane skipped.
+
+**The heal runs once per cycle.** The [drifted-epoch heal](#healing-epochs-that-drifted) no longer runs inside each
+closure call, where a cycle of one-epoch calls would drain its budget once per epoch. The cycle runs it once, in its own
+statement after its closures, with its budget unchanged.
+
+```mermaid{caption="One maintenance cycle's closure: one epoch read per statement, a lane found blocked skipped for the rest of the cycle, and the heal once at the end." tests=["MaintenanceWorkerEpochClosureTests.MaintenanceCycle_ClosesOneEpochPerCall_UpToItsCapAsync", "MaintenanceWorkerEpochClosureTests.MaintenanceCycle_ReadsABlockedLaneOnce_ClosesTheOthers_AndTheNextCycleReadsItAgainAsync", "MaintenanceWorkerEpochClosureTests.MaintenanceCycle_HealsOnce_BesideItsClosuresAsync"]}
+flowchart TD
+  S[Cycle starts: no lane skipped] --> C["Closure statement, budget one epoch,<br/>skipping the lanes found blocked"]
+  C --> R{What did it read?}
+  R -- "an epoch it closed" --> N{MaxClosuresPerCycle calls made?}
+  R -- "an epoch blocked by an unsettled event" --> B[Add the lane to the skip list] --> N
+  R -- "nothing" --> H
+  N -- no --> C
+  N -- yes --> H[Heal the drifted-epoch queue once]
+```
+
+**Cost.** One epoch's read per closure statement, closed or found blocked, plus a few index probes for the lanes visited
+before it; the heal's cost is unchanged (at most its budget of folds per cycle, nothing once its queue is drained).
+**Upgrade.** Nothing to change. A harness or tool that drove a cycle by calling `CloseDigestEpochsAsync` with the cap
+calls `CloseDigestEpochCycleAsync` on the coordinator for the cycle's behavior; a direct call with a larger budget
+still closes up to that budget, less any epoch it found blocked. **Rolling deploys.** A host of an earlier release
+still calls `close_digest_epochs` with its whole cap, which is honored, and its cycles no longer heal, which the hosts of
+this release do once per cycle. A coordinator without the substrate (the default, which Dapper serves) reports no
+blocked lane.
 
 ##### What keeps a seal true {#what-keeps-a-seal-true}
 {verified: SealedEpochLateWriteSqlTests.ABackfilledEvent_StoredByTheInboxChainInsideASealedEpoch_RefoldsItAsync, SealedEpochLateWriteSqlTests.ADirectInsert_IntoASealedEpochOfAReceivedLane_RefoldsItAsync, SealedEpochLateWriteSqlTests.AReattribution_MovingAPositionedEventBetweenLanes_RefoldsTheSealedEpochsOfBothAsync, SealedEpochLateWriteSqlTests.APositionWrittenByAnUpdate_IntoASealedEpoch_RefoldsItAsync, SealedEpochLateWriteSqlTests.AnEventMovedIntoASealedLocalEpoch_RefoldsIt_AndAdvancesTheOriginGenerationAsync, SealedEpochLateWriteSqlTests.AChangeThatLeavesTheFoldAsItWas_RewritesNothing_AndBumpsNothingAsync, SealedEpochLateWriteSqlTests.AnIneligibleEvent_IntoASealedEpoch_IsNotRecordedAsATouchAsync, SealedEpochLateWriteSqlTests.AnExplicitRefoldAfterTheChange_LeavesNothingForTheCommitAsync, SealedEpochLateWriteSqlTests.ATouchedEpochTheFrontierFellBelow_IsLeftForClosureAsync, SealedEpochLateWriteSqlTests.TwoTransactions_StoringIntoOneSealedEpoch_LeaveItsFoldCountingBothAsync, SealedEpochLateWriteSqlTests.ARefoldAtCommit_HoldsTheEpochsLockUntilItsTransactionEndsAsync}
@@ -6567,8 +6626,9 @@ A database upgraded with drift already in its received lanes heals it once, with
 
 - the upgrade queues every sealed epoch of every received lane in `wh_digest_epoch_heal_queue`, once per database
   (`integrity_epoch_heal_queued` in `wh_settings`), empty epochs included;
-- each maintenance closure pass then re-checks the lowest queued epochs, at most `integrity_epoch_heal_per_cycle`
-  (default 8), and refolds those whose fold differs from the store;
+- each maintenance cycle then re-checks the lowest queued epochs, at most `integrity_epoch_heal_per_cycle`
+  (default 8), and refolds those whose fold differs from the store, once per cycle in its own statement after the
+  closures (migration 1337; before it the heal ran inside the closure call);
 - `integrity_epoch_heal_refolded` counts the refolds, and the queue is empty when the heal is done.
 
 | Choice | Why |
@@ -9063,7 +9123,7 @@ and is settled with its siblings by [the handling of composite children derived 
 
 ##### Another service's events leave the local lane together {#another-services-events-leave-the-local-lane-together}
 
-{verified: WrittenHereOriginRestorationSqlTests.ReturnToWriters_MovesEveryLocalRowItsFirstHopSaysAnotherServiceWrote_InOneRewriteAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_ARowWrittenHereOrNamingNoKnownService_StaysAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_StopsAtItsLimit_LowestPositionFirstAsync, MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_OncePerOwnershipMapAsync, MisattributedOriginCorrectionSqlTests.Step_WithOnlyTheDatabaseRegistered_ReturnsAnotherServicesEventsAsync, ConvergenceLaneSplitTests.OriginEventsAnEarlierReleaseMovedIntoTheConsumersOwnLane_GoBackToTheOrigin_InOneRewriteAsync, LaneReturnWriterSqlTests.ReturnToWriters_OnALargeLane_ReadsAtMostItsPagePerCallAsync, LaneReturnWriterSqlTests.ReturnToWriters_ByPage_StopsAtItsLimit_AndResumesThere_AndANewMapStartsAgainAsync, MisattributedOriginCorrectionSqlTests.LocalLaneTypes_OnALargeLane_AreReadFromAnIndex_NotTheLaneAsync}
+{verified: WrittenHereOriginRestorationSqlTests.ReturnToWriters_MovesEveryLocalRowItsFirstHopSaysAnotherServiceWrote_InOneRewriteAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_ARowWrittenHereOrNamingNoKnownService_StaysAsync, WrittenHereOriginRestorationSqlTests.ReturnToWriters_StopsAtItsLimit_LowestPositionFirstAsync, MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_AndThenOnlyThoseWrittenSinceAsync, MisattributedOriginCorrectionSqlTests.Step_WithOnlyTheDatabaseRegistered_ReturnsAnotherServicesEventsAsync, ConvergenceLaneSplitTests.OriginEventsAnEarlierReleaseMovedIntoTheConsumersOwnLane_GoBackToTheOrigin_InOneRewriteAsync, LaneReturnWriterSqlTests.ReturnToWriters_OnALargeLane_ReadsAtMostItsPagePerCallAsync, LaneReturnWriterSqlTests.ReturnToWriters_ByPage_StopsAtItsLimit_AndResumesThere_AndANewMapStartsAgainAsync, MisattributedOriginCorrectionSqlTests.LocalLaneTypes_OnALargeLane_AreReadFromAnIndex_NotTheLaneAsync}
 
 What an earlier release's lane return already moved stays in the local lane until something files it under its writer.
 The [re-attribution walk](#re-attribution) would, but it walks forward from a cursor that had passed those rows, and
@@ -9071,31 +9131,60 @@ starts over only when the ownership map changes, then one window of history per 
 few at a time, each window recording a rewrite of its own. Left alone, such rows would also keep the lane return and
 the walk taking them back and forth across lanes.
 
-So the [`misattributed-origin-correction` step](#misattributed-origin-correction) returns them together, once per
-ownership map:
+So the [`misattributed-origin-correction` step](#misattributed-origin-correction) returns them together, in one walk of
+the lane:
 
 1. **The candidate types** are every type the store holds that another service owns, by the same rule the walk uses,
    read from the type index one probe per type (#3087). This is a superset of the local lane's own types, so a local
    row of another service's type that is not digested (which the closed epochs and the rows above them never showed) is
    returned as well. Before #3087 the types came from the lane's closed epochs and every local row above them, a read of
-   the lane on each call.
+   the lane on each call. The types filter rows inside each page; they never choose what is read. With no such type,
+   no page is read.
 2. **The rows** of those types in the local lane whose first hop names a known service other than this one move to
-   that service's lane, at most `ReattributionBatchSize` of them, lowest position first, in one transaction
-   (`wh_integrity_return_to_writers_page`, migration 1318), with the walk's bookkeeping: no origin position (the writer
-   fills it when asked), digests through the shared fold, a fan-out child marked as moved on its first hop's word, and
-   both lanes' ledger buckets re-armed.
-3. **One page of the lane per call** (#3069). Each call reads the next page of the local commit order after its cursor
-   (ten times the batch size, one range read of the commit sequence index) and moves at most a batch of what it finds.
-   The cursor is kept with the ownership map's fingerprint (`integrity_returned_to_writers_cursor`), so a new map starts
-   from the lane's start. Migration 1276's call read every local row of the returned types and evaluated each one's
-   first hop before taking a batch, so its cost grew with the lane: on a consumer of about 17 million events it passed
-   the command timeout on every maintenance pass and never finished. The call turns off sequential and bitmap scans, so
-   the page is a range read whatever the planner estimates.
-4. **One rewrite.** The store refolds each sealed epoch the rows left once, at commit, and records one rewrite of its
-   history, naming the moved types.
-5. **Once per map.** Once a call has read the lane through, the step records the ownership map's fingerprint in
-   `wh_settings` (`integrity_returned_to_writers_fingerprint`), and does nothing more until the map changes.
-   Each return is logged at Warning with its type and writer, and counted with the corrections.
+   that service's lane, lowest position first, in one transaction per call (`wh_integrity_return_to_writers_page`), with
+   the walk's bookkeeping: no origin position (the writer fills it when asked), digests through the shared fold, a
+   fan-out child marked as moved on its first hop's word, and both lanes' ledger buckets re-armed.
+3. **A resumable walk, one bounded page per call** ([#3087](https://github.com/whizbang-lib/whizbang/issues/3087),
+   migration 1345). The return repairs history written before the misattribution fix; new writes are attributed when
+   they are written, so the lane has to be walked once and then only what is new. Each call reads the next
+   `ReattributionBatchSize` rows of the store's commit order after a key kept in `wh_settings`
+   (`integrity_returned_to_writers_cursor`, with the ownership map's fingerprint), one range read of the commit sequence
+   index; reads the bodies of the page's listed rows once; evaluates their first hops together, by the batch form of
+   the [first-hop rule](#the-first-hop-names-the-origin); and moves at most `ReattributionBatchSize` of them. A cycle
+   reads at most `MaxReattributionBatchesPerPass` pages, and stops early at the lane's end. A call stopped by its limit
+   resumes after the last row it moved, otherwise after its page. The call turns off sequential and bitmap scans, so the
+   page is a range read whatever the planner estimates.
+4. **Parked at the high-water.** At the lane's end the key stays at the last row read, and later cycles read only the
+   rows written since. Before #3087 a read-through recorded the map's fingerprint and the step stopped looking until
+   the map changed.
+5. **Restarted only when history could be misattributed again.** The walk starts again from the lane's start only when
+   the ownership map's fingerprint changes (another service announces or gives up a domain, or this service's own
+   domains change, so a first hop can name a service the walk did not know), or when a migration that changes the
+   attribution rule deletes the key. The fingerprint is a hash of the sorted map, so it never restarts per cycle.
+6. **One rewrite per call.** The store refolds each sealed epoch the rows left once, at commit, and records one rewrite
+   of its history, naming the moved types. Each return is logged at Warning with its type and writer, and counted with
+   the corrections.
+
+**Cost.** Per call: one range read of the page, one read of its listed rows' bodies, one of the name tables and one of
+the staged forms; the route and staged-form probes only for the rows that can name a service. Before #3087 each call
+read ten batches of the commit order and looked up each local row's first hop on its own (#3069 had already bounded the
+page; 1276's call read every local row of the returned types), so on a consumer whose local lane holds a type another
+service owns, one call touched over a hundred passes over the event table and ran into the command timeout. No index is
+added and nothing changes on the write path. **Rolling deploys.** The function's signature is unchanged, so an instance
+of an earlier release calls the new definition.
+{verified: MisattributedOriginCorrectionSqlTests.ReturnWalk_OnALargeLocalLaneTheOriginWroteNoneOf_ReadsOnePagePerCall_UnderAPassOverTheTableAsync, MisattributedOriginCorrectionSqlTests.ReturnWalk_ResumesWhereItStopped_AcrossCallsAndANewStepAsync, MisattributedOriginCorrectionSqlTests.ReturnWalk_AMisattributedRowAnywhereInTheLane_IsReturnedWithinOnePassOfPagesAsync, MisattributedOriginCorrectionSqlTests.ReturnWalk_ParkedAtTheLanesEnd_ReadsOnlyTheRowsWrittenSinceAsync, MisattributedOriginCorrectionSqlTests.ReturnWalk_WithNoTypeAnotherServiceOwns_ReadsNoPageAsync, MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_AndThenOnlyThoseWrittenSinceAsync}
+
+```mermaid{caption="The return to writers is a walk kept by a key: a bounded page per call, parked at the high-water at the lane's end, and started again only by a new ownership map." tests=["MisattributedOriginCorrectionSqlTests.ReturnWalk_ResumesWhereItStopped_AcrossCallsAndANewStepAsync", "MisattributedOriginCorrectionSqlTests.ReturnWalk_ParkedAtTheLanesEnd_ReadsOnlyTheRowsWrittenSinceAsync", "LaneReturnWriterSqlTests.ReturnToWriters_ByPage_StopsAtItsLimit_AndResumesThere_AndANewMapStartsAgainAsync"]}
+flowchart LR
+  K["Kept key<br/>(fingerprint, commit sequence)"] --> P["Read the next page<br/>(ReattributionBatchSize rows)"]
+  P --> F["First hops of the page's listed rows, together"]
+  F --> M["Move the rows another service wrote"]
+  M --> A["Advance the key"]
+  A -->|"more lane, pages left this cycle"| P
+  A -->|"lane's end"| H["Parked at the high-water:<br/>later cycles read only new rows"]
+  N["Ownership map changes"] -->|"new fingerprint"| R["Start again from the lane's start"]
+  R --> K
+```
 
 A row whose first hop names this service, or no known service, stays: it was written here, or nothing says otherwise.
 
@@ -9407,6 +9496,19 @@ position fill asks the origin again (migration 1305):
   Before 1308 a candidate had to share its composite prefix with another held event, so a consumer that consumes one
   child type of a composite, and holds one child per prefix, never asked about any of its children
   ([#3067](https://github.com/whizbang-lib/whizbang/issues/3067)).
+- **A legacy child without its flag** ([#3087](https://github.com/whizbang-lib/whizbang/issues/3087), migration 1344).
+  Composite children the origin placed by correspondence while both sides still ran the earlier release carry no
+  composite-child flag on the consumer's copy and no origin id. Once both sides upgraded, their stream was recorded
+  identity unresolved, but the re-ask chose its candidates by the flag, found nothing to ask, and recorded the stream
+  lost at once, so the pair never sealed. So in a stream recorded identity unresolved for an origin, an event of that
+  origin held at a position with no origin id recorded is also a candidate, whatever its flag, when it was received
+  without an origin stream version. The earlier release kept no versions, so every legacy child lacks one, while an
+  event delivered live after the upgrade carries its version and is never asked by position, even in the same stream.
+  A flagged child is asked as before, an event excluded from integrity is still never asked, and no unflagged event
+  outside such a stream is asked. This reverses the #3067 rule that only a flagged event is a composite child, for
+  legacy rows in identity-unresolved streams only. The read is the same page through the stream index, at most its
+  bound a call, and each candidate gets the same three asks, doubling wait and recorded request.
+  {verified: PlacedChildReaskSqlTests.Ask_AnUnflaggedLegacyChild_InAnIdentityUnresolvedStream_IsAsked_AndTheAnswerToItsRequestSettlesItAsync, PlacedChildReaskSqlTests.Ask_ALiveEventAppendedAfterTheUpgrade_IsNeverAskedByPosition_WhileALegacyChildInTheSameStreamIsAsync, PlacedChildReaskSqlTests.Ask_AnUnflaggedEvent_OutsideAStreamUnresolvedForItsOrigin_IsNeverAskedAsync, PlacedChildReaskSqlTests.Ask_UnflaggedLegacyChildren_OnALargeStore_OneCallReadsAtMostItsPage_ByTheStreamIndexAsync}
 - **Bounded reads, by the stream index.** Each call reads the identity streams in order through the stream index, at
   most `OriginPositionFill:PlacedChildReaskMaxRowsRead` held events in all (default 2,000), and remembers per stream where
   it stopped (`wh_placed_child_reask_streams`), so the next call goes on there and a stream read to its end is not read
@@ -9460,7 +9562,7 @@ and an answer that cannot answer a question is not evidence about it.
   re-ask it answered is given back (its asks less one) and stays open, asked again at its interval; and it is counted in
   `whizbang.stream_integrity.incompatible_answers{kind}`, `kind` `composite_child_unknown` or `placed_child_ids`.
 - **An answer settles only the request it answers.** A placed-child re-ask records the request it was asked under
-  (`wh_placed_child_reasks.asked_request_id`, migration 1324), and only an answer to that request, matched by its
+  (`wh_placed_child_reasks.asked_request_id`, migration 1343), and only an answer to that request, matched by its
   `RequestId`, settles it. An answer to the stream-version walk, or to any other request, leaves the re-ask open.
 
 The earlier-release rules of [#3076](#an-event-the-origin-keeps-answering-unknown-backs-off) and #2867 (an answer from a
