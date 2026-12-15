@@ -53,6 +53,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Operations/PgOperationLedger.cs
   - src/Whizbang.Data.Postgres/RebuildBackgroundQueue.cs
   - src/Whizbang.Data.Postgres/Migrations/870_EachServiceKeepsALedgerOfItsOperations.sql
+  - src/Whizbang.Core/Perspectives/CollectiveReplayLosses.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/RebuildCreatedAtIntegrationTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveSnapshotFloorTests.cs
@@ -103,7 +104,10 @@ testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Operations/OperationLedgerTypesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RebuildOnAHostWithoutPerspectivesTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderWithoutRegistryTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayLossesTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectivePayloadLossTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRowDigestIntegrationTests.cs
+lastMaintainedCommit: 'df5b9701c'
 ---
 
 # Perspective Rebuild
@@ -655,7 +659,7 @@ archive registered rebuilds every stream from its start, as before.
 | When the snapshot records a [collectives mark](snapshots#collectives) H, that replay starts from H: it folds the row's collectives stamped past H and every unstamped one, and none at or below H, whatever their position against the snapshot's event. A snapshot with no mark (written before migration 275) keeps the rule above. | A live snapshot is the row as the live apply read it, while the collective sink applies collectives on its own, so its event alone cannot say which collectives it holds. H is taken only when no collective of the row is in flight, so every collective at or below it is in the snapshot and none past it is. A rewind starts from the same mark. | {verified: CollectiveReplayRunnerTests.ADefaultRebuildFromTheNewestSnapshot_StartsFromItsMarkAsync, CollectiveReplayRunnerTests.ARewindFromASnapshotThatRecordsItsCollectives_StartsFromItsMarkAsync} |
 | A prefix stream with no live snapshot is skipped, not failed. | Without a snapshot the only start is the stream's start, which is archived. A hand-written runner that cannot start from a snapshot (the interface's default) skips such a stream the same way and keeps compiling. | {verified: PerspectiveRebuilderArchivedDataTests.Rebuild_ByDefault_SkipsAStreamArchivedThroughAPrefix_ThatHasNoLiveSnapshotAsync, PerspectiveRebuilderArchivedDataTests.Rebuild_ByDefault_WithARunnerThatCannotStartFromASnapshot_SkipsAPrefixArchivedStreamAsync, ArchiveReadThroughIntegrationTests.Rebuild_ByDefault_SkipsAStreamArchivedThroughAPrefix_WithNoLiveSnapshot_AndReportsItSkippedAsync} |
 | Under `Skip` the event store's archive seam returns only hot events, on every read from the start. | `Skip` means no archived event is read at all, whichever reader the rebuild calls. | {verified: ArchiveAwareEventStoreDecoratorTests.ARebuildThatSkipsArchivedData_ReadsOnlyTheHotEvents_OnEveryReadPathAsync} |
-| `IncludeWhileLive` replays a live stream from its start through the archive, and still skips a stream archived whole. | It is the rebuild an operator expects of a stream that is still in use: the same row as the stream never archived. A stream archived whole stays out, because rebuilding it means parking its cursor, which is a separate decision. | {verified: PerspectiveRebuilderArchivedDataTests.Rebuild_IncludeWhileLive_ReplaysAPrefixArchivedStreamFromItsStart_AndStillSkipsOneArchivedWholeAsync, ArchiveReadThroughIntegrationTests.Rebuild_IncludeWhileLive_AHotStream_AndOneArchivedThroughAPrefix_FoldToTheSameRowAsync, ArchiveReadThroughIntegrationTests.Rebuild_WithoutIncludeAll_SkipsAStreamArchivedWhole_AndReportsItSkippedAsync, ArchiveAwareEventStoreDecoratorTests.ARebuildThatIncludesArchivedData_ReadsThroughTheGapAsync} |
+| `IncludeWhileLive` replays a live stream from its start through the archive, and still skips a stream archived whole. | It is the rebuild an operator expects of a stream that is still in use: the same row as the stream never archived. A stream archived whole stays out, because rebuilding it means parking its cursor, which is a separate decision. | {verified: PerspectiveRebuilderArchivedDataTests.Rebuild_IncludeWhileLive_ReplaysAPrefixArchivedStreamFromItsStart_AndStillSkipsOneArchivedWholeAsync, ArchiveReadThroughIntegrationTests.Rebuild_ThatReadsArchivedData_AHotStream_AndOneArchivedThroughAPrefix_FoldToTheSameRowAsync, ArchiveReadThroughIntegrationTests.Rebuild_WithoutIncludeAll_SkipsAStreamArchivedWhole_AndReportsItSkippedAsync, ArchiveAwareEventStoreDecoratorTests.ARebuildThatIncludesArchivedData_ReadsThroughTheGapAsync} |
 | `IncludeAll` also replays a stream archived whole, from its start through the archive. | For a rebuild that must cover every row a perspective holds, archived or not. | {verified: PerspectiveRebuilderArchivedDataTests.Rebuild_IncludeAll_ReplaysAStreamArchivedWhole_AndOneArchivedThroughAPrefix_FromTheirStartAsync, ArchiveReadThroughIntegrationTests.Rebuild_IncludeAll_RebuildsAStreamArchivedWhole_ParksItsCursor_AndTheRestoreBringsTheCursorBackAsync} |
 | The choice travels on the request (`RebuildOrigin.ArchivedData`, `RebuildPerspectiveCommand.ArchivedData`) and is held ambient while the rebuild replays (`RebuildArchivedDataAccessor.Current`). | `RebuildOrigin` already goes everywhere a rebuild does: the rebuilder overloads, a run recorded for the streams' owners, the background queue and the rebuild events. Holding it ambient lets the readers the rebuild calls (the archive seam, the collective replay) honor it with no new parameter on every read. It applies only while the processing mode is `Rebuild`, and the previous value is put back afterwards. | {verified: RebuildPerspectiveCommandReceptorCoverageTests.HandleAsync_CarriesTheCommandsArchivedDataChoice_OnTheOriginAsync, PerspectiveRebuilderArchivedDataTests.Rebuild_HoldsItsArchivedDataChoice_AmbientForItsReaders_AndRestoresItAfterwardsAsync} |
 | Both Postgres drivers register the ledger lookup (`IArchivedStreamExtents`). | The rebuild decides per stream from one lookup per phase, the same way on either driver. | {verified: ArchivedStreamRebuildSqlTests.TheDriver_RegistersTheArchivedStreamExtents_OnItsArchiveConnectionAsync, DapperArchivedStreamRebuildTests.AddWhizbangPostgres_RegistersTheArchivedStreamExtents_ThatNameTheStreamsArchivedWholeAndThroughAPrefixAsync} |
@@ -764,7 +768,13 @@ public record RebuildResult(
   public int StreamsWithoutModel { get; init; }
   public int StreamsWithoutEvents { get; init; }
   public int StreamsFailed { get; init; }
+  public IReadOnlyList<CollectiveLoss> RecordedLosses { get; init; } = [];
+  public RebuildOutcome Outcome { get; }   // Failed, Completed or CompletedWithRecordedLosses
 }
+
+public enum RebuildOutcome { Completed = 0, CompletedWithRecordedLosses = 1, Failed = 2 }
+
+public sealed record CollectiveLoss(long ApplyId, Guid CollectiveId, string EntryKey, string? Tenant, string ModelName);
 ```
 
 | Property | Meaning |
@@ -779,6 +789,8 @@ public record RebuildResult(
 | `StreamsWithoutModel` | Streams whose events were folded but none produced a model, and that had no stored row: the perspective owes them no row. Also counted in `StreamsProcessed` and `StreamsAlreadyCorrect`, never a failure. See [a fold that yields no model](#no-model) |
 | `StreamsWithoutEvents` | Streams with no events for this perspective |
 | `StreamsFailed` | Streams (and rows folded from re-keyed events) that threw while replaying. See [failed streams](#failed-streams). |
+| `RecordedLosses` | Collectives applied before stamping that the rebuild could not fold because their payload is gone. See [recorded losses](#recorded-losses). |
+| `Outcome` | How the rebuild ended: `Failed` when `Success` is false, `Completed` when it left nothing out, `CompletedWithRecordedLosses` when `RecordedLosses` is not empty. |
 
 **Naming streams and rebuilding none of them is a failure.** A rebuild of selected streams that refuses every one,
 or finds no events for any, returns `Success = false` with an `Error` that says which. Read as a success, it hid 32
@@ -820,6 +832,31 @@ Rebuild {Perspective}: stream {StreamId} hit a transient database failure ({Reas
 ```
 
 Any other failure, or a transient one that outlasts the four attempts, fails the stream as before.
+
+### Completed with recorded losses {#recorded-losses}
+
+{verified: CollectiveReplayLossesTests.ARebuildResult_SaysHowItEnded_LossesNeverAPlainSuccessAsync, CollectiveReplayLossesTests.Losses_AreCollectedOnlyWhileACollectionIsBegun_EachApplyOnce_AndANestedOneReportsOutwardAsync, CollectivePayloadLossTests.ACollectiveAppliedBeforeStamping_WhosePayloadIsGone_IsLeftOut_RecordedOnceNamingIt_AlertedAndCounted_AndTheRebuildReportsItAsync}
+
+A rebuild can complete and still leave something out: a [collective applied before
+stamping](../messaging/collective-events#a-collective-whose-payload-is-gone) whose payload is gone (its stream archived
+and the archive deleted, or purged). No record says which rows such a collective reached, so the rebuild folds it
+nowhere, records the loss on its apply, and reports it ([#3031](https://github.com/whizbang-lib/whizbang/issues/3031)).
+`Success` stays `true`, since every stream rebuilt, but the run is never a plain success:
+
+| `Outcome` | When | Read |
+|---|---|---|
+| `Completed` | `Success`, and nothing left out | The rows are what the events say |
+| `CompletedWithRecordedLosses` | `Success`, and `RecordedLosses` names at least one collective | The rebuilt rows lack those collectives. Each `CollectiveLoss` names the apply, the collective, its handler (`EntryKey`), tenant and model |
+| `Failed` | `Success` is false | See `Error` and [failed streams](#failed-streams) |
+
+The rebuilder logs the losses once at Warning:
+
+```text{title="A rebuild completed with recorded losses" description="The Warning a rebuild logs when it left out collectives whose payload is gone." tests=["CollectivePayloadLossTests.ACollectiveAppliedBeforeStamping_WhosePayloadIsGone_IsLeftOut_RecordedOnceNamingIt_AlertedAndCounted_AndTheRebuildReportsItAsync"]}
+{Mode} rebuild of perspective {Perspective} completed with recorded losses: {Count} collective(s) applied before stamping could not be read and are not in the rebuilt rows (#3031): {CollectiveIds}
+```
+
+A caller that treats `Success` as "nothing left out" reads `Outcome` instead. A stamped collective cannot be lost this
+way: a replay that needs one and cannot read it [fails and names it](../messaging/collective-events#stamped-applies-on-replay).
 
 ### A fold equal to the stored row {#already-correct}
 
@@ -1204,6 +1241,12 @@ compare equal to another empty one and read as "changed nothing".
 
 A digest is evidence about a rebuild, not part of it: if it cannot be computed the rebuild still succeeds
 and the fields are simply absent, which reads as "not known".
+
+A stream of a perspective that [soft-deletes](perspectives-with-actions#soft-delete) can have several records: its live
+record and its deleted ones. The digest hashes each record with its life (`deleted_id` and `deleted_at`), so a record
+moved from the live life to a deleted one digests differently even when its content is the same, and the same lives
+digest the same.
+{verified: PerspectiveRowDigestIntegrationTests.ARecordMovedToADeletedLife_DigestsDifferently_AndTheSameLivesDigestTheSameAsync}
 
 ## Recursive models after an upgrade {#recursive-models-after-upgrade}
 

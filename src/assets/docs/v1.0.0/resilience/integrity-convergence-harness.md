@@ -45,6 +45,17 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceProductionVolumeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/StatementWorkMeterTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceStepFailureTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ReadModelVerdict.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/SoftDeleteConvergenceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveHarness.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveStampingConvergenceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveStampingRetentionTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageSoftDeleteTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageAbsenceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageRaceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveOptionsRecaptureTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectivePayloadLossTests.cs
+lastMaintainedCommit: 'df5b9701c'
 ---
 
 # Integrity convergence harness
@@ -216,6 +227,48 @@ blocker grouped by kind with up to three examples and what the engine recorded a
 exclusions), repeated and duplicate asks, the ledger's open rows, a line per cycle naming the tables that progressed or
 churned, and the last cycle's engine log, so the engine's own account ("the first unproven position lies in [20, 30)")
 sits next to the census's.
+
+## The read-model verdict {#the-read-model-verdict}
+
+{verified: SoftDeleteConvergenceTests.Delete_MovesTheRecordAside_AndConvergesAsync, SoftDeleteConvergenceTests.SeveralLives_AcrossBatches_ConvergeAsync, SoftDeleteConvergenceTests.AnArchivedLife_StaysArchivedThroughEveryRewindAndTheRebuild_AndConvergesAsync, CollectiveStampingConvergenceTests.H01_SinkLate_LiveRewindAndRebuildAllHoldTheResetAfterTheLaterCreditAsync, CollectiveStampingConvergenceTests.H02_RunnerLate_WithASnapshotTakenAfterTheReset_AllHoldFiveAsync}
+
+The integrity verdict says whether a consumer holds the origin's events. A second verdict says whether a **read model**
+is a function of its history: at quiescence, a stream's records as live application left them equal the records
+
+- a rewind from the stream's first event produces,
+- a rewind from **each** of the stream's snapshots produces (the event after the snapshot triggers it, so that snapshot
+  is the one the rewind starts from), and
+- a rebuild produces.
+
+Every record of the stream is compared: its life key (`deleted_id`), when it was deleted, and its document, so a
+missing, extra or different [life](../fundamentals/perspectives/perspectives-with-actions#a-perspective-record-has-lives)
+fails it as surely as a wrong field. A scenario asserts the verdict converges, and its report names each rewind or
+rebuild that produced different records. The soft-delete scenarios (`SoftDeleteConvergenceTests`) take it over an
+orders perspective: a delete, events after it, an undelete and its conflict, a new life, a purge of every life, a
+record archived on its own, the `[SoftDeleteMarker]` backfill, and an earlier release writing while the key migration
+runs ([#3063](https://github.com/whizbang-lib/whizbang/issues/3063)).
+
+### The collective scenarios {#collective-scenarios}
+
+The collective scenarios take the same verdict over every model with collectives
+([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)), with the sink and the runner interleaved by signals,
+never by timing. Each edge case of the stamping design is a scenario, numbered H1 onward, written before the code it
+proves:
+
+| Class | Scenarios | Covers |
+|---|---|---|
+| `CollectiveStampingConvergenceTests` | H1 to H15 | A late sink and a late runner, history changes before and after a decision (H3 to H8), a removal under an anchor (H7), new streams after an apply (H9, H10), a record's lives (H11), a retried and recovered apply, two handlers, an ordering key, two models |
+| `CollectiveStampingRetentionTests` | H16 to H30 | Anchors archived or purged, blue-green rebuilds, the mixed fleet (H19), the stamp sequence's order across backends (H28), a snapshot above a re-decision point (H30), and the planned retention gates |
+| `CollectiveCoverageSoftDeleteTests` | H39 to H43 | Soft-deleted records under each [coverage](../fundamentals/messaging/collective-events#coverage) treatment |
+| `CollectiveCoverageAbsenceTests`, `CollectiveCoverageRaceTests` | H31 to H38, H42, H44 to H52 | Records that were away (archived, dropped, evicted) and the races between a departure and a batch |
+| `CollectiveOptionsRecaptureTests` | H53 to H62 | Layered options and the record of what an apply ran with; fingerprint mismatches and recapture |
+| `CollectivePayloadLossTests` | | A stamped collective that cannot be read, and a legacy collective whose payload is gone |
+
+The scenarios of the phases built so far (stamping, stamped replay, deciding again after a history change, and
+soft-deleted records under `Apply`) assert convergence. The scenarios of the phases still to come (coverage `Defer` and
+`Skip`, the catch-up of records that were away, retention gates, recapture, and settling legacy collectives) are
+written first and stay red until their phase lands, as the owner decided for every harness scenario.
+{verified: CollectiveStampingConvergenceTests.H05_LateArrivalBeforeTheCutOfARowNotReached_ReDecidesItReachedAndStampsItAsync, CollectiveStampingConvergenceTests.H07_RewriteRemovesTheAnchor_ReDecidesAtTheCommitOrderCutOfTheAnchorAsync, CollectiveStampingRetentionTests.H28_TwoBackendsStampingOneRow_TheOrderHoldsWithCacheOneAsync, CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync}
 
 ## The scenario set and the gate {#the-scenario-set}
 

@@ -85,6 +85,12 @@ codeReferences:
   - src/Whizbang.Data.Postgres/SchemaMigrationDeferral.cs
   - scripts/Capture-LegacyMigrationLedger.ps1
   - src/Whizbang.Data.Postgres/MigrationFileRenames.cs
+  - src/Whizbang.Data.Postgres/Migrations/1350_APerspectiveRecordHasLives.sql
+  - src/Whizbang.Data.Postgres/Migrations/1351_ADeletedRecordIsArchivedApartFromItsStream.sql
+  - src/Whizbang.Data.Postgres/Migrations/1352_ACollectiveApplyStampsTheRecordsItReaches.sql
+  - src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveStampingGateStep.cs
+  - src/Whizbang.Core/Messaging/HeartbeatRequest.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.ReceptorTable.cs
@@ -152,7 +158,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerPendingCountSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/RedefinedFunctionsCarryEveryBranchTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InitConnectionContextScopeTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLifeKeyMigrationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesStandDownTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampingGateTests.cs
+lastMaintainedCommit: 'df5b9701c'
 ---
 
 # Migration Tracking
@@ -2078,6 +2087,184 @@ skips them all. A Dapper host, and an EF Core host whose schema is `public`, run
 The fix does not depend on the application's connection settings: the migrations run under the runner's own
 `search_path`, and the run-time functions name their schema, so both work whatever `search_path` the calling
 connection has. The rules for authors are in [Writing SQL migrations](../../../contributors/data-engines/writing-migrations.md).
+
+## Perspective record lives {#perspective-record-lives}
+
+{verified: PerspectiveLifeKeyMigrationTests.AnEarlierReleasesTable_IsSteppedToTheLivesKey_WhileThatReleaseKeepsWritingAsync, PerspectiveLifeKeyMigrationTests.TheProgress_RecordsEachStage_AndASwappedTableIsLeftAloneAsync, PerspectiveLifeKeyMigrationTests.ADatabaseNoInstanceHasRegisteredIn_StartsWithTheLivesGateOpenAsync, PerspectiveLifeKeyMigrationTests.BeforeTheGateOpens_ADelete_IsHeld_AndLandsOnceItOpensAsync, PerspectiveLifeKeyMigrationTests.BeforeTheKeySwap_ANewLifeBesideADeletedOne_IsHeld_AndLandsAfterItAsync, SoftDeleteConvergenceTests.TheRollingDeployEra_AnEarlierReleaseWritesWhileTheKeyMigrationRuns_AndTheStreamConvergesAsync}
+
+Soft delete is Whizbang's from this release ([#3063](https://github.com/whizbang-lib/whizbang/issues/3063)): a
+perspective record has [lives](../../fundamentals/perspectives/perspectives-with-actions#a-perspective-record-has-lives),
+and each perspective table is keyed by `(id, deleted_id)` instead of `id`. A table this release creates has that key
+from the start. A table an earlier release created is moved to it **in steps**, while the earlier release keeps writing,
+because the earlier release's upsert names `ON CONFLICT (id)` and would fail against the new key.
+
+**Migration 1350** adds what the steps record and read:
+
+| Object | Holds |
+|---|---|
+| `wh_perspective_life_keys` | Each perspective table's key migration: the stage it reached (1 columns added, 2 unique index built, 3 checks validated, 4 primary key swapped), when, the attempts and the last error |
+| `wh_soft_delete_backfills` | The tables whose model's [`[SoftDeleteMarker]`](../../fundamentals/perspectives/perspectives-with-actions#upgrading-a-model-that-marked-itself-deleted) has been backfilled, so the backfill never runs again |
+| `wh_settings` `perspective_lives` | The gate's one-way latch |
+| `wh_open_perspective_lives_gate()` | The gate (below) |
+
+Migration 1351 adds `wh_perspective_archived_lives`, the archive of
+[deleted records archived on their own](../../fundamentals/perspectives/perspectives-with-actions#retention-of-deleted-records).
+
+### The steps {#perspective-life-key-steps}
+
+1. **At startup** the schema pass adds the two columns to an earlier release's table
+   (`ADD COLUMN IF NOT EXISTS deleted_id ... DEFAULT` the all-zero id, and `deleted_at`). Every existing row is a live
+   record.
+2. **The `perspective-life-keys` maintenance step**, each cycle, takes each table one stage further and records the
+   stage it reached:
+   - adds the two checks `NOT VALID`, so adding them scans nothing;
+   - builds a unique index `<table>_lives_key` on `(id, deleted_id)` **concurrently**, dropping and building again an
+     index an interrupted build left invalid;
+   - validates the checks;
+   - once the gate is open, swaps the primary key onto that index (`USING INDEX`), under a 5-second `lock_timeout`, so
+     a busy table waits for the next cycle rather than queueing writers behind the swap.
+3. A swapped table is left alone, and a table this release created is recorded as already keyed by its lives.
+
+{verified: PerspectiveLifeKeyMigrationTests.AnInterruptedIndexBuild_IsDroppedAndBuiltAgainAsync, PerspectiveLifeKeyMigrationTests.ATableThisReleaseCreated_IsAlreadyKeyedByItsLives_AndRecordedSoAsync, DapperSoftDeleteStoreTests.ATableThatPredatesTheLifeColumns_IsWrittenAndReadAsBeforeAsync, DapperSoftDeleteStoreTests.ALifeWrite_ToATableThatPredatesTheLifeColumns_LandsOnTheLiveRecordAsync}
+
+### The gate {#perspective-lives-gate}
+
+An earlier release knows nothing of lives: it would update a deleted record as if it were live. So moving a record
+between lives waits until **every live instance keeps lives**, by the heartbeat-marker mechanism the
+[stream order rule](../../fundamentals/event-store/origin-version-order#the-rule-version) uses:
+
+- Each heartbeat of this release writes `perspective_lives_level` 1 in the instance's registry metadata.
+- The `perspective-lives-gate` maintenance step calls `wh_open_perspective_lives_gate()` each cycle. It latches
+  `perspective_lives` once at least one instance is live and every live instance records level 1 or higher. The latch
+  is one-way; only a [lossy rollback](#rolling-back-before-lives) clears it.
+- A database no instance has registered in yet starts with the gate open.
+
+| Gate status | Meaning | Logged at |
+|---|---|---|
+| `closed (n of m live instances keep perspective lives)` | An instance of an earlier release is live, or none is live yet | Debug |
+| `opened` | This call latched the gate | Information |
+| `open` | Lives are in force and every live instance keeps them | Debug |
+| `open (n live instance(s) of an earlier release ...)` | An earlier release started after the gate opened | Debug |
+
+The Information line the opening logs:
+
+```text{title="The lives gate opens" description="Logged once, by the cycle that latched the gate." tests=["PerspectiveLifeKeyMigrationTests.TheLivesGateStep_ResolvedFromTheHost_OpensTheGate_ThroughAConnectionThatNamesNoSchemaAsync"]}
+Every live instance keeps perspective lives: soft deletes move records between lives, and perspective tables' keys are swapped to (id, deleted_id) (#3063). This is one-way
+```
+
+{verified: HeartbeatRequestStoredFormLevelTests.PerspectiveLivesLevel_IsOne_TheLevelThatKeepsPerspectiveLivesAsync, PerspectiveLifeKeyMigrationTests.TheLivesGateStep_ResolvedFromTheHost_OpensTheGate_ThroughAConnectionThatNamesNoSchemaAsync, PerspectiveLifeKeyMigrationTests.TheLivesGateStep_IsMadeForAHostWithNoLogging_AndRefusesNoServicesOrNoPassAsync}
+
+### What waits {#perspective-lives-what-waits}
+
+Nothing is lost while the steps run; two writes wait:
+
+| Write | Waits until | Why |
+|---|---|---|
+| A delete, an undelete (any write that moves a record between lives) | The gate opens | An earlier release would apply events to the deleted record |
+| A new life beside a deleted record | The table's primary key is swapped | Before the swap the key is `id` alone, so two records of one stream would collide |
+| The `[SoftDeleteMarker]` backfill (`perspective-soft-delete-backfill`) | The gate opens | It moves records between lives |
+
+A held write throws `PerspectiveLivesKeyPendingException` ("A perspective write was held until the table's key
+migration to (id, deleted_id) and the lives gate allow it."): nothing of it is written, and it lands on a later attempt
+once the gate is open or the swap is done. A table without the life columns (a [keyed
+model](../../fundamentals/perspectives/keyed-perspectives#deleted-rows)) is never held.
+
+```mermaid{caption="A rolling deploy to lives: the columns are added at startup, the key migration steps each table while the earlier release still writes, and a delete or a new life waits for the gate and the swap." tests=["PerspectiveLifeKeyMigrationTests.AnEarlierReleasesTable_IsSteppedToTheLivesKey_WhileThatReleaseKeepsWritingAsync", "PerspectiveLifeKeyMigrationTests.BeforeTheGateOpens_ADelete_IsHeld_AndLandsOnceItOpensAsync", "PerspectiveLifeKeyMigrationTests.BeforeTheKeySwap_ANewLifeBesideADeletedOne_IsHeld_AndLandsAfterItAsync"]}
+sequenceDiagram
+    participant E as Instance of an earlier release
+    participant N as Instance of this release
+    participant S as The service's store
+    N->>S: startup: ADD COLUMN deleted_id, deleted_at (every row is live)
+    E->>S: upsert ON CONFLICT (id), as before
+    N->>S: perspective-life-keys: checks NOT VALID, unique index (id, deleted_id) CONCURRENTLY, VALIDATE
+    N->>S: a delete: held, the gate is closed
+    Note over E,S: The earlier instance is replaced, or its heartbeat goes stale.
+    N->>S: perspective-lives-gate: opened
+    N->>S: the held delete lands
+    N->>S: perspective-life-keys: primary key swapped USING INDEX
+    N->>S: a new life beside a deleted record lands
+```
+
+**Replace an instance of an earlier release before its tables take a new life.** An earlier release started after a
+table's key is swapped fails its writes to that table, since it names `ON CONFLICT (id)`; it stands down at startup in
+any case once lives are in force (below). The same holds for [SQL you
+wrote](../../fundamentals/perspectives/perspectives-with-actions#hand-written-sql) against a perspective table.
+
+### Rolling back before lives {#rolling-back-before-lives}
+
+{verified: PerspectiveLivesStandDownTests.OnceLivesAreInForce_TheReleaseBeforeThem_StandsDown_NamingItself_TheReleaseThatKeepsThem_AndTheWaysOutAsync, PerspectiveLivesStandDownTests.TheGate_RecordsLivesOnce_WhicheverCallFindsThemInForceAsync, PerspectiveLivesStandDownTests.WhileLivesAreNotInForce_NothingIsRecorded_SoARollingDeployIsAsItWasAsync, PerspectiveLivesStandDownTests.WithItsLossyRollbackAllowed_TheReleaseBeforeLives_Rolls1350Back_KeysEachTableByIdAgain_AndServesAsync}
+
+Once lives are in force, a release before them stands down at startup, as a release before
+[stream order rule 2](../../fundamentals/event-store/origin-version-order#rolling-the-image-back-after-the-switch) does.
+The gate records lives in the migration ledger once, as a **lossy** change of the release that keeps them, whose
+reverse clears the latch; nothing is recorded while the gate is closed, so a rolling deploy works as before. The
+release before lives prints the record's name as the reason it stands down:
+
+```text{title="A release before lives stands down" description="The ledger record a release before lives names when it stands down." tests=["PerspectiveLivesStandDownTests.OnceLivesAreInForce_TheReleaseBeforeThem_StandsDown_NamingItself_TheReleaseThatKeepsThem_AndTheWaysOutAsync"]}
+0000_perspective records keep lives since <time>Z: deploy the release that keeps them or newer, or start this image once with Whizbang:Startup:Platform:AllowLossyRollback=true (applied by library <version>, application <version>)
+```
+
+Two ways out:
+
+1. **Deploy the release that keeps lives, or a newer one.** Nothing is rolled back.
+2. **Roll the schema back with the earlier release:** start its image once with
+   `Whizbang:Startup:Platform:AllowLossyRollback=true` (`Whizbang__Startup__Platform__AllowLossyRollback=true`), then
+   remove the setting. Its [rollback](../startup/rolling-upgrades#rolling-back) runs 1350's reverse script, which
+   **deletes every deleted record** (in the tables and in `wh_perspective_archived_lives`), keys each perspective table
+   by `id` again, turns each stream archived as an array of lives back into its live record (the form that release
+   restores), and drops the gate, its latch and the two tables. Every live record is kept.
+
+## Collective stamping {#collective-stamping}
+
+{verified: CollectiveStampingGateTests.AnUpgradedDatabase_WithAnEarlierReleaseLive_StaysClosedAsync, CollectiveStampingGateTests.AnUpgradedDatabase_OnceEveryLiveInstanceStamps_Opens_AndRecordsStampingOnceAsync, CollectiveStampingGateTests.AnUpgradedDatabase_WithNoLiveInstance_StaysClosedAsync, CollectiveStampingGateTests.OnceOpen_AnEarlierReleaseThatStartsLater_IsReportedAsync, CollectiveStampingGateTests.AFreshDatabase_IsRecordedOnTheGatesFirstCallAsync, CollectiveStampingGateTests.AnApplyCreatedBeforeTheGateOpened_StaysLegacy_AfterItOpensAsync, CollectiveStampingSqlTests.AFreshDatabase_StartsWithStampingInForceAsync}
+
+From this release a collective apply [stamps every record it
+reaches](../../fundamentals/messaging/collective-events#stamped-applies-on-replay)
+([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)). **Migration 1352** adds the stamp table
+(`wh_collective_stamps`, keyed by model, record, life and apply), its `CACHE 1` sequence, the model registry
+(`wh_collective_models`), the columns that record each apply's options and fingerprints on
+`wh_collective_apply_progress`, the snapshots' `stamp_mark`, and the cursors' `history_changed_at`.
+
+An apply stamps only if every instance that runs its batches stamps: an earlier release's batch would update records
+and leave no stamp, and a replay would then read "not reached" for a record live did reach. So stamping starts by a
+gate of the same shape as [the lives gate](#perspective-lives-gate):
+
+- Each heartbeat of this release writes `collective_stamping_level` 1 in the instance's registry metadata.
+- The `collective-stamping-gate` maintenance step calls `wh_open_collective_stamping_gate()` each cycle, which latches
+  `wh_settings` `collective_stamping` once at least one instance is live and every live instance stamps. One-way.
+- A new database starts with the gate open.
+- **Each apply decides once, when its progress record is created**, whether it stamps. An apply created before the gate
+  opened stays unstamped for good, and so does an apply one of whose batches an earlier release ran: a replay folds
+  those by [the rule before stamping](../../fundamentals/messaging/collective-events#surviving-a-rebuild).
+
+| Gate status | Meaning | Logged at |
+|---|---|---|
+| `closed (r of l live instances stamp collective applies)` | An earlier release is live, or none is live yet | Debug |
+| `opened` | This call latched the gate | Information |
+| `open` | Stamping is in force and every live instance stamps | Debug |
+| `open (n live instance(s) of an earlier release do not stamp collective applies)` | An earlier release started after the gate opened | Debug |
+
+```text{title="The stamping gate opens" description="Logged once, by the cycle that latched the gate." tests=["CollectiveStampingGateTests.TheMaintenanceStep_ResolvedFromTheHost_OpensTheGate_ThroughAConnectionThatNamesNoSchemaAsync"]}
+Every live instance stamps collective applies: applies created from now on stamp the records they reach (#3028). This is one-way
+```
+
+{verified: HeartbeatRequestStoredFormLevelTests.CollectiveStampingLevel_IsOne_TheLevelThatStampsCollectiveAppliesAsync, CollectiveStampingGateTests.TheMaintenanceStep_ResolvedFromTheHost_OpensTheGate_ThroughAConnectionThatNamesNoSchemaAsync, CollectiveStampingGateTests.TheMaintenanceStep_IsMadeForAHostWithNoLogging_AndRefusesNoServicesOrNoPassAsync, CollectiveStampingSqlTests.ABatchAnEarlierReleaseRan_MarksTheApplyUnstamped_AndItStopsStampingAsync}
+
+### Rolling back before stamping {#rolling-back-before-stamping}
+
+{verified: CollectiveStampingGateTests.OnceStampingIsInForce_TheReleaseBeforeIt_StandsDown_NamingItself_AndTheWaysOutAsync}
+
+Once stamping is in force, a release before it stands down at startup, as a release before [lives](#rolling-back-before-lives)
+does. The gate records stamping in the migration ledger once, as a lossy change whose reverse clears the latch, and the
+release before it names the record:
+
+```text{title="A release before stamping stands down" description="The ledger record a release before stamping names when it stands down." tests=["CollectiveStampingGateTests.OnceStampingIsInForce_TheReleaseBeforeIt_StandsDown_NamingItself_AndTheWaysOutAsync"]}
+0000_collective applies stamp since <time>Z: deploy the release that stamps them or newer, or start this image once with Whizbang:Startup:Platform:AllowLossyRollback=true (applied by library <version>, application <version>)
+```
+
+The ways out are the same: deploy the release that stamps, or start the earlier image once with
+`Whizbang:Startup:Platform:AllowLossyRollback=true`, which clears the stamping latch and runs migration 1352's reverse
+script. Stamps written before the rollback are no longer read by that release.
 
 ## Migrations in this release {#migrations-359-364}
 

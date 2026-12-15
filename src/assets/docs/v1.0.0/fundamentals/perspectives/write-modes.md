@@ -206,6 +206,7 @@ write, and one finish after the write. Only the write between them differs, so t
 | `RewindBelowPosition` | an event sits below the row's recorded position | rewinds the stream ([#1347](https://github.com/whizbang-lib/whizbang/issues/1347)) |
 | `MissingRowWithHistory` | an evictable or archived row is missing and its stream has earlier events | rebuilds the row from the stream |
 | `PurgedStream` | the row is missing because the stream was purged | keeps it purged unless an apply resurrects it |
+| `DeletedStream` | the stream has a [deleted record](perspectives-with-actions#soft-delete) and no live one, or the batch moves a record between lives (a delete, an undelete or a new life) | skips the stream's events, or moves the record between lives ([#3063](https://github.com/whizbang-lib/whizbang/issues/3063)) |
 | `WriteNotPreparable` | the store cannot prepare the write (another provider, a model or column it cannot write set-based) | writes it with the per-stream upsert |
 | `RunnerDoesNotPrepare` | a hand-written runner that keeps the default | runs `RunWithEventsAsync` |
 
@@ -237,6 +238,11 @@ the plan (`IPerspectiveBatchState`):
   statements per table whatever the batch's size, and the models are materialized exactly as the per-stream read
   materializes them (a Split model hydrated from its promoted columns included), so the two paths fold the same model.
 - The purge-marker probe and the history probe of the rows the read found missing are one query each.
+- Which of the batch's streams have a [deleted record](perspectives-with-actions#soft-delete) is one query too
+  (`IPerspectiveStore.DeletedAmongAsync`). A stream it names, whose live record is missing, is handed back as
+  `DeletedStream`; a stream it does not name is never read for a deleted record. A store that cannot answer (the
+  default) has each prepare read its own.
+  {verified: SoftDeleteStoreSqlTests.DeletedAmong_NamesTheStreamsWithADeletedRecord_InOneQueryAsync, SoftDeleteRunnerTests.APreparedPair_TheBatchFoundADeletedRecordFor_RunsPerPairAsync, SoftDeleteRunnerTests.APreparedPair_TheBatchFoundNoDeletedRecordFor_IsNeverReadForOneAsync, SoftDeleteRunnerTests.APreparedPair_TheBatchCannotAnswerFor_IsReadForItsDeletedRecordAsync, BatchedPerspectiveStateSourceTests.DeletedAmongAsync_Default_CannotAnswerAsync}
 
 Whatever the plan cannot answer (a store that does not read in batches, a batched read that failed, which is logged) is
 read per stream, exactly as without a state source. Only a prepare consults it: a pair rerun on the per-stream path
