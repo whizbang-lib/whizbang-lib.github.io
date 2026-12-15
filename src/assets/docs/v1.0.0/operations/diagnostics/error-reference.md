@@ -26,6 +26,9 @@ codeReferences:
   - src/Whizbang.Core/Workers/TransportPublishStrategy.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRebuilder.cs
+  - src/Whizbang.Core/Perspectives/IPerspectiveTableSwapper.cs
+  - src/Whizbang.Core/Security/Exceptions/SecurityContextRequiredException.cs
+  - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Core/Transports/JsonMessageSerializer.cs
   - src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs
   - src/Whizbang.Data.Postgres/RebuildPerspectiveCommandReceptor.cs
@@ -35,6 +38,11 @@ codeReferences:
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
 testReferences:
+  - tests/Whizbang.Core.Component.Tests/Dispatcher/RemoteSendSecurityComponentTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderBlueGreenTests.FailedStreams.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveTableSwapperDefaultsTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LifecycleStageFailureIsolationTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/DispatcherTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CommandRefusalTests.cs
@@ -296,6 +304,56 @@ receives the exception. See [Command refusal](../../fundamentals/receptors/comma
 **Fix**: Nothing to fix in the framework. If the command should have succeeded, the code and reason say which rule
 refused it.
 
+### A send to another service has no security context {#remote-send-without-context}
+
+```text
+Message type '{MessageType}' is sent to another service with no caller context, and this service's security policy
+requires one (MessageSecurityOptions.AllowAnonymous is false), so every receiver would refuse it. Send it with a context
+(AsSystem(), a tenant, or the caller's own), exempt the type, or set MessageSecurityOptions.RefuseRemoteSendsWithoutContext
+to false when the receivers establish the context from the payload.
+```
+
+**Source**: `SecurityContextRequiredException` (its `MessageType` names the type), thrown by the dispatcher from
+`SendAsync` or `SendManyAsync`.
+
+**Trigger**: With message security registered and `AllowAnonymous` false, a send that is handled nowhere in this
+process (it only goes to the outbox) was made with no caller context. In a `SendManyAsync` batch, any one such message
+refuses the whole batch.
+
+**What happens next**: Nothing is written and nothing runs: the batch is checked whole before any of it. Publishes are
+never refused this way, and a send that is also handled in this process runs as before.
+
+**Fix**: Send under a context: `dispatcher.AsSystem()`, a tenant, or the caller's own. If the type needs no context,
+add it to `ExemptMessageTypes`. If your receivers read the context from the payload, set
+`Whizbang:MessageSecurity:RefuseRemoteSendsWithoutContext` to `false`. See
+[remote sends](../../fundamentals/security/message-security#remote-sends).
+{verified: RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync, RemoteSendSecurityComponentTests.ABatchWithARemoteOnlySend_WithoutACallerContext_IsRefusedWhole_BeforeAnythingRunsOrIsWrittenAsync}
+
+### A received message is refused for a missing security context {#security-context-required-dead-letter}
+
+```text
+Inbox message {MessageId} ({MessageType}) was refused by this service's security policy: {Reason} Every attempt of
+the same message is refused the same way, so it is held for review.
+```
+
+**Source**: `InboxDispatchWorker`, as the error of the dead letter it writes under
+`MessageFailureReason.SecurityContextRequired` (35). `{Reason}` is the `SecurityContextRequiredException` message.
+
+**Trigger**: This service's policy requires a security context (`AllowAnonymous` false) and the received message
+carries none an extractor can establish one from: a publish, a send from a service that opted out of the remote-send
+refusal, or a message from a sender on an earlier release.
+
+**What happens next**: The row is dead-lettered at its first refusal, before any receptor runs, and held for review
+with no recovery attempts. It is never filed as `MaxAttemptsExceeded` and never retried automatically, except as a
+canary probe. `SecurityContextEstablishmentFailure` (10) is a different failure: a context lookup that timed out,
+which is retried.
+
+**Fix**: At the sender, send with a context; the copies already held will never succeed, so give their cohort up
+([`POST /whizbang/dlq/cohorts/{fingerprint}/give-up`](../dead-letter-queue/operator-api#cohort-give-up)). Or, in
+this service's policy, exempt the type, then retry the held rows. See
+[the receiver holds a message with no context](../../fundamentals/security/message-security#missing-context-dead-letter).
+{verified: InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync}
+
 ### Saga run closed {#saga-run-closed}
 
 ```text
@@ -461,9 +519,31 @@ Rebuild {Perspective}: failed on stream {StreamId} ({Processed}/{Total})
 
 **Trigger**: Replaying one stream threw an exception during a rebuild. The exception details are attached to this log entry.
 
-**What happens next**: **The exception is swallowed per stream so one bad stream doesn't kill the whole rebuild** — the rebuild continues and can still report success. Count these entries after any rebuild: N occurrences means N streams whose rows are missing or stale.
+**What happens next**: The rebuild carries on with the other streams and reports `Success = false`, with the failed streams counted in `StreamsFailed` and named in `Error` ([a stream that fails to replay](../../fundamentals/perspectives/rebuild#failed-streams)). A transient database failure (a pooler's wait timeout, a lost connection, a deadlock) is retried first, up to four attempts with backoff, and logged at Information: `Rebuild {Perspective}: stream {StreamId} hit a transient database failure ({Reason}) on attempt {Attempt} of {Attempts}; replaying it again in {DelayMs} ms (#3103)`; this entry means the stream still failed. The failed stream keeps the row it had: a rebuild in place or of named streams writes a row only once its fold succeeds, and a blue-green rebuild copies the stream's live row into the rebuilt table before its swap, then requests a rebuild of the failed streams.
 
-**Fix**: Read the attached exception to find the root cause (deserialization, upcaster, or store failure), fix it, then re-run the rebuild — or re-run just the failed streams with `IncludeStreamIds`.
+**Fix**: Read the attached exception to find the root cause (deserialization, upcaster, or store failure), fix it, then rebuild just the failed streams (`RebuildStreamsAsync`, or `IncludeStreamIds`). A blue-green rebuild has already requested that rebuild unless its `Error` says otherwise.
+{verified: PerspectiveRebuilderTests.Rebuild_StreamHitsTransientDatabaseFailureOnce_RetriesAndRebuildsItAsync, PerspectiveRebuilderTests.Rebuild_AStreamWhoseTransientFailureOutlastsItsRetries_FailsAfterItsAttemptsAsync, PerspectiveRebuilderBlueGreenTests.Swap_WithAFailedStream_KeepsThatStreamsLiveRowAsync}
+
+### This table swapper cannot copy rows {#table-swapper-cannot-copy-rows}
+
+```text
+This table swapper cannot copy rows from {LiveTable} to {ShadowTable}, so a blue-green rebuild with streams it failed to
+replay cannot keep their rows and is not swapped in.
+```
+
+**Source**: `NotSupportedException` from the default `IPerspectiveTableSwapper.CopyRowsAsync`, raised inside a
+blue-green rebuild's swap.
+
+**Trigger**: A blue-green rebuild had streams that failed to replay, and the registered table swapper is a custom one
+written before `CopyRowsAsync` existed. Both PostgreSQL drivers' swappers implement it.
+
+**What happens next**: The rebuild fails before its swap: the shadow table is dropped and the live table is left
+exactly as it was, so no failed stream loses its row.
+
+**Fix**: Implement `CopyRowsAsync` on the custom swapper (copy the named rows from the live table into the shadow,
+replacing what the shadow holds for them), or fix the failing streams and rebuild again. See
+[failed streams in a blue-green rebuild](../../fundamentals/perspectives/rebuild#blue-green-failed-streams).
+{verified: PerspectiveTableSwapperDefaultsTests.CopyRows_OnASwapperThatCannotCopy_RefusesAndTouchesNoTableAsync}
 
 ### A strict perspective cannot be rebuilt in place without rebuild holds {#strict-perspective-rebuild-without-holds}
 
