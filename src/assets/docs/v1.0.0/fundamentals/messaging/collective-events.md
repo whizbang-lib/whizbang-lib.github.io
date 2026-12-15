@@ -78,6 +78,33 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Collective/CollectiveApplyHookPlan.cs
   - src/Whizbang.Data.Dapper.Postgres/Collective/DapperCollectiveEventApplier.cs
   - src/Whizbang.Data.Postgres/Migrations/279_CollectiveApplyProgress.sql
+  - src/Whizbang.Core/Perspectives/CollectiveRowAbsences.cs
+  - src/Whizbang.Core/Perspectives/ICollectiveLegacySettling.cs
+  - src/Whizbang.Core/Messaging/CollectiveStreamRetainedException.cs
+  - src/Whizbang.Core/Messaging/IStreamPurger.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveAbsenceSql.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.CatchUp.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.Fingerprints.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.Losses.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveModelRegistrationStartupStep.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveStreamRetention.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveStampPruneStep.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveRecapture.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveOpenPassesStep.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveLegacySettling.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveDriftReportStep.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveFingerprintChecks.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveSiblingReads.cs
+  - src/Whizbang.Data.Postgres/PostgresStreamPurger.cs
+  - src/Whizbang.Data.Postgres/Migrations/1353_ACollectiveApplyCatchesUpARecordThatWasAway.sql
+  - src/Whizbang.Data.Postgres/Migrations/1354_ACollectiveModelIsRegisteredWhenItsHostStarts.sql
+  - src/Whizbang.Data.Postgres/Migrations/1360_ACollectiveStreamKeepsItsHistoryWhileStampsNeedIt.sql
+  - src/Whizbang.Data.Postgres/Migrations/1361_ACollectiveStampLeavesWithItsHistory.sql
+  - src/Whizbang.Data.Postgres/Migrations/1362_AForcedCollectiveLossIsReportedByTheReplay.sql
+  - src/Whizbang.Data.Postgres/Migrations/1363_AnArchiveMovesItsStampsInItsOwnCall.sql
+  - src/Whizbang.Data.Postgres/Migrations/1364_AnAbsenceKeepsTheCollectivesItsReturnNeeds.sql
+  - src/Whizbang.Data.Postgres/Migrations/1370_ARecaptureDecidesRecordedCollectivesAgain.sql
+  - src/Whizbang.Data.Postgres/Migrations/1371_LegacyCollectiveAppliesAreSettledOnce.sql
 testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectivePhysicalCoalesceIndexUsageTests.cs
@@ -152,7 +179,19 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Collective/DapperCollectiveDecisionWriteTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Perspectives/DapperRowHistoryChangeGuardTests.cs
   - tests/Whizbang.Generators.Tests/CollectiveApplyDiscoveryGeneratorTests.cs
-lastMaintainedCommit: 'df5b9701c'
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageAbsenceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageRaceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRetentionGateTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampPruneTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampArchiveTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveModelRegistrationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveModelRegistrationStartupStepTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRecaptureTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveFingerprintTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveLegacySettlingTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyCoverageFilterTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
+lastMaintainedCommit: '9cfca346b'
 ---
 
 # Collective events
@@ -505,7 +544,10 @@ collective with an unstamped apply.
 hot store, or from its tenant's archive. Every rebuild also reads the collective streams [archived
 whole](#archived-collective-streams), whatever it chose for archived data. A replay that needs a stamped collective it
 cannot read (its stream purged, or its archive deleted) **fails and names it**, leaving the row as it was, instead of
-rebuilding the row without it ([#3031](https://github.com/whizbang-lib/whizbang/issues/3031)):
+rebuilding the row without it ([#3031](https://github.com/whizbang-lib/whizbang/issues/3031)). Its stream
+[keeps its history](#a-collective-stream-keeps-its-history) while a stamp needs it, so this happens only when the
+history went past the gates (removed outside Whizbang, or before migration 1360); a collective an operator [forced away](#forcing-a-purge) is reported as a
+[loss](#a-collective-whose-payload-is-gone) instead:
 
 ```text{title="A replay that cannot read a stamped collective" description="The replay fails naming the collective and leaves the row as it was." tests=["CollectiveStampedReplayTests.AStampedCollectiveThatCannotBeRead_FailsTheReplay_NamingItAsync", "CollectivePayloadLossTests.ARewindOfARowStampedByACollectiveWhoseArchiveWasDeleted_FailsNamingIt_AndTheLossIsLoggedAsync"]}
 A replay of {Model} row {RowId} folds collective {ids}, which reached the row live, but its event can no longer be read: its stream was purged or its archive deleted (#3031). The row is left as it was rather than rebuilt without it.
@@ -610,9 +652,147 @@ Collective {CollectiveId} (apply {ApplyId}, handler {EntryKey}) of tenant {Tenan
 
 Every replay after that leaves it out, without another alert. A rebuild that met one reports
 [`RebuildOutcome.CompletedWithRecordedLosses`](../perspectives/rebuild#reading-the-result), with the losses in
-`RebuildResult.RecordedLosses`, and never a plain success. A stamped collective cannot be lost this way: a replay that
-needs one [fails and names it](#stamped-applies-on-replay). Guarding collective streams from being purged or their
-archive deleted while stamps depend on them is planned ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)).
+`RebuildResult.RecordedLosses`, and never a plain success.
+
+A stamped collective cannot be lost by accident: its stream [keeps its history](#a-collective-stream-keeps-its-history)
+while a stamp needs it, and a replay that needs one it cannot read [fails and names it](#stamped-applies-on-replay). The
+one way to lose it is an operator's [forced purge](#forcing-a-purge), which records the loss first. A replay that meets
+a stamped collective forced away handles it as a lost legacy collective: it leaves it out, raises one error per
+collective, counts it in `collectives_lost`, and a rebuild reports `CompletedWithRecordedLosses`.
+{verified: CollectivePayloadLossTests.AStampedCollectiveWhoseStreamWasForcedAway_IsLeftOut_RecordedOnceNamingIt_AlertedAndCounted_AndTheRebuildReportsItAsync}
+
+```text{title="A stamped collective forced away" description="The one Error a stamped collective an operator purged with ForceCollectiveLoss raises." tests=["CollectivePayloadLossTests.AStampedCollectiveWhoseStreamWasForcedAway_IsLeftOut_RecordedOnceNamingIt_AlertedAndCounted_AndTheRebuildReportsItAsync"]}
+Collective {CollectiveId} (apply {ApplyId}, handler {EntryKey}) of tenant {TenantId} can no longer be read: an operator purged its stream with ForceCollectiveLoss, and its loss report names it. Replays of {ModelName} leave it out, so the rows it reached, rebuilt or rewound, lack it (#3028 D8). This is its one alert
+```
+
+### Stamp retention {#stamp-retention}
+
+{verified: CollectiveStampPruneTests.ThePrune_RefusesAboveTheFloor_AndStopsAtItsBudgetAsync, CollectiveStampPruneTests.AStreamThatKeepsItsHistory_HasNoFloor_SoNoStampIsPrunedAsync, CollectiveStampPruneTests.ACoveredSnapshot_IsAFloorOnlyWhenItsPerspectiveHasNoUncoveredOneAsync, CollectiveStampPruneTests.WithNoSnapshotAReplayCanStartFrom_EveryStampOfTheStreamIsBelowTheFloorAsync, CollectiveStampPruneTests.ThePrune_ExaminesAtMostItsBudgetOfStreams_AndResumesAfterThemAsync, CollectiveStampPruneTests.TheStep_RecordsTheStampsTotal_ThePrunableAndPruned_AndTheOldestHeldAgeAsync, CollectiveStampingRetentionTests.H17_AnchorPurgedBelowAFloorSnapshot_ThePruneRefusesAboveTheFloorAsync}
+
+A stamp is a decision a replay folds, so it is kept while **a replay of its record can start below it**. That point is
+the record's **replay floor**:
+
+| The record's stream | Its floor | Stamps kept |
+|---|---|---|
+| Keeps its history (hot, or archived and the archive still there) | None: a replay can start at the stream's first event | Every stamp |
+| Its archive was deleted, and a snapshot a replay can start from remains | The lowest [stamp mark](#stamped-applies-on-replay) of those snapshots: per perspective, the snapshots no archive covers, or, when it has none, the covered ones at or above the archive's cut | The stamps above the floor |
+| Its archive was deleted, and no snapshot can start a replay | Every stamp is below it | None |
+
+The **`collective-stamp-prune`** [maintenance step](../workers/maintenance-steps#collective-stamp-maintenance) deletes
+the stamps at or below their record's floor, and never one above it. It walks the stream lifecycle ledger in key order
+from a cursor it keeps (`wh_settings` key `collective_stamp_prune_cursor`) and starts over when it reaches the end, so the
+ledger gains no index and its appends stay heap-only. Each batch is one transaction that reads at most
+`StampPruneBatchSize` ledger rows and deletes at most as many stamps (default 1,000); a cycle runs at most
+`StampPruneMaxBatchesPerCycle` batches (default 50, so about 50,000 stamps a cycle), and a stream the budget stopped in
+is taken first next cycle. Both are under [`Whizbang:Collectives`](../../operations/configuration/configuration-reference#collectives).
+The same batch prunes the closed, caught-up [absence](#absences) records whose floor has passed their return.
+{verified: CollectiveStampPruneTests.ThePrune_TakesTheClosedCaughtUpAbsencesTheFloorPassed_WithinItsBudgetAsync, CollectiveStampPruneTests.ThePrune_AsksTheAbsencesExtensionPoint_WithTheBudgetItsStampsLeftAsync}
+
+Each cycle sets three gauges and a counter ([metrics](../../operations/observability/metrics#collective-stamps)):
+`whizbang.collective.stamps.total` (the planner's estimate, both stamp tables), `.prunable`, `.pruned`, and
+`.oldest_above_floor_age`. **An age that keeps growing means floors do not advance**: stamps grow with every collective
+until a stream's history is archived and its archive deleted, which is expected for history kept forever and a signal
+otherwise.
+
+**Stamps move with their history.** Archiving a stream's prefix, or the whole stream, moves the stamps anchored in the
+archived history into `wh_collective_stamps_archive` (migration 1361), keyed as they were. The archive's own function
+(`wh_archive_stream`, migration 1363) moves them, in the archive's transaction, once, so every caller and
+[either archive store](../events/archive-store#writing-an-archive) moves them the same way and the hot table holds only
+the stamps of hot history. Every replay, rewind and rebuild reads a record's stamps from both tables, so a replay that
+reads its history through the archive folds the archived stamps where they belong. With an object (blob) archive store
+the archived stamps stay in the Postgres table for now; moving them into the archived objects is
+[#3114](https://github.com/whizbang-lib/whizbang/issues/3114).
+{verified: CollectiveStampArchiveTests.AnArchivedPrefixsStamps_MoveBesideIt_AndARebuildReadsThemThroughTheArchiveAsync, CollectiveStampArchiveTests.AStreamArchivedWhole_TakesEveryAnchoredStampWithIt_InEitherStoreAsync, CollectiveStampArchiveTests.AnArchiveThroughEitherStore_MovesTheStampsOnce_InTheArchivesOwnCallAsync, CollectiveStampArchiveTests.TheArchiveFunctionItself_MovesTheStampsAnchoredInWhatItArchivedAsync, CollectiveStampPruneTests.ThePrune_TakesArchivedStampsBelowTheFloor_AndRefusesThoseAboveAsync, CollectiveStampingRetentionTests.H16_AnchorArchivedByPrefix_ARewindThroughTheArchiveFoldsTheStampAsync}
+
+A [restore](../events/archive-store#restoring-an-archive) brings the archived stamps back with the history they are
+anchored in. Deleting the archive deletes the archived stamps its new floor has passed, once the
+[gates](#a-collective-stream-keeps-its-history) let the deletion through.
+
+**An eviction keeps a record's stamps.** A [row-retention](../perspectives/row-retention#what-an-eviction-removes)
+eviction removes the record and keeps its events hot, so the wake that rebuilds it, and any rebuild, still fold its
+stamps.
+{verified: CollectiveStampingRetentionTests.H26_EvictedRow_KeepsItsStamps_ForTheReplaysItsHistoryStillAllowsAsync}
+
+**A purge takes them.** An operator [stream purge](../../operations/infrastructure/purging-streams#collective-streams)
+deletes the stamps of the records it removes (from both tables, reported as `wh_collective_stamps`), and a
+`ModelAction.Purge` deletes the stamps of every life of its record.
+{verified: CollectiveRetentionGateTests.APurgeOfAStampedRecord_TakesItsStampsWithItAsync, CollectiveRetentionGateTests.AnApplyWhoseStampsAreArchived_HoldsItsStream_AndAPurgeTakesARecordsArchivedStampsAsync, CollectiveStampingRetentionTests.H24_ErasureOfAStampedStream_RemovesItsStampsAsync, CollectiveCoverageAbsenceTests.H48_PurgeThenResurrect_NoCatchUp_AndThePurgeRemovesTheStampsAsync}
+
+**The stamps-by-apply index.** Every question of the form "does this apply still hold a stamp" is one index read on each
+table (`ix_collective_stamps_apply`, `ix_collective_stamps_archive_apply`, migrations 1360 and 1361), never the `stamps`
+count on the apply record, which is an upper bound (the records selected, not the records stamped). The collective-stream
+gate, the apply-record sweep and the prune ask it. The index costs about 5% more WAL on the stamping batch and about
+22 MB per million stamps; the design first left it out (decision D13 of
+[#3028](https://github.com/whizbang-lib/whizbang/issues/3028)), and the owner reversed that so the checks stay bounded
+as stamps grow and move into the archive.
+{verified: CollectiveRetentionGateTests.AStampedApplyStillRunning_HoldsItsStream_AndOneWhoseStampsAreGoneDoesNotAsync}
+
+### A collective stream keeps its history {#a-collective-stream-keeps-its-history}
+
+{verified: CollectiveRetentionGateTests.APurge_WithLiveStampsOrOpenAbsences_IsRefusedAsync, CollectiveRetentionGateTests.AnArchiveDeletion_OfACollectiveStreamAnApplyNeeds_IsRefused_NamingTheAppliesAsync, CollectiveRetentionGateTests.AnObjectArchiveDeletion_OfACollectiveStreamAnApplyNeeds_IsRefused_AndKeepsItsObjectsAsync, CollectiveRetentionGateTests.AnArchiveDeletion_RemovesItsArchivedStamps_OnlyWhenTheGatesAllowAsync, CollectiveRetentionGateTests.AnAbsence_AwaitsAnApply_OnlyWhileTheRecordsReturnMayStillCatchItUpAsync, CollectiveRetentionGateTests.AnApplyRecord_NamesItsCollectivesStream_HotOrArchivedAsync, CollectiveStampingRetentionTests.H21_CollectiveStreamPurgeWithLiveStamps_IsRefused_AndADeletedArchiveIsReportedAsync}
+
+A stamp names its collective, and a replay reads the setters from the collective's event. So a collective's stream must
+keep its history while any apply of it still needs the payload. An apply **needs its collective's stream** while:
+
+- **it holds a stamp**, hot or archived (one index read, above);
+- **it is stamped and unfinished**: it will stamp the records it has still to reach; or
+- **an absence awaits it**: a record [away from the covered set](#absences) whose return will catch the apply up (an
+  apply that defers that state, in the record's tenant, whose collective committed after the record left or was in
+  flight then), until its catch-up has passed the apply.
+
+Each apply record names the stream its collective is stored on (`collective_stream_id`, filled when the record is
+created from the stored event, hot or archived, migration 1360), so the gate finds a stream's applies whichever store
+holds it now.
+
+Three gates hold the stream:
+
+| Path | While an apply needs the stream |
+|---|---|
+| Automatic retention | Never purges a collective's stream (decision D8) |
+| Deleting its archive (`IArchiveStore.DeleteAsync`, `wh_delete_stream_archive`) | Refused: nothing is deleted, the call returns 0, and one warning names the applies. A blob archive keeps its objects |
+| An operator [stream purge](../../operations/infrastructure/purging-streams#collective-streams) | Refused before any batch runs: `CollectiveStreamRetainedException` names the applies, and `whizbang.collective.stream_purge_refused` counts it, unless [forced](#forcing-a-purge) |
+
+The apply-record sweep holds the other end: the
+[`purge_collective_apply_progress`](../workers/maintenance-steps#ledger-retention) task never deletes an apply record a
+stamp still names, or one an open absence may still need.
+{verified: CollectiveRetentionGateTests.AStampedApplyStillRunning_HoldsItsStream_AndOneWhoseStampsAreGoneDoesNotAsync}
+
+```mermaid{caption="The retention gates: automatic retention never purges a collective's stream; an archive deletion and an operator purge ask whether any apply still needs it, and only a forced purge goes ahead, recording the loss." tests=["CollectiveRetentionGateTests.APurge_WithLiveStampsOrOpenAbsences_IsRefusedAsync", "CollectiveRetentionGateTests.AnArchiveDeletion_OfACollectiveStreamAnApplyNeeds_IsRefused_NamingTheAppliesAsync", "CollectiveRetentionGateTests.AForcedPurge_RecordsALossReport_AndPurgesAsync", "CollectiveStampPruneTests.ThePrune_RefusesAboveTheFloor_AndStopsAtItsBudgetAsync"]}
+flowchart TD
+  A["Remove a collective's stream history"] --> B{"Which path?"}
+  B -- "automatic retention" --> N["Never: collective streams are not purged automatically"]
+  B -- "delete its archive" --> G{"Does an apply still need it?<br/>(stamps, unfinished, awaited by an absence)"}
+  B -- "operator stream purge" --> P{"Does an apply still need it?"}
+  G -- yes --> R1["Refused: returns 0, warning names the applies"]
+  G -- no --> D["Archive deleted; archived stamps below the new floor go with it"]
+  P -- no --> PU["Purged, with the stamps of the records it removes"]
+  P -- yes --> F{"ForceCollectiveLoss?"}
+  F -- no --> R2["CollectiveStreamRetainedException;<br/>stream_purge_refused + 1"]
+  F -- yes --> L["Loss report recorded, payload_lost_at set;<br/>stream_purge_forced + applies; purged"]
+  D --> S["collective-stamp-prune deletes stamps at or below each record's floor"]
+```
+
+#### Forcing a purge {#forcing-a-purge}
+
+{verified: CollectiveRetentionGateTests.AForcedPurge_RecordsALossReport_AndPurgesAsync, CollectiveRetentionGateTests.AForcedDryRun_CountsTheLosses_AndRecordsNothingAsync, CollectiveStreamRetainedExceptionTests.TheRefusal_NamesEachApply_WhyItNeedsTheStream_AndHowToForceItAsync}
+
+A purge that must go ahead sets `StreamPurgeRequest.ForceCollectiveLoss`. In each batch it records a **loss report**
+first: one row per apply it takes the payload of (`wh_collective_retention_losses`: who, why, the stream, the apply, the
+collective, whether it held stamps), and `payload_lost_at` on each apply record. It counts the applies in
+`whizbang.collective.stream_purge_forced`, logs one warning per batch, and purges. A forced dry run counts the losses
+and records nothing. The flag changes nothing for a purge of a stream no apply needs.
+
+```csharp{title="A forced purge records the loss" description="From CollectiveRetentionGateTests: the purge goes ahead, and the loss report names the apply it took the payload of." framework="NET10" category="Operations" difficulty="ADVANCED" tags=["collective-events", "stream-purge", "retention", "ForceCollectiveLoss"] testFile="tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRetentionGateTests.cs" testMethod="AForcedPurge_RecordsALossReport_AndPurgesAsync" tests=["CollectiveRetentionGateTests.AForcedPurge_RecordsALossReport_AndPurgesAsync"]}
+var purger = new PostgresStreamPurger(_ => sql.OpenConnectionAsync(), logger: logger) { CollectiveMetrics = meters.Metrics };
+
+var report = await purger.PurgeAsync(_request([stream]) with { ForceCollectiveLoss = true });
+
+// report.Totals["wh_collective_retention_losses"] == 1, payload_lost_at is set on the apply,
+// the stream's events are gone, and whizbang.collective.stream_purge_forced counted 1.
+```
+
+Every replay of a record a lost apply reached then [leaves it out and reports it](#a-collective-whose-payload-is-gone),
+once per collective, and a rebuild that met one ends `CompletedWithRecordedLosses`.
 
 ### Surviving a rebuild {#surviving-a-rebuild}
 
@@ -1812,33 +1992,188 @@ singleton to `CollectiveDefaults`, or configure it with `services.Configure<Coll
 
 ### Coverage {#coverage}
 
-{verified: CollectiveOptionsResolutionTests.Coverage_PacksTheTreatmentsTwoBitsEachAsync, CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync}
+{verified: CollectiveOptionsResolutionTests.Coverage_PacksTheTreatmentsTwoBitsEachAsync, CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync, CollectiveCoverageSoftDeleteTests.H40_SoftDeletedRow_Skip_ThenUndeleted_NothingPendingAsync, CollectiveCoverageSoftDeleteTests.H41_SoftDeletedRow_Defer_UndeletedLater_CaughtUpAfterTheUndeleteEventAsync, CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync, CollectiveCoverageAbsenceTests.H32_ArchivedRowsSkipped_NothingIsCaughtUp_AndAllAgreeAsync, CollectiveCoverageAbsenceTests.H38_EvictedRowWokenByAnEvent_CaughtUpBeforeTheWakingEvent_OrNotAsync}
 
 A collective applies to the whole dataset it targets. Coverage says, per **row state**, what an apply does with a
 record that is not a plain live record. A live record is always applied.
 
-| Row state | `Apply` | `Defer` | `Skip` | Default | In force today |
-|---|---|---|---|---|---|
-| [Soft-deleted](#soft-deleted-records) (`SoftDeletedRows`) | Update it in place | Hold it back; apply when it is undeleted | Never, even after an undelete | `Apply` | `Apply` |
-| Archived with its stream (`ArchivedRows`) | Not possible | Apply on restore | Never | `Defer` | Recorded only |
-| Evicted by row retention (`EvictedRows`) | Not possible | Apply when the row is rebuilt | Never | `Defer` | Recorded only |
+| Row state | `Apply` | `Defer` | `Skip` | Default |
+|---|---|---|---|---|
+| [Soft-deleted](#soft-deleted-records) (`SoftDeletedRows`) | Update it in place | Hold it back; apply right after its undelete event | Never, even after an undelete | `Apply` |
+| Archived with its stream (`ArchivedRows`) | Not possible | Apply when it comes back, at the point it left | Never | `Defer` |
+| Evicted by row retention (`EvictedRows`) | Not possible | Apply when the row is rebuilt, before the events that woke it | Never | `Defer` |
 
-Every treatment is resolved and [recorded](#recorded-options) on each apply today. The live apply honors **`Apply`**
-only: `Defer` and `Skip` of soft-deleted records, and the catch-up of records that were away (archived, evicted, or
-dropped and recreated) under `Defer`, are planned ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)). A
-record that is out of its table when an apply runs is not reached, live and on replay alike. Rows an archive leaves
-in their table (the `Keep` [policy](../events/archive-store#perspective-rows)) are live rows and are applied.
+Every treatment is in force, live and on replay, and is [recorded](#recorded-options) on each apply, so a replay uses the
+treatment the apply ran with, never today's default. A record away from its table when an apply runs is not reached
+then; under `Defer` it is [caught up when it returns](#absences). Rows an archive leaves in their table (the `Keep`
+[policy](../events/archive-store#perspective-rows)) are live rows and are applied in place; they never left.
+{verified: CollectiveCoverageAbsenceTests.H51_KeepPolicyArchivedRow_IsReachedInPlaceAsync}
 
 #### Soft-deleted records {#soft-deleted-records}
 
-A [soft-deleted](../perspectives/perspectives-with-actions#soft-delete) record stays in its table, so the live batch
-reaches it as it reaches a live record, and updates it in place. Its stamp is keyed by the record's life, so a replay
-folds the collective into that life only.
-{verified: CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync, CollectiveStampingConvergenceTests.H11_RowDeletedAndRecreated_CollectivesInBothLives_ConvergeAsync}
+A [soft-deleted](../perspectives/perspectives-with-actions#soft-delete) record stays in its table. Its stamp is keyed by
+the record's life, so a replay folds a collective into the life it reached only.
 
-`SoftDeletedRows = Defer` (hold the record back and apply when an undelete brings it back, after the undelete event)
-and `Skip` (never apply, even after an undelete) are recorded on the apply and planned to take effect. Until then such
-an apply reaches deleted records as `Apply` does.
+| `SoftDeletedRows` | The live batch | At the undelete |
+|---|---|---|
+| `Apply` | Reaches the deleted record as it reaches a live one and updates it in place | Nothing is pending |
+| `Defer` | Leaves the record out of its batch: a live-record filter (`deleted_id` is the live key) joins the cohort predicate, evaluated when the batch selects and again in the `UPDATE`'s own `WHERE` | The apply is caught up **right after the undelete event**, decided on the record as the undelete left it |
+| `Skip` | Leaves the record out of its batch | Nothing is pending: the apply never reaches it |
+
+{verified: CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync, CollectiveCoverageSoftDeleteTests.H40_SoftDeletedRow_Skip_ThenUndeleted_NothingPendingAsync, CollectiveCoverageSoftDeleteTests.H41_SoftDeletedRow_Defer_UndeletedLater_CaughtUpAfterTheUndeleteEventAsync, CollectiveStampingConvergenceTests.H11_RowDeletedAndRecreated_CollectivesInBothLives_ConvergeAsync}
+
+A deleted record keeps folding its own events while it is deleted, and the undelete is an event in the stream's order,
+so the point a deferred apply folds at is deterministic. A rewind that decides an apply again at a cut where the record
+is deleted follows the apply's recorded treatment: under `Defer` or `Skip` the apply does not reach the record (no
+setters, its stamp deleted), and under `Defer` it joins the record's open absence, so the undelete catches it up once.
+{verified: CollectiveCoverageSoftDeleteTests.H43_ALateEventMovesTheDeleteAcrossTheCut_ReDecidesReachedIntoDeferredAsync, CollectiveCoverageSoftDeleteTests.H43_ADeferredReDecision_IsCaughtUpAfterTheUndeleteEventAsync, CollectiveCoverageSoftDeleteTests.H43_ALateEventMovesTheDeleteAcrossTheCut_Skip_ReDecidesReachedIntoNotReached_NothingPendingAsync, CollectiveCoverageSoftDeleteTests.H43_ALateEventMovesTheDeleteAcrossTheCut_Apply_ReachesTheDeletedRecordInPlaceAsync, CollectiveCoverageSoftDeleteTests.H41_ALateEventBeforeALiveDelete_KeepsTheDeferredApplyPending_AndTheUndeleteCatchesItUpOnceAsync}
+
+### Absences: a record away, and its return {#absences}
+
+{verified: CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync, CollectiveCoverageAbsenceTests.H36_NewGenerationAppend_PendingAppliesFoldBeforeTheNewEventAsync, CollectiveCoverageAbsenceTests.H37_AutoRestoreAfterARefusedWrite_CatchesUpBeforeTheRedrivenWriteAsync, CollectiveCoverageAbsenceTests.H38_EvictedRowWokenByAnEvent_CaughtUpBeforeTheWakingEvent_OrNotAsync, CollectiveCoverageAbsenceTests.H44_MorePendingAppliesThanTheCap_CatchUpInSeveralRewinds_ToTheSameRowAsync, CollectiveCoverageAbsenceTests.AnArchivedWholeStream_RecordsItsRecordsAbsence_WithTheCollectivesInFlight_AndDeletingTheArchiveClosesItAsync, CollectiveCoverageSoftDeleteTests.H41_SoftDeletedRow_Defer_UndeletedLater_CaughtUpAfterTheUndeleteEventAsync}
+
+A record **leaves the covered set** when it is soft deleted under an apply that defers deleted records, when its stream
+is archived whole and its table drops or archives it (the `Drop` or `Archive` row policy), or when row retention evicts
+it. An apply that runs while it is away cannot reach it. Under `Defer` the apply reaches it when it comes back, at the
+point it left, so the record reads as if it had never been away.
+
+**One record per absence.** The departure writes one row to `wh_collective_absences` (migration 1353), whatever the
+number of applies that pass while the record is away:
+
+| Column | Holds |
+|---|---|
+| `model_name`, `row_id`, `life_id` | The record and the life that left |
+| `kind` | How it left: soft deleted (1), archived (2), dropped (3), evicted (4) |
+| `tenant` | The record's tenant when it left |
+| `left_mark` | The commit-order position of collective events when it left |
+| `unfinished` | The collectives at or below `left_mark` whose apply had not passed the record then |
+| `left_event_id`, `left_commit_sequence` | The record's last folded event when it left: where the catch-up anchors |
+| `returned_mark`, `return_event_id` | Where it came back (null while it is away) |
+| `caught_up_through`, `caught_up_at` | How far the catch-up has decided, and when it finished |
+
+#### The departure is lock-free (Option C) {#lock-free-departure}
+
+{verified: CollectiveCoverageRaceTests.H33_AppliesInFlightAndUnstartedAtTheDeparture_ArePendingAtReturn_OnePastItIsNotReDecidedAsync, CollectiveCoverageRaceTests.H34_ABatchAndADepartureRacing_EitherOrder_ExactlyOneOutcome_NoLossAsync, CollectiveCoverageRaceTests.H35_ABatchAndAReturnRacing_EitherOrder_NoDoubleApply_NoMissAsync, CollectiveCoverageRaceTests.H42_TheRunnerSoftDeletingWhileABatchPassesTheRow_EitherOrder_DeferredExactlyOnceAsync}
+
+The departure is recorded by the write that takes the record out (the runner's write that deletes it, the whole-stream
+archive, the eviction reap), in the same statement, after that write holds the record's row lock. It reads the
+commit-order position P of collective events then (`left_mark`). Every committed collective at or below P whose apply has
+not passed the record counts as **unfinished** for it, including a collective still queued with no progress record yet,
+unless a stamp of its apply is already on the record. There is no model-wide or cross-tenant lock: a batch and a
+departure racing on the same record are ordered by the record's own row lock.
+
+| Who takes the row lock first | Outcome |
+|---|---|
+| The batch | It updates and stamps the record; the departure then sees the stamp and does not list the apply. An archive takes the updated, stamped record with it |
+| The departure | The batch's `UPDATE` finds the record gone (or deleted, under `Defer`), and the apply is already listed as unfinished, so the return catches it up |
+
+Either order gives exactly one outcome and loses nothing. The fenced alternative the design kept as a fallback (a
+per-model and per-tenant advisory lock taken by every departure and batch) was not needed: the race scenarios H33 to H35
+and H42, written first with held transactions in both orders, converge with the lock-free departure.
+
+```mermaid{caption="Departure and return: the record's write records where it left, applies pass it while it is away, and the rewind its return flags decides each pending apply at the point it left, in apply order." tests=["CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync", "CollectiveCoverageRaceTests.H34_ABatchAndADepartureRacing_EitherOrder_ExactlyOneOutcome_NoLossAsync", "CollectiveCoverageAbsenceTests.H44_MorePendingAppliesThanTheCap_CatchUpInSeveralRewinds_ToTheSameRowAsync"]}
+sequenceDiagram
+    participant W as Record's write (delete, archive, eviction)
+    participant A as wh_collective_absences
+    participant S as Collective sink
+    participant R as Return (undelete, restore, wake)
+    participant RW as Rewind
+    W->>A: same statement, under the row lock: left_mark = P, unfinished, left event
+    S->>S: batches pass the record's place; it is not there (or is filtered out)
+    R->>A: returned_mark, return event; cursor flagged, catch-up pending
+    RW->>A: pending applies: Defer recorded, committed after P or unfinished, at or before the return, no stamp on the record
+    RW->>RW: fold to the return point; decide each pending apply there, in apply order
+    RW->>A: row, stamps and caught_up_through in one write (at most MaxCatchUpAppliesPerRewind)
+    Note over RW,A: More pending: the flag stays set and the next rewind takes the rest
+```
+
+#### The return and the catch-up {#absence-catch-up}
+
+{verified: CollectiveCoverageAbsenceTests.H44_MorePendingAppliesThanTheCap_CatchUpInSeveralRewinds_ToTheSameRowAsync, CollectiveCoverageSoftDeleteTests.H44_MoreDeferredAppliesThanTheCap_CatchUpAfterTheUndeleteInSeveralRewinds_InApplyOrderAsync, CollectiveCoverageAbsenceTests.H46_TwoTenants_ARestoreInOne_CatchesUpOnlyThatTenantsAppliesAsync, CollectiveCoverageAbsenceTests.H47_APendingAppliesCollectiveStreamArchivedWhole_ReadThroughTheArchive_DeletionRefusedAsync, CollectiveStampsSqlTests.Pending_LeavesOutAnApplyThatStampedTheRecord_HotOrArchivedAsync, CollectiveStampsSqlTests.Pending_LeavesOutAnApplyWhosePayloadWasForcedAwayAsync}
+
+The write that brings the record back records the return point and flags the record's cursor for a rewind, which stays
+flagged until its catch-up has run. Where the record returns:
+
+| How it left | It returns | The return point |
+|---|---|---|
+| Soft deleted | The undelete event | Right after the undelete event |
+| Archived whole (`Archive` policy) | The [restore](../events/archive-store#restoring-an-archive), or an `AutoRestore` the append triggered | The event it left on, before the redriven write |
+| Dropped with its stream (`Drop` policy), or evicted | The replay that makes the record again (the wake from its floor snapshot) | The event it left on, before the events that woke it |
+| Its stream started a [new generation](../events/archive-store#new-generation) | The new generation, its parked cursor brought back live and flagged | Before the new generation's first event |
+
+The rewind folds the record to the return point and, in apply order, decides each **pending** apply there: an apply of
+the record's model and tenant (or with no tenant) whose recorded coverage defers the state the record was in, whose
+collective committed after `left_mark` or was unfinished then, at or before the return, that passed the record while it
+was away, and that left no stamp on it, hot or archived. The predicate is evaluated on the record as it is at that point,
+after the earlier pending applies; a match folds the setters and writes a stamp anchored at the return point. Then the
+rewind folds the record's events after the return point and writes the record, its stamps and the absence's progress in
+one statement. The pending collectives are read by id, through the archive when their stream is archived.
+
+**Capped catch-up.** One rewind decides at most `MaxCatchUpAppliesPerRewind` pending applies (default 512,
+[`Whizbang:Collectives`](../../operations/configuration/configuration-reference#collectives)) and records how far it
+got; the cursor stays flagged and the next rewind decides the rest at the same point, after the ones already stamped
+there. All of them sit at one anchor in apply order, so a partly caught-up record is a valid state, and the record reads
+the same however many rewinds it took. A record with nothing pending closes its absence. A storm of restores spreads its
+catch-ups over cycles the same way.
+{verified: CollectiveCoverageAbsenceTests.H45_RestoreStorm_SpreadOverCycles_AndAWaiterWaitsForTheCatchUpAsync}
+
+Until its catch-up commits, a returned record is readable without its pending applies. A caller that
+[waits for the perspective](../perspectives/perspective-sync) waits for the catch-up, because the record's rewind is
+still owed.
+
+```csharp{title="An archived record caught up at its return" description="From CollectiveCoverageAbsenceTests (H31): three applies pass a record archived whole; its return folds all three at the event it left on, in apply order, under either row policy." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["collective-events", "coverage", "absences", "archive"] testFile="tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageAbsenceTests.cs" testMethod="H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync" tests=["CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync"]}
+await h.SetRowPolicyAsync(policy);                 // Archive or Drop
+var (a, events) = await h.OpenCreditedAsync(100m);
+await h.FoldAsync(a, events);
+await h.ArchiveWholeAsync(a);                      // the record leaves: one absence
+var applies = new[] {
+  await h.AppendCollectiveAsync(new StampBonus { Scope = CollectiveHarness.Scope(), Amount = 10m }),
+  await h.AppendCollectiveAsync(new StampReset { Scope = CollectiveHarness.Scope(), To = 1m }),
+  await h.AppendCollectiveAsync(new StampBonus { Scope = CollectiveHarness.Scope(), Amount = 5m }),
+};
+foreach (var apply in applies) {
+  await h.ApplyAsync(apply);                       // each passes the record while it is away
+}
+
+await h.ReturnAsync(a, policy);                    // restore (Archive) or recreate (Drop)
+
+// Balance 1, Bonus 5: bonus 10, reset to 1, bonus 5, folded in apply order;
+// every catch-up stamp anchors at events[^1], the event the record left on, and live, rewind and rebuild agree.
+```
+
+**Archived stamps come back with the record.** A restore returns the record with the history it was archived with, and
+the stamps archived beside that history come back with it, so a rewind of the restored record folds both its earlier
+stamps and its catch-up stamps. A record that left before stamping has no absence record: at its return it is treated
+as having left at the stamping floor (the first stamped apply), so every stamped apply that ran while it was away is
+pending, and its legacy applies fold by the rule before stamping.
+{verified: CollectiveStampingRetentionTests.H27_RowArchivedAndRestored_UnderArchiveOrDrop_BothCatchUpAsync, CollectiveCoverageAbsenceTests.H49_RowArchivedBeforeTheUpgrade_RestoredAfterStampedApplies_LeftAtTheStampingFloorAsync}
+
+**When an absence ends without a return.** Deleting a stream's archive closes the open absences of its records: with the
+archive gone they can never come back from it. A `ModelAction.Purge` removes the record's absences with its stamps, and
+a later `Resurrect` starts a new life with nothing to catch up. Closed, caught-up absences are pruned with the stamps once the
+record's [floor](#stamp-retention) passes their return.
+{verified: CollectiveCoverageAbsenceTests.AnArchivedWholeStream_RecordsItsRecordsAbsence_WithTheCollectivesInFlight_AndDeletingTheArchiveClosesItAsync, CollectiveCoverageAbsenceTests.H48_PurgeThenResurrect_NoCatchUp_AndThePurgeRemovesTheStampsAsync, CollectiveStampsSqlTests.AnAbsence_IsPrunable_OnlyCaughtUp_AndOnceTheFloorPassesItsReturnAsync}
+
+An apply an absence awaits holds its collective's stream: the stream [keeps its
+history](#a-collective-stream-keeps-its-history) until the catch-up has passed the apply. An apply dead-lettered while the
+record is away is pending at the return only if it is recovered; purged, it never reaches the record.
+{verified: CollectiveCoverageAbsenceTests.H50_ApplyDeadLetteredWhileTheRowIsAway_RecoveredOrPurgedAsync}
+
+#### Collective models are registered when their host starts {#collective-model-registration}
+
+{verified: CollectiveModelRegistrationStartupStepTests.AtHostStart_EachModelAHandlerNames_IsRegistered_BeforeItsFirstApplyAsync, CollectiveModelRegistrationStartupStepTests.ARestart_RegistersNothingNew_AndKeepsEveryKeyAsync, CollectiveModelRegistrationStartupStepTests.AnAccountEvicted_BeforeAnyApply_RecordsItsAbsenceAsync, CollectiveModelRegistrationStartupStepTests.AHostThatFoldsTheModels_WithEveryHandlerRemoved_RetiresThem_AndKeepsTheirKeysAsync, CollectiveModelRegistrationStartupStepTests.AHostWithNoCollectivesAndNoPerspectives_ReachesNoDatabaseAsync, CollectiveModelRegistrationSqlTests.AnEvictedRecord_OfAModelNoCollectiveCovers_RecordsNoAbsenceAsync, CollectiveModelRegistrationSqlTests.AModelWhoseHandlersAreAllRemoved_KeepsItsAbsences_AndRecordsNoNewOnes_UntilAHandlerReturnsAsync, CollectiveModelRegistrationSqlTests.Registration_IsIdempotent_AcrossRestarts_AndKeepsEveryKeyAsync}
+
+An eviction records an absence only for a model a collective handler names, so a model no collective covers writes
+nothing and absence rows stay bounded. Each such model is registered in `wh_collective_models` when its host starts, by
+the blocking **`CollectiveModels`** startup step (after `Migrate`, on every instance), from the generated collective
+registry, before any eviction of it can run (`wh_register_collective_models`, migration 1354). The step is idempotent:
+a model registered before keeps its key, which names its stamps and is never reused, and hosts starting together take
+turns on one transaction lock. A host with no collectives and no perspectives reaches no database.
+
+**Retirement.** A model the host folds (one of its perspectives' models) that no handler names any more is retired
+(`retired_at`): its absences stay until the prune takes them, and its evictions record no new one. A handler declared
+again in a later release brings it back with its key. A model the host does not fold is left as it is, so a service
+sharing the schema never retires another service's model.
 
 ### Recorded options and fingerprints {#recorded-options}
 
@@ -1855,16 +2190,151 @@ round trip), what the apply ran with:
 | `coverage` | The three treatments packed two bits each (soft-deleted, archived, evicted) |
 | `options_fp` | SHA-256 of the semantic options: the version and the three treatments. Batch size and timeout are left out, since they never change a result |
 | `predicate_fp`, `setters_fp` | SHA-256 of the SQL the apply actually ran: the rendered `WHERE` and `SET` list, each with its bound parameter values in parameter-name order |
-| `stamped`, `stamps` | Whether the apply stamps, and how many stamps it has written |
-| `payload_lost_at` | When a replay found the payload of an apply recorded before stamping [gone](#a-collective-whose-payload-is-gone) |
+| `stamped`, `stamps` | Whether the apply stamps, and how many records its batches selected: an upper bound on its stamps, never read to decide [retention](#stamp-retention) |
+| `collective_stream_id` | The stream the collective is stored on, filled when the record is created (migration 1360), so the [retention gates](#a-collective-stream-keeps-its-history) find a stream's applies |
+| `payload_lost_at` | When the apply's payload was lost: a replay found the payload of an apply recorded before stamping [gone](#a-collective-whose-payload-is-gone), or an operator [forced a purge](#forcing-a-purge) of its stream |
 
 ```json{title="An apply's recorded options" description="Canonical JSON with the payload version first; the timeout is null when unset." tests=["CollectiveOptionsResolutionTests.ToJson_IsCanonical_KeysInAFixedOrderAsync"]}
 {"v":1,"SoftDeletedRows":"Apply","ArchivedRows":"Defer","EvictedRows":"Skip","BatchSize":250,"StatementTimeoutSeconds":7}
 ```
 
-The fingerprints are recorded so a later release can tell when the current code and defaults would decide an apply
-differently than they did. Comparing them, reporting a mismatch, and deciding an apply again on request are planned
-([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)); today they are written, not read.
+The fingerprints let a later release tell when today's code and defaults would decide an apply differently than they
+did: [when the code or the defaults change](#when-the-code-or-the-defaults-change) compares them, and a
+[recapture](#recapturing-recorded-decisions) decides an apply again on request.
+
+### When the code or the defaults change {#when-the-code-or-the-defaults-change}
+
+{verified: CollectiveFingerprintTests.TheRenderedFingerprints_EqualTheOnesTheApplyRecordedAsync, CollectiveFingerprintTests.ARebuildOfManyRows_ComparesEachApplyOnceAsync, CollectiveFingerprintTests.TheMemory_ComparesOncePerApply_UpToItsCapacityAsync, CollectiveFingerprintTests.APredicateChange_IsAWarning_AndASettersChange_IsReportedRebuildAdvisedAsync, CollectiveFingerprintTests.AComparisonThatThrows_IsLogged_AndTheReplayGoesOnAsync, CollectiveFingerprintTests.AChangedHandler_IsReportedOnce_WithACappedCountAsync, CollectiveFingerprintTests.AChangedDefault_IsReportedOnce_WithAnExactCountUnderTheCap_ThroughTheMaintenanceStepAsync, CollectiveOptionsRecaptureTests.H53_DefaultsChangedBetweenReleases_EachApplyReplaysWithItsRecordedOptionsAsync, CollectiveOptionsRecaptureTests.H55_CoverageMismatchOnRebuild_ReDecideOff_TheRecordedCoverageHolds_AndIsReportedAsync, CollectiveOptionsRecaptureTests.H61_AnApplyResumedByAReleaseWithDifferentDefaults_KeepsItsRecordedOptionsAsync}
+
+**A recorded decision never changes by itself.** A replay folds an apply with the options it recorded and the decisions
+it stamped, whatever the defaults or the handler's code are today. Two things say when today's would differ:
+
+**At replay, once per apply per process.** The first time a process's replay folds a stamped apply, it resolves the
+apply's options with today's defaults, renders its predicate and `SET` list through the driver, and compares them with
+the fingerprints the apply recorded. A difference is counted in `whizbang.collective.apply.fingerprint_mismatch`
+(tag `kind`) and logged once:
+
+| `kind` | Level | What the replay does |
+|---|---|---|
+| `options` | Information | Uses the recorded options (its coverage included) |
+| `predicate` | Warning | Keeps the recorded decisions; a [history change](#a-history-change-decides-again) re-decides with today's predicate |
+| `setters` | Warning, naming the model with a rebuild advised | Folds today's setters at the recorded anchors, so a rebuilt row can differ from its live row |
+
+The process remembers up to `FingerprintCheckCapacity` applies (default 65,536; `0` compares on every fold), so a rebuild
+of many rows compares each apply once. A comparison that throws is logged and the replay goes on without it.
+
+**At the first maintenance cycle after a deploy.** Each generated `CollectiveApplyEntry` carries `HandlerHash`, the
+fingerprint of the handler method's code with trivia removed. The **`collective-drift-report`**
+[maintenance step](../workers/maintenance-steps#collective-stamp-maintenance) compares each handler's hash, and the
+fingerprint of today's defaults, with the ones it stored last time (`wh_collective_handler_fingerprints`, migration
+1370), logs each change once with the number of recorded applies decided under the earlier one, and stores today's. A
+changed handler is a warning; changed defaults are information. The count stops at `DriftReportCountCap` (default 10,000)
+and then reads "at least". The first sight of a handler is stored without a report, and every later cycle finds nothing
+changed, so the fleet hears of a change once.
+
+```text{title="The drift report" description="The two lines the collective-drift-report step logs, once each per change." tests=["CollectiveFingerprintTests.AChangedHandler_IsReportedOnce_WithACappedCountAsync", "CollectiveFingerprintTests.AChangedDefault_IsReportedOnce_WithAnExactCountUnderTheCap_ThroughTheMaintenanceStepAsync"]}
+Collective handler {EntryKey} changed since the last start; {Applies} recorded applies were decided by the earlier code. Their decisions stand; a recapture re-decides them, and a rebuild is advised when the setters changed (#3028 addendum A.5)
+The collective defaults (Whizbang:Collectives coverage) changed since the last start; {Applies} recorded applies keep the options they recorded, and applies from now on take the new ones. A recapture re-decides recorded applies (#3028 addendum A.5)
+```
+
+Neither report changes a decision. Only a recapture does.
+
+### Recapturing recorded decisions {#recapturing-recorded-decisions}
+
+{verified: CollectiveRecaptureTests.TheDelta_HoldsOnePageAtATime_AndResumesAtItsCursorAsync, CollectiveRecaptureTests.SeveralAppliesOnOneRow_RewindItOnce_FromTheLowestCutAsync, CollectiveRecaptureTests.ADryRun_OpensNoPass_AndADryRunOfNothing_CountsNothingAsync, CollectiveRecaptureTests.AnOpenPass_RefusesARequestForOtherApplies_UntilItsRewindsRanAsync, CollectiveRecaptureTests.ARowWhoseHistoryIsGone_IsFrozen_AndNotRewoundAsync, CollectiveRecaptureTests.AnInterruptedPass_IsResumedAndClosedByTheMaintenanceStep_ACycleAtATimeAsync, CollectiveOptionsRecaptureTests.H56_CoverageMismatch_ReDecideOn_RowsReDecided_AndTheRecordedOptionsReplacedAsync, CollectiveOptionsRecaptureTests.H57_OptionsWidenCoverage_RowsAdded_AtTheCommitOrderCut_OrTheReturnPointAsync, CollectiveOptionsRecaptureTests.H58_OptionsNarrowCoverage_RowsDropped_NoResidueOfTheSettersAsync, CollectiveOptionsRecaptureTests.H59_APredicateChangeThatAddsAndDropsRows_CountsReported_RowsAgreeAsync, CollectiveOptionsRecaptureTests.H60_ACrashMidRecapture_ThenResume_CompletesOnce_WithExactCountsAsync, CollectiveOptionsRecaptureTests.H62_RecaptureDryRun_CountsOnly_WritesNothingAsync}
+
+`ICollectiveRecapture.RunAsync(model, applies, dryRun)` decides the stamped applies of a model (or only the collectives
+named) again under today's options and code. Run the dry run first: it counts and writes nothing.
+
+| Count (`CollectiveRecaptureResult`, and `whizbang.collective.recapture.rows{result}`) | A record that |
+|---|---|
+| `Added` | The apply now reaches and did not |
+| `Dropped` | The apply reached and no longer does |
+| `Unchanged` | Keeps its decision |
+| `Frozen` | Is below its [replay floor](#stamp-retention): its history is gone, so its decision is final and it is not rewound |
+
+**How a pass runs.** The delta replays each record in memory from its stream's start, a page of `RecaptureBatchSize`
+records at a time (default 1,000), at most `MaxBatchesPerCycle` pages a cycle (default 50). Each page flags a rewind of
+each changed record from its lowest changed cut (several applies on one record rewind it once), adds its counts and moves
+the pass's stored cursor in one transaction (`wh_collective_recaptures`, migration 1370), so an interrupted pass resumes
+where it stopped and counts each record once. The flagged rewind decides the pass's applies again under the target: a
+record added folds the collective at its commit-order cut (or its [return point](#absence-catch-up)) and gains a stamp,
+and a record dropped is replayed without it, so no setter leaves a residue. When the delta passes the last record the
+applies take the target options and fingerprints, and the pass closes once its rewinds have run. One model has one open
+pass at a time; a request for other applies of that model is refused until it closes.
+
+**Open passes finish on their own.** The **`collective-open-passes`**
+[maintenance step](../workers/maintenance-steps#collective-stamp-maintenance) carries every open recapture and
+[legacy settling](#settling-legacy-applies) pass forward by one bounded cycle each, and closes a recapture whose rewinds
+have run, so a pass an operator started, or one a crash interrupted, completes without being asked again. A cycle with
+no open pass reads two small tables and does nothing else.
+
+**A predicate that reads a sibling model is refused.** A predicate that reads another model through
+`ICollectiveQuery.Of<>()` was decided against that model's state when it ran, which cannot be reconstructed. A
+recapture leaves such an apply's recorded decisions as they stand, logs it, and names it in
+`CollectiveRecaptureResult.Refused` with the reason; the other applies asked for are decided again.
+
+```csharp{title="A recapture refuses an apply whose predicate reads a sibling" description="From CollectiveRecaptureTests: the dry run and the run both name the refused apply and its reason; the other apply is decided again." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["collective-events", "recapture", "ICollectiveRecapture"] testFile="tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRecaptureTests.cs" testMethod="AnApplyWhosePredicateReadsASibling_IsRefused_NamingWhy_AndTheOthersAreDecidedAgainAsync" tests=["CollectiveRecaptureTests.AnApplyWhosePredicateReadsASibling_IsRefused_NamingWhy_AndTheOthersAreDecidedAgainAsync", "CollectiveRecaptureTests.TheSiblingProbe_RefusesASpecBuiltFromASibling_AndPassesOneWithNoSiblingAsync"]}
+var counted = await _recapture(h).RunAsync(typeof(StampAccount), [sibling], dryRun: true);
+var result = await _recapture(h).RunAsync(typeof(StampAccount), [flag, sibling], dryRun: false);
+
+CollectiveRecaptureRefusal[] refusal = [new CollectiveRecaptureRefusal(sibling, SIBLING_KEY, CollectiveSiblingReads.IN_PREDICATE)];
+// counted == new CollectiveRecaptureResult(0, 0, 0, 0) { Refused = refusal }: a refused apply is named, not counted.
+// result.Refused == refusal, and result.Dropped == 3: the other apply is decided again as asked.
+```
+
+The reason reads "its predicate reads a sibling model through ICollectiveQuery.Of<>()", or, for a handler that reads
+one while it builds its spec, "its handler reads a sibling model through ICollectiveQuery.Of<>() while it builds its
+spec".
+
+**Archived anchors.** A record whose changed cut is on an event archived with the stream's prefix is flagged from the
+stream's first hot event, after its snapshots at or above the archived event are deleted, so the rewind reads below the
+cut through the archive. A record archived whole is caught up at its return instead.
+{verified: CollectiveRecaptureTests.ARecordWhoseAnchorIsArchived_IsFlaggedFromItsFirstHotEvent_AndRewoundThroughTheArchiveAsync}
+
+A soft-deleted record is reached by a re-decision only under `SoftDeletedRows = Apply`, a history change's re-decision
+included. An apply whose handler is gone is dropped from every record and keeps its recorded options.
+{verified: CollectiveRecaptureTests.AnApplyWhoseHandlerIsGone_IsDroppedEverywhere_AndKeepsItsRecordedOptionsAsync, CollectiveRecaptureTests.AHistoryChange_DecidesAStampAgain_AndARecaptureOfAnotherApply_KeepsItAsRecordedAsync}
+
+### Settling legacy applies {#settling-legacy-applies}
+
+{verified: CollectiveLegacySettlingTests.ADryRun_CountsTheRecordsThatDiffer_AndWritesNothingAsync, CollectiveLegacySettlingTests.ThePass_StopsAtItsBudget_AndResumesAtItsCursorAsync, CollectiveLegacySettlingTests.ARecordWrittenBeforeLifeIds_GetsItsRealLife_AndItsStampsMoveToItAsync, CollectiveLegacySettlingTests.ARecordWrittenBeforeLifeIds_ItsArchivedStampsMoveToItsRealLife_WhereTheyAreKeptAsync, CollectiveLegacySettlingTests.ARecordWithNoEvents_AndOneWhoseHistoryIsGone_AreLeftAsTheyAreAsync, CollectiveLegacySettlingTests.AnInterruptedPass_IsResumedByTheMaintenanceStep_ACycleAtATimeAsync, CollectiveLegacySettlingTests.ALegacyApplyWhoseCollectiveIsArchived_GetsItsTenantThroughTheArchive_AndSettlesAsync, CollectiveStampingRetentionTests.H29_LegacyCollectiveAppliedBeforeTheFloor_SettledAfterADryRunCount_RowsAgreeAsync}
+
+An apply recorded [before stamping](#surviving-a-rebuild) has no stamps, so every replay still evaluates its predicate by
+the rule before stamping. `ICollectiveLegacySettling.SettleAsync(model, dryRun)` settles a model's legacy applies once
+(decision D5): each is decided on every record at its commit-order cut, the rule a replay folds it by today, and recorded
+as stamps, so no replay evaluates its predicate again.
+
+```csharp{title="Count first, then settle" description="From CollectiveLegacySettlingTests: the dry run counts one legacy apply and three records whose stored value differs, and writes nothing." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["collective-events", "legacy", "ICollectiveLegacySettling"] testFile="tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveLegacySettlingTests.cs" testMethod="ADryRun_CountsTheRecordsThatDiffer_AndWritesNothingAsync" tests=["CollectiveLegacySettlingTests.ADryRun_CountsTheRecordsThatDiffer_AndWritesNothingAsync", "CollectiveLegacySettlingTests.ThePass_StopsAtItsBudget_AndResumesAtItsCursorAsync"]}
+var counted = await _settling(h).SettleAsync(typeof(StampAccount), dryRun: true);
+// counted == new CollectiveLegacySettleResult(Applies: 1, Differing: 3, SettledRows: 0); nothing written.
+
+var settled = await _settling(h).SettleAsync(typeof(StampAccount), dryRun: false);
+// settled.SettledRows == 3, the apply is recorded stamped, each record holds one stamp of it,
+// and the read-model verdict converges.
+```
+
+**Run the dry run first.** It replays each record of the model in memory with the model's completed legacy applies
+decided at their commit-order cut and counts the records whose stored value differs from the settled one
+(`Differing`), writing nothing. Those are the records whose value the pass will change.
+
+**The pass.** It captures the model's legacy applies when it starts, then rewinds each record from its stream's start
+with them decided again, writing the record and a stamp for each apply that reaches it in one statement,
+`RecaptureBatchSize` records a page and `MaxBatchesPerCycle` pages a cycle, and stores its cursor after each page
+(`wh_collective_legacy_settles`, migration 1371), so it resumes where it stopped; the `collective-open-passes` step
+carries an interrupted pass forward. When it passes the last record, its applies are recorded stamped.
+
+- **Real life ids.** The replay writes each record's real life id (the id of the event that started its life) into its
+  metadata, and the record's earlier stamps, filed under the placeholder life of a record written before life ids, move
+  to it, hot or archived.
+- **Missing keys.** An apply recorded before the model key and tenant were recorded is given them from its entry key
+  and its collective's scope, read through the archive for a collective archived whole.
+- **Left alone.** A record with no events, and one whose history is gone, keep their value.
+
+`whizbang.collective.legacy.settled_rows` counts the records settled, and `whizbang.collective.legacy.unsettled_applies`
+the legacy applies that remain. A legacy collective whose payload is gone cannot be settled: replays leave it out and
+[report it as a loss](#a-collective-whose-payload-is-gone).
+
 
 ## Apply execution — scoped, bounded, indexed
 

@@ -10,6 +10,7 @@ description: >-
 order: 1
 tags: 'errors, error-reference, troubleshooting, runtime, logs, dead-letter-queue, transport, perspectives, rebuild, serialization'
 codeReferences:
+  - src/Whizbang.Core/Messaging/CollectiveStreamRetainedException.cs
   - src/Whizbang.Core/Messaging/IntegrityPairGuard.cs
   - src/Whizbang.Core/Startup/StartupAssessmentSource.cs
   - src/Whizbang.Data.Postgres/StartupVerdictBinding.cs
@@ -38,6 +39,7 @@ codeReferences:
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/RemoteSendSecurityComponentTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderBlueGreenTests.FailedStreams.cs
@@ -268,6 +270,25 @@ A derived-id collision was refused at {Store}, not deduplicated: {Refusal}
 **What happens next**: The windows that hold the events stay undecided, so the origin's seal on this service does not advance past them. Each event is reported once (and counted once on `whizbang.stream_integrity.origin_positions_escalated`); it stays on the `whizbang.stream_integrity.origin_positions_awaiting_operator` gauge until it is settled, and the origin is asked about it again on an [exponential backoff](../../resilience/stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off), in case it comes to know it.
 
 **Fix**: Check whether the events are genuine (the origin lost them) or copies the origin never wrote. Then exclude them with the selection the message names ([integrity exclusions](../../resilience/integrity-exclusions#selections)), or repair the origin.
+
+### A purge of a collective's stream was refused: an apply still needs it {#collective-stream-retained}
+
+{verified: CollectiveStreamRetainedExceptionTests.TheRefusal_NamesEachApply_WhyItNeedsTheStream_AndHowToForceItAsync, CollectiveStreamRetainedExceptionTests.TheStandardConstructors_CarryTheirMessage_AndNameNoApplyAsync, CollectiveRetentionGateTests.APurge_WithLiveStampsOrOpenAbsences_IsRefusedAsync}
+
+```text
+The purge was refused: {Count} apply(ies) of collectives stored on the stream(s) still need them, and a replay of a record they reached reads the collective from there (#3028 D8). Set StreamPurgeRequest.ForceCollectiveLoss to purge anyway and record a loss report. apply {ApplyId} of collective {CollectiveId} ({EntryKey}, tenant {Tenant}) on stream {StreamId}: {Why}; ...
+Stream purge {PurgeId} refused: {Count} apply(ies) of collectives stored on the stream(s) still need them (#3028 D8): {Dependents}. Set ForceCollectiveLoss to purge anyway and record a loss report
+```
+
+`{Why}` is one or more of `holds stamps`, `awaited by an absent record` and `unfinished`.
+
+**Source**: `CollectiveStreamRetainedException` (namespace `Whizbang.Core.Messaging`, an `InvalidOperationException`), thrown by `IStreamPurger.PurgeAsync` (`PostgresStreamPurger`). Its `Dependents` list each `CollectiveStreamDependent`: `StreamId`, `ApplyId`, `CollectiveId`, `EntryKey`, `Tenant`, and the reasons `HoldsStamps`, `Awaited` and `Unfinished`. The second line is the purger's Warning.
+
+**Trigger**: An operator [stream purge](../infrastructure/purging-streams.md#collective-streams) named a stream that stores a [collective event](../../fundamentals/messaging/collective-events.md) an apply still needs: the apply holds a stamp (hot or archived), it is stamped and has records still to reach, or a record away from its table will catch it up when it returns. A replay of any record it reached reads the collective's setters from that stream, and nothing else holds them.
+
+**What happens next**: Nothing is purged: the check runs for every stream of the request before the first batch. `whizbang.collective.stream_purge_refused` counts the refusal; a dry run is refused the same way and not counted.
+
+**Fix**: Usually, leave the stream: collective streams are kept while their stamps are needed, and the stamps go once their records' history is archived and the archive deleted ([stamp retention](../../fundamentals/messaging/collective-events.md#stamp-retention)). If losing the collective is the intent, purge with `ForceCollectiveLoss = true`: the purge records a loss report (`wh_collective_retention_losses`) and goes ahead, and every later replay of a record the collective reached leaves it out and reports the loss once ([forcing a purge](../../fundamentals/messaging/collective-events.md#forcing-a-purge)). Run that as a dry run first to count the losses.
 
 ## Dispatch & Receptors
 

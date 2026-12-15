@@ -92,6 +92,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1330_ARecoveredMessageSettlesItsOlderDeadLetters.sql
   - src/Whizbang.Data.Postgres/Migrations/911_ClosingTheBooksWaitsForARestoredStreamsReplay.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampArchiveTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRetentionGateTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamSealingSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveBatchTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveLocatorTests.cs
@@ -270,6 +272,7 @@ itself:
 | A batch that names no hot event returns `nothing_to_archive` and bumps nothing. | Nothing moved, so integrity has nothing to re-verify; archiving twice is harmless. | {verified: ArchiveStoreSqlTests.Write_NothingHot_ReportsNothingToArchive_AndBumpsNothingAsync} |
 | Under `debug_mode` every write returns `debug_skipped`. | Debug mode keeps forensic history, as it does for the truncate and the reaper. | {verified: ArchiveStoreSqlTests.Write_DebugMode_KeepsEverythingHotAsync} |
 | A failure anywhere between the copy and the truncate rolls back both, and the generation is unchanged. | The copy and the truncate run in one transaction, so the detail is never lost and never half-archived. | {verified: ArchiveStoreSqlTests.Write_AFailureBetweenCopyAndTruncate_LeavesTheStreamFullyHotAsync} |
+| The [collective stamps](../messaging/collective-events#stamp-retention) anchored in what the write archived move into `wh_collective_stamps_archive` in the archive's own call (`wh_archive_stream`, migration 1363), once, for either store; a whole-stream write also records the [departure](../messaging/collective-events#absences) of each record its row policy drops or archives (`Keep` records never leave). | The hot stamps table holds only the stamps of hot history, and every replay reads both tables, so a replay through the archive folds them where they belong. An apply that passed a departed record catches it up when it returns. | {verified: CollectiveStampArchiveTests.AnArchiveThroughEitherStore_MovesTheStampsOnce_InTheArchivesOwnCallAsync, CollectiveStampArchiveTests.TheArchiveFunctionItself_MovesTheStampsAnchoredInWhatItArchivedAsync, CollectiveCoverageAbsenceTests.AnArchivedWholeStream_RecordsItsRecordsAbsence_WithTheCollectivesInFlight_AndDeletingTheArchiveClosesItAsync} |
 
 ## The archive rules {#the-archive-rules}
 
@@ -439,6 +442,7 @@ await foreach (var archived in archive.ReadAsync(streamId, fromVersion: 2)) {
 | A second restore returns `nothing_archived` and bumps nothing. | Restore is idempotent. | {verified: ArchiveStoreSqlTests.Restore_IsIdempotent_TheSecondCallFindsNothingArchivedAsync} |
 | A hot event at an archived version refuses the restore with `version_conflict`, and the archive is kept. | Two events at one version would break every reader; an operator decides which history is right. | {verified: ArchiveStoreSqlTests.Restore_AHotEventAtAnArchivedVersion_IsAVersionConflict_AndRestoresNothingAsync} |
 | A row archived before the store kept commit positions is restored unflagged and stamped again. | Its original position was never recorded; the stamper gives it a new one. | {verified: ArchiveStoreSqlTests.Restore_ARowArchivedBeforeTheStoreKeptPositions_IsStoredUnflaggedForTheStamperAsync} |
+| A record the archive moved out returns as a [collective return](../messaging/collective-events#absences): its cursor is flagged, and the rewind decides each collective apply that passed it while it was away, at the event it left on, before any later event. The collective stamps archived with the stream come back with it. | A collective applies to its whole dataset: a restored record that missed an apply under `ArchivedRows = Defer` takes it, decided where it left, so live, rewind and rebuild agree. A caller waiting for the perspective waits for that catch-up. | {verified: CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync, CollectiveStampingRetentionTests.H27_RowArchivedAndRestored_UnderArchiveOrDrop_BothCatchUpAsync, CollectiveCoverageAbsenceTests.H45_RestoreStorm_SpreadOverCycles_AndAWaiterWaitsForTheCatchUpAsync} |
 
 ## Deleting an archive {#deleting-an-archive}
 
@@ -468,6 +472,27 @@ A prefix archive deleted before migration 274 left no trace in the ledger and is
 detected. A whole-stream archive deleted before 274 left its row `Archived` with no locator, which the lookup a rebuild
 and a rewind make reads as deleted too.
 {verified: ArchivedStreamRebuildSqlTests.Extents_AnArchivedRowWithNoLocator_ReadsWholeDeleted_EvenWithoutTheDeletionStampAsync}
+
+### A collective's stream keeps its archive while it is needed {#deleting-a-collective-stream-archive}
+
+{verified: CollectiveRetentionGateTests.AnArchiveDeletion_OfACollectiveStreamAnApplyNeeds_IsRefused_NamingTheAppliesAsync, CollectiveRetentionGateTests.AnObjectArchiveDeletion_OfACollectiveStreamAnApplyNeeds_IsRefused_AndKeepsItsObjectsAsync, CollectiveRetentionGateTests.AnArchiveDeletion_RemovesItsArchivedStamps_OnlyWhenTheGatesAllowAsync, CollectiveCoverageAbsenceTests.H47_APendingAppliesCollectiveStreamArchivedWhole_ReadThroughTheArchive_DeletionRefusedAsync}
+
+`DeleteAsync` of a [collective event](../messaging/collective-events)'s stream is **refused** while an apply of the
+collective still needs the payload: it holds a stamp, it is stamped and unfinished, or a record away from its table
+awaits it ([a collective stream keeps its history](../messaging/collective-events#a-collective-stream-keeps-its-history)).
+Nothing is deleted, the call returns 0, and one warning names the applies; a blob archive keeps its objects. Both stores
+ask through `wh_delete_stream_archive`, so the answer is the same.
+
+```text{title="A refused archive deletion" description="The warning each store logs when DeleteAsync of a collective's stream is refused." tests=["CollectiveRetentionGateTests.AnArchiveDeletion_OfACollectiveStreamAnApplyNeeds_IsRefused_NamingTheAppliesAsync", "CollectiveRetentionGateTests.AnObjectArchiveDeletion_OfACollectiveStreamAnApplyNeeds_IsRefused_AndKeepsItsObjectsAsync"]}
+Deleting the archived copy of stream {StreamId} was refused: {Count} apply(ies) of collectives stored on it still need it (#3028 D8): {Dependents}. Purge the stream with ForceCollectiveLoss to remove it anyway and record a loss report
+Deleting the object archive of stream {StreamId} was refused: {Count} apply(ies) of collectives stored on it still need it (#3028 D8): {Dependents}. Purge the stream with ForceCollectiveLoss to remove it anyway and record a loss report
+```
+
+A deletion the gate lets through also takes the archived collective stamps the stream's new
+[replay floor](../messaging/collective-events#stamp-retention) has passed, closes the open absences of the stream's
+archived records (they can never come back from it), and lets the `collective-stamp-prune` step take the hot stamps
+below the floor. To remove a needed collective stream regardless, purge it with
+[`ForceCollectiveLoss`](../messaging/collective-events#forcing-a-purge), which records the loss.
 
 ## Read-through {#read-through}
 

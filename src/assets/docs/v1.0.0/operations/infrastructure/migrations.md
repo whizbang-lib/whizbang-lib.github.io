@@ -2266,6 +2266,24 @@ The ways out are the same: deploy the release that stamps, or start the earlier 
 `Whizbang:Startup:Platform:AllowLossyRollback=true`, which clears the stamping latch and runs migration 1352's reverse
 script. Stamps written before the rollback are no longer read by that release.
 
+### The later collective migrations {#collective-stamping-migrations}
+
+The rest of collective stamping adds no gate of its own: each migration is written for a fleet where the gate above
+decides who stamps, and each has a reverse script.
+
+| Migration | What it adds |
+|---|---|
+| `1353_ACollectiveApplyCatchesUpARecordThatWasAway.sql` | `wh_collective_absences`, the departure and return functions, and `wh_perspective_cursors.catch_up_pending` ([absences](../../fundamentals/messaging/collective-events#absences)) |
+| `1354_ACollectiveModelIsRegisteredWhenItsHostStarts.sql` | `wh_register_collective_models` and `wh_collective_models.retired_at` ([model registration](../../fundamentals/messaging/collective-events#collective-model-registration)) |
+| `1355_CollectiveHistoryChangesReadTheSharedRules.sql` | Two functions 1352 redefined, written again to read their shared rules; behavior unchanged |
+| `1360_ACollectiveStreamKeepsItsHistoryWhileStampsNeedIt.sql` | The stamps-by-apply index, `collective_stream_id` on the apply record, the collective-stream gate, the loss report, the stamp prune ([stamp retention](../../fundamentals/messaging/collective-events#stamp-retention)) |
+| `1361_ACollectiveStampLeavesWithItsHistory.sql` | `wh_collective_stamps_archive` and its apply index: stamps archived with their history |
+| `1362_AForcedCollectiveLossIsReportedByTheReplay.sql` | What a replay reads to report a collective an operator [forced away](../../fundamentals/messaging/collective-events#forcing-a-purge) |
+| `1363_AnArchiveMovesItsStampsInItsOwnCall.sql` | `wh_archive_stream` moves the stamps itself, for every caller and either store |
+| `1364_AnAbsenceKeepsTheCollectivesItsReturnNeeds.sql` | The absence probes the gate and the sweep ask, and the absence prune |
+| `1370_ARecaptureDecidesRecordedCollectivesAgain.sql` | `wh_collective_recaptures` and the drift report's `wh_collective_handler_fingerprints` ([recapture](../../fundamentals/messaging/collective-events#recapturing-recorded-decisions)) |
+| `1371_LegacyCollectiveAppliesAreSettledOnce.sql` | `wh_collective_legacy_settles` ([settling legacy applies](../../fundamentals/messaging/collective-events#settling-legacy-applies)) |
+
 ## Migrations in this release {#migrations-359-364}
 
 | Migration | What it does | In the bootstrap region |

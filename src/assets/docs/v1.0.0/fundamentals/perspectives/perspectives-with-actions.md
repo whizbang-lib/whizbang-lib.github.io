@@ -738,10 +738,18 @@ SELECT data FROM wh_per_order WHERE deleted_id = '00000000-0000-0000-0000-000000
 
 ### Collectives over deleted records {#collectives-over-deleted-records}
 
-A [collective apply](../messaging/collective-events#soft-deleted-records) reaches deleted records in place, as it did
-before lives, and stamps each record by its life. Holding them back until an undelete, or skipping them, are
-[coverage options](../messaging/collective-events#coverage) that are recorded today and planned to take effect
-([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)).
+By default (`SoftDeletedRows = Apply`) a [collective apply](../messaging/collective-events#soft-deleted-records)
+reaches deleted records in place, as it did before lives, and stamps each record by its life. A handler or the
+consumer's defaults can choose otherwise ([coverage](../messaging/collective-events#coverage),
+[#3028](https://github.com/whizbang-lib/whizbang/issues/3028)):
+
+- **`Defer`** leaves deleted records out of the batch and records each one's [absence](../messaging/collective-events#absences);
+  an `Undelete` brings the record back and the apply is caught up right after the undelete event.
+- **`Skip`** leaves them out for good: an undelete has nothing pending.
+
+A `Purge` removes the record's stamps and absences with every life, so a `Resurrect` after it starts a life no apply
+reached.
+{verified: CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync, CollectiveCoverageSoftDeleteTests.H40_SoftDeletedRow_Skip_ThenUndeleted_NothingPendingAsync, CollectiveCoverageSoftDeleteTests.H41_SoftDeletedRow_Defer_UndeletedLater_CaughtUpAfterTheUndeleteEventAsync, CollectiveCoverageAbsenceTests.H48_PurgeThenResurrect_NoCatchUp_AndThePurgeRemovesTheStampsAsync}
 
 ### Soft-delete metrics {#soft-delete-metrics}
 

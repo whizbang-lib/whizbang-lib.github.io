@@ -565,8 +565,9 @@ Instruments for the perspective worker pipeline - batch processing, claim, event
 | `whizbang.perspective.read_failures` | Counter\<long\> | Rows a perspective could not read. Tags: `perspective_name`, `reason` (`stored_form_unreadable` for a stored form no reader takes) |
 | `whizbang.perspective.deleted_events_skipped` | Counter\<long\> | Events skipped because their stream's record was [soft-deleted](../../fundamentals/perspectives/perspectives-with-actions.md#events-after-a-delete) and no Apply undeleted it or started a new life. Tag: `perspective_name` |
 | `whizbang.perspective.undelete_conflicts` | Counter\<long\> | [Undeletes](../../fundamentals/perspectives/perspectives-with-actions.md#undelete) refused because the stream already had a live record; nothing changed. Tag: `perspective_name` |
+| `whizbang.perspective.deleted_lives.archive_cycles` | Counter\<long\> | Cycles of the `perspective-deleted-lives-archive` step, by whether the cycle spent its budget. Tag: `outcome` (`draining`: more deleted records are due; `done`). A run of `draining` cycles means deleted records come due faster than one cycle moves them. See [retention of deleted records](../../fundamentals/perspectives/perspectives-with-actions.md#retention-of-deleted-records) |
 
-{verified: SoftDeleteRunnerTests.LaterBatch_AfterDelete_IsSkipped_AndCountedAsync, SoftDeleteRunnerTests.Undelete_OnALiveStream_IsAReportedConflict_AndChangesNothingAsync}
+{verified: SoftDeleteRunnerTests.LaterBatch_AfterDelete_IsSkipped_AndCountedAsync, ArchivedLivesSqlTests.TheStep_CountsEachCycle_ByWhetherItWasDrainingAsync, SoftDeleteRunnerTests.Undelete_OnALiveStream_IsAReportedConflict_AndChangesNothingAsync}
 
 ### Stored-form fallbacks
 
@@ -641,6 +642,26 @@ On a dashboard, `pending_events_refresh_failures` rising while `pending_events` 
 is stale; the worker's warning names the cause.
 
 {verified: PendingEventsStatisticsRefreshTests.Success_SetsTheGauge_AndLogsNothingAsync, PendingEventsStatisticsRefreshTests.Failure_WarnsNamingTheQueryAndTheStaleGauge_KeepsTheLastValue_AndCountsItAsync, PendingEventsStatisticsRefreshTests.FailureStreak_WarnsOnce_ThenLogsAtDebug_AndCountsEveryFailureAsync, PendingEventsStatisticsRefreshTests.RecoveryAfterAStreak_ReportsTheGaugeCurrentAgain_AndTheNextFailureWarnsAgainAsync, PendingEventsStatisticsRefreshTests.Cancellation_IsNotAFailure_AndPropagatesAsync, PerspectiveWorkerStartupAndMaintenanceTests.Maintenance_StatisticsGatherFails_WarnsNamingTheQuery_AndCountsTheFailureAsync}
+
+### Collective stamps and recorded decisions {#collective-stamps}
+
+Instruments of [collective stamping](../../fundamentals/messaging/collective-events.md#stamps)'s retention, recapture and
+legacy settling ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)), on the same meter.
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `whizbang.collective.stamps.total` | ObservableGauge (`{stamp}`) | Stamps held in both stamp tables, as the planner estimates them; set by each `collective-stamp-prune` cycle. See [stamp retention](../../fundamentals/messaging/collective-events.md#stamp-retention) |
+| `whizbang.collective.stamps.prunable` | ObservableGauge (`{stamp}`) | Prunable stamps the last prune cycle found: those it deleted and those left in the stream it stopped in. Staying high means the cycle's budget is too small for the rate floors advance at |
+| `whizbang.collective.stamps.pruned` | Counter\<long\> (`{stamp}`) | Stamps the prune deleted because their record's replay floor had passed them; untagged |
+| `whizbang.collective.stamps.oldest_above_floor_age` | ObservableGauge (`s`) | How long ago the oldest apply still holding a stamp was applied. **An age that keeps growing means floors do not advance**: stamps grow until history is archived and its archive deleted |
+| `whizbang.collective.stream_purge_refused` | Counter\<long\> | Operator purges of a collective's stream refused because an apply of the collective still needs it, one per refused purge (a dry run is not counted). See [a collective stream keeps its history](../../fundamentals/messaging/collective-events.md#a-collective-stream-keeps-its-history) |
+| `whizbang.collective.stream_purge_forced` | Counter\<long\> (`{apply}`) | Applies whose collective's stream an operator [purged anyway](../../fundamentals/messaging/collective-events.md#forcing-a-purge), each recorded in the loss report. Any count is a recorded loss: replays of the records those applies reached leave them out |
+| `whizbang.collective.apply.fingerprint_mismatch` | Counter\<long\> | Recorded applies whose options, predicate or setters differ from what today's code and defaults render, counted once per apply per process. Tag: `kind` (`options`, `predicate`, `setters`). `setters` advises a rebuild. See [when the code or the defaults change](../../fundamentals/messaging/collective-events.md#when-the-code-or-the-defaults-change) |
+| `whizbang.collective.recapture.rows` | Counter\<long\> | Records a [recapture](../../fundamentals/messaging/collective-events.md#recapturing-recorded-decisions) decided again. Tag: `result` (`added`, `dropped`, `unchanged`, `frozen`) |
+| `whizbang.collective.legacy.settled_rows` | Counter\<long\> | Records the [legacy settling](../../fundamentals/messaging/collective-events.md#settling-legacy-applies) pass wrote with their legacy applies settled; untagged |
+| `whizbang.collective.legacy.unsettled_applies` | ObservableGauge | Collective applies recorded before stamping and not settled yet. Falls to zero once every model with legacy applies is settled |
+
+{verified: CollectiveStampPruneTests.TheStep_RecordsTheStampsTotal_ThePrunableAndPruned_AndTheOldestHeldAgeAsync, CollectiveRetentionGateTests.APurge_WithLiveStampsOrOpenAbsences_IsRefusedAsync, CollectiveRetentionGateTests.AForcedPurge_RecordsALossReport_AndPurgesAsync, CollectiveFingerprintTests.APredicateChange_IsAWarning_AndASettersChange_IsReportedRebuildAdvisedAsync, CollectiveOptionsRecaptureTests.H59_APredicateChangeThatAddsAndDropsRows_CountsReported_RowsAgreeAsync, CollectiveLegacySettlingTests.ThePass_StopsAtItsBudget_AndResumesAtItsCursorAsync}
 
 ### Write-behind {#perspective-write-behind}
 

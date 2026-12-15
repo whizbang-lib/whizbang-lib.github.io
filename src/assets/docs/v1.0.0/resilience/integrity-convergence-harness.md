@@ -55,7 +55,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageRaceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveOptionsRecaptureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectivePayloadLossTests.cs
-lastMaintainedCommit: 'df5b9701c'
+lastMaintainedCommit: '9cfca346b'
 ---
 
 # Integrity convergence harness
@@ -258,17 +258,17 @@ proves:
 | Class | Scenarios | Covers |
 |---|---|---|
 | `CollectiveStampingConvergenceTests` | H1 to H15 | A late sink and a late runner, history changes before and after a decision (H3 to H8), a removal under an anchor (H7), new streams after an apply (H9, H10), a record's lives (H11), a retried and recovered apply, two handlers, an ordering key, two models |
-| `CollectiveStampingRetentionTests` | H16 to H30 | Anchors archived or purged, blue-green rebuilds, the mixed fleet (H19), the stamp sequence's order across backends (H28), a snapshot above a re-decision point (H30), and the planned retention gates |
+| `CollectiveStampingRetentionTests` | H16 to H30 | Anchors archived or purged, blue-green rebuilds, the mixed fleet (H19), the stamp sequence's order across backends (H28), a snapshot above a re-decision point (H30), the stamp prune and the retention gates (H17, H21), an evicted record's stamps (H26), a record archived and restored (H27), and settling a legacy collective (H29) |
 | `CollectiveCoverageSoftDeleteTests` | H39 to H43 | Soft-deleted records under each [coverage](../fundamentals/messaging/collective-events#coverage) treatment |
-| `CollectiveCoverageAbsenceTests`, `CollectiveCoverageRaceTests` | H31 to H38, H42, H44 to H52 | Records that were away (archived, dropped, evicted) and the races between a departure and a batch |
+| `CollectiveCoverageAbsenceTests`, `CollectiveCoverageRaceTests` | H31 to H38, H42, H44 to H52 | Records that were [away](../fundamentals/messaging/collective-events#absences) (archived, dropped, evicted) and their catch-up, capped (H44) and across tenants (H46), and the races between a departure or a return and a batch, in both orders (H33 to H35, H42) |
 | `CollectiveOptionsRecaptureTests` | H53 to H62 | Layered options and the record of what an apply ran with; fingerprint mismatches and recapture |
-| `CollectivePayloadLossTests` | | A stamped collective that cannot be read, and a legacy collective whose payload is gone |
+| `CollectivePayloadLossTests` | | A stamped collective that cannot be read, a legacy collective whose payload is gone, and a stamped collective an operator forced away |
 
-The scenarios of the phases built so far (stamping, stamped replay, deciding again after a history change, and
-soft-deleted records under `Apply`) assert convergence. The scenarios of the phases still to come (coverage `Defer` and
-`Skip`, the catch-up of records that were away, retention gates, recapture, and settling legacy collectives) are
-written first and stay red until their phase lands, as the owner decided for every harness scenario.
-{verified: CollectiveStampingConvergenceTests.H05_LateArrivalBeforeTheCutOfARowNotReached_ReDecidesItReachedAndStampsItAsync, CollectiveStampingConvergenceTests.H07_RewriteRemovesTheAnchor_ReDecidesAtTheCommitOrderCutOfTheAnchorAsync, CollectiveStampingRetentionTests.H28_TwoBackendsStampingOneRow_TheOrderHoldsWithCacheOneAsync, CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync}
+Every scenario was written first and stayed red until its phase landed, as the owner decided for every harness
+scenario. Each phase now asserts convergence: stamping and stamped replay, deciding again after a history change,
+coverage `Defer` and `Skip` with the catch-up of records that were away (the lock-free departure's races among them),
+stamp retention and the collective-stream gates, recapture, and settling legacy collectives.
+{verified: CollectiveStampingConvergenceTests.H05_LateArrivalBeforeTheCutOfARowNotReached_ReDecidesItReachedAndStampsItAsync, CollectiveStampingConvergenceTests.H07_RewriteRemovesTheAnchor_ReDecidesAtTheCommitOrderCutOfTheAnchorAsync, CollectiveStampingRetentionTests.H28_TwoBackendsStampingOneRow_TheOrderHoldsWithCacheOneAsync, CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync, CollectiveCoverageAbsenceTests.H31_ArchivedRowRestoredAfterThreeApplies_CaughtUpAtTheDepartureAnchorAsync, CollectiveCoverageRaceTests.H34_ABatchAndADepartureRacing_EitherOrder_ExactlyOneOutcome_NoLossAsync, CollectiveStampingRetentionTests.H21_CollectiveStreamPurgeWithLiveStamps_IsRefused_AndADeletedArchiveIsReportedAsync, CollectiveOptionsRecaptureTests.H60_ACrashMidRecapture_ThenResume_CompletesOnce_WithExactCountsAsync, CollectiveStampingRetentionTests.H29_LegacyCollectiveAppliedBeforeTheFloor_SettledAfterADryRunCount_RowsAgreeAsync}
 
 ## The scenario set and the gate {#the-scenario-set}
 

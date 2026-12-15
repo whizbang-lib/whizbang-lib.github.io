@@ -1779,15 +1779,17 @@ its coverage of records that are not plain live records, and its execution bound
 from `Whizbang:Collectives` (enums by name); `services.Configure<CollectiveDefaults>(…)` before `AddWhizbang()` sets values
 a present key overrides, and one after it has the last word. A handler's `[CollectiveApplyFor]` and the spec's
 per-apply `CollectiveApplyOptions` override it field by field. The settings are process-wide. The values are checked
-when the defaults are first resolved: a coverage treatment of `Inherit`, or a `BatchSize` below 1, fails naming the
-section.
-{verified: CollectiveDefaultsRegistrationTests.CollectiveDefaults_TheBuiltInOnes_OrTheConsumersConfiguredOnesAsync, CollectiveDefaultsRegistrationTests.CollectiveDefaults_ThatInherit_AreRefusedAsync, CollectiveOptionsResolutionTests.Resolve_TakesEachFieldFromTheMostSpecificLayerThatSetsItAsync, CollectiveOptionsResolutionTests.Validate_DefaultsThatInheritOrBatchNothing_AreRefusedAsync}
+when the host starts: a coverage treatment of `Inherit`, or a `BatchSize`, `StampPruneBatchSize`,
+`StampPruneMaxBatchesPerCycle`, `RecaptureBatchSize`, `MaxBatchesPerCycle` or `DriftReportCountCap` below 1, fails naming
+the key. A `Whizbang:Postgres` collective key of an earlier release is reported at startup as removed, naming its
+`Whizbang:Collectives` replacement.
+{verified: CollectiveDefaultsRegistrationTests.CollectiveDefaults_TheBuiltInOnes_OrTheConsumersConfiguredOnesAsync, CollectiveDefaultsStartupValidationTests.ABatchSizeBelowOne_FailsTheStartupValidation_AndAValidOnePassesAsync, CollectiveDefaultsStartupValidationTests.TheReplacedPostgresKeys_AreDeclaredRemoved_NamingTheirReplacementAsync, CollectiveDefaultsRegistrationTests.CollectiveDefaults_ThatInherit_AreRefusedAsync, CollectiveOptionsResolutionTests.Resolve_TakesEachFieldFromTheMostSpecificLayerThatSetsItAsync, CollectiveOptionsResolutionTests.Validate_DefaultsThatInheritOrBatchNothing_AreRefusedAsync}
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
-| `SoftDeletedRows` | `SoftDeletedRowTreatment` | `Apply` | `Whizbang__Collectives__SoftDeletedRows` | What an apply does with a soft-deleted record: `Apply`, `Defer` or `Skip`. Recorded on each apply; only `Apply`'s behavior is in force today, `Defer` and `Skip` are planned ([coverage](../../fundamentals/messaging/collective-events#coverage)) |
-| `ArchivedRows` | `AbsentRowTreatment` | `Defer` | `Whizbang__Collectives__ArchivedRows` | What an apply does with a record archived with its stream: `Defer` or `Skip`. Recorded on each apply; planned to take effect ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)) |
-| `EvictedRows` | `AbsentRowTreatment` | `Defer` | `Whizbang__Collectives__EvictedRows` | What an apply does with a record evicted by row retention: `Defer` or `Skip`. Recorded on each apply; planned to take effect |
+| `SoftDeletedRows` | `SoftDeletedRowTreatment` | `Apply` | `Whizbang__Collectives__SoftDeletedRows` | What an apply does with a soft-deleted record: `Apply` (update it in place), `Defer` (catch it up after its undelete) or `Skip` (never). Recorded on each apply ([soft-deleted records](../../fundamentals/messaging/collective-events#soft-deleted-records)) |
+| `ArchivedRows` | `AbsentRowTreatment` | `Defer` | `Whizbang__Collectives__ArchivedRows` | What an apply does with a record archived with its stream: `Defer` (catch it up when it returns, at the point it left) or `Skip`. Recorded on each apply ([absences](../../fundamentals/messaging/collective-events#absences)) |
+| `EvictedRows` | `AbsentRowTreatment` | `Defer` | `Whizbang__Collectives__EvictedRows` | What an apply does with a record evicted by row retention: `Defer` (catch it up when it wakes) or `Skip`. Recorded on each apply |
 | `BatchSize` | `int` | `1000` | `Whizbang__Collectives__BatchSize` | Rows mutated per batched collective-apply `UPDATE`; at least 1 |
 | `StatementTimeoutSeconds` | `int?` | `null` | `Whizbang__Collectives__StatementTimeoutSeconds` | Server-side `statement_timeout` (`SET LOCAL`) per batch; `null` keeps the server or role default |
 | `SerializeApplies` | `bool` | `true` | `Whizbang__Collectives__SerializeApplies` | Each batch takes an exclusive advisory lock on (table, scope), serializing applies to the same table and scope across instances; global only |
@@ -1795,7 +1797,13 @@ section.
 | `LockWaitRenewals` | `int` | `5` | `Whizbang__Collectives__LockWaitRenewals` | How many more waits a batch takes, renewing its lease before each; global only |
 | `ReplaySpecCacheCapacity` | `int` | `4096` | `Whizbang__Collectives__ReplaySpecCacheCapacity` | Collectives whose compiled specs one rebuild or rewind keeps, least recently used out; `0` compiles every fold ([a replay compiles each collective once](../../fundamentals/messaging/collective-events#replay-compiles-each-collective-once)) |
 | `RedecisionWarnThreshold` | `int` | `1000` | `Whizbang__Collectives__RedecisionWarnThreshold` | How many applies one rewind may decide again after a history change before it warns, naming the row ([a history change decides again](../../fundamentals/messaging/collective-events#a-history-change-decides-again)) |
-| `MaxCatchUpAppliesPerRewind` | `int` | `512` | `Whizbang__Collectives__MaxCatchUpAppliesPerRewind` | Reserved for the planned catch-up of records that were away ([#3028](https://github.com/whizbang-lib/whizbang/issues/3028)); nothing reads it yet |
+| `MaxCatchUpAppliesPerRewind` | `int` | `512` | `Whizbang__Collectives__MaxCatchUpAppliesPerRewind` | Pending applies one rewind decides when a record that was away returns; the rest are decided by the next rewind, at the same point ([capped catch-up](../../fundamentals/messaging/collective-events#absence-catch-up)) |
+| `StampPruneBatchSize` | `int` | `1000` | `Whizbang__Collectives__StampPruneBatchSize` | Stamps one batch of the `collective-stamp-prune` step deletes, and stream ledger rows it reads; one transaction a batch; at least 1 ([stamp retention](../../fundamentals/messaging/collective-events#stamp-retention)) |
+| `StampPruneMaxBatchesPerCycle` | `int` | `50` | `Whizbang__Collectives__StampPruneMaxBatchesPerCycle` | Batches the stamp prune runs per maintenance cycle; the next cycle resumes at its cursor; at least 1 |
+| `RecaptureBatchSize` | `int` | `1000` | `Whizbang__Collectives__RecaptureBatchSize` | Records one page of a recapture's delta, or of the legacy settling pass, replays; at least 1 ([recapturing recorded decisions](../../fundamentals/messaging/collective-events#recapturing-recorded-decisions)) |
+| `MaxBatchesPerCycle` | `int` | `50` | `Whizbang__Collectives__MaxBatchesPerCycle` | Pages of a recapture or legacy settling pass one cycle runs; the pass resumes at its stored cursor; at least 1 |
+| `FingerprintCheckCapacity` | `int` | `65536` | `Whizbang__Collectives__FingerprintCheckCapacity` | Applies one process remembers having compared with today's code and defaults; `0` compares on every fold ([when the code or the defaults change](../../fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change)) |
+| `DriftReportCountCap` | `int` | `10000` | `Whizbang__Collectives__DriftReportCountCap` | Recorded applies the `collective-drift-report` step counts under one changed handler or default, reported as "at least" at the cap; at least 1 |
 
 ### PerspectiveRebuildOptions
 
