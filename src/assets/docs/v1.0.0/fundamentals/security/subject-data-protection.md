@@ -21,6 +21,10 @@ codeReferences:
   - src/Whizbang.Core/DataProtection/SubjectKeyRef.cs
   - src/Whizbang.Core/DataProtection/SubjectKeySelector.cs
   - src/Whizbang.Core/DataProtection/SubjectKey.cs
+  - src/Whizbang.Core/DataProtection/SubjectKeyVersion.cs
+  - src/Whizbang.Core/DataProtection/ISubjectKeyRotator.cs
+  - src/Whizbang.Core/DataProtection/SubjectKeyRotator.cs
+  - src/Whizbang.Core/DataProtection/ProtectedEnvelopeRewriter.cs
   - src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs
   - src/Whizbang.Core/DataProtection/SubjectKeyCache.cs
   - src/Whizbang.Core/DataProtection/IFieldCipher.cs
@@ -133,8 +137,8 @@ classification you choose; personal data under GDPR is the flagship case, not th
 This page describes subject data protection as it stands: protected members of **commands and events**, protected
 members of **perspective models** stored [sealed or plaintext](#protected-projections), the key store, the key cache,
 the separate-database key provider, [erasing a subject](#erasing-a-subject) with the erasure feed and the cascade
-every service runs, [scheduled erasure](#scheduled-erasure), [retention](#retention) and the
-[meters](#metrics). What is still to come is listed under [What is planned](#what-is-planned).
+every service runs, [scheduled erasure](#scheduled-erasure), [retention](#retention), [key rotation](#key-rotation)
+(the key encryption key, data-key versions and eager re-encryption) and the [meters](#metrics). What is still to come is listed under [What is planned](#what-is-planned).
 :::
 
 ## The short version
@@ -583,7 +587,10 @@ fetched once per idle period rather than once per message. The pipeline uses it 
 
 - `AcquireAsync(refs)` warms and holds the keys a read needs; a key that does not exist is absent from the lease.
 - `AcquireOrCreateAsync(refs)` does the same for a write, creating any key that does not exist yet.
-- `Revoke(refs)` drops keys at once, whatever holds them.
+- `Revoke(refs)` drops keys at once, every version of each, whatever holds them: an erasure.
+- `RevokeVersions(versions)` drops only the named versions of their keys: a [retired version](#eager-re-encryption).
+- `Forget(refs)` stops serving keys from the cache without revoking them, so the next acquire fetches them again: what
+  a [rotation](#data-key-versions) in this instance does, while every lease already holding them keeps them.
 
 The rules that make it correct:
 
@@ -594,6 +601,10 @@ The rules that make it correct:
   invariant, not because the TTL happens to be longer than the work.
 - **Revocation overrides every hold.** A lease looking up a revoked key finds nothing, so a value read after the
   revocation is redacted rather than decrypted.
+- **Holds, leases and revocation are per version.** A lease holds every version of each key it was given, and finds the
+  exact version a sealed value's envelope pins; retiring a version drops it alone.
+- **A key is fetched again once it is older than `MaxAge`** (`Whizbang:DataProtection:KeyCache:MaxAge`, default
+  15 minutes), however often it is used, so a rotation made by another process reaches this one within it.
 
 A destroy through the registered `ISubjectKeyStore` revokes the destroyed keys in **this instance's** cache at once.
 Other instances and services drop them when their TTL passes, so the TTL bounds how long another process can still read
@@ -703,6 +714,153 @@ migration reports nothing left, then remove it. Turning it off is the same migra
 `SubjectPepper` until it completes.
 
 {verified: SubjectPseudonymizationTests.WithPseudonymizationOn_NoTableHoldsASubjectIdInAnyForm_WhileServicesReadTheRealIds_AndOffTheScanFindsThemAsync, SubjectPseudonymizationTests.TurningItOn_ConvertsTheKeysFeedAndAudit_InResumableBatches_ReadingAndErasingEitherFormMeanwhile_AndRotatingOrTurningItOffIsTheSameMigrationAsync, SubjectPseudonymizationTests.TheVault_CanHoldThePepper_SoTheKeyDatabaseHoldsItWrappedOnlyAsync, PseudonymizedKeyDatabaseContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, PseudonymizedCentralContractTests.AnAgeBound_IsHonoredOrRefused_NeverDroppedAsync, SubjectIdentityTests.ARetiredPepper_StillMatchesAndReveals_WhileNewRowsAreHashedUnderTheCurrentOneAsync, SubjectIdentityTests.AShortPepper_OrPseudonymizingWithNoPepper_IsRefused_NamingTheSettingAsync}
+
+## Key rotation {#key-rotation}
+
+Keys rotate at two levels, and neither needs downtime:
+
+| Level | What changes | What is rewritten | When to use it |
+|---|---|---|---|
+| [The key encryption key](#rotating-the-key-encryption-key) | The key every data key is wrapped under | Every data key's wrap, in the key database; no data | On a schedule, or when the KEK may have leaked |
+| [A data key, lazily](#data-key-versions) | A new version of one (subject, class, purpose) key | Nothing: new writes use the new version | On a schedule, or to limit how much one version seals |
+| [A data key, eagerly](#eager-re-encryption) | A new version, and the old one destroyed | Every stored value under the old version, in place | After a suspected compromise of a data key |
+
+### Rotating the key encryption key {#rotating-the-key-encryption-key}
+
+A key encryption key (KEK) rotation re-wraps every data key, every version of each, every index key and, behind the
+central service, every signing key under the new KEK. Data is never read or rewritten: the cost is the number of keys.
+
+1. Configure the new KEK under `KeyEncryptionKey` with a new `KeyEncryptionKeyId`, and keep the old one under
+   `RetiredKeyEncryptionKeys`. New keys are wrapped under the new KEK at once; every existing key still reads.
+2. Run the re-wrap. Behind the central service it is `whizbang central migrate-keys`, the same command and endpoint as a
+   [backend migration](central-service#key-rotation); against the key database directly it is
+   `PostgresSubjectKeyStore.RewrapAsync`, called in bounded batches until it returns no next batch. Either is resumable:
+   a key's wrap is its own progress.
+3. When the status shows no key under the old KEK (`GetRewrapStatusAsync().ByKeyEncryptionKey`, or the migration
+   report's `byKeyEncryptionKey`), remove it from `RetiredKeyEncryptionKeys`.
+
+```json{title="Rotating the key database's key encryption key" description="The new KEK is current; the old one stays readable until the re-wrap has moved every key." category="Security" difficulty="INTERMEDIATE" tags=["data-protection", "key-rotation", "configuration"] tests=["SubjectKeyDatabaseRegistrationTests.RetiredKeyEncryptionKeys_BindFromConfiguration_BesideTheCurrentOneAsync", "PostgresKeyEncryptionKeyRotationTests.ANewKeyEncryptionKey_KeepsEveryKeyReadable_AndTheReWrapMovesThemUnderIt_InResumableBatchesAsync"]}
+{
+  "Whizbang": {
+    "DataProtection": {
+      "KeyDatabase": {
+        "KeyEncryptionKeyId": "subject-keys-2",
+        "RetiredKeyEncryptionKeys": [
+          { "Id": "subject-keys-1" }
+        ]
+      }
+    }
+  }
+}
+```
+
+Supply `KeyEncryptionKey` and each retired `Key` from your secret store, never from source.
+
+**Retiring a KEK too early is refused.** The key database's startup step (and the central service when it becomes ready)
+unwraps one key under each KEK other than the current one. If a configured KEK cannot unwrap it, the instance does not
+start: `SubjectKeyEncryptionKeyRetiredException` names the KEK and how many keys are still under it. Configure it again
+as retired, finish the re-wrap, and only then remove it. A KEK is never retired with keys left under it by accident.
+
+{verified: PostgresKeyEncryptionKeyRotationTests.ANewKeyEncryptionKey_KeepsEveryKeyReadable_AndTheReWrapMovesThemUnderIt_InResumableBatchesAsync, PostgresKeyEncryptionKeyRotationTests.RetiringAKeyEncryptionKey_WhileAKeyIsStillUnderIt_IsRefusedAtStartup_NamingItAndTheCountAsync, PostgresKeyEncryptionKeyRotationTests.AnIndexKeyAloneUnderARetiredKeyEncryptionKey_IsFoundToo_AndARetiredKeyStillConfiguredIsProbedAsync, PostgresSubjectKeyVersionTests.AKeyEncryptionKeyRotation_ReWrapsEveryVersion_AndCountsThemByKeyEncryptionKeyAsync, PostgresSubjectKeyVersionTests.AnEarlierVersionUnderARetiredKeyEncryptionKey_IsRefusedAtStartup_EvenWhenTheCurrentOneIsUnderTheNewAsync}
+
+### Data-key versions {#data-key-versions}
+
+`ISubjectKeyRotator.RotateAsync(selector)` gives every key the selector matches a new **version**: new key material
+under the same key id. The earlier versions are kept, so nothing written before is rewritten:
+
+- **New writes use the current version.** This instance uses it at once; other instances and services fetch it within
+  the key cache's `MaxAge` (default 15 minutes), however often they use the key.
+- **Old ciphertext keeps decrypting.** Each value's [envelope](#the-field-envelope) pins `ver`, and a read opens it with
+  that exact version, in events, read model rows and snapshots alike. A batched key read returns every version a key
+  has (`ISubjectKeyStore.GetKeyVersionsAsync`), and the cache asks for earlier versions only of a key past its first.
+- **An erasure destroys every version.** The versions live on the key's own row, so a destroy removes them together,
+  and a re-wrap or a conversion moves them together.
+- **A key's age is unchanged.** Retention measures it from the key's creation, not its last rotation.
+- **A rotation never creates a key.** A key erased before its rotation stays erased.
+
+```csharp{title="Rotating a subject's keys" description="Every key of the subject gets a new version; the dry run returns the versions it would make." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["data-protection", "key-rotation"] tests=["SubjectKeyRotatorTests.Rotate_MakesANewVersionOfEveryKeyTheSelectorMatches_AndItsDryRunChangesNothingAsync", "KeyRotationTests.ALazyRotation_SealsNewEventsUnderTheNewVersion_AndEverythingWrittenBeforeStillReadsAndReplaysAsync"]}
+var rotator = services.GetRequiredService<ISubjectKeyRotator>();
+
+var preview = await rotator.RotateAsync(SubjectKeySelector.ForSubject(customerId), dryRun: true);
+var rotated = await rotator.RotateAsync(SubjectKeySelector.ForSubject(customerId));
+// rotated.Rotated: each key's new current version
+```
+
+A key store that keeps one version of each key answers reads with it and refuses `RotateManyAsync` and
+`RetireVersionsAsync` with `NotSupportedException`. The key database and the central service keep versions; every
+provider runs the shared `SubjectKeyStoreContractTests` to prove which it is.
+
+{verified: SubjectKeyCacheTests.ARotatedKey_IsHeldAtEveryVersion_WritesTakeTheCurrentOne_AndReadsFindTheVersionAnEnvelopePinsAsync, SubjectKeyCacheTests.AKeyInConstantUse_IsFetchedAgain_OnceOlderThanTheMaximumAgeAsync, PostgresSubjectKeyVersionTests.Rotating_MakesANewVersionCurrent_AndKeepsTheEarlierOnes_SoEveryValueStillOpensAsync, PostgresSubjectKeyVersionTests.AnErasure_DestroysEveryVersionOfTheKeyAsync, ProtectedFieldConverterTests.Read_OfAMessageSealedUnderAnEarlierVersion_OpensWithTheVersionItPinsAsync, ProtectedDocumentFieldConverterTests.Read_OfAValueSealedUnderAnEarlierVersion_OpensWithTheVersionItPinsAsync, SubjectKeyStoreDefaultsTests.AProviderThatKeepsOneVersion_ReadsItsCurrentVersion_AndRefusesRotationAndRetirementAsync}
+
+### Eager re-encryption {#eager-re-encryption}
+
+After a suspected compromise of a data key, rotating it is not enough: the old version can still open every copy sealed
+under it, including copies in write-ahead logs, replicas, backups and broker queues. `ReencryptAsync` seals every value
+this service stores under an earlier version again under the current one, and then **retires** (destroys) the earlier
+version, so those copies can no longer be opened.
+
+```csharp{title="Re-encrypting after a suspected compromise" description="Rotate, preview the re-encryption, run it, and retire the old version once nothing is left under it." framework="NET10" category="Security" difficulty="ADVANCED" tags=["data-protection", "key-rotation", "re-encryption"] tests=["KeyRotationTests.AnEagerReencryption_ReSealsEveryEventRowAndSnapshot_RetiresTheOldVersion_AndItsDryRunIsItsEffectAsync"]}
+var selector = SubjectKeySelector.ForSubject(customerId);
+await rotator.RotateAsync(selector);
+
+var preview = await rotator.ReencryptAsync(selector, new SubjectKeyReencryptionOptions { DryRun = true });
+// preview.Documents: every event, read model row and snapshot the run will rewrite
+
+var run = await rotator.ReencryptAsync(selector, new SubjectKeyReencryptionOptions { Retire = true });
+// run.Retired: the earlier versions destroyed; run.RetireAfter: when retiring must wait
+```
+
+How a run finds and rewrites what it touches:
+
+- **The erasure locator, not a map of its own.** The documents are found exactly as the [erasure cascade](#the-erasure-cascade)
+  finds them: the events whose `subject_ids` name a key's subject, each protected read model's rows keyed by those
+  streams or naming the subject in their own `subject_ids`, and those rows' snapshots. A sealed value describes itself,
+  so each document is walked and every value under an earlier version of a selected key is opened with the version it
+  pins and sealed again; everything else, a keyed hash included, is kept as it was.
+- **Stored events are rewritten in place.** Only the sealed values' bytes in the event's body change. The event keeps
+  its id, stream, version, position and subjects, and stream digests hash event identities, never payloads, so no
+  digest or integrity record changes: the same rule the erasure cascade's in-place redaction follows. Rewriting through
+  an upcaster or a new event was rejected: it would change what the stream is, not how one value is sealed.
+- **The dry run is the effect.** It reports exactly the documents a run then rewrites, and changes nothing.
+- **Resumable.** A rewritten document carries the current version and is not found again, so a run stopped anywhere is
+  continued by running it again.
+- **Safe against concurrent writes.** A document is replaced only if it is still as it was read. One written meanwhile is
+  left (`ChangedConcurrently`) and read again by the next pass; a run makes passes until one finds nothing
+  (`MaxPasses`, default 5).
+- **An erasure wins.** The keys are read again between batches (`BatchSize`, default 100); a key destroyed meanwhile
+  leaves the run (`Erased`), its documents are left for the cascade, and no key is ever re-created.
+- **A version already gone** leaves its values as they are, counted as `Unreadable`: they were already unreadable.
+- **Retiring waits for every process.** Earlier versions are destroyed only when `Retire` is set, a pass finds nothing
+  left, and the key cache's `MaxAge` has passed since the rotation, so no instance is still sealing under the old version.
+  A run asked to retire too early re-encrypts and reports `RetireAfter`; run it again then.
+- **Audited.** Each run writes one row to `wh_subject_key_reencryptions` in the service's database (migration 1310):
+  the selector's shape, the counts and the times, never a subject id. Retiring a version is not an erasure and does not
+  appear in the erasure feed.
+
+Each service re-encrypts its own database. Where several services hold data under the same keys, run the re-encryption
+without `Retire` in each, then with `Retire` in the last, once every service reports nothing remaining. Bodies offloaded
+to an archive and messages still in flight are not rewritten; a message sealed under a retired version reads as erased.
+
+```mermaid{caption="An eager re-encryption: rotate, find every document under the old version through the erasure locator, re-seal each in place if it is unchanged, pass again until nothing is left, then retire the old version." tests=["KeyRotationTests.AnEagerReencryption_ReSealsEveryEventRowAndSnapshot_RetiresTheOldVersion_AndItsDryRunIsItsEffectAsync", "KeyRotationTests.AConcurrentWrite_IsLeftByThePass_AndReencryptedByTheNextAsync", "KeyRotationTests.AnErasureMidRun_Wins_TheRunStopsForTheSubject_AndTheCascadeStillClearsItAsync"]}
+sequenceDiagram
+    participant O as Operator
+    participant R as ISubjectKeyRotator
+    participant K as Key store
+    participant D as Service database
+    O->>R: RotateAsync(selector)
+    R->>K: rotate: version 2 current, version 1 kept
+    O->>R: ReencryptAsync(selector, Retire)
+    loop until a pass finds nothing
+        R->>K: every version of each key (an erased key leaves the run)
+        R->>D: events, rows and snapshots naming the subjects
+        R->>R: open each value under version 1, seal under version 2
+        R->>D: replace each document if unchanged
+    end
+    R->>K: retire version 1 (after the key cache's MaxAge)
+    R->>D: audit record
+```
+
+{verified: KeyRotationTests.AnEagerReencryption_ReSealsEveryEventRowAndSnapshot_RetiresTheOldVersion_AndItsDryRunIsItsEffectAsync, KeyRotationTests.AnInterruptedRun_ResumesWithWhatIsLeft_AndNothingIsReencryptedTwiceAsync, KeyRotationTests.AConcurrentWrite_IsLeftByThePass_AndReencryptedByTheNextAsync, KeyRotationTests.AnErasureMidRun_Wins_TheRunStopsForTheSubject_AndTheCascadeStillClearsItAsync, SubjectKeyRotatorTests.Reencrypt_ReSealsEveryDocumentUnderAnEarlierVersion_ItsDryRunIsItsEffect_AndRetiresOnceTheMaxAgeHasPassedAsync, SubjectKeyRotatorTests.AVersionTheStoreNoLongerKeeps_IsCountedUnreadable_AndLeftAsItIsAsync, ProtectedEnvelopeRewriterTests.EveryValueUnderAnEarlierVersion_AtAnyDepth_IsResealedUnderTheCurrentOne_KeepingWhatElseItCarriesAsync}
 
 ## Erasing a subject {#erasing-a-subject}
 
@@ -992,7 +1150,8 @@ the work of asking.
 
 Erasures and key activity are measured on the `Whizbang.DataProtection` meter: erasure requests by level and origin,
 keys destroyed, what the cascade cleared, how far a service is behind the erasure feed, whether its cascade is stalled,
-key cache hits and misses, and synchronous key fetches that had to wait. The instruments are listed in the
+key cache hits and misses, synchronous key fetches that had to wait, keys re-wrapped, data-key versions made, documents
+re-encrypted, and the age of the oldest key encryption key wrap still in use. The instruments are listed in the
 [metrics reference](../../operations/observability/metrics#subject-data-protection).
 
 ## Registration {#registration}
@@ -1058,12 +1217,15 @@ runtime, is still refused one by one: a protected message written or received wi
 | `Whizbang:DataProtection:KeyDatabase:Schema` | `Whizbang__DataProtection__KeyDatabase__Schema` | `public` | The schema `wh_subjects` lives in |
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKey` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKey` | none | The KEK as 32 bytes in base64, from a secret store, never from source. Required unless `KeyWrapper` is set in code. |
 | `Whizbang:DataProtection:KeyDatabase:KeyEncryptionKeyId` | `Whizbang__DataProtection__KeyDatabase__KeyEncryptionKeyId` | `subject-keys-1` | The id recorded with every key wrapped under that KEK |
+| `Whizbang:DataProtection:KeyDatabase:RetiredKeyEncryptionKeys:{n}:Id` | `Whizbang__DataProtection__KeyDatabase__RetiredKeyEncryptionKeys__{n}__Id` | none | A key encryption key keys may still be wrapped under, kept until the re-wrap reports none under it; see [Rotating the key encryption key](#rotating-the-key-encryption-key) |
+| `Whizbang:DataProtection:KeyDatabase:RetiredKeyEncryptionKeys:{n}:Key` | `Whizbang__DataProtection__KeyDatabase__RetiredKeyEncryptionKeys__{n}__Key` | none | That key encryption key, 32 bytes in base64, from a secret store. A retired id without its key fails when the store is built, naming it. |
 | `Whizbang:DataProtection:KeyDatabase:PseudonymizeSubjects` | `Whizbang__DataProtection__KeyDatabase__PseudonymizeSubjects` | `false` | Store a keyed hash of each subject id, with the id sealed beside it; see [Pseudonymized subject ids](#pseudonymized-subject-ids) |
 | `Whizbang:DataProtection:KeyDatabase:SubjectPepper` | `Whizbang__DataProtection__KeyDatabase__SubjectPepper` | none | The pepper, at least 32 bytes in base64, from a secret store; never in the key database. Behind the central service with a vault, the vault holds it when this is unset. |
 | `Whizbang:DataProtection:KeyDatabase:SubjectPepperId` | `Whizbang__DataProtection__KeyDatabase__SubjectPepperId` | `subject-pepper-1` | The id recorded with every identity hashed under that pepper |
 | `Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Id` | `Whizbang__DataProtection__KeyDatabase__RetiredSubjectPeppers__{n}__Id` | none | A pepper rows may still be hashed under, kept until a rotation's migration completes |
 | `Whizbang:DataProtection:KeyDatabase:RetiredSubjectPeppers:{n}:Pepper` | `Whizbang__DataProtection__KeyDatabase__RetiredSubjectPeppers__{n}__Pepper` | none | That pepper, in base64 |
 | `Whizbang:DataProtection:KeyCache:Ttl` | `Whizbang__DataProtection__KeyCache__Ttl` | `00:05:00` | How long a key stays cached once no lease holds it, restarted by every hit |
+| `Whizbang:DataProtection:KeyCache:MaxAge` | `Whizbang__DataProtection__KeyCache__MaxAge` | `00:15:00` | How long a key is served from the cache, however often it is used, before it is fetched again: it bounds how long another process seals under a version after a [rotation](#data-key-versions), and how long an eager re-encryption waits before it retires one |
 | `Whizbang:DataProtection:KeyFetchTimeout` | `Whizbang__DataProtection__KeyFetchTimeout` | `00:00:10` | How long a synchronous read waits for a key that is not cached before it fails; see [Reading protected projections](#reading-protected-projections) |
 | `Whizbang:DataProtection:Erasure:PollInterval` | `Whizbang__DataProtection__Erasure__PollInterval` | `00:00:30` | How often each instance asks the key store for new erasures; a `SubjectErasedSignal` from another instance wakes it at once. It bounds how long a key destroyed elsewhere stays cached here. Not a positive time span fails at startup. |
 | `Whizbang:DataProtection:Erasure:BatchSize` | `Whizbang__DataProtection__Erasure__BatchSize` | `100` | How many feed entries one read takes. Not a positive count fails at startup. |
@@ -1122,6 +1284,10 @@ Protection fails closed. Nothing ever falls back to writing plaintext.
 | A lens query filters, sorts, groups or joins on a sealed member, or asks an indexed one anything but equality | [WHIZ152](../../operations/diagnostics/whiz152) at build time; `ProtectedDataException` at query translation, naming the model, member and operator |
 | A synchronous lens query reads a row whose key is not cached and the key store does not answer in time | `ProtectedDataException` after `Whizbang:DataProtection:KeyFetchTimeout` |
 | A model declares hashed lookups and the key store holds no index keys | The `SubjectKeyStore` startup step fails; the instance never becomes ready |
+| Keys are wrapped under a key encryption key no longer configured | `SubjectKeyEncryptionKeyRetiredException` from the `SubjectKeyDatabase` startup step (or the central service becoming ready), naming the key encryption key and how many keys it still wraps; the instance never becomes ready |
+| A retired key encryption key is configured without its key | `InvalidOperationException` when the store is built, naming its id |
+| A key store that keeps one version of each key is asked to rotate or retire | `NotSupportedException` naming the provider; nothing changes |
+| A re-encryption runs with no storage driver registered | `InvalidOperationException`; nothing is read or changed |
 
 ### Limits in this release {#limits-in-this-release}
 
@@ -1155,7 +1321,6 @@ not in this release:
 :::planned
 - **More key backends** behind the central service (HashiCorp Vault, AWS KMS). Azure Key Vault and migration between
   backends are available: see [key backends](central-service#key-backends).
-- **Key rotation**: KEK re-wrap and data-key versioning.
 :::
 
 ## Related
