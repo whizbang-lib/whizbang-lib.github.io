@@ -18,6 +18,9 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/PerspectiveRewindOptions.cs
   - src/Whizbang.Core/Perspectives/PerspectiveSnapshotOptions.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
+  - src/Whizbang.Core/Workers/PerspectiveWorker.ClaimedGroups.cs
+  - src/Whizbang.Core/Lifecycle/LifecycleTrackingState.cs
+  - src/Whizbang.Core/Messaging/ReceptorInvoker.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
   - src/Whizbang.Core/Events/System/SystemEvents.cs
   - src/Whizbang.Core/Observability/PerspectiveMetrics.cs
@@ -66,6 +69,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Perspectives/PerspectiveRewindCompletionGapTests.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveRewindMetricsTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerRewindTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathReplayTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathChannelTests.BranchCoverage.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveMetricsTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.StragglerDropped.cs
   - tests/Whizbang.Core.Tests/Events/System/StreamRewindEventTests.cs
@@ -1004,6 +1009,10 @@ The rewind still reports every event it read as replayed (`whizbang.perspective.
 **Receptors of skipped events do not run.** A rewind rebuilds state; it does not re-deliver events. The events the rewind counts but does not apply run no receptor during the rewind.
 
 {verified: OverwriteOnlyRewindTests.ARewind_RunsNoReceptorForTheEventsItSkipsAsync}
+
+**Already-processed events preserve `IsNewEvent = false` and skip tag hooks.** During a rewind, `PerspectiveWorker` preserves `IsNew` state from `IPerspectiveReplayReader` into `PostPerspectiveInline` and coordinator terminal stages, skipping tag hook execution for already-processed historical events while firing tag hooks once for newly pending trigger events.
+
+{verified: PerspectiveWorkerDeepPathReplayTests.Worker_RewindWithReplayReader_AlreadyProcessedEventInProcessedSet_SuppressesTagsAndMarksNotNewAsync}
 
 ### When it replays in full {#overwrite-only-fallback}
 

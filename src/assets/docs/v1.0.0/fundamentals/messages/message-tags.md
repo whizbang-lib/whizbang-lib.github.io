@@ -35,6 +35,8 @@ codeReferences:
   - src/Whizbang.Core/Audit/AuditLevel.cs
   - src/Whizbang.Core/Configuration/WhizbangCoreOptions.cs
   - src/Whizbang.Core/Messaging/LifecycleStage.cs
+  - src/Whizbang.Core/Messaging/ReceptorInvoker.cs
+  - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Core/Security/IScopeContext.cs
   - src/Whizbang.Core/Security/ScopeContextAccessor.cs
   - src/Whizbang.Generators/MessageTagDiscoveryGenerator.cs
@@ -59,6 +61,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/SystemEvents/AuditEventAttributeExcludeTests.cs
   - tests/Whizbang.Generators.Tests/AttributeArgNamingHelperTests.cs
   - tests/Whizbang.Generators.Tests/MessageTagDiscoveryGeneratorTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorSuppressionTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathReplayTests.cs
 ---
 
 # Message Tags
@@ -330,6 +334,11 @@ At the `AfterReceptorCompletion` call site, tag processing is skipped when:
 - No hook resolver / scope factory is configured
 - No tags are registered for the message type (checked per message type via `MessageTagRegistry.HasTagsFor`, keeping untagged void `LocalInvokeAsync` calls on the zero-allocation fast path even with default options)
 {verified: DispatcherLocalInvokeGeneratedStreamAllocationTests.LocalInvokeAsync_Void_DefaultOptions_MessageWithNoTags_TakesZeroAllocationFastPathAsync}
+
+### Replay and Rebuild Suppression {#replay-and-rebuild-suppression}
+
+During `ProcessingMode.Replay` or `ProcessingMode.Rebuild`, events that were already processed (`IsNewEvent == false`) skip tag hook processing across inline and terminal lifecycle stages, including when `[ReceptorIdempotent(AlwaysFire = true)]` receptors execute or when no receptors are registered at a stage. Brand-new pending events such as out-of-order late arrivals (`IsNewEvent == true`) continue to run their tag hooks once.
+{verified: ReceptorSuppressionTests.InvokeAsync_ReplayOrRebuild_NoReceptorsRegistered_AlreadyProcessedEvent_SuppressesTagProcessingAsync, ReceptorSuppressionTests.InvokeAsync_ReplayOrRebuild_AlwaysFireReceptor_AlreadyProcessedEvent_SuppressesTagProcessingAsync, ReceptorSuppressionTests.InvokeAsync_ReplayMode_NewLateEvent_ProcessesTagHooksOnceAsync, PerspectiveWorkerDeepPathReplayTests.ShouldSkipPostPerspectiveTags_RespectsProcessingModeAndIsNewAsync}
 
 ## Tag Context {#tag-context}
 
