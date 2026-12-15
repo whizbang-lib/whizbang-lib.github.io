@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "49631101256",
-    "sha": "a8f05b0d3663bf0dee65a7c5fb0037238d468195",
+    "runId": "49643072304",
+    "sha": "8bf2e4f6cc1b3664f3cb7ebaa8f655429065000f",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2930",
-    "completedAt": "2026-12-15T19:57:07.801Z"
+    "libraryVersion": "0.4522.0-alpha.2936",
+    "completedAt": "2026-12-15T20:55:23.423Z"
   },
   "total": {
-    "passed": 53899,
+    "passed": 53900,
     "failed": 0,
     "skipped": 12
   },
@@ -38,7 +38,7 @@
       "skipped": 0
     },
     "postgres-dapper": {
-      "passed": 2285,
+      "passed": 2286,
       "failed": 0,
       "skipped": 0
     },
@@ -250,7 +250,7 @@
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 2285,
+      "passed": 2286,
       "failed": 0,
       "skipped": 0
     },
