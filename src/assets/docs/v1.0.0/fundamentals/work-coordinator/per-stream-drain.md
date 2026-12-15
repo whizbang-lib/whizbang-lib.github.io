@@ -6,7 +6,8 @@ version: 1.0.0
 description: >-
   How the drain workers turn claimed stream ids into ordered work, how stream signals are batched,
   how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the
-  received events it fetches, and why an event waiting for its predecessor is refunded once and never charged.
+  received events it fetches, why an event waiting for its predecessor is refunded once and never charged, and how
+  the outbox continuation locks a stream's rows in stream order.
 tags: 'work-coordinator, drain, inbox, outbox, streams, ordering, memory, working-set, backpressure'
 codeReferences:
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
@@ -24,6 +25,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1144_AWaitingEventIsRefundedOnceByTheDrain.sql
   - src/Whizbang.Data.Postgres/InboxDrainStoreSql.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
+  - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainWorkerGapTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterHeldRowsTests.cs
@@ -40,6 +42,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimDrainStoresSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperDrainStoreTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimDrainStoresTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
 ---
 
 # Per-stream drain
@@ -60,6 +63,29 @@ The outbox drain also **continues a stream from a position**: after it publishes
 after the position of the last one it published (`OutboxStreamCursor.LastPublishedPosition`), not after the largest
 message id, so a stream whose ids sort out of emission order is neither skipped nor published twice.
 {verified: OutboxDrainWorkerStreamRunTests.AStream_IsPublishedInEmissionOrder_AndContinuedFromItsLastPosition_WhateverItsIdsAsync, OutboxEmissionOrderTests.TheContinuation_ResumesAfterTheLastPositionPublished_NotTheLargestIdAsync, InboxDrainWorkerGapTests.ExecuteAsync_AStreamsRows_AreDispatchedByTheirStreamPosition_NeverByIdAsync}
+
+## The outbox continuation locks in stream order {#outbox-continuation-lock-order}
+{verified: OutboxStreamRunDeadlockSqlTests.ContinueOutboxStreamsInEmissionOrder_TakesItsRunsInOneCanonicalSequence_InStreamOrderAsync, OutboxStreamRunDeadlockSqlTests.ContinueOutboxStreams_TakesItsRunsInOneCanonicalSequence_InStreamOrderAsync, OutboxStreamRunDeadlockSqlTests.ContinueOutboxStreams_AFirstRowAnotherTransactionHolds_LeavesNoneOfItsStreamsRowsLockedAsync}
+
+The continuation (`wh_continue_outbox_streams_in_emission_order`, which both coordinators call, and
+`wh_continue_outbox_streams`, kept for older builds during a rolling deploy) leases each stream's next page under the
+lease the instance already holds. It locks those rows with `SKIP LOCKED`, and since migration 1340 in the same sequence
+as the [claim](claim-loop.md#outbox-claim-lock-sequence):
+
+- **One order.** The streams are visited in `(stream_id, created_at, message_id)` order, the order every other outbox
+  writer uses. For each, the first row it would take is locked, and the rest of the page, sorted the same way, only
+  once that row is held. Before 1340 the page's rows were locked in whatever order the plan read them, and in one narrow
+  engine race a skip-locked lock still waits, so the continuation could hold a later row while it waited on an earlier
+  one a completion held: a deadlock ([#2845](https://github.com/whizbang-lib/whizbang/issues/2845)). In the one order
+  such a wait is on a row that sorts after everything the statement holds, and closes no cycle.
+- **A held stream is skipped whole.** When another session (a completion, a failure release) holds the first row the
+  continuation would take on a stream, the stream is skipped and none of its rows is left locked. The rows stay as they
+  were, and the claim cycle carries the stream on, as it does a stream past its continuation rounds.
+- **No token.** Unlike the claim, the continuation takes no [stream token](claim-loop.md#outbox-stream-tokens): only the
+  instance that holds a stream's lease continues it, so no peer competes for the stream.
+
+The drain still retries a continuation that loses a deadlock or a serialization failure, from the same stream cursors
+(see [concurrent drains and a deadlock](failure-and-recovery.md#concurrent-drains-and-a-deadlock)).
 
 ## Sliding window {#sliding-window}
 
