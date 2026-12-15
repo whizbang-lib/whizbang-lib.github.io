@@ -1,8 +1,8 @@
 ---
 title: "WhizbangIds: Strongly-Typed Identity Values"
 pageType: concept
-verifiedAgainstCommit: '120540769'
-verifiedDate: 2026-12-01
+verifiedAgainstCommit: 'ec5e0b069'
+verifiedDate: 2026-12-13
 version: 1.0.0
 category: "Core Concepts"
 order: 24
@@ -121,7 +121,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/ThirdPartyGuidInterceptionTests.cs
   - tests/Whizbang.Generators.Tests/GuidUsageAnalyzerTests.cs
   - tests/Whizbang.Migrate.Tests/Transformers/GuidToTrackedGuidTransformerTests.cs
-lastMaintainedCommit: '120540769'
+lastMaintainedCommit: 'ec5e0b069'
 ---
 
 # WhizbangIds: Strongly-Typed Identity Values
@@ -1283,6 +1283,9 @@ without it cannot build a model that holds a collection of ids {verified: Whizba
 Every query that compares an id matches either form: equality, `Contains`, ordering, a collection element, a collection
 of ids, document containment in either containment mode, and the predicates of `ExecuteUpdate` and `ExecuteDelete`
 {verified: WhizbangIdDocumentStorageTests.Whizbang_EveryIdQueryFindsARowStillInTheObjectFormAsync, WhizbangIdDocumentStorageTests.Whizbang_OrderingByAnIdSortsRowsInEitherStoredFormAsync, WhizbangIdDocumentStorageTests.Whizbang_ExecuteUpdateSetsAnIdAsAUuidString_AndItsIdPredicateMatchesBothFormsAsync, StrongIdScalarRewriteIntegrationTests.AnIdPredicate_FindsObjectFormRows_BeforeTheRewriteAndFromAnOldWriterAfterItSettlesAsync, GraphQLWhizbangIdFilterIndexTests.IdEquality_FindsBothFormsThroughTheDocumentIndex_InEitherContainmentModeAsync}.
+That includes an id read from another document and tested against a collection of ids, as in
+`r.Data.RelatedIds.Contains(o.Data.OrderId)` across two rows: the id tested for is read in either form too
+{verified: StreamIdPrimaryKeyIntegrationTests.StrongId_NonStreamIdInACorrelatedCollection_ReadsEitherStoredFormAsync}.
 This also applies to polymorphic perspective models mapped as scalar `jsonb` columns (including `Ordering`,
 nullable comparisons, indexed array elements, client `Contains`, and `ExecuteDelete`), as well as collective updates
 and inherited properties on derived polymorphic types
