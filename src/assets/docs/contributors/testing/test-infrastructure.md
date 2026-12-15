@@ -4,14 +4,18 @@ pageType: reference
 audience: [contributor]
 status: current
 order: 2
-description: The helpers in Whizbang.Testing that integration fixtures use to drive Docker - a process runner that cannot deadlock on a full pipe, and a setup report that makes a fixture failing before any test runs readable from CI.
+description: The helpers in Whizbang.Testing that integration fixtures use - a process runner that cannot deadlock on a full pipe, a setup report that makes a fixture failing before any test runs readable from CI, waits that end before their test's timeout, and the Service Bus suite's failure diagnostics.
 tags: contributing, testing, docker, containers, ci, diagnostics
 codeReferences:
   - src/Whizbang.Testing/Containers/ProcessRunner.cs
   - src/Whizbang.Testing/Containers/ContainerSetupReport.cs
+  - src/Whizbang.Testing/TestTimeouts.cs
+  - samples/ECommerce/tests/ECommerce.AzureServiceBus.Integration.Tests/FailureDiagnostics.cs
 testReferences:
   - tests/Whizbang.Core.Integration.Tests/Testing/ProcessRunnerTests.cs
   - tests/Whizbang.Testing.Tests/Containers/ContainerSetupReportTests.cs
+  - tests/Whizbang.Testing.Tests/TestTimeoutsTests.cs
+  - samples/ECommerce/tests/ECommerce.AzureServiceBus.Integration.Tests/Infrastructure/EmulatorConfigurationTests.cs
 ---
 
 # Container Test Infrastructure
@@ -45,3 +49,35 @@ read from CI, and the fixture's own cleanup removes the containers whose logs wo
 
 The capture runs on its own short deadline, because the setup's token may be the deadline that just failed it. A
 report that cannot be written is logged as such and never replaces the setup's own exception.
+
+## Waits end before their test's timeout {#bounded-waits}
+
+CI runners are slower than a local machine, so `TestTimeouts.Scale` multiplies a wait by
+`WHIZBANG_TEST_TIMEOUT_MULTIPLIER` (5 in CI). Multiplied, a wait could outlast the test's own `[Timeout]`. The test then
+failed with the test platform's timeout, whose message names nothing, and the wait never got to say what it was still
+waiting for.
+
+Inside a test body, `Scale` now also bounds the wait by that test's timeout. The wait ends while a reserve is still left:
+a tenth of the timeout, and at least 5 seconds. A wait that is never satisfied therefore throws its own exception, naming
+what it waited for, and the test reports it. A wait in a hook, or with no running test, is scaled only. Every fixture
+wait goes through `Scale`, so no test carries a number of its own.
+
+The e-commerce suites' counted perspective wait names the streams, how many of their events were applied ("N of M"),
+and what each perspective applied.
+
+## Service Bus failure diagnostics {#servicebus-failure-diagnostics}
+
+The test report keeps only the last megabyte of a test's output, and a broker error storm can fill that on its own. So a
+failed, timed-out or canceled Service Bus sample test writes `TestResults/<test>-diagnostics-<time>.log` beside its
+module, with:
+
+- the hosts' last 20,000 log lines, kept in memory;
+- any Service Bus entity a host was told is missing;
+- a dump of the coordination tables in both schemas.
+
+The Service Bus workflow uploads these files as an artifact when the job fails or is canceled, and keeps them for 7 days.
+
+The emulator's `Config-Named.json` must declare every subscription the hosts open, including the control topics
+(`whizbang.operating-mode`, `whizbang.addressed-delivery`). `EmulatorConfigurationTests` fails when one is missing. The
+fixture's topics check also fails when any host was told an entity is missing. A reused emulator container is labeled
+with a hash of its config and recreated when the config changes.
