@@ -24,6 +24,7 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IReceptorInvoker.cs
   - src/Whizbang.Core/Messaging/IReceptorRegistry.cs
   - src/Whizbang.Core/Messaging/ReceptorInvoker.cs
+  - src/Whizbang.Core/Lifecycle/LifecycleTrackingState.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorInvokerRepairTests.cs
@@ -34,6 +35,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorInvokerTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorRegistryRuntimeRegistrationTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorIdempotentAttributeTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorSuppressionTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathChannelTests.BranchCoverage.cs
   - tests/Whizbang.Core.Component.Tests/Messaging/ProcessingModeTests.cs
   - tests/Whizbang.Generators.Tests/ReceptorDiscoveryGeneratorTests.cs
 lastMaintainedCommit: '01f07906'
@@ -327,7 +330,8 @@ public interface ILifecycleContext {
 
 ### ProcessingMode Enum {#processing-mode}
 
-`ProcessingMode` indicates whether the current lifecycle invocation is live processing or a replay/rebuild operation. During replay and rebuild, side-effect receptors (email, webhooks, cache busting) are suppressed by default for events that were already processed in a prior pass (`IsNewEvent` false). Events marked new still fire all receptors. Use `[ReceptorIdempotent(AlwaysFire = true)]` to opt specific receptors into firing for every applied event during replay/rebuild.
+`ProcessingMode` indicates whether the current lifecycle invocation is live processing or a replay/rebuild operation. During replay and rebuild, side-effect receptors (email, webhooks, cache busting) and message tag hooks are suppressed by default for events that were already processed in a prior pass (`IsNewEvent` false), across both inline stages and coordinator-driven terminal stages. Events marked new still fire all receptors and tag hooks once. Use `[ReceptorIdempotent(AlwaysFire = true)]` to opt specific receptors into firing for every applied event during replay/rebuild (tag hooks still remain suppressed when `IsNewEvent` is false).
+{verified: ReceptorSuppressionTests.InvokeAsync_ReplayOrRebuild_AlwaysFireReceptor_AlreadyProcessedEvent_SuppressesTagProcessingAsync, PerspectiveWorkerDeepPathChannelTests.FirePostLifecycleDetached_WithRealLifecycleCoordinator_PropagatesIsNewFalseAndReplayModeAsync}
 
 | Value | Numeric | Description |
 |-------|---------|-------------|
