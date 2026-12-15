@@ -7,9 +7,9 @@ version: 1.0.0
 category: Advanced Topics
 order: 3
 description: >-
-  Deploy with Native AOT - zero reflection, trim-safe code, and AOT-compatible
-  patterns
-tags: 'native-aot, aot, reflection, trim-safe, deployment'
+  Deploy with Native AOT - current support, build prerequisites for Linux,
+  Windows and macOS, containers, and AOT-safe patterns
+tags: 'native-aot, aot, reflection, trim-safe, deployment, clang, prerequisites, docker'
 codeReferences:
   - src/Whizbang.Generators/MessageJsonContextGenerator.cs
   - src/Whizbang.Generators/ReceptorDiscoveryGenerator.cs
@@ -23,56 +23,124 @@ lastMaintainedCommit: '01f07906'
 
 # Native AOT
 
-Deploy Whizbang applications with **Native AOT (Ahead-of-Time compilation)** for faster startup, smaller memory footprint, and self-contained executables.
+Native AOT (ahead-of-time compilation) publishes a .NET app as a single native executable: no JIT at runtime, a faster
+start, a smaller memory footprint and a smaller deployment. In exchange, code that needs reflection or generates code at
+runtime is restricted, and the build machine needs a native toolchain. This page covers where Whizbang stands, how to set
+up each OS to build with it, and how to check your own app.
+
+Microsoft's guide is the reference for the feature itself: [Native AOT deployment overview](https://learn.microsoft.com/dotnet/core/deploying/native-aot/).
 
 ---
 
-## Why Native AOT?
+## Current status {#status}
 
-| Metric | JIT (.NET Runtime) | Native AOT |
-|--------|-------------------|------------|
-| **Startup Time** | 1-2 seconds | < 100ms |
-| **Memory Footprint** | 100-200 MB | 20-40 MB |
-| **Deployment Size** | 80 MB + runtime | 10-15 MB (self-contained) |
-| **Reflection** | ✅ Fully supported | ❌ Limited |
-| **Trim-Safe** | Optional | ✅ Required |
+| Area | Trimmed publish (`PublishTrimmed`) | Native AOT (`PublishAot`) |
+|---|---|---|
+| Messaging, dispatch, JSON | Supported | Built for it: generated dispatch and JSON contexts, no reflection (below) |
+| EF Core stores | Supported | **Not yet.** The app stops at startup: EF Core needs a compiled model and precompiled queries, which Whizbang can't produce yet. Planned in [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
+| Dapper driver | Supported | Built under the trim analyzers; not yet verified end to end |
+
+The library projects build with the trim and AOT analyzers on and treat `IL2026`, `IL2046` and `IL2075` as errors
+(`Whizbang.Core` runs the trim analyzer only, for now). `IL3050` (code that needs runtime code generation) is reported but
+not yet an error. CI will publish the sample apps with native AOT so a regression fails the build
+([whizbang#3117](https://github.com/whizbang-lib/whizbang/issues/3117)).
 
 ---
 
-## Enabling Native AOT
+## Build prerequisites by OS {#prerequisites}
+
+Native AOT links a native executable, so the machine that runs `dotnet publish` needs a platform C toolchain in addition
+to the .NET SDK. The app that runs in production does not; only the build machine does. Trimmed and JIT publishes need
+none of this.
+
+Native AOT does not cross-compile between operating systems: build a Linux binary on Linux (or in a Linux container), a
+Windows binary on Windows and a macOS binary on macOS. Building for another CPU architecture on the same OS is possible
+with extra setup; see Microsoft's [cross-compilation guide](https://learn.microsoft.com/dotnet/core/deploying/native-aot/cross-compile).
+
+### Linux {#prerequisites-linux}
+
+Install `clang`:
+
+```bash{title="Linux prerequisites" description="Install the native AOT toolchain on Linux" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "AOT", "Linux"]}
+# Ubuntu / Debian
+sudo apt-get install -y clang
+
+# Fedora / RHEL
+sudo dnf install -y clang
+
+# Alpine
+sudo apk add clang build-base
+```
+
+### Windows {#prerequisites-windows}
+
+Install Visual Studio 2022 or later (Build Tools are enough) with the **Desktop development with C++** workload. The
+publish finds the MSVC linker and Windows SDK through it.
+
+### macOS {#prerequisites-macos}
+
+Install the Xcode command line tools:
+
+```bash{title="macOS prerequisites" description="Install the native AOT toolchain on macOS" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "AOT", "macOS"]}
+xcode-select --install
+```
+
+Microsoft keeps the current list for every platform in [Native AOT prerequisites](https://learn.microsoft.com/dotnet/core/deploying/native-aot/#prerequisites).
+
+---
+
+## Enabling Native AOT {#enabling}
 
 **Project file (.csproj)**:
 
-```xml{title="Enabling Native AOT" description="**Project file (." category="Configuration" difficulty="INTERMEDIATE" tags=["Operations", "Deployment", "Enabling", "Native"]}
+```xml{title="Enabling Native AOT" description="Enable native AOT in the project file" category="Configuration" difficulty="INTERMEDIATE" tags=["Operations", "Deployment", "Enabling", "Native"]}
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <IlcOptimizationPreference>Speed</IlcOptimizationPreference>
-    <IlcGenerateStackTraceData>false</IlcGenerateStackTraceData>
   </PropertyGroup>
 </Project>
 ```
 
-**Publish**:
+Set `PublishAot` in the app's project file, not on the command line: a `-p:PublishAot=true` applies to every project in
+the build, including analyzer and source generator projects that target `netstandard2.0`, and the publish fails with
+`NETSDK1207`.
 
-```bash{title="Enabling Native AOT (2)" description="Enabling Native AOT" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Enabling", "Native"]}
-dotnet publish -c Release -r linux-x64
+**Publish** for a runtime identifier, and name the framework if the project targets more than one:
+
+```bash{title="Enabling Native AOT (2)" description="Publish a native executable" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Enabling", "Native"]}
+dotnet publish -c Release -r linux-x64 -f net10.0
 ```
 
-**Output**:
-
-```
-ECommerce.OrderService.API (self-contained executable)
-Size: 12.3 MB
-Startup: 87ms
-Memory: 24 MB
-```
+The executable lands in `bin/Release/net10.0/linux-x64/publish/`.
 
 ---
 
-## Whizbang is AOT-Ready
+## Building in containers {#containers}
+
+Build in the .NET SDK image with the Linux toolchain added, and ship on `runtime-deps`, which carries only the native
+libraries the executable needs (no .NET runtime):
+
+```dockerfile{title="Native AOT Dockerfile" description="Multi-stage build: SDK plus clang, then runtime-deps" category="Configuration" difficulty="INTERMEDIATE" tags=["Operations", "Deployment", "AOT", "Docker"]}
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends clang
+WORKDIR /src
+COPY . .
+RUN dotnet publish src/MyService/MyService.csproj -c Release -r linux-x64 -f net10.0 -o /app
+
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0
+WORKDIR /app
+COPY --from=build /app .
+ENTRYPOINT ["./MyService"]
+```
+
+A build image for one architecture produces a binary for that architecture: use `-r linux-arm64` on an arm64 builder.
+See Microsoft's [container images for native AOT](https://learn.microsoft.com/dotnet/core/docker/container-images#native-aot-container-images).
+
+---
+
+## How Whizbang avoids reflection {#generated-code}
 
 Whizbang uses **source generators** instead of reflection. At build time, `Whizbang.Generators` scans your assembly and emits:
 
@@ -202,43 +270,16 @@ builder.Services.AddReceptors();           // every discovered receptor, registe
 
 ---
 
-## Entity Framework Core (AOT-Compatible)
+## Entity Framework Core {#efcore}
 
-EF Core 10 added AOT support with compiled models:
+The EF Core stores do not run under native AOT yet. EF Core's own native AOT support needs a compiled model
+(`dotnet ef dbcontext optimize`) and queries precompiled at build time (`--precompile-queries`), and Whizbang's model
+registers JSONB functions that a compiled model refuses, while several of its queries are built at runtime. Making them
+AOT-ready is planned in [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105).
 
-**Generate compiled model**:
-
-```bash{title="Entity Framework Core (AOT-Compatible)" description="Generate compiled model:" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Entity", "Framework"]}
-dotnet ef dbcontext optimize -c OrderDbContext -o CompiledModels
-```
-
-**Generated code**:
-
-```csharp{title="Entity Framework Core (AOT-Compatible) - OrderDbContextModel" description="Generated code:" category="Configuration" difficulty="INTERMEDIATE" tags=["Operations", "Deployment", "Entity", "Framework"] unverified="EF Core compiled-model output — generated EF code, not a Whizbang behavior"}
-// CompiledModels/OrderDbContextModel.cs
-public partial class OrderDbContextModel : RuntimeModel {
-  static OrderDbContextModel() {
-    var model = new OrderDbContextModel();
-    model.Initialize();
-    _instance = model;
-  }
-
-  private static OrderDbContextModel _instance;
-  public static IModel Instance => _instance;
-}
-```
-
-**Usage**:
-
-```csharp{title="Entity Framework Core (AOT-Compatible) - OrderDbContext" description="Entity Framework Core (AOT-Compatible) - OrderDbContext" category="Configuration" difficulty="ADVANCED" tags=["Operations", "Deployment", "Entity", "Framework"] unverified="user EF Core DbContext configuration — EF Core API, not a Whizbang behavior"}
-public class OrderDbContext : DbContext {
-  protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) {
-    optionsBuilder
-      .UseNpgsql("Host=localhost;Database=orders;...")
-      .UseModel(OrderDbContextModel.Instance);  // Use compiled model
-  }
-}
-```
+Until then, a service using the EF Core stores can publish trimmed; see
+[EF Core integration](../../data/efcore-integration#trimming-and-aot). EF Core's own guide is
+[Native AOT support and precompiled queries](https://learn.microsoft.com/ef/core/performance/nativeaot-and-precompiled-queries).
 
 ---
 
@@ -292,47 +333,32 @@ builder.Services.AddSingleton<ServiceBusSender>(sp => {
 
 ---
 
-## Testing AOT Compatibility
+## Testing AOT Compatibility {#testing}
 
-### 1. Compile with AOT
+### 1. Publish with no AOT or trim warnings
 
-```bash{title="Compile with AOT" description="Compile with AOT" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Compile", "AOT"]}
-dotnet publish -c Release -r linux-x64
+```bash{title="Compile with AOT" description="Publish and read the warnings" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Compile", "AOT"]}
+dotnet publish -c Release -r linux-x64 -f net10.0
 ```
 
-If compilation succeeds, your code is AOT-compatible.
+A publish that succeeds is not proof: AOT and trim problems are reported as warnings (`IL2xxx`, `IL3xxx`), and the
+executable is still produced. Treat a clean publish, with no such warnings and none suppressed by a broad `NoWarn`, as
+the bar. To make them fail the build:
 
-### 2. Run Trim Analysis
-
-```bash{title="Run Trim Analysis" description="Run Trim Analysis" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Run", "Trim"]}
-dotnet publish -c Release -r linux-x64 -p:EnableTrimAnalyzer=true
+```xml{title="AOT warnings as errors" description="Fail the build on AOT and trim warnings" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "AOT", "Warnings"]}
+<PropertyGroup>
+  <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL2046;IL2075;IL3050</WarningsAsErrors>
+</PropertyGroup>
 ```
 
-Review warnings in build output.
+### 2. Run it
 
-### 3. Validate at Runtime
-
-```bash{title="Validate at Runtime" description="Validate at Runtime" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Validate", "Runtime"]}
-./bin/Release/net10.0/linux-x64/publish/ECommerce.OrderService.API
+```bash{title="Validate at Runtime" description="Run the native executable" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Validate", "Runtime"]}
+./bin/Release/net10.0/linux-x64/publish/MyService
 ```
 
-If it starts and handles requests, AOT is working correctly.
-
----
-
-## Performance Comparison
-
-**Benchmark: Order Creation (1000 requests)**
-
-| Runtime | Startup | Total Time | Memory |
-|---------|---------|------------|--------|
-| **JIT** | 1.2s | 3.5s | 142 MB |
-| **AOT** | 0.09s | 2.4s | 28 MB |
-
-**AOT wins**:
-- ✅ **13x faster startup**
-- ✅ **1.5x faster overall** (less GC pressure)
-- ✅ **5x smaller memory**
+Exercise startup and the paths that serialize, query and dispatch. Some failures appear only at runtime, such as EF
+Core's model building under native AOT.
 
 ---
 
@@ -370,7 +396,7 @@ System.InvalidOperationException: Serialization and deserialization of 'CreateOr
 
 **Fix**: Message types (`ICommand` / `IEvent`) are covered automatically by the generated `MessageJsonContext` - if a *message* hits this, verify the type actually implements `ICommand`/`IEvent` and the `Whizbang.Generators` package is referenced. For non-message types you serialize yourself, add them to your own `JsonSerializerContext` and register it with `JsonContextRegistry.RegisterContext(...)`.
 
-### Issue 3: Missing Dependencies
+### Issue 3: Missing native libraries at runtime
 
 **Error**:
 
@@ -378,25 +404,38 @@ System.InvalidOperationException: Serialization and deserialization of 'CreateOr
 Unhandled exception. System.DllNotFoundException: Unable to load shared library 'libssl.so.3'
 ```
 
-**Fix**: Include native dependencies in publish:
+**Fix**: the executable still loads the OS's native libraries, such as OpenSSL and ICU. Install them on the host, or ship
+on the `runtime-deps` image, which includes them (see [Building in containers](#containers)). Setting
+`InvariantGlobalization` removes the need for ICU.
 
-```xml{title="Issue 3: Missing Dependencies" description="Fix: Include native dependencies in publish:" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Issue", "Missing"]}
-<ItemGroup>
-  <RuntimeHostConfigurationOption Include="System.Globalization.Invariant" Value="true" />
-  <TrimmerRootAssembly Include="System.Private.CoreLib" />
-</ItemGroup>
-```
+### Issue 4: The publish fails to link
+
+**Error** (Linux): `clang: not found`. On Windows: a message that the platform linker
+or Visual Studio could not be found.
+
+**Fix**: install the [toolchain for your OS](#prerequisites).
 
 ---
 
 ## Key Takeaways
 
-✅ **Whizbang is AOT-Ready** - Zero reflection, source-generated code
-✅ **13x Faster Startup** - < 100ms vs. 1-2 seconds
-✅ **5x Smaller Memory** - 28 MB vs. 142 MB
-✅ **JSON Source Generators** - MessageJsonContextGenerator
-✅ **Trim Analysis** - Detect non-AOT-safe code at build time
-✅ **EF Core Compiled Models** - `dotnet ef dbcontext optimize`
+- Whizbang's messaging, dispatch and JSON are source-generated, with no reflection.
+- The EF Core stores publish trimmed but not yet as native AOT ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
+- The build machine needs a native toolchain: `clang` on Linux, Visual Studio C++ tools on Windows, Xcode tools on macOS.
+- Build on the OS you target; use a container to build Linux binaries elsewhere.
+- A successful publish with AOT warnings is not a pass: aim for zero `IL2xxx` and `IL3xxx` warnings.
+
+---
+
+## Microsoft documentation {#microsoft-docs}
+
+- [Native AOT deployment overview](https://learn.microsoft.com/dotnet/core/deploying/native-aot/)
+- [Cross-compilation](https://learn.microsoft.com/dotnet/core/deploying/native-aot/cross-compile)
+- [Introduction to AOT warnings](https://learn.microsoft.com/dotnet/core/deploying/native-aot/fixing-warnings)
+- [Prepare .NET libraries for trimming](https://learn.microsoft.com/dotnet/core/deploying/trimming/prepare-libraries-for-trimming)
+- [Trimming options](https://learn.microsoft.com/dotnet/core/deploying/trimming/trimming-options)
+- [System.Text.Json source generation](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/source-generation)
+- [EF Core: native AOT and precompiled queries](https://learn.microsoft.com/ef/core/performance/nativeaot-and-precompiled-queries)
 
 ---
 
@@ -408,8 +447,9 @@ Unhandled exception. System.DllNotFoundException: Unable to load shared library 
 | **Containers (Kubernetes)** | ✅ Yes (smaller images) |
 | **Edge Computing** | ✅ Yes (resource-constrained) |
 | **Long-Running Services** | ⚠️ Maybe (JIT eventually optimizes better) |
+| **Services on the EF Core stores** | ❌ Not yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)) |
 | **Developer Workstations** | ❌ No (longer build times) |
 
 ---
 
-*Version 1.0.0 - Foundation Release | Last Updated: 2024-12-12*
+*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-15*
