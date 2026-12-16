@@ -112,6 +112,7 @@ already-open gate on a host with no schema to initialize.
 |---|---|---|
 | [WHIZ500](../diagnostics/whiz500) | a service built with `new` inside a DI factory omits an injectable parameter | pass it from the provider, or pass `null` explicitly so the omission is a visible decision |
 | [WHIZ501](../diagnostics/whiz501) | a constructor declares an optional injected parameter | make it required and move the default into the registration |
+| [WHIZ502](../diagnostics/whiz502) | `TransportConsumerWorker` is registered by hand instead of through `AddTransportConsumer` | call `AddTransportConsumer()`, or `AddTransportConsumer([destinations])` for destinations the host names, and drop the hand registrations |
 | `WhizbangRegistrationException` at startup | something declares a dependency nothing registers | register it, or call the `Add*` extension that supplies its default |
 
 `WHIZ500` is deliberately syntactic: it does not know what a logger is, so it covers your own
