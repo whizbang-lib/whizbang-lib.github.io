@@ -14,7 +14,7 @@ codeReferences:
   - src/Whizbang.Core/Serialization/JsonContextRegistry.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/EnvelopeSerializerTests.cs
-lastMaintainedCommit: '01f07906'
+lastMaintainedCommit: 'b584ef266'
 ---
 
 # Envelope Serialization
@@ -39,18 +39,21 @@ namespace Whizbang.Core.Messaging;
 /// Centralizes envelope serialization/deserialization between typed and JsonElement forms.
 /// Ensures envelope type metadata is correctly captured before serialization.
 /// </summary>
-public sealed class EnvelopeSerializer : IEnvelopeSerializer {
-  private readonly JsonSerializerOptions _jsonOptions;
-
-  public EnvelopeSerializer(JsonSerializerOptions? jsonOptions = null) {
-    _jsonOptions = jsonOptions ?? new JsonSerializerOptions();
-  }
+public sealed class EnvelopeSerializer(
+    JsonSerializerOptions? jsonOptions = null,
+    ProtectedPayloadLeases? protectedPayloads = null) : IEnvelopeSerializer {
 
   /// <summary>
   /// Serializes a typed envelope to JsonElement form for storage.
   /// Captures envelope and message type names before serialization.
   /// </summary>
   public SerializedEnvelope SerializeEnvelope<TMessage>(IMessageEnvelope<TMessage> envelope);
+
+  /// <summary>
+  /// Serializes an envelope whose payload type is known only at run time,
+  /// writing the payload under its runtime type.
+  /// </summary>
+  public SerializedEnvelope SerializeEnvelope(IMessageEnvelope envelope);
 
   /// <summary>
   /// Deserializes a message payload from a JsonElement envelope.
@@ -74,10 +77,39 @@ public interface IEnvelopeSerializer {
   SerializedEnvelope SerializeEnvelope<TMessage>(IMessageEnvelope<TMessage> envelope);
 
   /// <summary>
+  /// Serializes an envelope whose payload type is known only at run time.
+  /// The default forwards a reference-type message to SerializeEnvelope<object>
+  /// and refuses a value-type one.
+  /// </summary>
+  SerializedEnvelope SerializeEnvelope(IMessageEnvelope envelope) { ... }
+
+  /// <summary>
   /// Deserializes a message payload from a JsonElement envelope.
   /// </summary>
   object DeserializeMessage(MessageEnvelope<JsonElement> jsonEnvelope, string messageTypeName);
 }
+```
+
+### Serializing an envelope of a runtime type {#untyped-envelope}
+
+A transport consumer reads a received envelope by its wire type name, so it holds an `IMessageEnvelope` whose payload
+type is known only at run time. Calling `SerializeEnvelope<TMessage>` for it would mean building that generic method by
+reflection, which native AOT cannot guarantee. `SerializeEnvelope(IMessageEnvelope)` writes the payload under its runtime
+type, exactly as the typed member writes it, with no code built at run time; the transport consumer workers store a
+received envelope through it ([whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137)).
+{verified: EnvelopeSerializerTests.SerializeEnvelope_AnUntypedEnvelope_WritesThePayloadUnderItsRuntimeTypeAsync, EnvelopeSerializerTests.SerializeEnvelope_AnUntypedEnvelopeOfAValueTypeMessage_WritesThePayloadAsync, EnvelopeSerializerTests.SerializeEnvelope_AnUntypedEnvelopeWithNoPayload_WritesNullAsObjectAsync, RuntimeTypedReceiveTests.EnvelopeSerializer_AnUntypedEnvelope_WritesThePayloadUnderItsRuntimeTypeAsync}
+
+The member has a default implementation, so a serializer of your own that implements only the typed member keeps
+compiling. The default serves a reference-type message, whose envelope is an envelope of `object` by covariance, and
+throws `NotSupportedException` for a value-type message. `EnvelopeSerializer` serves both; implement the member yourself
+if your serializer must handle value-type messages.
+{verified: EnvelopeSerializerTests.SerializeEnvelope_UntypedThroughASerializerWithOnlyTheTypedMember_ForwardsAReferenceTypeEnvelopeAsync, EnvelopeSerializerTests.SerializeEnvelope_UntypedThroughASerializerWithOnlyTheTypedMember_RefusesAValueTypeEnvelopeAsync}
+
+```csharp{title="Serializing an untyped envelope" description="Serialize an envelope whose payload type is known only at run time" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Messages", "IEnvelopeSerializer", "AOT"] tests=["EnvelopeSerializerTests.SerializeEnvelope_AnUntypedEnvelope_WritesThePayloadUnderItsRuntimeTypeAsync"]}
+IMessageEnvelope received = ReadFromTransport();   // payload type known only at run time
+
+SerializedEnvelope serialized = envelopeSerializer.SerializeEnvelope(received);
+// serialized.MessageType is the payload's runtime type, as SerializeEnvelope<TMessage> would write it
 ```
 
 ## SerializedEnvelope {#serializedenvelope}
