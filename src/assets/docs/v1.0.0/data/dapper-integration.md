@@ -50,7 +50,10 @@ dotnet add package SoftwareExtravaganza.Whizbang.Data.Dapper.Postgres
 **Includes**:
 - `PostgresConnectionFactory` - PostgreSQL implementation of `IDbConnectionFactory` (the interface itself lives in `Whizbang.Core.Data`)
 - Whizbang's Dapper-based PostgreSQL stores (event store, work coordinator, perspective store, sequence provider)
-- Dapper
+- Dapper, with Dapper.AOT's runtime library: the driver's own Dapper calls are generated at build time, so it runs under
+  [native AOT](../operations/deployment/native-aot#dapper) with nothing to configure. Dapper calls you write in your own
+  project still use Dapper's runtime mapper unless you enable Dapper.AOT there
+  ([Your own Dapper queries](../operations/deployment/native-aot#dapper-own-queries))
 - Npgsql (PostgreSQL driver)
 
 ---

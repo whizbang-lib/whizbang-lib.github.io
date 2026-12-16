@@ -108,4 +108,5 @@ dotnet_diagnostic.WHIZ402.severity = none
 
 - [WHIZ401: Multi-model ILensQuery references unknown perspective model](whiz401)
 - [WHIZ400: Invalid type argument for ILensQuery](whiz400)
+- [WHIZ403: ILensQuery requested for a model no perspective produces](whiz403)
 - [Multi-Model Queries](../../fundamentals/lenses/multi-model-queries)

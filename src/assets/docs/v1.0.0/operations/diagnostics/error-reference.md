@@ -1321,8 +1321,10 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ400 | Error | [Invalid Type Argument for ILensQuery](whiz400.md) |
 | WHIZ401 | Warning | [Multi-Model ILensQuery References Unknown Perspective Model](whiz401.md) |
 | WHIZ402 | Info | [Multi-Model ILensQuery Auto-Detected](whiz402.md) |
+| WHIZ403 | Error | [ILensQuery Requested for a Model No Perspective Produces](whiz403.md) |
 | WHIZ500 | Warning | [Hand-Constructed Service Omits a Dependency](whiz500.md) |
 | WHIZ501 | Info | [Optional Injected Dependency](whiz501.md) |
+| WHIZ502 | Error | [Transport Consumer Worker Hosted Outside AddTransportConsumer](whiz502.md) |
 | WHIZ600 | Error | [Test Project Declares No WhizbangTestTags](whiz600.md) (repository check) |
 | WHIZ601 | Error | [Test Project Declares No WhizbangTestType](whiz601.md) (repository check) |
 | WHIZ602 | Error | [Test Project Declares an Unknown WhizbangTestType](whiz602.md) (repository check) |
