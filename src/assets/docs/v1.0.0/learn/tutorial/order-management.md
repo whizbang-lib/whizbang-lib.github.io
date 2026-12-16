@@ -339,15 +339,18 @@ public record CreateOrderResponse {
 
 ## Step 5: Service Configuration
 
-**ECommerce.OrderService.API/Program.cs** (condensed from the sample):
+**ECommerce.OrderService.API/Program.cs** (condensed from the sample; the sample also selects RabbitMQ instead of
+Azure Service Bus with a build constant):
 
 ```csharp{title="Step 5: Service Configuration" description="**ECommerce." category="Example" difficulty="ADVANCED" tags=["Learn", "Tutorial", "Step", "Service"] unverified="host/DI wiring — not exercised by a test"}
 using ECommerce.Contracts.Generated;
 using ECommerce.OrderService.API;
 using ECommerce.OrderService.API.Generated;
+using ECommerce_OrderService_API;
 using FastEndpoints;
-using FastEndpoints.Swagger;
+using FastEndpoints.OpenApi;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Whizbang.Core;
 using Whizbang.Core.Generated;
 using Whizbang.Core.Messaging;
@@ -356,18 +359,37 @@ using Whizbang.Core.Workers;
 using Whizbang.Data.EFCore.Postgres;
 using Whizbang.Transports.AzureServiceBus;
 
+// Names the GraphQL types registration HotChocolate's source generator writes: AddOrderServiceTypes().
+[assembly: HotChocolate.Module("OrderServiceTypes")]
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Aspire service defaults (telemetry, health checks, service discovery)
 builder.AddServiceDefaults();
 
-// FastEndpoints REST API
-builder.Services.AddFastEndpoints();
-builder.Services.SwaggerDocument();
+// A native AOT publish runs the app once on the JIT to export the OpenAPI document.
+// Aspire supplies no configuration to that run, so placeholders stand in; nothing connects to them.
+if (builder.IsExportMode()) {
+  builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> {
+    ["ConnectionStrings:ordersdb"] = "Host=localhost",
+    ["ConnectionStrings:servicebus"] = "Endpoint=sb://localhost/;SharedAccessKeyName=export;SharedAccessKey=export",
+  });
+}
+
+// HotChocolate 16: the schema is registered by the generated AddOrderServiceTypes(),
+// from the [QueryType] and [MutationType] classes, with no runtime type scanning
+builder.Services
+  .AddGraphQLServer()
+  .AddOrderServiceTypes();
+
+// FastEndpoints: endpoints discovered at compile time by its source generator
+builder.Services.AddFastEndpoints(DiscoveredTypes.All);
+// OpenAPI document (FastEndpoints.OpenApi, on Microsoft.AspNetCore.OpenApi)
+builder.Services.OpenApiDocument(o => o.DocumentName = "v1");
 
 // Connection strings resolved by Aspire
-var postgresConnection = builder.Configuration.GetConnectionString("db")
-    ?? throw new InvalidOperationException("PostgreSQL connection string 'db' not found");
+var postgresConnection = builder.Configuration.GetConnectionString("ordersdb")
+    ?? throw new InvalidOperationException("PostgreSQL connection string 'ordersdb' not found");
 var serviceBusConnection = builder.Configuration.GetConnectionString("servicebus")
     ?? throw new InvalidOperationException("Azure Service Bus connection string 'servicebus' not found");
 
@@ -385,9 +407,11 @@ builder.Services.AddDbContext<OrderDbContext>(options =>
   options.UseNpgsql(postgresConnection));
 
 // Unified Whizbang API with EF Core Postgres driver
-// Automatically registers IInbox, IOutbox, IEventStore
+// Automatically registers IInbox, IOutbox, IEventStore.
+// A publish-only service: WithRouting registers the outbox routing strategy.
 _ = builder.Services
   .AddWhizbang()
+  .WithRouting(static _ => { })
   .WithEFCore<OrderDbContext>()
   .WithDriver.Postgres;
 
@@ -395,7 +419,32 @@ _ = builder.Services
 builder.Services.AddReceptors();
 builder.Services.AddWhizbangDispatcher();
 
+// The OpenAPI export run starts no worker, consumer or warmup
+if (builder.IsExportMode()) {
+  builder.Services.RemoveAll<IHostedService>();
+}
+
 var app = builder.Build();
+
+// FastEndpoints at /api/*; the serializer contexts and the binding cache are generated
+app.UseFastEndpoints(config => {
+  config.Endpoints.RoutePrefix = "api";
+  config.Serializer.Options.AddSerializerContextsFromECommerce_OrderService_API();
+  config.Binding.ReflectionCache.AddFromECommerceOrderServiceAPI();
+});
+
+// During the native AOT publish this writes the OpenAPI document and exits; otherwise it returns at once
+await app.ExportOpenApiDocsAndExitAsync("v1");
+
+// OpenAPI: generated live in development, the exported document served as a static file otherwise
+if (app.Environment.IsDevelopment()) {
+  app.MapOpenApi();
+} else {
+  app.UseStaticFiles();
+}
+
+app.MapGraphQL("/graphql");
+app.MapDefaultEndpoints();
 
 // Initialize Whizbang tables (Inbox/Outbox/EventStore + PostgreSQL functions)
 using (var scope = app.Services.CreateScope()) {
@@ -404,14 +453,32 @@ using (var scope = app.Services.CreateScope()) {
   await dbContext.EnsureWhizbangDatabaseInitializedAsync(logger);
 }
 
-app.UseFastEndpoints(config => {
-  config.Endpoints.RoutePrefix = "api";
-});
-
-app.MapDefaultEndpoints();
-
 app.Run();
 ```
+
+### The API stack's native AOT setup {#api-stack-native-aot}
+
+The sample's API services (this one and the BFF) use the ahead-of-time setup of each library, so a service modeled on
+them can follow the same steps to publish with native AOT:
+
+- **FastEndpoints in AOT mode.** `FastEndpoints.Generator` finds the endpoints at compile time (`DiscoveredTypes.All`)
+  and generates the binding cache. The serializer contexts for the endpoints' request and response types are generated
+  into `Generated/FastEndpoints` and committed, as FastEndpoints asks; regenerate them after changing those types with
+  `dotnet build -p:GenerateSerializerContexts=true`.
+- **FastEndpoints.OpenApi** on `Microsoft.AspNetCore.OpenApi`, in place of the NSwag-based `FastEndpoints.Swagger`. With
+  `<ExportOpenApiDocsOnPublish>true</ExportOpenApiDocsOnPublish>` in the project file, a native AOT publish runs the app
+  once on the JIT (`IsExportMode()` is true in that run), exports the document, and ships it as
+  `wwwroot/openapi/v1.json`, which the app serves as a static file outside Development.
+- **HotChocolate 16 with its source generator** (`HotChocolate.Types.Analyzers`). The `[QueryType]` and `[MutationType]`
+  root types are registered by the generated `Add...Types()` call, named by the `[assembly: HotChocolate.Module]`
+  attribute.
+
+These versions are set for the sample alone; the shipped `Whizbang.Transports.FastEndpoints` and
+`Whizbang.Transports.HotChocolate` packages are unchanged. The sample services do not publish natively yet: they use
+the EF Core stores, whose queries cannot run natively until
+[whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), and the API services also wait on HotChocolate's
+own trim and AOT warnings ([whizbang#3142](https://github.com/whizbang-lib/whizbang/issues/3142)); see
+[Native AOT](../../operations/deployment/native-aot#status).
 
 :::updated
 There is no `AddWhizbang(options => ...)` overload with `ServiceName`/`EnableOutbox` flags. Configuration is expressed through the fluent chain: `AddWhizbang().WithEFCore<TDbContext>().WithDriver.Postgres` (plus `.WithRouting(...)` and `.AddTransportConsumer()` on services that consume from the bus — see the Inventory tutorial).

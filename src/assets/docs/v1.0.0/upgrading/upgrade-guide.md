@@ -1073,3 +1073,66 @@ These matter to services that run [stream integrity](../resilience/stream-integr
   already lists it). Implement `GetOverdueSchedulesAsync` on a custom claimer: `ScheduleOverdueReading.None` when
   nothing is overdue, `null` when it cannot read. See
   [Temporal Engine](../fundamentals/temporal/temporal-engine.md#which-instance-fires-a-schedule).
+
+### A Dapper event store that overrides `GetAppendSql` passes `@StreamId` for the aggregate id {#dapper-append-stream-id}
+
+*[#3136](https://github.com/whizbang-lib/whizbang/issues/3136)*
+
+- **What changed:** the Dapper PostgreSQL event store's append no longer binds an `@AggregateId` parameter. The
+  aggregate id is the stream id, so its statement passes `@StreamId` for both the stream and the aggregate argument of
+  `wh_append_event`, and binds the stream id once. What `wh_append_event` receives is unchanged. The driver's
+  statements also run as plain Npgsql commands now, so it runs under [native AOT](../operations/deployment/native-aot.md#dapper).
+- **Who is affected:** a subclass of `DapperPostgresEventStore` that overrides `GetAppendSql` and names `@AggregateId`.
+  Nothing binds that parameter any more, so its append fails.
+- **What to do:** replace `@AggregateId` with `@StreamId` in the overridden statement:
+
+```sql{title="An overridden append statement after #3136" description="The aggregate argument of wh_append_event takes @StreamId; @AggregateId is no longer bound." category="Configuration" difficulty="INTERMEDIATE" tags=["Upgrading", "Dapper", "Event Store"] unverified="the shipped statement's shape; a subclass override is not exercised by a test"}
+SELECT wh_append_event(
+  @EventId, @StreamId, @StreamId, @AggregateType, @EventType,
+  @EventData::jsonb, @Metadata::jsonb, @Scope::jsonb, @CreatedAt, @Flags)
+```
+
+### The transport consumer worker is hosted only by `AddTransportConsumer` (WHIZ502) {#transport-consumer-whiz502}
+
+*[#3144](https://github.com/whizbang-lib/whizbang/issues/3144)*
+
+- **What changed:** registering `TransportConsumerWorker` by hand (`AddWhizbangWorker<TransportConsumerWorker>()`,
+  `AddHostedService<TransportConsumerWorker>()`, or a factory or `ServiceDescriptor` that names it) is a build error,
+  [WHIZ502](../operations/diagnostics/whiz502.md). A new form, `AddTransportConsumer(destinations)`, consumes exactly the
+  destinations a host names, derives nothing from routing and provisions no routed topology, and registers everything
+  the worker depends on.
+- **Who is affected:** a host that named its topics and subscriptions by hand and hosted the worker itself. Such a host
+  failed container validation, or, with its dependencies registered by hand, ran without its health checks, readiness
+  or broker filtering.
+- **What to do:** replace `AddSingleton(new TransportConsumerOptions { ... })` plus the hand registration of the worker
+  with `.AddTransportConsumer([destinations])`, and drop the hand registrations of its dependencies. See
+  [Explicit destinations](../messaging/transports/transport-consumer.md#explicit-destinations).
+
+### A lens query over a model no perspective produces is a build error (WHIZ403) {#lens-query-whiz403}
+
+*[#3143](https://github.com/whizbang-lib/whizbang/issues/3143)*
+
+- **What changed:** a constructor that asks for `ILensQuery<T>` when no perspective of the project's DbContexts
+  produces `T` is reported as [WHIZ403](../operations/diagnostics/whiz403.md). Such a class compiled before and failed
+  at startup, when the container could not build it. A project with no DbContext is not checked.
+- **Who is affected:** a project on the EF Core driver with a lens that never resolved, and a project whose lens query
+  is registered by a referenced project.
+- **What to do:** add the perspective that produces the model, or, when a referenced project registers the lens query,
+  suppress WHIZ403 at that parameter.
+
+### The EF Core driver references EF Core Relational 10.0.16 {#efcore-relational-10-0-16}
+
+*[#3139](https://github.com/whizbang-lib/whizbang/issues/3139)*
+
+- **What changed:** `Whizbang.Data.EFCore.Postgres` references `Microsoft.EntityFrameworkCore.Relational` 10.0.16
+  directly. Before, a service resolved Relational through the Npgsql provider's floor, 10.0.0, unless something else
+  lifted it. On 10.0.0 a complex property nested inside a JSON-mapped document and renamed with `HasJsonPropertyName`
+  was written under its declared name but read and queried under its C# name: it read back empty (a collection as
+  null), and a containment query for it matched nothing. The framework's own scope document is one: its extensions are
+  stored as `ex`, and a tracked save of such a row threw "null value when saving changes". 10.0.16 reads and queries
+  the name it writes, so every consumer now uses the same keys. Rows written on 10.0.0 already hold the declared names,
+  so nothing stored is rewritten.
+- **Who is affected:** every service on the EF Core driver that resolved a Relational patch below 10.0.16; it is
+  lifted to 10.0.16.
+- **What to do:** nothing, unless the service pins `Microsoft.EntityFrameworkCore.Relational` below 10.0.16: lift the
+  pin. See [EF Core version](../data/efcore-integration.md#efcore-version).
