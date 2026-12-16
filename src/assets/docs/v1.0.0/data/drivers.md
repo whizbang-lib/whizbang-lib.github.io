@@ -371,7 +371,7 @@ table shows.
 |--------|---------|----------|
 | `.WithDriver.Postgres` | PostgreSQL via EF Core | Production |
 | `.WithDriver.InMemory` | EF Core InMemory provider | Unit/integration tests, prototyping |
-| `AddWhizbangPostgres(...)` | PostgreSQL via Dapper | Raw-SQL persistence without EF Core; stream integrity is [refused](#what-dapper-refuses-at-startup) |
+| `AddWhizbangPostgres(...)` | PostgreSQL via Dapper | Raw-SQL persistence without EF Core; runs under [native AOT](../operations/deployment/native-aot#dapper); stream integrity is [refused](#what-dapper-refuses-at-startup) |
 
 ## Best Practices
 

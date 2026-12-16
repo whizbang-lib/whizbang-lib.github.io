@@ -8,7 +8,7 @@ category: Core Concepts
 description: >-
   Configure transport message consumption with auto-generated subscriptions,
   subscription resilience, and connection recovery support
-tags: 'transport, consumer, subscriptions, resilience, messaging, broker-filtering, excluded-event-types'
+tags: 'transport, consumer, explicit-destinations, whiz502, subscriptions, resilience, messaging, broker-filtering, excluded-event-types'
 codeReferences:
   - src/Whizbang.Core/Workers/TransportConsumerBuilderExtensions.cs
   - src/Whizbang.Core/Workers/TransportConsumerWorker.cs
@@ -40,6 +40,7 @@ codeReferences:
   - src/Whizbang.Core/Transports/IBrokerExclusionSupport.cs
   - src/Whizbang.Core/HealthChecks/BrokerFilteringHealthCheck.cs
   - src/Whizbang.Core/Routing/TransportSubscriptionBuilder.cs
+  - src/Whizbang.Generators/Analyzers/TransportConsumerHostingAnalyzer.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportConsumerBuilderExtensionsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportConsumerBuilderExtensionsServiceNameTests.cs
@@ -78,6 +79,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Routing/BrokerFilteringTests.cs
   - tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceBusBrokerExclusionSupportTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQBrokerExclusionSupportTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportConsumerExplicitDestinationsTests.cs
+  - tests/Whizbang.Generators.Tests/Analyzers/TransportConsumerHostingAnalyzerTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -92,6 +95,8 @@ The `AddTransportConsumer()` extension method:
 1. **Auto-generates subscriptions** from `RoutingOptions` configured via `WithRouting()`
 2. **Registers `TransportConsumerOptions`** with populated destinations
 3. **Starts `TransportConsumerWorker`** as a hosted service when a transport is registered (see [A host with no message broker](#no-transport))
+
+A host that names its own destinations calls `AddTransportConsumer(destinations)` instead; see [Explicit destinations](#explicit-destinations). `AddTransportConsumer` in one of its forms is the only way to host the worker ([WHIZ502](../../operations/diagnostics/whiz502)).
 
 ## Auto-Configuration {#auto-configuration}
 
@@ -147,6 +152,50 @@ services.AddWhizbang()
 ```
 
 Additional destinations are appended after auto-generated ones.
+
+## Explicit destinations {#explicit-destinations}
+
+:::new
+`AddTransportConsumer(destinations)` is new ([whizbang#3144](https://github.com/whizbang-lib/whizbang/issues/3144)). Hosting `TransportConsumerWorker` any other way is now a build error, [WHIZ502](../../operations/diagnostics/whiz502).
+:::
+
+A host whose topics and subscriptions are named by hand, rather than derived from routing, passes them to
+`AddTransportConsumer`. The consumer subscribes to exactly those, in order:
+
+```csharp{title="Explicit destinations" description="AddTransportConsumer(destinations) consumes exactly the destinations the host names, with nothing derived from routing." category="Configuration" difficulty="BEGINNER" tags=["Messaging", "Transports", "Explicit", "Destinations"] tests=["TransportConsumerExplicitDestinationsTests.ExplicitDestinations_SubscribesToExactlyThoseEvenWithRoutingConfiguredAsync", "TransportConsumerExplicitDestinationsTests.ExplicitDestinations_WithoutRouting_ResolvesAsync"]}
+services.AddWhizbang()
+    .AddTransportConsumer([
+        new TransportDestination("orders", "sub-reporting-orders"),
+        new TransportDestination("payments", "sub-reporting-payments"),
+    ]);
+```
+
+The same form ends a `WithEFCore<T>().WithDriver.Postgres` chain
+{verified: TransportConsumerExplicitDestinationsTests.ExplicitDestinations_PerspectiveBuilder_SubscribesToExactlyThoseAndHostsTheWorkerAsync}.
+
+How it differs from the routed `AddTransportConsumer()`:
+
+| | `AddTransportConsumer()` | `AddTransportConsumer(destinations)` |
+|---|---|---|
+| Destinations | Derived from `WithRouting`: the inbox from `OwnDomains`, event subscriptions from `SubscribeTo` and discovered perspectives and receptors | Exactly the ones named; nothing is derived, even when routing is configured |
+| `WithRouting` | Required | Not required (a host that publishes still calls it for its outbox) |
+| Routed topology provisioning | Provisions the entities routing derives | Provisions none, so no subscription is left on the broker collecting messages nobody reads |
+| Everything else | Registered | Registered, the same |
+
+"Everything else" is what the worker depends on: the resilience, processing and batch options bound from configuration,
+the cascader and receptor invoker, the inbox channel, broker filtering and its health check, the `subscriptions` health
+check, and the worker itself, hosted at its startup stage and counted in readiness. The host passes container
+validation with nothing registered by hand
+{verified: TransportConsumerExplicitDestinationsTests.ExplicitDestinations_WiresEverythingTheWorkerNeeds_UnderContainerValidationAsync, TransportConsumerExplicitDestinationsTests.ExplicitDestinations_DoesNotProvisionTheRoutedTopologyAsync}.
+
+The optional `configure` action works as in the routed form: it sets resilience options, and its additional
+destinations are appended after the named ones. The list is copied when registered, so changing it afterwards has no
+effect, and an empty list is refused at registration, since a consumer with no destination subscribes to nothing
+{verified: TransportConsumerExplicitDestinationsTests.ExplicitDestinations_AppliesTheConfiguration_AndAppendsAdditionalDestinationsAsync, TransportConsumerExplicitDestinationsTests.ExplicitDestinations_AreCopiedWhenRegisteredAsync, TransportConsumerExplicitDestinationsTests.ExplicitDestinations_NullOrEmpty_IsRefusedAtRegistrationAsync}.
+
+**Moving from a hand-hosted consumer.** Replace `AddSingleton(new TransportConsumerOptions { ... })` plus
+`AddWhizbangWorker<TransportConsumerWorker>()` (or a factory that builds the worker) with
+`.AddTransportConsumer([destinations])`, and drop the hand registrations of its dependencies.
 
 ## Broker filtering {#broker-filtering}
 {verified: BrokerFilteringTests.Options_ByDefault_ExcludeAndFallBackRatherThanFailAsync, BrokerFilteringTests.TransportBrokerFiltering_SectionsDiffer_EachTransportSeesItsOwnAsync, BrokerFilteringTests.TransportBrokerFiltering_NoSectionOrNoTransport_KeepsTheCodeValuesAsync, BrokerFilteringTests.AddTransportConsumer_TwoTransportSections_TheConsumerUsesItsOwnTransportsAsync}

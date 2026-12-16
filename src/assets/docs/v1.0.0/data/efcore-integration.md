@@ -14,6 +14,7 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Custom/WhizbangDbContextAttribute.cs
   - src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs
   - samples/ECommerce/ECommerce.OrderService.API/OrderDbContext.cs
+  - src/Whizbang.Data.EFCore.Postgres/Whizbang.Data.EFCore.Postgres.csproj
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreEventStoreTests.cs
   - tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs
@@ -21,6 +22,7 @@ testReferences:
   - tests/Whizbang.Data.Schema.Tests/PostgresSchemaBuilderTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/CompiledModelGenerationTests.cs
   - tests/Whizbang.Generators.Tests/EFCoreNativeAotDataSourceGenerationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/RenamedNestedObjectStorageTests.cs
 lastMaintainedCommit: 'b584ef266'
 ---
 
@@ -51,9 +53,27 @@ dotnet add package SoftwareExtravaganza.Whizbang.Data.EFCore.Postgres
 
 **Includes**:
 - `[WhizbangDbContext]` attribute support - mark your partial `DbContext` and source generators add the Inbox/Outbox/EventStore `DbSet`s, model configuration, and the `EnsureWhizbangDatabaseInitializedAsync()` extension
-- EF Core 10.x (latest version)
+- EF Core 10.x, with EF Core Relational at 10.0.16 or later ([EF Core version](#efcore-version))
 - Npgsql.EntityFrameworkCore.PostgreSQL (PostgreSQL provider) + pgvector support
 - Whizbang infrastructure implementations (`EFCoreEventStore`, work coordinator, perspective store, lens queries)
+
+### EF Core version {#efcore-version}
+
+:::updated
+`Whizbang.Data.EFCore.Postgres` now references `Microsoft.EntityFrameworkCore.Relational` 10.0.16 directly ([whizbang#3139](https://github.com/whizbang-lib/whizbang/issues/3139)).
+:::
+
+The package pins EF Core Relational 10.0.16, so every service resolves the same patch, and a service that resolved an
+older one (through the Npgsql provider's floor, 10.0.0) is lifted to 10.0.16. The patch matters for perspective
+documents: on 10.0.0 a complex property nested inside a JSON-mapped document and renamed with `HasJsonPropertyName`
+was written under its declared name but read and queried under its C# name, so it read back empty (a collection as
+null) and a containment query for it matched nothing. 10.0.16 reads and queries the name it writes, so renamed nested
+members use the same JSON keys on every path and for every consumer. The framework's own scope document is one such
+case: its extensions are stored as `ex` ([Complex Types](efcore-complex-types)).
+{verified: RenamedNestedObjectStorageTests.AWrite_StoresEveryRenamedNestedObjectUnderItsDeclaredNameAsync, RenamedNestedObjectStorageTests.ARead_ReadsEveryRenamedNestedObjectBackAsync, RenamedNestedObjectStorageTests.AQuery_NamesTheDeclaredKeyAtEveryLevel_AndFindsTheRowAsync}
+
+Rows written on 10.0.0 already hold the declared names, so nothing stored is rewritten. A service that pins
+`Microsoft.EntityFrameworkCore.Relational` below 10.0.16 must lift the pin; one that pins a later 10.0 patch keeps it.
 
 **Additional Tools** (for migrations):
 ```bash{title="Installation (2)" description="Additional Tools (for migrations):" category="Implementation" difficulty="BEGINNER" tags=["Data", "Installation"]}
