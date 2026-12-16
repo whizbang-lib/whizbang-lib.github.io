@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "49668003936",
-    "sha": "01093c22da727bf31e3d0ddd1993df0ac4667597",
+    "runId": "49752437051",
+    "sha": "45d893f01d73e65e98b8336e3dd581d733075752",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.2944",
-    "completedAt": "2026-12-15T23:07:22.453Z"
+    "libraryVersion": "0.4522.0-alpha.2948",
+    "completedAt": "2026-12-16T08:31:28.468Z"
   },
   "total": {
-    "passed": 53922,
+    "passed": 53941,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7013,
+      "passed": 7032,
       "failed": 0,
       "skipped": 0
     },
@@ -472,7 +472,7 @@
     },
     "Whizbang.Transports.AzureServiceBus.Component.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Component.Tests.json",
-      "passed": 206,
+      "passed": 225,
       "failed": 0,
       "skipped": 0
     },
