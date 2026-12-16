@@ -80,6 +80,8 @@ testReferences:
     tests/Whizbang.Transports.AzureServiceBus.Tests/ServiceBusAdminClientWrapperTests.cs
   - >-
     tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusThrottleRecoveryTests.cs
+  - >-
+    tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AzureServiceBusUnavailableEntityBackoffTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -565,8 +567,9 @@ A subscription reports at most one disconnect. None is reported while the applic
 is disposed.
 
 On the reconnect, a deleted topic or subscription is created again, with its filter rules, when
-[auto-provisioning](#auto-provisioning) is on; otherwise subscribing fails and retries with backoff, and the
-destination reads `Recovering` until the entity exists. A disabled entity or an identity without access can still
+[auto-provisioning](#auto-provisioning) is on. With auto-provisioning off a subscribe does not check that the entity
+exists, so it succeeds and its processor fails the same way; the transport holds that processor back and restarts it
+with backoff, and reports the entity once (see [Unavailable topics and subscriptions](#unavailable-entities)). A disabled entity or an identity without access can still
 subscribe and only fails once it starts receiving, so until an operator fixes it the destination alternates between
 `Healthy` and `Recovering`, with a growing gap between attempts (1, 2, 4 ... up to `MaxRetryDelay`; see
 [Reconnecting after a disconnect](transport-consumer.md#reconnect-backoff)). It returns to quick reconnects once a
@@ -581,6 +584,42 @@ worker.SubscriptionStatusChanged += (_, e) => {
   }
 };
 ```
+
+### Unavailable topics and subscriptions {#unavailable-entities}
+
+A processor whose topic or subscription does not exist (`MessagingEntityNotFound`) or is disabled
+(`MessagingEntityDisabled`) fails every receive at once. The SDK retries such a receive with no delay of its own and
+calls the error handler for every attempt on every receive slot, so a subscription missing from the broker (on the
+emulator, or with [auto-provisioning](#auto-provisioning) off) used to produce thousands of Error lines a second for as
+long as the host ran ([#3118](https://github.com/whizbang-lib/whizbang/issues/3118)).
+
+The transport now answers such a failure, when it comes from receiving or accepting a session and is not marked
+transient, the same way for every subscription, whoever subscribed:
+
+- **Reported once.** The first failure writes one Error naming the topic and subscription and the reason, with the
+  exception attached:
+  `Service Bus entity {TopicName}/{SubscriptionName} is unavailable ({Reason}): its processor is stopped and restarted after {RetrySeconds}s, backing off up to {MaxRetrySeconds}s between attempts. This is reported once; an Information line follows when it delivers again`.
+  The per-attempt `Error in Service Bus processor` line is not written for these failures.
+- **Retried with backoff.** The processor is stopped, and restarted after 2 seconds; each further failure doubles the
+  delay, up to 60 seconds. Only one retry runs per subscription at a time, so the reports from its other receive slots
+  are absorbed. Each later retry is a Debug line, `... is still unavailable ({Reason}); its processor is restarted after {RetrySeconds}s`.
+- **Cleared when it delivers again.** The first message received from the entity afterward writes
+  `Service Bus entity {TopicName}/{SubscriptionName} is delivering again after it was reported unavailable` at
+  Information level and resets the backoff. If the entity goes away again later, that is reported afresh.
+
+The report and the backoff are kept per topic and subscription, not per subscription object, so a caller that replaces
+the subscription (the [transport consumer's reconnect](#processor-stops)) continues the backoff instead of starting
+over and does not report the entity again. A subscription the application paused during the delay is not restarted;
+disposing the transport ends the delay without a restart. While a retry holds a session processor back, the
+[adaptive acceptor](#adaptive-acceptors) recycle waits for it. A stop or restart that fails is logged as a Warning,
+`Retry of unavailable Service Bus entity {TopicName}/{SubscriptionName} failed to stop or restart its processor; the receive-liveness watchdog is the backstop`.
+The retry delays are fixed; there is no option to configure them.
+
+A missing entity is also forgotten as provisioned, so with auto-provisioning on the next subscribe creates it again;
+that is logged once at Information level, by the first report, not on every failed receive. On the emulator, declare every
+subscription your hosts open in the emulator's configuration file: a missing one is now one Error line, not a flood,
+but it still receives nothing.
+{verified: AzureServiceBusUnavailableEntityBackoffTests.UnavailableEntity_ManyFailedReceives_IsReportedOnceNamingTheEntityAsync, AzureServiceBusUnavailableEntityBackoffTests.UnavailableEntity_StillMissing_IsRestartedAfterABackoffThatDoublesUpToItsCapAsync, AzureServiceBusUnavailableEntityBackoffTests.UnavailableEntity_DeliversAgain_LogsItOnceAndAReturnIsReportedAfreshAsync, AzureServiceBusUnavailableEntityBackoffTests.UnavailableEntity_ASecondSubscriptionToIt_IsStoppedToo_WithoutASecondReportAsync, AzureServiceBusUnavailableEntityBackoffTests.UnavailableEntity_SubscriptionPausedDuringTheBackoff_StaysStoppedAsync, AzureServiceBusUnavailableEntityBackoffTests.UnavailableEntity_TransportDisposedDuringTheBackoff_DoesNotRestartAsync, AzureServiceBusUnavailableEntityBackoffTests.UnavailableEntity_RestartFails_LogsAWarningAndRetriesOnTheNextFailureAsync, AsbAcceptorOrphanedReceiverTests.Recycle_DuringAnUnavailableEntityRetry_WaitsForTheRetryToEndAsync}
 
 ### Subscription Name Derivation {#subscription-naming}
 
@@ -1618,7 +1657,7 @@ services.AddWhizbang()
 
 **Causes**:
 1. Correlation filter misconfiguration
-2. Subscription doesn't exist
+2. Subscription doesn't exist: the transport logs one Error, `Service Bus entity {TopicName}/{SubscriptionName} is unavailable (MessagingEntityNotFound)`, and retries it with backoff (see [Unavailable topics and subscriptions](#unavailable-entities))
 3. Destination property mismatch
 
 **Solution**:
