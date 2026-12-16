@@ -71,6 +71,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/MigratorDuty.cs
   - src/Whizbang.Core/Versioning/UpgradeOrder.cs
   - src/Whizbang.Core/Workers/MaintenanceWorker.cs
+  - src/Whizbang.Core/Messaging/ReceivedStreamResequenceOptions.cs
 testReferences:
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobArchiveLocationTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobStorageConfigurationTests.cs
@@ -116,6 +117,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DatabaseFailureEscalationWiringTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/RoleAssignmentOptionsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/WorkTableVacuumOnAcquisitionTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.Guard.cs
 ---
 
 This page lists **every configuration surface Whizbang exposes**: the sections the library binds from `IConfiguration` automatically, the sections you can opt into binding with a helper, and the (much larger) set of options classes that are configured in code — plus the recipe for making any of them configuration-driven. Each options class lists its properties, types, defaults, and a link to the page that covers it in depth.
@@ -269,7 +271,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:TableStatistics` | `TableStatisticsOptions` | Automatic (PostgreSQL driver, EF Core or Dapper) |
 | `Whizbang:StreamIntegrity` | `StreamIntegrityOptions` | Automatic |
 | `Whizbang:AddressedDelivery` | `AddressedDeliveryOptions` | Automatic (with a transport); see [Whizbang:AddressedDelivery](#addressed-delivery-options) |
-| `Whizbang:ReceivedStreamResequence` (`Enabled`, `Interval`, `BatchSize`, `MaxStreamsPerCycle`, `Mode`, `MaxRewindsPerPass`) | `ReceivedStreamResequenceOptions` | Automatic (worker pipeline); see [re-sequencing received streams](../infrastructure/resequencing-received-streams#on-a-schedule). `Mode` is `Declare` (the default: store each out-of-order stream and declare its rewinds) or `DryRun` (count and log only); `MaxRewindsPerPass` (default `100`) caps the perspective rewinds one maintenance pass declares |
+| `Whizbang:ReceivedStreamResequence` (`Enabled`, `Interval`, `BatchSize`, `MaxStreamsPerCycle`, `Mode`, `MaxRewindsPerPass`, `MaxRepeatsWithoutNewEvents`) | `ReceivedStreamResequenceOptions` | Automatic (worker pipeline); see [re-sequencing received streams](../infrastructure/resequencing-received-streams#on-a-schedule). `Mode` is `Declare` (the default: store each out-of-order stream and declare its rewinds) or `DryRun` (count and log only); `MaxRewindsPerPass` (default `100`) caps the perspective rewinds one maintenance pass declares; `MaxRepeatsWithoutNewEvents` (default `1`, at least `0`) is the most times in a row a pass re-sequences a stream with no new received event since the time before, and a stream that comes back past it is [held](../infrastructure/resequencing-received-streams#a-stream-that-keeps-coming-back) until a new received event reaches it |
 | `Whizbang:DeadLetterRecovery` | `DeadLetterRecoveryOptions` | Automatic |
 | `Whizbang:DeadLetterLogging` | `DeadLetterLoggingOptions` | Automatic (worker pipeline, and the transport consumer on its own); see [Dead-letter logging](#dead-letter-logging) |
 | `Whizbang:DatabaseFailureEscalation` | `DatabaseFailureEscalationOptions` | Automatic (worker pipeline); see [Database failure escalation](#database-failure-escalation) |

@@ -114,6 +114,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FlaggedRewindCarrySqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/FlaggedRewindCarryStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReplayOrderCatchUpStepTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.Guard.cs
 ---
 
 # Perspective Rewind
@@ -652,7 +653,11 @@ claimed before the re-sequence cannot settle the flag: the queued trigger is bel
 straggler. The scheduled re-sequence declares at most `Whizbang:ReceivedStreamResequence:MaxRewindsPerPass` of these
 rewinds a pass (default 100), so a store with many streams to repair drains over several passes
 ([mode and the cap on rewinds](../../operations/infrastructure/resequencing-received-streams#on-a-schedule)).
-{verified: ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync}
+A stream that the scheduled re-sequence finds out of order again with no new received event since it last re-sequenced
+it is rewound once more at most (`Whizbang:ReceivedStreamResequence:MaxRepeatsWithoutNewEvents`, default 1); after that
+it is [held](../../operations/infrastructure/resequencing-received-streams#a-stream-that-keeps-coming-back) and its
+perspectives are not rewound again until a new received event reaches it.
+{verified: ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync, ReceivedStreamResequenceSqlTests.Guard_PastTheBound_AStreamIsHeld_NotRewoundAgain_AndReportedEveryPassAsync}
 
 ### Below the row's position: the runner rewinds too {#below-position}
 
@@ -1266,6 +1271,8 @@ Meter: **`Whizbang.Perspectives`** (defined in `PerspectiveMetrics`).
 | `whizbang.perspective.replay_order_catch_up.declared` | Counter | | Rewinds the catch-up declared |
 | `whizbang.perspective.received_stream_resequence.out_of_order` | Counter | `mode` | Received streams the scheduled [re-sequence](../../operations/infrastructure/resequencing-received-streams#on-a-schedule) found out of their origins' order: `declare` (it stored them) or `dry_run` (it only counted) |
 | `whizbang.perspective.received_stream_resequence.declared` | Counter | | Perspective rewinds the scheduled re-sequence declared |
+| `whizbang.perspective.received_stream_resequence.repeats` | Counter | `mode` | Received streams the scheduled re-sequence re-sequenced again with no new received event since their previous re-sequence ([a stream that keeps coming back](../../operations/infrastructure/resequencing-received-streams#a-stream-that-keeps-coming-back)) |
+| `whizbang.perspective.received_stream_resequence.held` | Counter | `mode` | Received streams the scheduled re-sequence held instead of re-sequencing and rewinding them again, counted on every pass that reaches them |
 | `whizbang.perspective.cursor_generation_mismatches` | Counter | `perspective_name` | Fetched work whose cursor generation differed from the cursor the worker held: a writer asked for a rewind after the worker read the cursor, so the worker read it again ([the cursor generation](#cursor-generation)). A rate close to the rate of rewinds other writers ask for is expected; one far above it names a writer that raises the generation with no rewind following |
 
 The `has_snapshot` tag on the `rewinds` counter reflects snapshot-**store** availability, not actual usage (see [Snapshot-usage caveat](#snapshot-usage-caveat)). A failed rewind also increments the shared `whizbang.perspective.errors` counter.
