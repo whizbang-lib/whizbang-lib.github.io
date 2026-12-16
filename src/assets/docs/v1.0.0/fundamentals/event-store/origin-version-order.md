@@ -40,6 +40,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1205_AFanOutsProducerOrderFollowsTheStreamOrderRuleInForce.sql
   - src/Whizbang.Data.Postgres/Migrations/1207_AReleaseBeforeTheStreamOrderSwitchStandsDownOnceItOpens.sql
   - src/Whizbang.Data.Postgres/Migrations/197_CommitSequenceInsertionOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/1391_TheResequenceWindowAsksTheOrderItself.sql
+  - src/Whizbang.Data.Postgres/Migrations/1393_AFanOutAppliedLateFollowsTheOneOrder.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderVersionFirstTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReceivedStreamOrderVersionFirstTests.cs
@@ -58,6 +60,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.StreamVersions.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/OriginVersionBeforeSequenceGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/StreamOrderOneImplementationGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.OneRule.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.OneOrder.cs
 ---
 
 # Origin version order
@@ -201,14 +206,28 @@ One rule in one place would not be enough: the receive chain stores a stream, a 
 stores it again, and several checks decide whether a late event needs a rewind. If two of them took different rules,
 each would undo the other's order. Every one of them takes the rule in force.
 
+Where a whole stream (or a read of some of its event types) is ordered by its origins, one implementation in each
+language does it (#3132): `wh_received_stream_order`, migration 1391, in SQL, and
+`ReplayEventOrder.InOriginOrderWithinTheirSlots` in C#. The SQL function returns each received event's stored version
+and the version its origins' order gives it, under the rule its caller names. A property test over generated streams
+(several origins and local events, positions and versions each present or missing, ids minted out of commit order and
+derived ids, both rules, and a read of one event type) holds the two to the same moves.
+`StreamOrderOneImplementationGuardTests` reads the latest definition of every SQL function and the C# of the runners
+and drivers, and fails on any other site that decides that order inline: a neighbor inversion read with `lag` or
+`lead`, a ranking by an origin's position, two positions or two ids compared, or a position and an id compared as one
+row value. The sites in the table below that judge one arriving event against what is already applied, where reading
+its whole stream is not affordable, are allowed by their exact text and reason
+([the order](../../operations/infrastructure/resequencing-received-streams#the-order)).
+{verified: ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync, StreamOrderOneImplementationGuardTests.NoSqlFunction_DecidesAReceivedStreamsOrderInline_OutsideTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.NoCSharpPath_OrdersAStreamByItsOrigins_OutsideTheOneImplementationAsync}
+
 | Place | Code | Under rule 2 | Verified |
 |---|---|---|---|
-| The replay: a rewind, a rebuild, and a fan-out replay | `ReplayEventOrder.Order` | Folds by [the rule](#the-rule), read once per replay. A rewind of the stream in [the problem](#the-problem) ends with the update's value; while the store's rule is rule 1 it folds by commit sequence, as an earlier release does | {verified: ReplayEventOrderVersionFirstTests.Order_OverManyRandomStreams_EqualsTheRuleAsWrittenAsync, OriginVersionOrderRewindTests.ARewind_OfAStreamWhoseCreatingEventWasStampedAfterItsUpdate_EndsWithTheUpdatesValueAsync, OriginVersionOrderRewindTests.ARewind_WhileTheStoresRuleIsRuleOne_FoldsByCommitSequence_AsAnEarlierReleaseDoesAsync} |
+| The replay: a rewind, a rebuild, and a fan-out replay | `ReplayEventOrder.Order`, which deals each origin's events through `ReplayEventOrder.InOriginOrderWithinTheirSlots` | Folds by [the rule](#the-rule), read once per replay. A rewind of the stream in [the problem](#the-problem) ends with the update's value; while the store's rule is rule 1 it folds by commit sequence, as an earlier release does | {verified: ReplayEventOrderVersionFirstTests.Order_OverManyRandomStreams_EqualsTheRuleAsWrittenAsync, OriginVersionOrderRewindTests.ARewind_OfAStreamWhoseCreatingEventWasStampedAfterItsUpdate_EndsWithTheUpdatesValueAsync, OriginVersionOrderRewindTests.ARewind_WhileTheStoresRuleIsRuleOne_FoldsByCommitSequence_AsAnEarlierReleaseDoesAsync} |
 | The receive chain's stored order | `_wh_emit_received_events`, migration 1201 | A received batch is versioned in the order the replay folds it | {verified: ReceiveOrderVersioningSqlTests.OneClaim_ACreatingEventStampedAfterItsUpdate_IsStoredFirst_OnceRuleTwoIsInForceAsync, ReceiveOrderVersioningSqlTests.OverManyArrangementsWithRetroactiveStamps_TheStoredOrderIsTheReplaysOrder_UnderEachRuleAsync} |
 | The receive chain's straggler test | `_wh_emit_received_events`, migration 1201 | With every applied event of the origin versioned, a versioned newcomer is late exactly when an applied version is after its own | {verified: CursorOriginMarksSqlTests.UnderRuleTwo_AnUpdateArrivingAfterItsCreatingEvent_IsNoStraggler_ThoughItsSequenceIsLowerAsync, CursorOriginMarksSqlTests.UnderRuleTwo_TheMarks_DeclareWhenTheReplayNeedsIt_AndExactlyThatWhenEveryEventIsVersionedAsync} |
 | A pending event below the cursor [applied without a rewind](../perspectives/rewind#after-the-cursor-in-its-origins-order) | `_wh_follows_origin_marks`, migration 1202 | A versioned event follows when no applied version is at or after its own, and either every applied event of its origin is versioned and positioned, or its position is above every applied position and no applied unpositioned id sorts above its own. An event without a version is never judged to follow: the rewind decides ([why](#an-event-without-a-version-is-never-judged-to-follow)) | {verified: CursorOriginMarksSqlTests.TheFollowsRule_UnderRuleTwo_AgreesWithTheReplay_ForEveryPendingEventOfTheCursorsOriginAsync} |
-| The received-stream re-sequence: its window and its apply | `wh_received_stream_order_window`, `wh_resequence_stream_by_rule`, migration 1203; `ReceivedStreamOrder.Resequence` | Finds and stores a stream whose stored order differs from its version order | {verified: ReceivedStreamResequenceSqlTests.Window_UnderRuleTwo_MarksEveryStreamThePlannerWouldMove_AndNoPureStreamInOrderAsync, ReceivedStreamResequenceSqlTests.Resequence_ACreatingEventStampedAfterItsUpdate_IsLeftByRuleOne_AndStoredFirstWithItsPerspectivesRewoundByRuleTwoAsync, ReceivedStreamOrderVersionFirstTests.OverManyRandomStreams_TheStoredOrderAfterAResequence_IsTheOrderAReplayFoldsAsync} |
-| The fan-out late-apply check | `wh_rewind_fan_out_rows_applied_late`, migration 1205 | Two fan-outs of one producer are compared by version first | {verified: FanOutLateApplyRewindSqlTests.UnderRuleTwo_AFanOutStampedAfterTheOneItPrecedes_IsOrderedByItsOriginVersionAsync} |
+| The received-stream re-sequence: its window and its plan | `wh_received_stream_order_window` and the plan both read `wh_received_stream_order` (migration 1391); the apply is `wh_resequence_stream_by_rule` (migration 1203) | Finds and stores a stream whose stored order differs from its version order. The window marks a stream exactly when the order would move one of its events, and the plan is those moves | {verified: ReceivedStreamResequenceSqlTests.Window_UnderRuleTwo_MarksEveryStreamThePlannerWouldMove_AndNoPureStreamInOrderAsync, ReceivedStreamResequenceSqlTests.Resequence_ACreatingEventStampedAfterItsUpdate_IsLeftByRuleOne_AndStoredFirstWithItsPerspectivesRewoundByRuleTwoAsync, ReceivedStreamOrderVersionFirstTests.OverManyRandomStreams_TheStoredOrderAfterAResequence_IsTheOrderAReplayFoldsAsync, ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync, StreamOrderOneImplementationGuardTests.TheWindowAndThePlan_BothReadTheOneImplementationAsync} |
+| The fan-out late-apply check | `wh_rewind_fan_out_rows_applied_late`, migration 1393 | Whether an applied fan-out follows the late one is read from `wh_received_stream_order` over the key stream's events of the fan-out's types, the read the rows' replay folds | {verified: FanOutLateApplyRewindSqlTests.UnderRuleTwo_AFanOutStampedAfterTheOneItPrecedes_IsOrderedByItsOriginVersionAsync, FanOutLateApplyRewindSqlTests.OverGeneratedKeyStreams_TheRowIsRewoundFromBeforeTheEarliestFanOutTheReplayFoldsAfterTheLateOneAsync} |
 | The origin-position fill's reorder check | `ReceivedStreamOrder.FirstSlotTheFillChanges` | Whether a filled position reorders a perspective's events is judged by the rule in force: a fill that leaves the version order changes nothing | {verified: ReceivedStreamOrderVersionFirstTests.FirstSlotTheFillChanges_UnderVersionFirst_AFillThatLeavesTheVersionOrder_ChangesNothingAsync} |
 | A replay's last event, for a perspective that folds only it | `LastInReplayOrder` | The event with the highest version, once every event without a version precedes a versioned one. Otherwise undecided, and the stream is folded in full | {verified: LastInReplayOrderVersionFirstTests.Last_EveryUnversionedEventPrecedesAVersionedOne_IsTheHighestVersionAsync, LastInReplayOrderVersionFirstTests.Last_AnUnversionedEventThatMayFollowTheVersionedOnes_IsNotDecided_SoTheCallerFoldsInFullAsync, LastInReplayOrderVersionFirstTests.OverManyRandomStreams_WhenItNamesAnEvent_ItIsTheOneAFullReplayFoldsLastAsync} |
 | The transitional [replay-order catch-up](../perspectives/rewind#replay-order-catch-up) | `ReplayOrderCatchUp.FirstOutOfPlace` | Compares a cursor's applied order with the replay order of the rule in force | |
@@ -269,8 +288,8 @@ The mechanism is the heartbeat marker that the
    replay until it has read rule 2, and never again. Every instance therefore switches at the latch without a restart,
    the ones that do not run the maintenance cycle included.
 
-Code that calls an ordering API (`ReplayEventOrder.Order`, `ReceivedStreamOrder.Resequence`, `RebuildRowRouting.Merge`)
-passes the rule, and reads it with one helper, `StreamOrderRules.InForceAsync(IServiceProvider, CancellationToken)`: the
+Code that calls an ordering API (`ReplayEventOrder.Order`, `ReceivedStreamOrder.FirstSlotTheFillChanges`,
+`RebuildRowRouting.Merge`) passes the rule, and reads it with one helper, `StreamOrderRules.InForceAsync(IServiceProvider, CancellationToken)`: the
 answer of the host's `IStreamOrderRuleSource`, or rule 2 for a host that registers none.
 
 ```mermaid{caption="A rolling deploy: the gate stays closed while an instance of an earlier release is live, latches rule 2 once none is, and each instance reads the latch before its next replay." tests=["StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync", "StreamOrderGateSqlTests.TheRuleSource_ReadsRuleOneUntilTheGateOpens_ThenRuleTwo_AndStopsAskingAsync"]}
@@ -460,7 +479,7 @@ flowchart LR
     W --> M{"Mode"}
     M -- DryRun --> D["Count and log,<br/>write nothing"]
     M -- Declare --> C{"Would this stream pass<br/>MaxRewindsPerPass?"}
-    C -- no --> R["Store the stream, rewind its<br/>perspectives from its start"]
+    C -- no --> R["Store the stream, rewind its<br/>perspectives from the first<br/>event it moved"]
     C -- yes --> N["Stop here and resume<br/>at this stream next pass"]
     R --> C
 ```
@@ -473,8 +492,9 @@ flowchart LR
   A pass that stopped at its cap continues on the next maintenance cycle, without waiting the lap interval. Zero or
   less declares none, and the walk waits.
 
-A rewound perspective replays its stream from the start, in version order
-([a re-sequence rewinds from the start](../perspectives/rewind#a-re-sequence-rewinds-from-the-start)).
+A rewound perspective keeps its snapshots below the first event the re-sequence moved and replays from that event, in
+version order
+([a re-sequence rewinds from the first event it moved](../perspectives/rewind#a-re-sequence-rewinds-from-the-start)).
 
 ## What an operator sees {#what-an-operator-sees}
 
@@ -549,6 +569,7 @@ Each choice on this page has its own test:
 | Two versioned events are ordered by their versions | The version is the order the origin wrote its stream in. A commit sequence stamped before migration 197 can be inverted within a stream | `ReplayEventOrderVersionFirstTests.Order_ACreatingEventStampedAfterItsUpdate_ReplaysFirst_ByItsOriginVersionAsync` |
 | The commit sequence still places an event without a version | History received before versions traveled holds none, and a stream with no versions must order exactly as it did | `ReplayEventOrderVersionFirstTests.Order_AStreamWhoseEventsCarryNoOriginVersions_StillOrdersByTheOriginsSequenceAsync`, `ReplayEventOrderVersionFirstTests.Order_AMixedStream_VersionedEventsInVersionOrder_TheOthersPlacedAmongThemByTheirSequenceAsync` |
 | The store, the re-sequence and the replay share one order | Two orders for one stream would each rewind the other | `ReceiveOrderVersioningSqlTests.OverManyArrangementsWithRetroactiveStamps_TheStoredOrderIsTheReplaysOrder_UnderEachRuleAsync`, `ReceivedStreamOrderVersionFirstTests.OverManyRandomStreams_TheStoredOrderAfterAResequence_IsTheOrderAReplayFoldsAsync` |
+| A stream's order by its origins has one implementation per language, and nothing else decides it inline | A second implementation drifts: the re-sequence window once marked, on every pass, streams its plan never moved | `ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync`, `StreamOrderOneImplementationGuardTests.NoSqlFunction_DecidesAReceivedStreamsOrderInline_OutsideTheOneImplementationAsync`, `StreamOrderOneImplementationGuardTests.NoCSharpPath_OrdersAStreamByItsOrigins_OutsideTheOneImplementationAsync` |
 | The rule in force is the highest every live instance has reached, latched one-way | The instances share a store, and an earlier release cannot be told the new rule | `StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync`, `StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync` |
 | Opening the switch records it in the migration ledger as a lossy change of the release that applied 1200, named with what to do | A release before rule 2 started after the switch stands down through the gate it already has, and its message tells the operator to deploy that release or roll back with `Whizbang:Startup:Platform:AllowLossyRollback=true` (owner decision on #2994) | `StreamOrderGateSqlTests.Gate_Opening_RecordsTheSwitchAsAChangeOfTheReleaseThatApplied1200_Lossy_WhoseReverseScriptClearsItAsync`, `StreamOrderGateSqlTests.AfterTheSwitch_TheReleaseBeforeIt_StandsDown_NamingItself_TheReleaseThatSwitched_When_AndTheWaysOutAsync`, `StreamOrderGateSqlTests.AfterTheSwitch_WithItsLossyRollbackAllowed_TheReleaseBeforeIt_Rolls1207To1200Back_ClearsTheSwitch_AndServesAsync` |
 | A re-sequence plan names the rule it was made by | An earlier release that starts after the switch cannot store a stream back in rule 1's order | `ReceivedStreamResequenceSqlTests.Apply_APlanMadeByAnotherRuleThanTheOneInForce_ChangesNothing_SoAMixedFleetStoresOneOrderAsync` |
