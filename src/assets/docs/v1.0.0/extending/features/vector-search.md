@@ -145,7 +145,6 @@ public static IServiceCollection AddMyAppDbContext(
 
     var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
     dataSourceBuilder.ConfigureJsonOptions(JsonContextRegistry.CreateCombinedOptions());
-    dataSourceBuilder.EnableDynamicJson();
 
     // Auto-configured: pgvector support required for [VectorField] columns
     dataSourceBuilder.UseVector();

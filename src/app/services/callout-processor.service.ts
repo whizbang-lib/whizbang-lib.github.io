@@ -21,7 +21,9 @@ export class CalloutProcessorService {
     const callouts: CalloutInfo[] = [];
     
     // Regex to match callout blocks: :::type{attributes} ... :::
-    const calloutRegex = /:::(\w+)(\{[^}]*\})?\s*\n([\s\S]*?)(?=\n:::(?:\s|$)|\n\n|$)/g;
+    // The closing ::: is consumed with the block; a lookahead left it behind as a stray paragraph after every
+    // callout. A block that ends at a blank line instead leaves what follows untouched.
+    const calloutRegex = /:::(\w+)(\{[^}]*\})?\s*\n([\s\S]*?)(?:\n:::(?=\s|$)|(?=\n\n)|$)/g;
     
     const processedContent = content.replace(calloutRegex, (match, type, attributesStr, calloutContent) => {
       const attributes: Record<string, string> = {};
