@@ -10,6 +10,7 @@ description: >-
 order: 1
 tags: 'errors, error-reference, troubleshooting, runtime, logs, dead-letter-queue, transport, perspectives, rebuild, serialization'
 codeReferences:
+  - src/Whizbang.Core/Messaging/CollectiveStreamRetainedException.cs
   - src/Whizbang.Core/Messaging/IntegrityPairGuard.cs
   - src/Whizbang.Core/Startup/StartupAssessmentSource.cs
   - src/Whizbang.Data.Postgres/StartupVerdictBinding.cs
@@ -26,6 +27,9 @@ codeReferences:
   - src/Whizbang.Core/Workers/TransportPublishStrategy.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRebuilder.cs
+  - src/Whizbang.Core/Perspectives/IPerspectiveTableSwapper.cs
+  - src/Whizbang.Core/Security/Exceptions/SecurityContextRequiredException.cs
+  - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Core/Transports/JsonMessageSerializer.cs
   - src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs
   - src/Whizbang.Data.Postgres/RebuildPerspectiveCommandReceptor.cs
@@ -35,6 +39,12 @@ codeReferences:
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
+  - tests/Whizbang.Core.Component.Tests/Dispatcher/RemoteSendSecurityComponentTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderBlueGreenTests.FailedStreams.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveTableSwapperDefaultsTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LifecycleStageFailureIsolationTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/DispatcherTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CommandRefusalTests.cs
@@ -261,6 +271,25 @@ A derived-id collision was refused at {Store}, not deduplicated: {Refusal}
 
 **Fix**: Check whether the events are genuine (the origin lost them) or copies the origin never wrote. Then exclude them with the selection the message names ([integrity exclusions](../../resilience/integrity-exclusions#selections)), or repair the origin.
 
+### A purge of a collective's stream was refused: an apply still needs it {#collective-stream-retained}
+
+{verified: CollectiveStreamRetainedExceptionTests.TheRefusal_NamesEachApply_WhyItNeedsTheStream_AndHowToForceItAsync, CollectiveStreamRetainedExceptionTests.TheStandardConstructors_CarryTheirMessage_AndNameNoApplyAsync, CollectiveRetentionGateTests.APurge_WithLiveStampsOrOpenAbsences_IsRefusedAsync}
+
+```text
+The purge was refused: {Count} apply(ies) of collectives stored on the stream(s) still need them, and a replay of a record they reached reads the collective from there (#3028 D8). Set StreamPurgeRequest.ForceCollectiveLoss to purge anyway and record a loss report. apply {ApplyId} of collective {CollectiveId} ({EntryKey}, tenant {Tenant}) on stream {StreamId}: {Why}; ...
+Stream purge {PurgeId} refused: {Count} apply(ies) of collectives stored on the stream(s) still need them (#3028 D8): {Dependents}. Set ForceCollectiveLoss to purge anyway and record a loss report
+```
+
+`{Why}` is one or more of `holds stamps`, `awaited by an absent record` and `unfinished`.
+
+**Source**: `CollectiveStreamRetainedException` (namespace `Whizbang.Core.Messaging`, an `InvalidOperationException`), thrown by `IStreamPurger.PurgeAsync` (`PostgresStreamPurger`). Its `Dependents` list each `CollectiveStreamDependent`: `StreamId`, `ApplyId`, `CollectiveId`, `EntryKey`, `Tenant`, and the reasons `HoldsStamps`, `Awaited` and `Unfinished`. The second line is the purger's Warning.
+
+**Trigger**: An operator [stream purge](../infrastructure/purging-streams.md#collective-streams) named a stream that stores a [collective event](../../fundamentals/messaging/collective-events.md) an apply still needs: the apply holds a stamp (hot or archived), it is stamped and has records still to reach, or a record away from its table will catch it up when it returns. A replay of any record it reached reads the collective's setters from that stream, and nothing else holds them.
+
+**What happens next**: Nothing is purged: the check runs for every stream of the request before the first batch. `whizbang.collective.stream_purge_refused` counts the refusal; a dry run is refused the same way and not counted.
+
+**Fix**: Usually, leave the stream: collective streams are kept while their stamps are needed, and the stamps go once their records' history is archived and the archive deleted ([stamp retention](../../fundamentals/messaging/collective-events.md#stamp-retention)). If losing the collective is the intent, purge with `ForceCollectiveLoss = true`: the purge records a loss report (`wh_collective_retention_losses`) and goes ahead, and every later replay of a record the collective reached leaves it out and reports the loss once ([forcing a purge](../../fundamentals/messaging/collective-events.md#forcing-a-purge)). Run that as a dry run first to count the losses.
+
 ## Dispatch & Receptors
 
 ### No receptor found for message type
@@ -295,6 +324,56 @@ receives the exception. See [Command refusal](../../fundamentals/receptors/comma
 
 **Fix**: Nothing to fix in the framework. If the command should have succeeded, the code and reason say which rule
 refused it.
+
+### A send to another service has no security context {#remote-send-without-context}
+
+```text
+Message type '{MessageType}' is sent to another service with no caller context, and this service's security policy
+requires one (MessageSecurityOptions.AllowAnonymous is false), so every receiver would refuse it. Send it with a context
+(AsSystem(), a tenant, or the caller's own), exempt the type, or set MessageSecurityOptions.RefuseRemoteSendsWithoutContext
+to false when the receivers establish the context from the payload.
+```
+
+**Source**: `SecurityContextRequiredException` (its `MessageType` names the type), thrown by the dispatcher from
+`SendAsync` or `SendManyAsync`.
+
+**Trigger**: With message security registered and `AllowAnonymous` false, a send that is handled nowhere in this
+process (it only goes to the outbox) was made with no caller context. In a `SendManyAsync` batch, any one such message
+refuses the whole batch.
+
+**What happens next**: Nothing is written and nothing runs: the batch is checked whole before any of it. Publishes are
+never refused this way, and a send that is also handled in this process runs as before.
+
+**Fix**: Send under a context: `dispatcher.AsSystem()`, a tenant, or the caller's own. If the type needs no context,
+add it to `ExemptMessageTypes`. If your receivers read the context from the payload, set
+`Whizbang:MessageSecurity:RefuseRemoteSendsWithoutContext` to `false`. See
+[remote sends](../../fundamentals/security/message-security#remote-sends).
+{verified: RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync, RemoteSendSecurityComponentTests.ABatchWithARemoteOnlySend_WithoutACallerContext_IsRefusedWhole_BeforeAnythingRunsOrIsWrittenAsync}
+
+### A received message is refused for a missing security context {#security-context-required-dead-letter}
+
+```text
+Inbox message {MessageId} ({MessageType}) was refused by this service's security policy: {Reason} Every attempt of
+the same message is refused the same way, so it is held for review.
+```
+
+**Source**: `InboxDispatchWorker`, as the error of the dead letter it writes under
+`MessageFailureReason.SecurityContextRequired` (35). `{Reason}` is the `SecurityContextRequiredException` message.
+
+**Trigger**: This service's policy requires a security context (`AllowAnonymous` false) and the received message
+carries none an extractor can establish one from: a publish, a send from a service that opted out of the remote-send
+refusal, or a message from a sender on an earlier release.
+
+**What happens next**: The row is dead-lettered at its first refusal, before any receptor runs, and held for review
+with no recovery attempts. It is never filed as `MaxAttemptsExceeded` and never retried automatically, except as a
+canary probe. `SecurityContextEstablishmentFailure` (10) is a different failure: a context lookup that timed out,
+which is retried.
+
+**Fix**: At the sender, send with a context; the copies already held will never succeed, so give their cohort up
+([`POST /whizbang/dlq/cohorts/{fingerprint}/give-up`](../dead-letter-queue/operator-api#cohort-give-up)). Or, in
+this service's policy, exempt the type, then retry the held rows. See
+[the receiver holds a message with no context](../../fundamentals/security/message-security#missing-context-dead-letter).
+{verified: InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync}
 
 ### Saga run closed {#saga-run-closed}
 
@@ -461,9 +540,31 @@ Rebuild {Perspective}: failed on stream {StreamId} ({Processed}/{Total})
 
 **Trigger**: Replaying one stream threw an exception during a rebuild. The exception details are attached to this log entry.
 
-**What happens next**: **The exception is swallowed per stream so one bad stream doesn't kill the whole rebuild** — the rebuild continues and can still report success. Count these entries after any rebuild: N occurrences means N streams whose rows are missing or stale.
+**What happens next**: The rebuild carries on with the other streams and reports `Success = false`, with the failed streams counted in `StreamsFailed` and named in `Error` ([a stream that fails to replay](../../fundamentals/perspectives/rebuild#failed-streams)). A transient database failure (a pooler's wait timeout, a lost connection, a deadlock) is retried first, up to four attempts with backoff, and logged at Information: `Rebuild {Perspective}: stream {StreamId} hit a transient database failure ({Reason}) on attempt {Attempt} of {Attempts}; replaying it again in {DelayMs} ms (#3103)`; this entry means the stream still failed. The failed stream keeps the row it had: a rebuild in place or of named streams writes a row only once its fold succeeds, and a blue-green rebuild copies the stream's live row into the rebuilt table before its swap, then requests a rebuild of the failed streams.
 
-**Fix**: Read the attached exception to find the root cause (deserialization, upcaster, or store failure), fix it, then re-run the rebuild — or re-run just the failed streams with `IncludeStreamIds`.
+**Fix**: Read the attached exception to find the root cause (deserialization, upcaster, or store failure), fix it, then rebuild just the failed streams (`RebuildStreamsAsync`, or `IncludeStreamIds`). A blue-green rebuild has already requested that rebuild unless its `Error` says otherwise.
+{verified: PerspectiveRebuilderTests.Rebuild_StreamHitsTransientDatabaseFailureOnce_RetriesAndRebuildsItAsync, PerspectiveRebuilderTests.Rebuild_AStreamWhoseTransientFailureOutlastsItsRetries_FailsAfterItsAttemptsAsync, PerspectiveRebuilderBlueGreenTests.Swap_WithAFailedStream_KeepsThatStreamsLiveRowAsync}
+
+### This table swapper cannot copy rows {#table-swapper-cannot-copy-rows}
+
+```text
+This table swapper cannot copy rows from {LiveTable} to {ShadowTable}, so a blue-green rebuild with streams it failed to
+replay cannot keep their rows and is not swapped in.
+```
+
+**Source**: `NotSupportedException` from the default `IPerspectiveTableSwapper.CopyRowsAsync`, raised inside a
+blue-green rebuild's swap.
+
+**Trigger**: A blue-green rebuild had streams that failed to replay, and the registered table swapper is a custom one
+written before `CopyRowsAsync` existed. Both PostgreSQL drivers' swappers implement it.
+
+**What happens next**: The rebuild fails before its swap: the shadow table is dropped and the live table is left
+exactly as it was, so no failed stream loses its row.
+
+**Fix**: Implement `CopyRowsAsync` on the custom swapper (copy the named rows from the live table into the shadow,
+replacing what the shadow holds for them), or fix the failing streams and rebuild again. See
+[failed streams in a blue-green rebuild](../../fundamentals/perspectives/rebuild#blue-green-failed-streams).
+{verified: PerspectiveTableSwapperDefaultsTests.CopyRows_OnASwapperThatCannotCopy_RefusesAndTouchesNoTableAsync}
 
 ### A strict perspective cannot be rebuilt in place without rebuild holds {#strict-perspective-rebuild-without-holds}
 
@@ -1108,6 +1209,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ046 | Error | [DeriveFrom On A WhizbangId That Refuses UUIDv7](whiz046.md) |
 | WHIZ047 | Warning | [Saga Projection Does Not Apply How A Run Ends](whiz047.md) |
 | WHIZ048 | Warning | [WhizbangId Versions Narrowed](whiz048.md) |
+| WHIZ049 | Error | [A Model Declares More Than One Soft-Delete Marker](whiz049.md) |
 | WHIZ050 | Retired | [Public API Missing Tests](whiz050.md) (retired: never reported, ID never reused) |
 | WHIZ051 | Retired | [Invalid Test Reference](whiz051.md) (retired: never reported, ID never reused) |
 | WHIZ052 | Retired | [Test Link Discovered](whiz052.md) (retired: never reported, ID never reused) |

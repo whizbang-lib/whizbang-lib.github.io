@@ -25,6 +25,10 @@ codeReferences:
   - src/Whizbang.Core/Security/SecurityContextType.cs
   - src/Whizbang.Core/Security/ISecurityContextCallback.cs
   - src/Whizbang.Core/Security/Exceptions/SecurityContextRequiredException.cs
+  - src/Whizbang.Core/Dispatcher.cs
+  - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
+  - src/Whizbang.Core/Messaging/MessageFailureReason.cs
+  - src/Whizbang.Core/Messaging/DeadLetterRecoveryTypes.cs
   - src/Whizbang.Core/SystemEvents/Security/ScopeContextEstablished.cs
   - src/Whizbang.Core/Observability/MessageHop.cs
   - src/Whizbang.Core/IMessageContext.cs
@@ -35,6 +39,9 @@ codeReferences:
   - src/Whizbang.Transports.HotChocolate/Middleware/WhizbangScopeMiddleware.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Security/MessageSecurityContextProviderTests.cs
+  - tests/Whizbang.Core.Component.Tests/Dispatcher/RemoteSendSecurityComponentTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Security/MessageSecurityIntegrationTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Security/MessageSecurityOptionsTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Security/MessageSecurityServiceCollectionExtensionsTests.cs
@@ -146,7 +153,7 @@ When `ServiceBusConsumerWorker` receives a message:
 
 ## Configuration Options {#configuration}
 
-```csharp{title="Configuration Options" description="Configuration Options" category="Best-Practices" difficulty="INTERMEDIATE" tags=["Fundamentals", "Security", "Configuration", "Options"] tests=["MessageSecurityOptionsTests.AllowAnonymous_Default_IsFalseAsync", "MessageSecurityOptionsTests.EnableAuditLogging_Default_IsTrueAsync", "MessageSecurityOptionsTests.ValidateCredentials_Default_IsTrueAsync", "MessageSecurityOptionsTests.Timeout_Default_IsFiveSecondsAsync", "MessageSecurityOptionsTests.ExemptMessageTypes_Default_IsEmptyAsync", "MessageSecurityOptionsTests.PropagateToOutgoingMessages_Default_IsTrueAsync"]}
+```csharp{title="Configuration Options" description="Configuration Options" category="Best-Practices" difficulty="INTERMEDIATE" tags=["Fundamentals", "Security", "Configuration", "Options"] tests=["MessageSecurityOptionsTests.AllowAnonymous_Default_IsFalseAsync", "MessageSecurityOptionsTests.EnableAuditLogging_Default_IsTrueAsync", "MessageSecurityOptionsTests.ValidateCredentials_Default_IsTrueAsync", "MessageSecurityOptionsTests.Timeout_Default_IsFiveSecondsAsync", "MessageSecurityOptionsTests.ExemptMessageTypes_Default_IsEmptyAsync", "MessageSecurityOptionsTests.PropagateToOutgoingMessages_Default_IsTrueAsync", "RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync"]}
 public sealed class MessageSecurityOptions {
   // When true, allows messages without security context.
   // DEFAULT: FALSE (least privilege - must explicitly enable)
@@ -175,6 +182,11 @@ public sealed class MessageSecurityOptions {
   // When true, an in-process dispatch whose caller has no context is refused up front.
   // DEFAULT: FALSE (see "Local Dispatch" below)
   public bool RequireContextForLocalDispatch { get; set; }
+
+  // When true, a send handled nowhere in this process, whose caller has no context, is refused
+  // at the caller before anything is written (AllowAnonymous must be false).
+  // DEFAULT: TRUE (see "Remote sends" below)
+  public bool RefuseRemoteSendsWithoutContext { get; set; } = true;
 }
 ```
 
@@ -234,6 +246,119 @@ await dispatcher.AsSystem().ForTenant(tenantId).SendAsync(new ShipOrder(orderId)
 | No context | Runs | Refused up front |
 | No context, type in `ExemptMessageTypes` | Runs | Runs |
 | No context, framework control-plane message or system event | Runs | Runs |
+
+A dispatch that is **also** sent to another service (a send with a local handler that also writes an outbox copy)
+still runs here under these rules. Its copy is judged by each receiver's own policy, and a send that is handled
+nowhere here is refused at the caller instead: see [remote sends](#remote-sends).
+
+## Remote sends {#remote-sends}
+
+{verified: RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync, RemoteSendSecurityComponentTests.ARemoteOnlySend_WithACallerContext_IsSentAsync, RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsSent_WhenNothingRequiresAContextAsync, InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync}
+
+A message sent to another service without a security context fails at the receiver, not at the sender: the receiver's
+policy requires a context (`AllowAnonymous = false`, the default), finds none on the message, and refuses it. The
+caller that could fix it never hears about it, and before #3079 the receiver retried the refusal until its attempts
+ran out, filed it as `MaxAttemptsExceeded`, and retried it once more from the dead-letter store, which wrote a second
+dead letter for the same refusal. Two changes fix both ends.
+
+```mermaid{caption="A send with no caller context under a policy that requires one: a send handled nowhere here is refused at the caller before anything is written; a send also handled here runs, and a receiver that requires a context dead-letters its copy at once as SecurityContextRequired, held for review." tests=["RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync","RemoteSendSecurityComponentTests.ASendAlsoHandledHere_WithoutACallerContext_KeepsRunningLocally_AndWritesItsCopyAsync","InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync","DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync"]}
+flowchart TD
+  S[SendAsync or SendManyAsync, no caller context] --> H{Handled here?}
+  H -->|no: outbox only| R[Refused at the caller: SecurityContextRequiredException, nothing written]
+  H -->|yes, also sent| L[Runs here as before, copy written to the outbox]
+  L --> V{Receiver's policy requires a context?}
+  V -->|no| P[Processed]
+  V -->|yes| D[Dead-lettered at the first refusal: SecurityContextRequired, held for review, never retried]
+```
+
+### The sender refuses a send handled nowhere here {#remote-send-refusal}
+
+{verified: RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync, RemoteSendSecurityComponentTests.ASendRoutedToTheOutboxOnly_OfAMessageWithALocalHandler_IsRefusedToo_AndItsHandlerDoesNotRunAsync, RemoteSendSecurityComponentTests.ABatchWithARemoteOnlySend_WithoutACallerContext_IsRefusedWhole_BeforeAnythingRunsOrIsWrittenAsync, RemoteSendSecurityComponentTests.ATypedBatchOfRemoteOnlySends_WithoutACallerContext_IsRefusedAsync}
+
+With message security registered and `AllowAnonymous` false, a **send** that is handled nowhere in this process (it
+only goes to the outbox, for another service) and carries no caller context throws `SecurityContextRequiredException`
+naming the message type, before anything is written. Every receiver under the same policy would refuse it, so the
+error belongs with the caller that can fix it.
+
+```csharp{title="A send to another service with no caller context is refused" description="A command handled nowhere in this process is refused at SendAsync when the policy requires a context and the caller has none; sent under a context, it is written to the outbox." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["message-security", "remote-sends", "SecurityContextRequiredException", "outbox"] tests=["RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync", "RemoteSendSecurityComponentTests.ARemoteOnlySend_WithACallerContext_IsSentAsync"]}
+services.AddWhizbangMessageSecurity();   // AllowAnonymous = false, RefuseRemoteSendsWithoutContext = true
+
+// RsRemoteCommand has no receptor in this service: it only goes to the outbox.
+await dispatcher.SendAsync(new RsRemoteCommand(Guid.CreateVersion7()));
+// throws SecurityContextRequiredException naming RsRemoteCommand: nothing was written
+
+await dispatcher.AsSystem().ForTenant("tenant-remote-send").SendAsync(new RsRemoteCommand(Guid.CreateVersion7()));
+// written to the outbox: the caller has a context
+```
+
+The exception's message says what to do: send it with a context (`AsSystem()`, a tenant, or the caller's own),
+exempt the type, or opt out. What decides is the scope the message would carry: the caller's context, the ambient
+one, or the marker a control-plane message or an exempt type gets.
+
+| The send | Refused up front? |
+|---|---|
+| Handled nowhere here (no local receptor, or routed to the outbox only with `Route.Outbox`), no caller context | **Yes**, before anything is written |
+| Handled nowhere here, with a caller context (`AsSystem()`, a tenant, the caller's own) | No: written to the outbox |
+| Also handled here (a local receptor runs now, or when its scheduled copy comes back) | No: it runs as before ([local dispatch](#local-dispatch)), and each receiver judges its copy |
+| A framework control-plane message, a system event, or a type in `ExemptMessageTypes` | No |
+| `AllowAnonymous = true`, no message security registered, or `RefuseRemoteSendsWithoutContext = false` | No |
+| A **publish** (`PublishAsync`, `PublishManyAsync`) | No: see below |
+
+{verified: RemoteSendSecurityComponentTests.ASendAlsoHandledHere_WithoutACallerContext_KeepsRunningLocally_AndWritesItsCopyAsync, RemoteSendSecurityComponentTests.AScheduledSendAlsoHandledHere_WithoutACallerContext_IsWrittenAsBeforeAsync, RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsSent_WhenNothingRequiresAContextAsync, RemoteSendSecurityComponentTests.APublishedBatch_WithoutACallerContext_IsNotASendAndRunsAsBeforeAsync}
+
+**A batch is checked whole.** `SendManyAsync` checks every message before any of them runs or is written, and refuses
+the whole batch when any message it sends is handled nowhere here and lacks the context, naming that message's type.
+No message of the batch runs locally and no copy is written, so nothing is left half sent. A batch whose every
+message is handled here runs as before.
+{verified: RemoteSendSecurityComponentTests.ABatchWithARemoteOnlySend_WithoutACallerContext_IsRefusedWhole_BeforeAnythingRunsOrIsWrittenAsync, RemoteSendSecurityComponentTests.ATypedBatchOfRemoteOnlySends_WithoutACallerContext_IsRefusedAsync, RemoteSendSecurityComponentTests.ABatchOfRemoteOnlySends_WhenOptedOut_IsSentWholeAsync, RemoteSendSecurityComponentTests.ABatchHandledHereWhole_WithoutACallerContext_RunsAsBeforeAsync}
+
+| Choice | Reason | Verified |
+|---|---|---|
+| Only a send handled nowhere here is refused; one also handled here keeps running without a context. | An in-process dispatch is trusted like a mediator call ([local dispatch](#local-dispatch), #1419). Its outbox copy is caught by each receiver's own policy instead. | {verified: RemoteSendSecurityComponentTests.ASendAlsoHandledHere_WithoutACallerContext_KeepsRunningLocally_AndWritesItsCopyAsync, RemoteSendSecurityComponentTests.AScheduledSendAlsoHandledHere_WithoutACallerContext_IsWrittenAsBeforeAsync} |
+| Publishes are never refused at the caller. | A published event is a fact other services subscribe to, and the publisher does not know who they are or what each one's policy is. The receiver-side reason below catches a missing context there. | {verified: RemoteSendSecurityComponentTests.APublishedBatch_WithoutACallerContext_IsNotASendAndRunsAsBeforeAsync} |
+| The refusal is thrown before anything is written, and a batch is refused whole. | A partly written send would leave copies a receiver refuses; a partly run batch would leave the caller unsure what happened. | {verified: RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsRefusedBeforeAnythingIsWrittenAsync, RemoteSendSecurityComponentTests.ABatchWithARemoteOnlySend_WithoutACallerContext_IsRefusedWhole_BeforeAnythingRunsOrIsWrittenAsync} |
+| It can be switched off with `RefuseRemoteSendsWithoutContext = false`. | Some applications' receivers establish the context another way, such as a custom extractor that reads a token from the payload; for them a message with no hop scope is not a refusal. | {verified: RemoteSendSecurityComponentTests.ARemoteOnlySend_WithoutACallerContext_IsSent_WhenNothingRequiresAContextAsync, RemoteSendSecurityComponentTests.ABatchOfRemoteOnlySends_WhenOptedOut_IsSentWholeAsync} |
+
+```json{title="Opting out of the remote-send refusal" description="For an application whose receivers read the security context from the payload, so a send with no caller context is not refused at the sender." category="Configuration" difficulty="INTERMEDIATE" tags=["message-security", "remote-sends", "configuration", "RefuseRemoteSendsWithoutContext"]}
+{
+  "Whizbang": {
+    "MessageSecurity": {
+      "RefuseRemoteSendsWithoutContext": false
+    }
+  }
+}
+```
+
+:::updated
+**Upgrade.** A service that sends to another service with no caller context, under the default policy, now gets
+`SecurityContextRequiredException` from `SendAsync` or `SendManyAsync` where before the send was written and every
+receiver refused it. Send under `AsSystem()`, a tenant, or the caller's own context; or, if your receivers read the
+context from the payload, set `Whizbang:MessageSecurity:RefuseRemoteSendsWithoutContext` to `false`.
+:::
+
+### The receiver holds a message with no context {#missing-context-dead-letter}
+
+{verified: InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync, InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_WithNoDeadLetterStore_FailsTheAttemptUnderItsOwnReasonAsync, InboxDispatchWorkerSecurityContextRequiredTests.ClassifyHandlerFailure_ASecurityContextRefusal_IsSecurityContextRequiredAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync}
+
+A message that reaches a receiver with no context its policy can establish (a publish, a send from a service that
+opted out, a copy of a send also handled at its sender, or a message from an older sender) is refused by the inbox
+dispatch worker before any receptor runs. At its **first** refusal the worker moves the inbox row to the dead-letter
+store under its own reason, `MessageFailureReason.SecurityContextRequired` (35). Its
+[recovery rule](../../operations/dead-letter-queue/recovery#default-policy-by-failure-reason) holds it for review
+with no attempts, because the same stored envelope is refused the same way every time. Without a dead-letter store,
+the attempt fails under the same reason.
+
+The fix is never a retry:
+
+- **At the sender:** send the message with a context (`AsSystem()`, a tenant, or the caller's own). Copies already
+  stored carry no context and stay refused; give their cohort up with
+  [`POST /whizbang/dlq/cohorts/{fingerprint}/give-up`](../../operations/dead-letter-queue/operator-api#cohort-give-up).
+- **In the receiver's policy:** exempt the type (`ExemptMessageTypes`) or allow anonymous messages, then retry the held
+  rows, or let a deploy's [canary campaign](../../operations/dead-letter-queue/canary-recovery) probe and release
+  them.
+
+`SecurityContextEstablishmentFailure` (10) keeps its meaning: establishing the context **timed out**, which is
+transient and still retried. A missing context is not a timeout, and is never filed as one.
 
 ## Why an Event Has No Scope {#scope-markers}
 
@@ -842,6 +967,16 @@ public sealed class SecurityContextRequiredException : Exception {
   // (Constructors set MessageType and build a descriptive message.)
 }
 ```
+
+It is thrown in three places, each with a different outcome:
+
+| Where | When | What happens |
+|---|---|---|
+| A receiver establishing a message's context | The policy requires a context and no extractor finds one | The inbox row is dead-lettered at once as `SecurityContextRequired` (35) and held for review ([the receiver holds it](#missing-context-dead-letter)) |
+| `SendAsync` / `SendManyAsync` | A send handled nowhere here, with no caller context, under a policy that requires one | Thrown to the caller before anything is written ([remote sends](#remote-sends)) |
+| A local dispatch | `RequireContextForLocalDispatch` is true and the caller has no context | Thrown to the caller before any handler runs ([local dispatch](#local-dispatch)) |
+
+See the [error reference](../../operations/diagnostics/error-reference#remote-send-without-context).
 
 ### Handling Security Exceptions
 

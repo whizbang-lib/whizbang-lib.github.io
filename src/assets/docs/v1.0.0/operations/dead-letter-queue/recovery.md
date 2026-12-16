@@ -32,12 +32,16 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/900_ARestoredStreamWaitsForItsReplay.sql
   - src/Whizbang.Data.Postgres/Migrations/1038_AMessageWhoseIdIsNotTimeOrderedIsNotRecovered.sql
   - src/Whizbang.Data.Postgres/UnrecoverableMessageIdNotices.cs
+  - src/Whizbang.Data.Postgres/Migrations/1330_ARecoveredMessageSettlesItsOlderDeadLetters.sql
+  - src/Whizbang.Core/Messaging/MessageFailureReason.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PreTimeOrderedOccurrenceRecoveryTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/UnrecoverableMessageIdNoticesTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/DeadLetterRecoveryWorkerTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DeadLetterRecoveryPolicyTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/RestoredStreamAwaitingReplaySqlTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreDeadLetterRecoveryServiceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DeadLetterRecoverySqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RecoveredWorkReentrySqlTests.cs
@@ -156,6 +160,36 @@ occurrence was never deliverable on this release line, and nothing on it can dis
 again, as before; the first recovery on this release settles the newest one, and every release's recovery leaves
 PermanentlyFailed alone.
 
+### A recovery settles the older copies of its message {#a-recovery-settles-older-copies}
+
+{verified: RestoredStreamAwaitingReplaySqlTests.ARecoveredAppend_SettlesItsOlderHeldDeadLettersAsync, RestoredStreamAwaitingReplaySqlTests.AnOlderCopyAnOperatorHeld_StaysHeld_WhenANewerCopyRecoversAsync, RestoredStreamAwaitingReplaySqlTests.AHeldCopyWhoseNewerCopyRecoveredBeforeThisVersion_IsSettledByTheRestoreStepAsync, RestoredStreamAwaitingReplaySqlTests.AHeldWaitingAppendWhoseEventIsStored_IsSettledByTheRestoreStep_AndOneWhoseEventIsNotStaysHeldAsync}
+
+One message can have more than one dead letter. An append refused for its stream's restore while its first dead letter
+was held for review wrote a second row, and a restore makes due only the newest copy of each waiting append, so that
+copy recovered and the message landed while the older copy stayed held forever. It counted as held work, and any
+release of its cohort would have re-driven a message that was already stored (#3082).
+
+Since migration 1330, when a dead letter becomes recovered (its `recovered_at` is set, which every path that settles a
+recovery does), a trigger on `wh_dead_letters` settles each **older** copy of the same message that is not recovered,
+is Pending or held for review, and is **not held by an operator**: `Recovered`, at the same time, with operator
+disposition None and a note naming the dead letter whose recovery superseded it
+(`superseded: dead letter {id} of the same message recovered at {time}`). A copy of the same message is a row of the
+same source (`source_table` and `source_id`, and the same perspective for a perspective dead letter), or the broker's
+import of a message an inbox copy recovered. A copy that is being replayed (Recovering) settles itself, and an
+operator's hold is never overridden.
+
+Rows an earlier version left behind are settled by the [archive restore step](../../fundamentals/events/archive-store#restore-requests):
+each maintenance cycle, before it claims restore requests, it settles up to **100** (`wh_settle_superseded_dead_letters`),
+oldest first, skipping rows another session holds:
+
+- an older copy whose newer copy recovered before this version, and
+- an append refused for its stream's archive (`StreamArchived` 26 or `AwaitingRestore` 27), still held or due, whose
+  event is already in the event store because another path stored it.
+
+The step logs at Information how many it settled: `Settled {Count} held dead letter(s) as superseded: their message
+was already stored, by a newer copy's recovery or another path`. The trigger costs one index probe of the dead letters
+on the update that sets `recovered_at`, on the recovery path only; the claim, inbox and outbox paths gain nothing.
+
 ### A refusal for the restore updates its dead letter {#awaiting-restore-updates-in-place}
 
 {verified: RestoredStreamAwaitingReplaySqlTests.ARecoveryRefusedAgainForItsRestore_UpdatesItsDeadLetter_AndAddsNoRowAsync, RestoredStreamAwaitingReplaySqlTests.ARestore_MakesDueOnlyTheNewestDeadLetterOfEachWaitingAppendAsync}
@@ -244,8 +278,9 @@ were stored as background work on partition 0.
 | `StreamArchived` (26, [an archived stream under Refuse](../../fundamentals/events/archive-store.md#appending-to-an-archived-stream)) | HoldForReview | 0 | none | HoldForReview |
 | `AwaitingRestore` (27, [an archived stream under AutoRestore](../../fundamentals/events/archive-store.md#restore-requests); held by its restore request until the restore makes it due) | AfterRestore | 3 | 1 min | HoldForReview |
 | `DerivedIdCollision` (34, [a derived-id collision](../../fundamentals/dispatcher/message-cascade.md#a-collision-is-refused); the message is a different emission whose derived id another already holds, so redriving it would be refused again) | HoldForReview | 0 | none | HoldForReview |
+| `SecurityContextRequired` (35, [a missing required security context](../../fundamentals/security/message-security#missing-context-dead-letter); the stored envelope carries no context, so every retry is refused the same way) | HoldForReview | 0 | none | HoldForReview |
 
-{verified: DefaultDeadLetterRecoveryPolicyTests.GetPolicy_OutboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_InboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamSealed_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamArchived_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync, LifecycleExceptionInvariantTests.RecoveryPolicy_ADerivedIdCollision_IsHeldForReviewNotRetriedAsync}
+{verified: DefaultDeadLetterRecoveryPolicyTests.GetPolicy_OutboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_InboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamSealed_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamArchived_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync, LifecycleExceptionInvariantTests.RecoveryPolicy_ADerivedIdCollision_IsHeldForReviewNotRetriedAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync}
 
 A `StreamArchived` dead letter is not held for good when its stream's type starts restoring: the archive restore step
 moves it to `AwaitingRestore` (its stream's restore queued, the dead letter held by the request), and it is redriven
@@ -269,9 +304,21 @@ budget alone cannot see a message that keeps coming back, and raising it does no
 help. What bounds that cycle is the redelivery observation counter described
 below. `AwaitingRestore` is the exception: a refusal for the restore updates the
 row it came from ([above](#awaiting-restore-updates-in-place)).
-::: Failure reasons without an entry in `PolicyByReason` (e.g. the
-newer `SecurityContextEstablishmentFailure`, `EmptyStreamId`,
-`MessageBodyTooLarge` reasons) fall back to the `Unknown` policy.
+:::
+
+Failure reasons without an entry in `PolicyByReason` (for example
+`SecurityContextEstablishmentFailure`, `EmptyStreamId` and
+`MessageBodyTooLarge`) fall back to the `Unknown` policy.
+
+`SecurityContextEstablishmentFailure` (10) and `SecurityContextRequired` (35) are kept apart on purpose.
+Reason 10 means establishing the context **timed out** (an extractor or a lookup it calls hung), which is
+transient, so it takes the `Unknown` policy and is retried. Reason 35 means the receiver's policy requires a
+context and the message **carries none**: the stored envelope is refused the same way on every retry, so it is
+held at once with no attempts. Its fix is at the sender or in the receiver's policy, never in a retry; when the
+fix is at the sender, the stored copies will never succeed, and an operator
+[gives up the cohort](./operator-api#cohort-give-up). Before #3079 such a message was retried to
+`MaxAttemptsExceeded`, dead-lettered under that reason, and given its one conservative retry, which wrote a
+second dead letter for the same refusal.
 
 Reasons that indicate **data corruption or schema mismatch**
 (`ValidationError`, `SerializationError`, `EventStorageFailure`) skip recovery

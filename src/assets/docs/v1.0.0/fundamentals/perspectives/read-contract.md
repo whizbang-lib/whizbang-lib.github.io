@@ -18,6 +18,7 @@ codeReferences:
   - src/Whizbang.Generators.Shared/Utilities/PerspectiveTableNaming.cs
   - src/Whizbang.Generators.Shared/Models/SharedVectorSql.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/WhizbangIdMigrationsModelDiffer.cs
+  - src/Whizbang.Data.Postgres/Migrations/1350_APerspectiveRecordHasLives.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadContractSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveStoreNamesTests.cs
@@ -25,6 +26,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadModelMigrationsTests.cs
   - tests/Whizbang.Generators.Tests/ReadContractGenerationTests.cs
   - tests/Whizbang.Testing.Integration.Tests/ReadModels/StorageLayoutMatrixTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadContractLivesSqlTests.cs
+lastMaintainedCommit: 'df5b9701c'
 ---
 
 # The Read Contract
@@ -123,6 +126,32 @@ crash, with no earlier release live, holds nothing back.
 
 An instance of the earlier release that restarts stands down at Assess, because the migration ledger records a newer
 release ([the rollback gate](../../operations/startup/rolling-upgrades.md#the-rollback-gate)), so it runs no schema pass.
+
+## Deleted records {#deleted-records}
+
+{verified: ReadContractLivesSqlTests.TheContract_ReadsTheLiveRecordOnly_AndTheLivesView_ReadsEveryRecordAsync, ReadContractLivesSqlTests.TheLivesView_RefusesWrites_NamingItself_InEitherWindowAsync, ReadContractLivesSqlTests.AnEarlierReleaseWritingThroughTheOpenContract_WritesTheLiveRecord_AndNeverADeletedOneAsync, ReadContractLivesSqlTests.AnEarlierReleaseWritingThroughItsReadView_WritesTheLiveRecord_AndNeverADeletedOneAsync, ReadContractLivesSqlTests.DroppingTheContract_DropsTheLivesView_AndDefiningItAgain_RestoresItAsync, ReadContractLivesSqlTests.AStoreWithoutLifeColumns_HasNoLivesView_AndItsContractReadsEveryRowAsync}
+
+A perspective that [soft-deletes](perspectives-with-actions.md#soft-delete) keeps each stream's deleted records in its
+store beside the live one (migration 1350). The read contract keeps the meaning raw SQL always had: **one row per
+stream**, the live record. Beside it, a read-only view named `<contract>__lives` (shortened with an eight-character hash
+suffix when the name would pass PostgreSQL's 63-byte limit) reads every record, live and deleted, with `deleted_id` and
+`deleted_at`, for SQL that needs them.
+
+```sql{title="Read the live records, or every record, of a read model" description="The contract shows each stream's live record; the __lives view shows every life." category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Perspectives", "Raw SQL", "Soft delete"] tests=["ReadContractLivesSqlTests.TheContract_ReadsTheLiveRecordOnly_AndTheLivesView_ReadsEveryRecordAsync"]}
+-- One row per stream: the live record.
+SELECT id, data FROM wh_per_order;
+
+-- Every record: live (deleted_id all zeros) and deleted.
+SELECT id, deleted_id, deleted_at, data FROM wh_per_order__lives;
+```
+
+| Choice | Reason |
+|---|---|
+| The contract shows the live record only. | Raw SQL, reports and BI read one row per stream, as they did before lives; a deleted record would otherwise count twice. |
+| The `__lives` view refuses writes, in either window, naming itself. | It is a read surface like the contract; writes go through the framework. |
+| During the [rolling deploy](#the-rolling-deploy), an earlier release writing through the open contract, or through its write-through read view, writes the live record and never a deleted one. | The earlier release knows nothing of lives: its `INSERT` takes the all-zero `deleted_id`, and its `UPDATE` matches the live record only. |
+| Dropping the contract drops the `__lives` view, and defining it again restores it. | The two are one surface; a rebuild's swap redefines both. |
+| A store with no life columns (a [keyed model](keyed-perspectives.md#deleted-rows), which keeps no lives) has no `__lives` view, and its contract reads every row. | There is only one kind of record to show. |
 
 ## Rebuilds {#rebuilds}
 

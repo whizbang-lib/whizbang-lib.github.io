@@ -45,6 +45,7 @@ codeReferences:
   - src/Whizbang.Core/Workers/TableRewriteSettings.cs
   - src/Whizbang.Core/Workers/OnlineRewriteTools.cs
   - src/Whizbang.Data.Postgres/Migrations/430_BloatIsMeasuredWithItsToast.sql
+  - src/Whizbang.Data.Postgres/Migrations/1331_ASmallTableHoldingLargeSpaceIsMeasuredForRewrite.sql
   - src/Whizbang.Data.Postgres/TableMaintenanceSql.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/FrameworkTableAutovacuumTests.cs
@@ -70,6 +71,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ToastAwareBloatEstimateSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RewriteRegrowthFloorSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TableRewriteSettingsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/TableRewriteDetectionSqlTests.cs
 ---
 
 # Storage Maintenance
@@ -383,8 +385,13 @@ table:
   only VACUUM keeps: `ANALYZE` never visits a TOAST relation. While it reads `-1` the TOAST ratio is not computed and
   the heap alone decides, rather than guessing a count.
 - **The chunk count is floored at the row floor.** A heap with fewer than `table_rewrite_min_rows` rows (default
-  1,000) is not measured, because page overhead dominates the per-row average. The TOAST relation is measured against
-  at least that many chunks, so a small TOAST relation of a few pages never reads alarmingly bloated.
+  1,000) is not measured on its row count alone, because page overhead dominates the per-row average. The TOAST
+  relation is measured against at least that many chunks, so a small TOAST relation of a few pages never reads
+  alarmingly bloated.
+- **A table of few rows that holds a large relation is measured anyway.** A table is measured when it holds at least
+  `table_rewrite_min_rows` rows, **or** when its whole relation (heap, TOAST and indexes, `pg_total_relation_size`) is
+  at least `table_rewrite_min_bytes` (default 64 MiB, [`TableRewriteMinBytes`](#rewrite-thresholds)), whatever its
+  row count ([below](#small-table-large-relation)).
 - **The worse of the two, not a combined ratio.** A rewrite copies both relations, and either one holding mostly empty
   pages is space the rewrite returns. A combined ratio would let a large lean heap hide a small, mostly dead TOAST
   relation, which is the case the heap-only estimate missed.
@@ -409,6 +416,30 @@ What the catalog cannot show stays out of the estimate: alignment padding betwee
 of headers and the fillfactor reserve are not in `pg_stats`. That is why a freshly rewritten table can read 1.5x to
 2x and stay there, and why the [post-rewrite floor](#post-rewrite-floor) exists. `pgstattuple_approx` remains the
 authority for those while it is `Ready`.
+
+### A small table holding a large relation {#small-table-large-relation}
+
+{verified: TableRewriteDetectionSqlTests.ADeadLetterTableWhosePurgedEnvelopesLeftToast_IsACandidateAsync, TableRewriteDetectionSqlTests.ASmallTableBelowTheByteFloor_IsStillNotMeasuredAsync, RewriteRegrowthFloorSqlTests.ARewrittenTable_BelowItsRegrowthFloor_IsHeldBackAsync, ToastAwareBloatEstimateSqlTests.AMostlyDeadToast_UnderALeanHeap_IsACandidateAsync}
+
+The dead-letter store keeps whole envelopes, stored out of line in its TOAST relation. When large ones are purged, the
+TOAST relation keeps their space, so the table can hold many megabytes under a few hundred live rows: a shared dev
+deployment held 134 MB for 223 rows. The estimate reads such a TOAST relation as bloated, but until #3085 the rewrite
+scan (`_wh_table_rewrite_scan`) never reached the table, because it measured only tables of at least
+`table_rewrite_min_rows` rows, and nothing returned the space.
+
+Since migration 1331 the scan admits a table on either condition:
+
+| The table | Measured? |
+|---|---|
+| At least `table_rewrite_min_rows` rows | Yes, as before |
+| Fewer rows, whole relation at least `table_rewrite_min_bytes` (64 MiB by default) | Yes |
+| Fewer rows, whole relation under `table_rewrite_min_bytes` | No: a table of so few rows holds nothing worth a rewrite |
+
+Only the admission changed. The estimate, the threshold and the [post-rewrite floor](#post-rewrite-floor) are the
+same, so a small table that is lean is still never offered for a rewrite. The admission costs one catalog read
+(`pg_total_relation_size`) per framework table on the maintenance cycle's rewrite scan; nothing scans a table and
+nothing is written. During a rolling deploy an instance before this version does not publish
+`table_rewrite_min_bytes`, and the scan reads the default.
 
 ### Why it works this way {#bloat-measurement-decisions}
 
@@ -476,15 +507,16 @@ library asks only for `approx`, and the coordinator refuses `exact` with `NotSup
 exists so a measurement an operator takes by hand can be recorded as what it is.
 
 ## Rewrite thresholds {#rewrite-thresholds}
-{verified: TableRewriteSettingsTests.TheThreshold_DefaultsByHowTheStartRewritesAsync, TableRewriteSettingsTests.EveryStart_PublishesAllThreeKeysAsync, TableRewriteSettingsTests.AConfiguredValue_WinsOverEveryDefaultAsync, TableRewriteSettingsTests.TheOptions_BindFromTheMaintenanceSectionAsync, TableRewriteSettingsTests.Validate_RejectsEachValueOutsideItsRangeByNameAsync, TableRewriteSettingsTests.TheValidator_RejectsTheTableRewriteSettingsByNameAsync, TableRewriteStartupStepTests.EveryStart_PublishesTheEffectiveSettings_BeforeReadingTheCandidatesAsync, TableRewriteStartupStepTests.AFailedPublish_IsLoggedWithTheSettings_AndTheStepGoesOnAsync, RewriteRegrowthFloorSqlTests.EveryStart_PutsBackAHandEditedSetting_WithTheEffectiveValueAsync}
+{verified: TableRewriteSettingsTests.TheThreshold_DefaultsByHowTheStartRewritesAsync, TableRewriteSettingsTests.EveryStart_PublishesAllFourKeysAsync, TableRewriteSettingsTests.Validate_RejectsANegativeByteFloorByNameAsync, TableRewriteSettingsTests.AConfiguredValue_WinsOverEveryDefaultAsync, TableRewriteSettingsTests.TheOptions_BindFromTheMaintenanceSectionAsync, TableRewriteSettingsTests.Validate_RejectsEachValueOutsideItsRangeByNameAsync, TableRewriteSettingsTests.TheValidator_RejectsTheTableRewriteSettingsByNameAsync, TableRewriteStartupStepTests.EveryStart_PublishesTheEffectiveSettings_BeforeReadingTheCandidatesAsync, TableRewriteStartupStepTests.AFailedPublish_IsLoggedWithTheSettings_AndTheStepGoesOnAsync, RewriteRegrowthFloorSqlTests.EveryStart_PutsBackAHandEditedSetting_WithTheEffectiveValueAsync}
 
-The candidate scan runs in SQL, so it reads its three settings from `wh_settings`. Each comes from an option under
+The candidate scan runs in SQL, so it reads its four settings from `wh_settings`. Each comes from an option under
 `Whizbang:Workers:Maintenance`:
 
 | Option | Default | Valid values | `wh_settings` key | What it decides |
 |---|---|---|---|---|
 | `TableRewriteBloatThreshold` | unset: `2.0` when the start rewrites with an online tool, `3.0` otherwise | finite, greater than 1 | `table_rewrite_bloat_threshold` | the ratio at or above which a table is offered for a rewrite |
 | `TableRewriteMinRows` | unset: `1000` | 0 or greater | `table_rewrite_min_rows` | the fewest rows a table must hold to be measured, and the fewest chunks its TOAST relation is measured against |
+| `TableRewriteMinBytes` | unset: `67108864` (64 MiB) | 0 or greater | `table_rewrite_min_bytes` | the size of heap, TOAST and indexes together at which a table with fewer rows than `TableRewriteMinRows` is measured anyway ([a small table holding a large relation](#small-table-large-relation)) |
 | `TableRewriteRegrowthFactor` | unset: `1.5` | finite, greater than 1 | `table_rewrite_regrowth_factor` | how far past its [post-rewrite floor](#post-rewrite-floor) a table must regrow to be offered again |
 
 - **The threshold's default follows how the start rewrites.** With an online tool (`PgSqueeze`, `PgRepack`, `Online`,
@@ -493,13 +525,14 @@ The candidate scan runs in SQL, so it reads its three settings from `wh_settings
   because the [post-rewrite floor](#post-rewrite-floor) stops a table being rewritten again while it reads no worse
   than its last rewrite left it.
 - **Written on every start, before the candidates are read.** The boot-time `Rewrite` step writes the effective value
-  of all three, set or not, so configuration is the source of truth. A value edited by hand in `wh_settings` is put
+  of all four, set or not, so configuration is the source of truth. A value edited by hand in `wh_settings` is put
   back on the next start. This differs from the [retention windows](../configuration/configuration-reference#database-side-settings),
   which are written only when set.
 - **A failed write never fails the start.** It is logged as a warning naming the values it was writing, and the
   values already stored stand until the next start:
-  `Rewrite step: the table-rewrite settings (table_rewrite_bloat_threshold=2, table_rewrite_min_rows=1000, table_rewrite_regrowth_factor=1.5) could not be written to wh_settings; the values already stored stand until the next start`.
-- **An out-of-range value stops the host at startup,** naming the key. A threshold of 1 or less would rewrite every
+  `Rewrite step: the table-rewrite settings (table_rewrite_bloat_threshold=2, table_rewrite_min_rows=1000, table_rewrite_regrowth_factor=1.5, table_rewrite_min_bytes=67108864) could not be written to wh_settings; the values already stored stand until the next start`.
+- **An out-of-range value stops the host at startup,** naming the key. A negative `TableRewriteMinBytes` is refused the
+  same way. A threshold of 1 or less would rewrite every
   table, since a lean table reads about 1; a regrowth factor of 1 or less would offer a table its last rewrite left
   lean again at once.
 
@@ -510,13 +543,14 @@ three settings are written on every start: **a value edited by hand in `wh_setti
 host that rewrites online, the threshold also drops from 3.0 to 2.0 unless `TableRewriteBloatThreshold` is set.
 :::
 
-```json{title="Rewrite thresholds set from configuration" description="Offers a table for rewrite at 2.5x, measures tables of 5,000 rows or more, and requires a rewritten table to regrow to twice its post-rewrite ratio." category="Configuration" difficulty="INTERMEDIATE" tags=["storage", "table-rewrite", "bloat", "maintenance", "configuration", "wh_settings"] tests=["TableRewriteSettingsTests.TheOptions_BindFromTheMaintenanceSectionAsync", "TableRewriteSettingsTests.AConfiguredValue_WinsOverEveryDefaultAsync"]}
+```json{title="Rewrite thresholds set from configuration" description="Offers a table for rewrite at 2.5x, measures tables of 5,000 rows or more (or of 128 MiB or more whatever their rows), and requires a rewritten table to regrow to twice its post-rewrite ratio." category="Configuration" difficulty="INTERMEDIATE" tags=["storage", "table-rewrite", "bloat", "maintenance", "configuration", "wh_settings"] tests=["TableRewriteSettingsTests.TheOptions_BindFromTheMaintenanceSectionAsync", "TableRewriteSettingsTests.AConfiguredValue_WinsOverEveryDefaultAsync"]}
 {
   "Whizbang": {
     "Workers": {
       "Maintenance": {
         "TableRewriteBloatThreshold": 2.5,
         "TableRewriteMinRows": 5000,
+        "TableRewriteMinBytes": 134217728,
         "TableRewriteRegrowthFactor": 2.0
       }
     }
@@ -529,6 +563,7 @@ The same as environment variables:
 ```bash{title="Rewrite thresholds as environment variables" category="Configuration" difficulty="BEGINNER" tags=["storage", "table-rewrite", "configuration"] tests=["TableRewriteSettingsTests.TheOptions_BindFromTheMaintenanceSectionAsync"]}
 Whizbang__Workers__Maintenance__TableRewriteBloatThreshold=2.5
 Whizbang__Workers__Maintenance__TableRewriteMinRows=5000
+Whizbang__Workers__Maintenance__TableRewriteMinBytes=134217728
 Whizbang__Workers__Maintenance__TableRewriteRegrowthFactor=2.0
 ```
 

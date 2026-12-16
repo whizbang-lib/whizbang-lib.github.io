@@ -24,7 +24,9 @@ description: >-
   short-circuit and the guards ask only for work the claim could take now, why
   a claim plans its holder reads per call, and how lapsed leases are recovered
   from one release function and a slow safety sweep, and how fresh and
-  re-taken inbox work each get a share of every claim.
+  re-taken inbox work each get a share of every claim, and how the outbox
+  acquisition locks its rows in one sequence in stream order while overlapping
+  claimers settle each stream by a token and move on.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
   - src/Whizbang.Core/Workers/ClaimWorker.cs
@@ -69,6 +71,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1121_AnInstanceThatOwnsEveryPartitionReadsNoOwnershipSet.sql
   - src/Whizbang.Data.Postgres/Migrations/1122_AnUnownedOutboxRowIsFoundByWhenItIsDue.sql
   - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
+  - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
+  - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoalesceFoldCoordinatorSqlTests.cs
@@ -120,6 +124,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseCoordinatorTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperHolderReleaseTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperInboxStoreWorkForInstanceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxHeadOverfetchClaimSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Performance/OutboxClaimLockPassCostScenarioTests.cs
 ---
 
 # Claim loop
@@ -431,7 +439,7 @@ Migration 145 rewrites the selection so that the cost follows the batch:
 - **Ownership is decided per stream, once.** Two hashed sets (the streams this instance owns and the streams any live instance owns) are built once per call from the small `wh_active_streams` table; rows are tested against those sets instead of probing ownership per row.
 - **Commands first** (the command lane, below).
 - **Events breadth-first with an early stop.** When pending streams outnumber the remaining batch, the probe takes the head row of each stream in arrival order and stops as soon as the batch is full; it never ranks the set. When the batch is larger than the number of streams, it takes `k = ceil(remaining / streams)` rows per stream through a `LATERAL` subquery, which does not rank the set either. Both shapes keep the breadth-first interleave the pump has always had, only cheaper.
-- **Locking is unchanged.** Rows are locked under breadth-first order with `SKIP LOCKED`, so a concurrent claimer's rows are skipped, not waited on.
+- **Locking is unchanged.** Rows are locked under breadth-first order with `SKIP LOCKED`, so a concurrent claimer's rows are skipped rather than queued behind (PostgreSQL can still make a skip-locked lock wait in one narrow race; see [concurrent drains and a deadlock](failure-and-recovery.md#concurrent-drains-and-a-deadlock)).
 
 The result order is exactly what it was: commands, then `(stream_seq, received_at, message_id)`. Only the plan changed; on a copy of a large backlog the rewrite read two orders of magnitude fewer buffers for the same rows in the same order.
 
@@ -842,7 +850,9 @@ lease's expiry and built concurrently after the migrations (see
 It replaces `idx_inbox_state_expired`, whose leading priority key made every read of expired leases (this renewal,
 acquisition's two expired lanes, and the claim's expired guard) walk every held row of the band; keyed on the expiry,
 each reads only the leases that ran out, in the order it takes them. The table keeps its index count. The renewal
-locks its rows `SKIP LOCKED`, so it never waits on a drain completing a row or a peer acquiring one.
+locks its rows `SKIP LOCKED`, so it skips, rather than queues behind, a row a drain is completing or a peer is acquiring
+(PostgreSQL can still make a skip-locked lock wait in one narrow race; see
+[concurrent drains and a deadlock](failure-and-recovery.md#concurrent-drains-and-a-deadlock)).
 
 **A perspective row its claimer still holds is not charged either** (#3008, the owner's decision). The perspective
 acquisition re-takes an instance's own lapsed rows, and since migration 1231 it does so without another attempt: a row
@@ -1183,6 +1193,134 @@ draining 44 interleaved streams:
 
 After the fix the first claim moves the 25 oldest streams and continuation carries each of them to
 the end of its run inside the same drain cycle; the second claim does the same for the other 19.
+
+### The claim locks its outbox rows in one sequence {#outbox-claim-lock-sequence}
+{verified: OutboxStreamRunDeadlockSqlTests.ClaimWork_TakesItsOutboxHeadsAndRunsInOneCanonicalSequence_InStreamOrderAsync, OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AHeadAnotherTransactionHolds_LeavesNoneOfItsStreamsRowsLockedAsync, OutboxStreamRunDeadlockSqlTests.ConcurrentClaimsDrainsContinuationsCompletionsAndFailureReleases_NeverDeadlockAsync}
+
+Every other writer of the outbox (the completion, the failure release, the lease renewal, a release) takes its rows
+in one order, `(stream_id, created_at, message_id)`, and waits for a row it cannot have. The claim used to lock in two
+passes with `SKIP LOCKED`: its heads in arrival order, then the runs behind them in whatever order its plan read them,
+on the reasoning that a statement that never waits cannot be part of a deadlock. `SKIP LOCKED` can still wait in one
+narrow engine race, and then the claim held a head while it waited on an earlier row a completion held, and the
+completion waited on the head ([#2845](https://github.com/whizbang-lib/whizbang/issues/2845); see
+[concurrent drains and a deadlock](failure-and-recovery.md#concurrent-drains-and-a-deadlock)).
+
+Since migration 1340 the outbox acquisition (`claim_orphaned_outbox`) works in three steps:
+
+1. **It reads its candidates.** The oldest claimable rows of its window, in arrival order, `OutboxHeadOverfetch` times
+   the heads it may take. They are read, not locked.
+2. **It takes their streams.** Oldest candidate first, each candidate's stream is taken by its token until the call
+   has its heads ([below](#outbox-stream-tokens)). With ownership by map on, no token is taken and the oldest
+   candidates are the heads.
+3. **It locks in one sequence.** The streams it took are visited in `(stream_id, created_at, message_id)` order. For
+   each, the stream's first row (its gate) is locked, and only once the gate is held is the rest of what it may lease
+   (its other heads and its run) locked, sorted the same way. A stream whose gate another session holds (a completion,
+   a failure release, the drain's continuation) is skipped whole. The `UPDATE` that leases writes only rows the
+   sequence locked.
+
+A wait the engine imposes on such a statement is on a row that sorts after everything it holds, as an ordered waiting
+statement's is, so it cannot close a cycle. And the gate-then-rest steps are why a skipped stream leaves nothing
+behind: one sorted lock step could not hold back a stream's run once its first row was skipped, and those rows would
+stay locked, never leased, until the claim committed, blocking every other session that wanted them. The drain's
+continuation locks in the same sequence (see [per-stream drain](per-stream-drain.md#outbox-continuation-lock-order)).
+
+```mermaid{caption="The outbox acquisition after migration 1340: candidates read oldest first, each stream settled by its token (none in map mode), then one lock sequence in stream order in which a stream whose first row is held elsewhere is skipped whole." tests=["OutboxStreamRunDeadlockSqlTests.ClaimWork_TakesItsOutboxHeadsAndRunsInOneCanonicalSequence_InStreamOrderAsync", "OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AStreamAnotherClaimHolds_IsReplacedByTheNextStreamWithinTheCallAsync", "OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AHeadAnotherTransactionHolds_LeavesNoneOfItsStreamsRowsLockedAsync", "OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_InMapMode_TakesNoStreamTokensAsync"]}
+flowchart TD
+    A["Read candidates: the oldest claimable rows of the window, OutboxHeadOverfetch x heads, not locked"] --> B{"Ownership by map on?"}
+    B -->|yes| H["Heads = the oldest candidates; no token"]
+    B -->|no| C["Next candidate, oldest first"]
+    C --> D{"Stream token won? (advisory try-lock, never waits)"}
+    D -->|"no: a concurrent claim holds the stream"| C
+    D -->|yes| E["Head taken"]
+    E --> F{"Heads full, or candidates spent?"}
+    F -->|no| C
+    F -->|yes| L
+    H --> L["Visit the taken streams in (stream_id, created_at, message_id) order"]
+    L --> M{"Lock the stream's first row (SKIP LOCKED)"}
+    M -->|"held elsewhere"| N["Skip the stream whole: none of its rows locked"]
+    M -->|obtained| O["Lock the rest of its run, sorted the same way"]
+    N --> P["Next stream"]
+    O --> P
+    P --> Q["UPDATE leases only the rows the sequence locked"]
+```
+
+### Overlapping claimers settle a stream by token {#outbox-stream-tokens}
+{verified: OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AStreamAnotherClaimHolds_IsReplacedByTheNextStreamWithinTheCallAsync, OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_InMapMode_TakesNoStreamTokensAsync, OutboxHeadOverfetchClaimSqlTests.ACoordinatorsClaim_PassesItsOutboxHeadOverfetchAsync}
+
+Two claimers read the same window only with [ownership by map](#claims-in-map-mode) off, and only when their shares
+overlap: an instance that sees no live peer ranks itself alone and claims every partition. A fleet meets that when
+every heartbeat goes stale at once behind a pooler that hides the application name
+([#1238](https://github.com/whizbang-lib/whizbang/issues/1238)). Overlapping claimers then choose the same oldest
+streams, and with the lock sequence above, the one that lost a stream's first row would skip it and come back short.
+
+So each claim settles a stream before it locks any row of it, with a **stream token**: a transaction-scoped advisory
+try-lock (`pg_try_advisory_xact_lock`) on a 64-bit key hashed from `wh_outbox_claim:<schema>:<stream_id>`.
+
+- **It never waits and writes nothing.** A lost token means a concurrent claim holds the stream, so the claim moves on
+  at once to its next candidate and never touches that stream's rows. Tokens are only ever tried, so they are in no
+  deadlock cycle; completions, failure releases, renewals, releases and continuations take none.
+- **It is held only for a stream the claim took.** The tokens are tried oldest candidate first and stop at the last
+  head taken, so a claim holds one token per stream it took and releases them all when its transaction ends.
+- **It is safe under transaction pooling.** A transaction-scoped lock ends with the transaction, which keeps its
+  server connection under pgbouncer's transaction pooling; a session-scoped lock would not be safe there.
+- **A row with no stream needs no token.** Its own row lock settles it.
+- **A key collision costs a stream, never correctness.** Two streams whose keys collide only make a claimer skip a
+  stream it could have taken.
+
+**No tokens in map mode.** With ownership by map on (the default) only a partition's owner claims its rows, so no two
+claimers' windows overlap and a token would settle nothing. A claim may take a thousand heads, and each token is
+an entry in the server's lock table until the claim commits, so taking them anyway would only fill it. In map mode the
+claim reads its heads as before, with no extra candidates.
+
+**How many candidates.** `OutboxHeadOverfetch` is how many candidates the claim reads for each head it may take, and so
+how many streams there are to move on to. The read stays inside the window the acquisition already reads (eight times
+its heads), so a value above 8 reads no more than 8.
+
+| Key | Type | Default | Effect |
+|---|---|---|---|
+| `Whizbang:Workers:Claim:OutboxHeadOverfetch` (`ClaimWorkerOptions.OutboxHeadOverfetch`) | int | 3 | Candidate outbox heads a claim reads per head it may take, outside map mode. Below 1 is 1: the claim reads only its own heads, and one that loses a stream to a peer comes back short. Larger reads more candidates, within the 8x window. {verified: ClaimWorkerAcquisitionBoundsTests.Claim_CarriesTheConfiguredOutboxHeadOverfetchAsync, ClaimWorkerAcquisitionBoundsTests.Claim_OutboxHeadOverfetchBelowOne_IsOneAsync, OutboxHeadOverfetchClaimSqlTests.ACoordinatorsClaim_PassesItsOutboxHeadOverfetchAsync} |
+
+```json{title="Outbox head overfetch" description="The candidate outbox heads a claim reads per head it may take, shown at its default of 3; it matters only with ownership by map off, where overlapping claimers settle each stream by token." category="Configuration" difficulty="ADVANCED" tags=["outbox", "claim", "stream-token", "overfetch", "configuration"] tests=["ClaimWorkerAcquisitionBoundsTests.Claim_CarriesTheConfiguredOutboxHeadOverfetchAsync", "OutboxHeadOverfetchClaimSqlTests.ACoordinatorsClaim_PassesItsOutboxHeadOverfetchAsync"]}
+{
+  "Whizbang": {
+    "Workers": {
+      "Claim": {
+        "OutboxHeadOverfetch": 3
+      }
+    }
+  }
+}
+```
+
+The EF Core coordinator passes the option to `claim_work` (`p_outbox_head_overfetch`). The Dapper coordinator does not
+pass it yet, so its claims read the schema's default of 3 whatever the option says.
+
+**What it costs.** Nothing is written that was not before (tokens write nothing), and the statement count is unchanged.
+Measured head to head by `OutboxClaimLockPassCostScenarioTests` (400 streams of 8 rows, claims of 25 heads with runs of
+3), alternating the build before 1340 and the build with it on one shared server, whose load swings absolute numbers
+two- to three-fold; medians of two sets, of five pairs and four:
+{verified: OutboxClaimLockPassCostScenarioTests.OutboxClaim_LatencyAndDrainRate_ReportAsync}
+
+| | Before 1340 (set 1 / set 2) | With 1340 (set 1 / set 2) |
+|---|---|---|
+| One claim, mean ms | 30.4 / 30.6 | 31.8 / 29.2 |
+| One registered claimer, rows/s | 1,849 / 1,362 | 1,508 / 1,457 |
+| Four claimers with no live peer, rows/s | 5,899 / 3,677 | 4,355 / 3,474 |
+| Claims to drain, four claimers (set 1) | 63 to 64 | 81 to 87 |
+
+One claim and one claimer are level within the noise. Four overlapping claimers drain at roughly 75 to 95% of the
+earlier rate and need about a third more claims. A first cut of the fix with no tokens, which dropped a contended head
+without replacing it, drained four overlapping claimers at about one claimer's rate; the tokens are what recovered it.
+An overfetch of 8 does not close the remaining gap, so it is not a shortage of candidates: it is the round trips of
+claims that come back short near the end of a drain, while the streams they would take are held by peers' tokens in
+flight. In map mode none of this applies.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The claim takes its rows in the one order, rather than relying on `SKIP LOCKED` never to wait. | `SKIP LOCKED` can wait in an engine race; a statement in the one order can then wait only on a row that sorts after everything it holds, which closes no cycle. Accepting and retrying a rare deadlock would have weakened the claim's never-deadlock contract to "rarely". | {verified: OutboxStreamRunDeadlockSqlTests.ClaimWork_TakesItsOutboxHeadsAndRunsInOneCanonicalSequence_InStreamOrderAsync, OutboxStreamRunDeadlockSqlTests.ConcurrentClaims_WithNoInstanceEverRegistered_NeverDeadlockAsync} |
+| A stream's first row is locked before the rest, not all rows in one sorted step. | One step cannot hold back a stream's run when its head is skipped, so the run would stay locked, unleased, until the claim committed. | {verified: OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AHeadAnotherTransactionHolds_LeavesNoneOfItsStreamsRowsLockedAsync} |
+| Overlapping claimers settle streams by token, oldest first, rather than replacing a lost head from the rows near it. | A token keeps oldest-first with no bias by stream id and leaves the whole candidate set to move on to; it never waits and writes nothing. | {verified: OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AStreamAnotherClaimHolds_IsReplacedByTheNextStreamWithinTheCallAsync} |
+| No token in map mode. | Only a partition's owner claims it, so there is nothing to settle, and a token per stream would only fill the lock table. | {verified: OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_InMapMode_TakesNoStreamTokensAsync} |
 
 ## The command lane
 {verified: BoundedAcquisitionRewriteSqlTests.ClaimOrphanedInbox_PicksAPendingCommandBeforeAnyEventWhateverTheBacklogAsync, BoundedAcquisitionRewriteSqlTests.ClaimWork_ReemitsCommandsAheadOfEventsAsync}
@@ -1531,6 +1669,7 @@ The claim loop does not wait for the `AcceptingCommands` write to land before it
 | `MaxStreamsPerBatch` | 1000 | Cap on what one call hands back: streams for inbox and perspective work, rows for outbox and receptor work. Acquisition has its own row bound (`MaxOutstandingInboxRows`, below). |
 | `MaxOutboxRowsPerBatch` | 1000 | Outbox acquisition row bound per claim, independent of the stream window. A claim that fills it is followed at once by another. `0` restores the previous bound (the stream window). |
 | `OutboxRunLength` | 100 | Consecutive rows of one outbox stream a claim may lease. `1` is one row per chosen stream. |
+| `OutboxHeadOverfetch` | 3 | Candidate outbox heads a claim reads per head it may take, so a claimer that finds a stream taken by an overlapping claim moves on to the next. Only with ownership by map off; below 1 is 1, and above 8 reads no more than 8. See [overlapping claimers settle a stream by token](#outbox-stream-tokens). |
 | `MaxOutstandingOutboxRows` | 10 000 | Ceiling on outbox rows held; once holdings are measured the outbox bound is the headroom under it. |
 | `PartitionCount` | 10 000 | The number of partitions `compute_partition` hashes a stream id into. The [partition map](partition-assignment.md#incremental-map) has a fixed 10,000 entries; a partition number past it wraps to its remainder. |
 | `LeaseSeconds` | 300 | Lease duration on claimed work. |

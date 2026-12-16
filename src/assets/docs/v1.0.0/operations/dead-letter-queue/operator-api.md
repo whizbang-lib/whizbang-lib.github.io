@@ -8,8 +8,8 @@ category: Dead-Letter Queue
 order: 3
 description: >-
   HTTP endpoints in Whizbang.Hosting.AspNet for inspecting and acting on
-  wh_dead_letters from operator tooling — list, retry, hold, give-up,
-  manual generation sweep.
+  wh_dead_letters from operator tooling: list, retry, hold, give-up,
+  manual generation sweep, and the held cohorts (list, release, give up).
 tags: >-
   dead-letter-queue, operator-api, MapWhizbangDeadLetterEndpoints, http
 codeReferences:
@@ -17,16 +17,21 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IDeadLetterRecoveryService.cs
   - src/Whizbang.Core/Messaging/DeadLetterRecoveryTypes.cs
   - src/Whizbang.Data.Postgres/Migrations/051_DeadLetterRecovery.sql
+  - src/Whizbang.Data.Postgres/Migrations/1334_AnOperatorSettlesAHeldCohort.sql
+  - src/Whizbang.Data.Postgres/PostgresDeadLetterRecoveryService.cs
+  - src/Whizbang.Data.EFCore.Postgres/EFCoreDeadLetterRecoveryService.cs
 testReferences:
   - tests/Whizbang.Hosting.AspNet.Component.Tests/DeadLetterOperatorEndpointsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreDeadLetterRecoveryServiceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DeadLetterRecoverySqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DlqCanaryCampaignSqlTests.cs
 ---
 
 # Operator HTTP API
 
-`MapWhizbangDeadLetterEndpoints` mounts five routes that wrap the SQL
-functions from migrations 050 + 051. Operators get a JSON surface for
+`MapWhizbangDeadLetterEndpoints` mounts the routes below, which wrap the SQL
+functions from migrations 050 and 051 (one row at a time and the generation sweep), 127 (the held cohorts) and
+1334 (giving a cohort up). Operators get a JSON surface for
 inspecting `wh_dead_letters` and driving recovery — no psql / raw SQL
 required.
 
@@ -34,7 +39,7 @@ required.
 
 ```csharp{
 title: "Mount the DLQ operator endpoints"
-description: "Registers the five wh_dead_letters HTTP routes on the app, optionally under a custom path prefix, so operators can drive recovery over JSON."
+description: "Registers the wh_dead_letters HTTP routes on the app, optionally under a custom path prefix, so operators can drive recovery over JSON."
 framework: "NET10"
 category: "Operations"
 difficulty: "BEGINNER"
@@ -165,6 +170,53 @@ tags: ["dead-letter", "operator-api", "generation-replay", "scan-now"]
 reset. Idempotent: rows already in `retried_on_generations` for this
 generation are skipped.
 
+### `GET /whizbang/dlq/cohorts` {#cohorts}
+
+{verified: DeadLetterOperatorEndpointsTests.GetCohorts_ListsHeldCohortsAsJsonAsync}
+
+Lists the held cohorts: the held dead letters grouped by error fingerprint, each with its row count and how many
+message types it spans (`HeldCohort`). This is the overview [canary recovery](./canary-recovery) works from.
+
+### `POST /whizbang/dlq/cohorts/{fingerprint}/release?staggerMinutes=30` {#cohort-release}
+
+{verified: DeadLetterOperatorEndpointsTests.PostCohortRelease_ReleasesStaggered_AndReportsCountAsync}
+
+Releases a held cohort through the same staggered-eligibility path the canary campaigns use: its rows return to
+Pending with their `next_recovery_at` spread across `staggerMinutes` (default 30), and the paced recovery scans drain
+them. There is no endpoint that releases a cohort all at once, by design. The response names the fingerprint and how
+many rows were released: `{ "fingerprint": "…", "released": 42 }`.
+
+### `POST /whizbang/dlq/cohorts/{fingerprint}/give-up?note=…` {#cohort-give-up}
+
+{verified: DeadLetterOperatorEndpointsTests.PostCohortGiveUp_SettlesTheHeldCohort_AndReportsCountAsync, DeadLetterOperatorEndpointsTests.PostCohortGiveUp_WithNoNote_SaysTheOperatorGaveUpAsync, DlqCanaryCampaignSqlTests.GiveUpHeldCohort_SettlesOnlyItsHeldRows_WithTheNoteAsync}
+
+Gives up a whole held cohort in one call (#3077): every dead letter of the cohort that is held for review and not
+recovered is marked `PermanentlyFailed`, with the operator's `MarkPermanentlyFailed` disposition and the note
+appended to its operator notes. Rows recovery is still working on (Pending, Recovering) are left alone. Without a
+`note`, the note says the cohort was given up by an operator through the operator API.
+
+It wraps `IDeadLetterRecoveryService.GiveUpHeldCohortAsync(fingerprint, note)` and the SQL function
+`wh_give_up_held_dead_letter_cohort` (migration 1334). A store that cannot do it (a custom recovery service written
+before it existed) settles nothing and returns 0.
+
+Use it for a cohort that will never be retried, instead of one `give-up` call per row or SQL written against the
+dead-letter table by hand. Two examples:
+
+- Copies of another service's saga triggers, held in every service that stored them before
+  [saga triggers were self-addressed](../../fundamentals/messaging/directed-messages#why-saga-triggers-are-self-addressed).
+  No saga runs there to act on them.
+- Messages refused for a missing security context (`SecurityContextRequired`) whose fix is at the sender: the stored
+  copies carry no context and are refused the same way on every retry
+  ([remote sends](../../fundamentals/security/message-security#remote-sends)).
+
+```bash{title="Give up a held cohort with a note" description="Settles every held, unrecovered dead letter of one error fingerprint as permanently failed, recording why in each row's operator notes." category="Dead Letter Queue" difficulty="BEGINNER" tags=["dead-letter", "operator-api", "cohort", "give-up"] tests=["DeadLetterOperatorEndpointsTests.PostCohortGiveUp_SettlesTheHeldCohort_AndReportsCountAsync"]}
+curl -X POST "https://admin.example.com/whizbang/dlq/cohorts/fp-abc123def45678/give-up?note=stranded%20saga%20triggers"
+```
+
+```json{title="Response from POST /whizbang/dlq/cohorts/{fingerprint}/give-up" description="The fingerprint given up and how many held rows were marked permanently failed." category="Dead Letter Queue" difficulty="BEGINNER" tags=["dead-letter", "operator-api", "cohort", "give-up"]}
+{ "fingerprint": "fp-abc123def45678", "settled": 91 }
+```
+
 ## AOT compatibility
 
 The endpoints use a source-generated `JsonSerializerContext`
@@ -176,3 +228,4 @@ the endpoint group need to be added to the context too.
 
 - [Internal DLQ table](./internal-dlq)
 - [Recovery worker + policy matrix](./recovery)
+- [Canary recovery](./canary-recovery)

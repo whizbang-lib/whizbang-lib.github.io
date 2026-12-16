@@ -66,6 +66,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/PostgresClosedRunReclaimer.cs
   - src/Whizbang.Data.Postgres/Migrations/890_AClosedSagaRunIsReclaimedOnlyWhenItsBooksSaySo.sql
   - src/Whizbang.Data.Postgres/Migrations/904_EveryClosedSagaRunIsFoundFromItsClosedClaim.sql
+  - src/Whizbang.Data.Postgres/Migrations/1333_AClosedRunWhoseTriggerDeadLetteredIsArmedAgain.sql
+  - src/Whizbang.Data.Postgres/Migrations/1334_AnOperatorSettlesAHeldCohort.sql
+  - src/Whizbang.Hosting.AspNet/DeadLetterOperatorEndpoints.cs
   - src/Whizbang.Sagas/Services/ClosedRunScanCursor.cs
   - src/Whizbang.Sagas/SagaRunStreams.cs
   - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
@@ -96,6 +99,9 @@ testReferences:
   - tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaReclaimGeneratorTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimScenarios.cs
+  - tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/DeadLetterOperatorEndpointsTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaRunStreamGeneratorTests.cs
   - tests/Whizbang.Sagas.Tests/Generated/SagasMessageTypeCatalogTests.cs
@@ -658,6 +664,70 @@ cause: the trigger had no scope because its run's tenant could not be read while
 | Choice | Reason | Verified |
 |---|---|---|
 | Only the emission is given a context; the sweep's reads for a saga with no tenant keep the caller's own context. | The system-for-all-tenants scope is what a message with no tenant needs to be stored and delivered; widening the reads would change what the sweep sees. | {verified: StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublish_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_InTheCallersContext_IsPublishedInItAsync} |
+
+#### A trigger that dead-lettered {#a-trigger-that-dead-lettered}
+
+{verified: ClosedRunReclaimTests.Release_AClosedRunWhoseTriggerDeadLettered_IsNamedToBeArmedAgainInItsTenantAsync, ClosedRunReclaimSweepTests.Sweep_ClosedRunWhoseTriggerDeadLettered_IsArmedAgainInItsTenantAsync, ClosedRunReclaimSweepTests.Sweep_ReleaseFails_IsLogged_AndTheScanStillRunsAsync, DispatcherSagaEventEmitterTests.ReleaseDeadLetteredReclaimsAsync_AsksTheReclaimerForTheTriggerAndClosingTypes_OrReturnsNullWithoutOneAsync}
+
+The reclaim claim doubles as the "armed" mark: both the closed-run scan and each saga service's own sweep skip a run
+whose `saga-reclaim:` claim is held. So a run whose only trigger was armed and then dead-lettered for good was read as
+armed forever, and its progress was never reclaimed. That happened to triggers stored with no security context
+before the [no-context fix above](#reclaim-trigger-tenant-of-an-archived-run): each was delivered, refused for its
+missing context and held for review, and recovery re-drove the same envelope, which was refused the same way.
+
+Each stranded-saga sweep now releases such runs and arms them again (#3077, migration 1333,
+`wh_release_dead_lettered_saga_reclaims`). For at most **100 closed runs a sweep**, of the sagas this host reclaims (it
+knows their abandon timeframe and their disposition is not `Keep`), it selects a run when all of these hold:
+
+- its reclaim claim and its closed claim are both held;
+- its reclaim trigger (`SagaReclaimDueEvent`, on the run's stream) has a dead letter held for review or permanently
+  failed, and not held by an operator;
+- no copy of that trigger has recovered or is still being recovered (Pending or Recovering);
+- no trigger is waiting in the outbox or an inbox;
+- fewer than **three** of the run's trigger dead letters were already settled by an earlier re-arm. Each re-arm
+  settles at least one, so a run is armed again this way at most three times.
+
+For each run it selects, in one statement, it settles those dead letters as superseded (`PermanentlyFailed`,
+`operator_actor` `whizbang:saga-reclaim-rearm`, and a note saying the sweep armed the trigger again, so they are never
+re-driven; a dead letter an operator holds is never touched), deletes the reclaim claim, and returns the run with its closed time, tenant and entity. The sweep then
+arms the run's trigger again in its tenant, exactly as it arms a run whose trigger was
+[never armed](#reclaim-trigger-armed-once), under a new reclaim claim. The tenant follows the closed-run scan's rule:
+the closing event's when it is in the hot store, the stream ledger's otherwise.
+
+```mermaid{caption="A closed run whose reclaim trigger dead-lettered for good: the sweep settles the dead letter, gives back the reclaim claim and arms the trigger again, up to three times per run; after that the run waits for an operator." tests=["ClosedRunReclaimTests.Release_AClosedRunWhoseTriggerDeadLettered_IsNamedToBeArmedAgainInItsTenantAsync","ClosedRunReclaimSweepTests.Sweep_ClosedRunWhoseTriggerDeadLettered_IsArmedAgainInItsTenantAsync"]}
+flowchart TD
+  A[Closed run: reclaim claim held] --> B{Trigger dead-lettered for good, no copy recovered, recovering or waiting?}
+  B -->|no| Z[Left alone]
+  B -->|yes| C{Armed again fewer than 3 times?}
+  C -->|no| O[Keeps its claim and its held dead letter: an operator decides]
+  C -->|yes| D[Dead letters settled as superseded, reclaim claim deleted]
+  D --> E[Trigger armed again in the run's tenant, under a new reclaim claim]
+```
+
+| Choice | Reason | Verified |
+|---|---|---|
+| The claim is given back only for a trigger dead-lettered **for good** (held or permanently failed), with nothing recovered, recovering or waiting. | A trigger recovery is still working on, or one already in flight, may yet reclaim the run; arming another would race it. | {verified: ClosedRunReclaimTests.Release_AClosedRunWhoseTriggerDeadLettered_IsNamedToBeArmedAgainInItsTenantAsync} |
+| The dead letters it releases are settled as superseded, never left held. | A held copy would count as held work and be re-driven by any release of its cohort, while the run already has a fresh trigger. | {verified: ClosedRunReclaimTests.Release_AClosedRunWhoseTriggerDeadLettered_IsNamedToBeArmedAgainInItsTenantAsync} |
+| At most three re-arms per run, counted from the trigger dead letters the sweep settled (`operator_actor` `whizbang:saga-reclaim-rearm`). | A trigger that dead-letters every time is not fixed by arming it again; after three tries the run keeps its claim and its held dead letter so the cause is visible. | {verified: ClosedRunReclaimTests.Release_AClosedRunWhoseTriggerDeadLettered_IsNamedToBeArmedAgainInItsTenantAsync} |
+| Only the sagas this host reclaims; another saga's runs are left alone. | The host that runs a saga is the one that can arm and receive its trigger. | {verified: ClosedRunReclaimTests.Release_AClosedRunWhoseTriggerDeadLettered_IsNamedToBeArmedAgainInItsTenantAsync} |
+| A failed release is logged and the rest of the sweep still runs. | The release is one step of the sweep; the closed-run scan and the per-saga sweeps must not depend on it. | {verified: ClosedRunReclaimSweepTests.Sweep_ReleaseFails_IsLogged_AndTheScanStillRunsAsync} |
+
+The sweep logs each pass that released runs at Warning:
+`Released the reclaim claim of {Released} closed saga run(s) whose trigger was dead-lettered for good, settling those dead letters as superseded, and armed {Armed} again`.
+
+**Cost.** Maintenance path only, once per sweep: a scan of the trigger type's unrecovered dead letters, primary-key
+probes of the two claims, probes of the outbox and inbox stream indexes, and writes bounded by 100 runs.
+
+**Custom reclaimers.** `IClosedRunReclaimer.ReleaseDeadLetteredReclaimsAsync` (and
+`ISagaEventEmitter.ReleaseDeadLetteredReclaimsAsync`, which calls it) have defaults that return `null`, meaning
+"cannot tell"; the sweep then releases nothing.
+
+**After three re-arms.** The run keeps its reclaim claim and its held dead letter. Find why its trigger keeps
+dead-lettering, then retry the dead letter, or give up its cohort in one call with
+[`POST /whizbang/dlq/cohorts/{fingerprint}/give-up`](../../operations/dead-letter-queue/operator-api#cohort-give-up).
+Copies of another service's saga triggers held in a service that stored them before
+[saga triggers were self-addressed](../messaging/directed-messages#why-saga-triggers-are-self-addressed) are such a
+cohort: no saga runs there to arm them again, so give the cohort up.
 
 ### What it removes {#what-reclaim-removes}
 
