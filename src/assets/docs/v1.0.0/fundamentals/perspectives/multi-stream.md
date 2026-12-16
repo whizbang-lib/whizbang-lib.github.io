@@ -27,6 +27,7 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
   - src/Whizbang.Core/Perspectives/IFanOutLateApplyRewinds.cs
   - src/Whizbang.Data.Postgres/Collective/PostgresFanOutLateApplyRewinds.cs
+  - src/Whizbang.Data.Postgres/Migrations/1393_AFanOutAppliedLateFollowsTheOneOrder.sql
   - src/Whizbang.Data.Postgres/Collective/FanOutMisses.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Data.EFCore.Postgres/PerspectiveCoverageGapSql.cs
@@ -45,6 +46,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/FanOutReplayIntegrationTests.Interleaving.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/FanOutReplayApplierTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.OneOrder.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutMissedRewindSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerCollectiveSinkTests.FanOut.cs
@@ -881,8 +883,22 @@ own event before that fan-out, so the rewind folds both in the producer's order
 (`wh_rewind_fan_out_rows_applied_late`, migration 790, [#2651](https://github.com/whizbang-lib/whizbang/issues/2651)).
 The producer's order is that of the [stream order rule](../event-store/origin-version-order) in force: once every live
 instance of the service has reached rule 2, two fan-outs of one producer that both carry an origin stream version are
-compared by it, and by the commit sequence only when either lacks one (migration 1205).
+ordered by it, and by the commit sequence only when either lacks one (migration 1205).
 {verified: FanOutLateApplyRewindSqlTests.UnderRuleTwo_AFanOutStampedAfterTheOneItPrecedes_IsOrderedByItsOriginVersionAsync}
+
+**The verdict reads the one order** (migration 1393, #3132). Whether an applied fan-out follows the late one is read
+from [`wh_received_stream_order`](../../operations/infrastructure/resequencing-received-streams#the-order), the one SQL
+implementation of a received stream's order, over the key stream's events of the fan-out's types: the read the rows'
+replay folds and orders (`CollectiveReplayApplier.InterleaveFanOutsAsync` reads those types and orders them by
+`ReplayEventOrder`). Every applied fan-out from the same producer that this order puts after the late one, and that was
+committed before it, follows it, and each row is rewound from its last own event before the earliest of them. The
+check once compared the late event with each applied fan-out alone, by origin position, then origin stream version,
+then id. A pair cannot see that the replay places an event without a position before the first of its origin's
+positioned events whose running maximum passes it, which can be an event before either of the two: an applied fan-out
+the replay folds after the late one was read as before it, and the row was rewound from too late a point, or not at
+all. A read of the fan-out's types is ordered on its own, as the replay reads it, never cut from the whole stream's
+order.
+{verified: FanOutLateApplyRewindSqlTests.AnUnpositionedFanOutAppliedLate_IsFollowedByEveryFanOutTheReplayPutsAfterIt_SoTheRowRewindsFromBeforeTheEarliestAsync, FanOutLateApplyRewindSqlTests.OverGeneratedKeyStreams_TheRowIsRewoundFromBeforeTheEarliestFanOutTheReplayFoldsAfterTheLateOneAsync}
 
 **Why.** One order rule for received events, not two: a rename this service stored before an earlier one of the same
 producer folds in the producer's order, on a rebuild and on the live row alike. The check is one read of the key's
@@ -893,8 +909,10 @@ writes nothing (measured on a million-event store: 0.04 ms and 13 buffers warm, 
 `FanOutReplayIntegrationTests.Rebuild_ARenameReceivedOutOfItsProducersOrder_FoldsInTheProducersOrderAsync`,
 `FanOutReplayIntegrationTests.Live_ARenameReceivedOutOfItsProducersOrder_RewindsTheOrder_AsReplayAsync`,
 `FanOutReplayIntegrationTests.Live_RenamesReceivedInTheirProducersOrder_RewindNothing_AsReplayAsync`,
-`FanOutReplayIntegrationTests.Live_AnOwnEventFoldedBetweenTwoRenamesReceivedOutOfOrder_RewindsTheOrder_AsReplayAsync` and
-`FanOutLateApplyRewindSqlTests.OnlyAnAppliedFanOutOfTheTypesFromTheSameProducerThatFollowsIt_RewindsAsync`.
+`FanOutReplayIntegrationTests.Live_AnOwnEventFoldedBetweenTwoRenamesReceivedOutOfOrder_RewindsTheOrder_AsReplayAsync`,
+`FanOutLateApplyRewindSqlTests.OnlyAnAppliedFanOutOfTheTypesFromTheSameProducerThatFollowsIt_RewindsAsync`,
+`FanOutLateApplyRewindSqlTests.OverGeneratedKeyStreams_TheRowIsRewoundFromBeforeTheEarliestFanOutTheReplayFoldsAfterTheLateOneAsync`
+and `StreamOrderOneImplementationGuardTests.NoSqlFunction_DecidesAReceivedStreamsOrderInline_OutsideTheOneImplementationAsync`.
 
 ### A late foreign event rewinds the rows it reached {#fan-out-choice-late-rewinds}
 

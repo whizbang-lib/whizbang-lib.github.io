@@ -6,12 +6,13 @@ category: Infrastructure
 order: 13
 description: >-
   Store a received stream that was stored out of its origin's order back in that order, in place: each origin's events
-  take the versions they already hold in the origin's order, local events stay put, the stream's perspectives replay it
-  from its start, and the run is bounded, never waits on a writer, caps the rewinds it declares, holds a stream that
-  keeps coming back with no new received event, can be repeated, and has a dry run
+  take the versions they already hold in the origin's order, local events stay put, one function decides the order the
+  window finds a stream by and the plan stores, the stream's perspectives replay it from the first event it moved, and
+  the run is bounded, never waits on a writer, caps the rewinds it declares, holds a stream that keeps coming back with
+  no new received event, can be repeated, and has a dry run
 tags: >-
   operations, streams, ordering, received events, origin order, origin stream version, re-sequence, repair, dry run,
-  rewind, convergence guard, held stream, IReceivedStreamResequencer
+  rewind, snapshots, convergence guard, held stream, wh_received_stream_order, IReceivedStreamResequencer
 codeReferences:
   - src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs
   - src/Whizbang.Core/Perspectives/ReceivedStreamOrder.cs
@@ -25,6 +26,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1203_TheResequenceStoresAStreamByTheRuleInForce.sql
   - src/Whizbang.Data.Postgres/Migrations/1328_TheResequenceWindowReadsOnlyItsStreams.sql
   - src/Whizbang.Data.Postgres/Migrations/1395_AReSequencedStreamThatComesBackWithoutNewEventsIsHeld.sql
+  - src/Whizbang.Data.Postgres/Migrations/1391_TheResequenceWindowAsksTheOrderItself.sql
+  - src/Whizbang.Data.Postgres/Migrations/1392_AResequenceRewindsFromTheFirstEventItMoved.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.Window.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.cs
@@ -35,6 +38,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.VersionFirst.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.Guard.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.Guard.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.OneRule.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.RewindScope.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/StreamOrderOneImplementationGuardTests.cs
 ---
 
 # Re-sequencing Received Streams
@@ -63,8 +69,46 @@ its version order and rewinds its perspectives, a bounded number per pass
 
 ## The order {#the-order}
 
-The order is the replay's own rule (`ReplayEventOrder`); the re-sequence calls the same code, so the stored order and
-the replay order cannot disagree. Within one origin that rule has a version, and the re-sequence plans by the
+The order is the replay's own rule, and it has one implementation in each language (#3132). Nothing else decides a
+received stream's order by its origins:
+
+| Language | The one implementation | What reads it |
+|---|---|---|
+| SQL | `wh_received_stream_order(p_stream_id, p_version_first, p_event_types DEFAULT NULL)`, migration 1391 | The re-sequence's [window](#finding-the-streams) and its plan; the collective sink's [late-apply check](../../fundamentals/perspectives/multi-stream#fan-out-choice-received-order) |
+| C# | `ReplayEventOrder.InOriginOrderWithinTheirSlots` | Every replay: a rewind, a rebuild and a fan-out replay |
+
+`wh_received_stream_order` returns each received event of the stream with the version it is stored at
+(`stored_version`) and the version its origins' order deals it into (`ordered_version`). An event whose two versions
+differ is one the re-sequence moves; a stream where none differ is in its origins' order. Local events are not read, so
+they never move. `p_version_first` names the rule (true for rule 2). It reads the stream's received events once, by the
+stream's own index, and orders them in memory with window functions, never by comparing every pair.
+
+**A read of some event types is ordered on its own.** Given `p_event_types`, the function reads only the events of
+those types and orders them as a replay that reads only them does. That is not always the whole stream's order cut down
+to those types: an event without a position is placed by the positioned events of its origin around it, and a read of
+fewer events has fewer around it. So a subset is never cut from the whole stream's order; it is ordered as it is read.
+The late-apply check reads the order this way, over the types its replay folds.
+
+**The two implementations are held to each other.** A property test generates streams (several origins and local
+events; commit sequences and origin stream versions each present or missing, ties included; ids minted out of commit
+order and ids [derived](../../fundamentals/identity/whizbang-ids#derived-ids) from an earlier event of the stream) and
+checks, under both rules, that the SQL and the C# move the same events to the same versions, for the whole stream and
+for a read of one event type, and that the window marks exactly the streams the plan moves.
+{verified: ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync}
+
+**No second implementation can creep in.** `StreamOrderOneImplementationGuardTests` reads the latest definition of
+every SQL function in the migrations, and the C# of the runners and the drivers, and fails the build on any other site
+that decides a stream's order inline: a neighbor's position or id read with `lag` or `lead` to find an inversion, a
+ranking by an origin's position, two events' origin positions compared, a position and an id compared as one row value,
+two ids compared as positions, or an id read out of a row's JSON and compared as text. The sites are found by what they
+do, so a new one is covered without being listed. A site that predates the one implementation and decides something
+else (a page boundary, a lookup, a merge across streams), or places one arriving event on the receive path where
+reading its whole stream is not affordable, is allowed only by its exact text and its reason, and an allowance that no
+longer matches anything fails too, so the list cannot go stale. The guard also checks that the window and the plan both
+call `wh_received_stream_order`.
+{verified: StreamOrderOneImplementationGuardTests.NoSqlFunction_DecidesAReceivedStreamsOrderInline_OutsideTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.NoCSharpPath_OrdersAStreamByItsOrigins_OutsideTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.TheWindowAndThePlan_BothReadTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.TheGuard_FlagsEachWayOfDecidingTheOrderInline_AndPassesTheOneImplementationAsync}
+
+Within one origin the rule has a version, and the re-sequence plans by the
 [stream order rule in force](../../fundamentals/event-store/origin-version-order#the-rule-version), read from the store
 the stream is in:
 
@@ -101,19 +145,47 @@ without origin sequences, and a local event.
 ## Finding the streams {#finding-the-streams}
 
 The run walks the store a window of streams at a time, in stream id order (`wh_received_stream_order_window`, migration
-555). A stream is read only when the window marks it. The window is a candidate filter: the planner
-(`ReceivedStreamOrder`) decides the moves, so the window must never miss a stream the planner would move, and may mark
-one it then leaves alone.
+555). A stream is read only when the window marks it.
 
-| Rule in force | A stream is a candidate when, for one origin |
-|---|---|
-| 1 | A later version holds a lower event id, or a later event with an origin sequence holds a lower one |
-| 2 (migration 1203) | Its versioned events are out of version order; or its events without a version are out of rule 1's order among themselves; or an event without a version is misplaced against the versioned ones (a versioned event stored before it carries a higher commit sequence, or the versioned event stored just after it does not) |
+**The window marks exactly what the order would move** (migration 1391, #3132). It marks a stream when
+[`wh_received_stream_order`](#the-order), under the stream order rule in force, would move one of its events, and the
+plan for a marked stream is that same function's moves: each event whose `ordered_version` differs from its
+`stored_version`. The window and the plan ask one function one question, so they cannot disagree. A stream the window
+marks is one the plan moves, and a stream in its origins' order is never marked, under either rule and whatever its ids
+say.
 
-A stream in none of these shapes is already in its origins' order. Under rule 2 a stream in version order is no
-candidate, whatever its commit sequences say. The window can mark a stream whose order is right (under rule 1,
-positioned events in their origin's order whose ids run backward); the re-sequence then reads it and moves nothing.
-{verified: ReceivedStreamResequenceSqlTests.Window_MarksEveryStreamThePlannerWouldMove_AndNoStreamInOrder_OverEveryArrangementAsync, ReceivedStreamResequenceSqlTests.Resequence_AStreamTheWindowMarksWhoseOrderIsRight_IsNotMovedAsync, ReceivedStreamResequenceSqlTests.Resequence_StreamsAlreadyInOrder_AreExaminedAndLeftUntouchedAsync, ReceivedStreamResequenceSqlTests.Window_UnderRuleTwo_MarksEveryStreamThePlannerWouldMove_AndNoPureStreamInOrderAsync}
+```mermaid{caption="The window and the plan read one function: a stream is marked exactly when the plan would move one of its events." tests=["StreamOrderOneImplementationGuardTests.TheWindowAndThePlan_BothReadTheOneImplementationAsync", "ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync", "ReceivedStreamResequenceSqlTests.Window_AStreamOutOfItsOriginsOrder_IsMarked_FixedInOnePass_AndNotMarkedAgainAsync"]}
+flowchart LR
+    ES[("wh_event_store:<br/>the stream's received events")] --> O["wh_received_stream_order<br/>stored_version, ordered_version"]
+    R["Stream order rule in force"] --> O
+    O --> W{"Window: does any event's<br/>ordered_version differ?"}
+    W -- no --> N["Not marked:<br/>never read"]
+    W -- yes --> P["Plan: those events,<br/>to their ordered_version"]
+    O --> P
+    P --> A["wh_resequence_stream_by_rule<br/>renumbers and rewinds"]
+    C["ReplayEventOrder (C#):<br/>every replay"] -.->|"property test:<br/>same moves"| O
+
+    class ES,O,P,A layer-event
+    class W,N layer-command
+    class C layer-read
+    class R layer-core
+```
+
+**Derived ids no longer mark a stream in order.** Before 1391 the window was a candidate filter with a check of its own:
+under rule 1, a later version holding a lower event id. The plan placed events by the origin's commit sequence and used
+the id only to break a tie or to place an event without a position. A
+[derived id](../../fundamentals/identity/whizbang-ids#derived-ids)
+([#2274](https://github.com/whizbang-lib/whizbang/issues/2274)) keeps its cause's timestamp, so a cascade a replay
+appended at a stream's tail sorts just after its cause, below the events committed between them. Such a stream was in
+its origin's commit order: the window marked it on every pass, and the plan never moved it. Now it is not marked, and
+a stream that is out of order is marked, stored in one pass, and not marked again.
+{verified: ReceivedStreamResequenceSqlTests.Window_ARuleOneStreamInCommitOrder_WithADerivedIdAtItsTail_IsNotMarked_AndTwoPassesMoveNothingAsync, ReceivedStreamResequenceSqlTests.Window_AStreamOutOfItsOriginsOrder_IsMarked_FixedInOnePass_AndNotMarkedAgainAsync, ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync, ReceivedStreamResequenceSqlTests.Window_MarksEveryStreamThePlannerWouldMove_AndNoStreamInOrder_OverEveryArrangementAsync, ReceivedStreamResequenceSqlTests.Window_UnderRuleTwo_MarksEveryStreamThePlannerWouldMove_AndNoPureStreamInOrderAsync, ReceivedStreamResequenceSqlTests.Window_AStreamInItsOriginVersionOrder_IsNotMarked_WhateverItsIdsAsync, ReceivedStreamResequenceSqlTests.Resequence_AStreamTheWindowMarksWhoseOrderIsRight_IsNotMovedAsync, ReceivedStreamResequenceSqlTests.Resequence_StreamsAlreadyInOrder_AreExaminedAndLeftUntouchedAsync}
+
+Since the window and the plan agree, a marked stream the run does not re-sequence is one it left alone for a reason it
+reports ([what is left alone](#what-is-left-alone)). A run capped by `MaxRewinds` whose every marked stream is being
+written takes no lock, so it has no plan to count rewinds for: it reports each stream `Busy`, declares nothing, and has
+not reached its cap.
+{verified: ReceivedStreamResequenceSqlTests.Resequence_ACappedRunWhoseCandidatesAreAllBusy_CountsNothing_AndReportsThemBusyAsync}
 
 **A window reads its own streams, nothing else of the store** (migration 1328, #3087). The window gathered the store's
 distinct streams after the walk's position and joined them to the event table for their received events. Under the
@@ -122,7 +194,10 @@ a scan of the whole event table, so at production volume every window of a hundr
 The window now finds its streams one index descent at a time (the first stream after the last, through
 `idx_event_store_stream`), reads each stream's received events by that stream's own probe of the same index, whatever
 the statistics say, and reads the stream order rule once per call. What it marks, its skip reasons and its order are
-unchanged, and no index is added.
+unchanged, and no index is added. Asking the order (migration 1391) keeps that cost: the window calls
+`wh_received_stream_order` once per stream, which reads the stream's received events once by its own probe (the
+function is PL/pgSQL, so it is never inlined into a plan that reads them twice), and the verdict is materialized, so it
+is asked once.
 {verified: ReceivedStreamResequenceSqlTests.Window_OnALargeStore_ReadsAtMostItsWindowPerCallAsync}
 
 ## On a live system {#on-a-live-system}
@@ -236,8 +311,8 @@ To see what a repair would do before it does it, set `Mode` to `DryRun` before d
 A stream the re-sequence has stored settles: a second re-sequence moves nothing. A stream that a later pass finds out of
 order again, with no new received event in between, is one that never settles, whatever the cause (a disagreement
 over the order, or a replay that appends events the next pass reads as out of order). Left alone, every lap would store
-it again and rewind its perspectives from its first event, and the only sign would be those rewinds. So the re-sequence
-keeps a record of each stream it re-sequences, counts a stream that comes back, and past a bound holds it
+it again and rewind its perspectives from the first event it moved, and the only sign would be those rewinds. So the
+re-sequence keeps a record of each stream it re-sequences, counts a stream that comes back, and past a bound holds it
 (migration 1395, #3133).
 
 **What is recorded.** Each stream a declaring pass re-sequences records, on its row in the stream ledger
@@ -382,6 +457,7 @@ var newlyHeld = report.Skipped.Where(s => s.Reason == ResequenceSkipReason.Held 
 | Report member | Meaning |
 |---|---|
 | `Resequenced`, `Skipped` | Each stream re-sequenced (in a dry run: that would be), with its moves, and each stream left alone, with its reason |
+| `StreamResequence.PerspectivesRewound`, `StreamResequence.SnapshotsRemoved` | The perspectives flagged to replay the stream from the first event the re-sequence moved, and the snapshots removed: those at that event's version or above, or with no version ([what a re-sequence changes](#what-a-re-sequence-changes)). A dry run counts the same snapshots |
 | `StreamResequence.Repeats` | How many times in a row the stream has now been re-sequenced with no new received event since the re-sequence before: 0 the first time, and after a new received event. In a dry run, what a declaring run would record. `Format()` adds `repeat {n} with no new received events` to the stream's line |
 | `StreamLeftAlone.NewlyHeld` | For a `Held` stream, true on the first run that holds it; a held stream the window still marks is reported on every run after, with this false |
 | `Rewinds` | The perspective rewinds the run declared, or in a dry run would declare |
@@ -402,17 +478,43 @@ folds in stored order and only the re-sequence puts the stream right.
 For each stream it re-sequences, in the same transaction as the renumbering (`wh_resequence_stream_by_rule`):
 
 - **The moved events' versions**, and nothing else about them.
-- **Snapshots.** Every snapshot of the stream is removed: each one holds a fold in the old order.
+- **Where the replay starts.** The re-sequence finds the lowest version it moved (the first moved slot) and the event it
+  put there. Every slot below it still holds the event it held, so a fold below it is still the replay's fold, as a
+  [position fill](../../resilience/stream-integrity#filling-missing-origin-positions) already reasons. The rewind
+  starts at that event (migration 1392, #3134). Before, it started at the stream's first event, so a long stream
+  replayed its whole history, and every side effect of that replay, to fix its last few events.
+- **Snapshots.** The snapshots at the first moved version or above are removed: each holds a fold in the old order. A
+  snapshot that records no version cannot say where it folded to, so it is removed too. The snapshots below the first
+  moved version fold what the replay still folds there, and are kept. A dry run counts the snapshots by the same bound.
 - **Perspectives.** Every perspective cursor on the stream, except the collective sink's, is flagged to rewind, with the
-  stream's first event as the trigger and its replay frontier cleared, and that trigger is queued as work. With no
-  snapshot below the first event, the [rewind](../../fundamentals/perspectives/rewind.md#a-re-sequence-rewinds-from-the-start)
-  replays the whole stream in its new order. A worker that claimed work before the re-sequence and completes after it
-  cannot settle the rewind: the queued trigger sits below its cursor and flags it again.
+  event at the first moved slot as the trigger and its replay frontier cleared, and that trigger is queued as work at
+  its new version. A cursor already flagged from a lower version keeps its trigger: its rewind replays the moved slots
+  too. A cursor flagged from the first moved slot or above, including one whose trigger the re-sequence itself moved,
+  takes the new trigger. The [rewind](../../fundamentals/perspectives/rewind.md#a-re-sequence-rewinds-from-the-start)
+  restores the latest kept snapshot below its trigger and replays from there in the new order; when the first slot of
+  the stream moved, nothing sits below it and the stream replays whole. A worker that claimed work before the
+  re-sequence and completes after it cannot settle the rewind: the queued trigger sits below its cursor and flags it
+  again.
+- **A plan that moves no event** changes no fold: it removes no snapshot and rewinds nothing.
 
-{verified: ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync, ReceivedStreamResequenceSqlTests.DryRun_ReportsWhatItWouldChange_AndChangesNothingAsync}
+{verified: ReceivedStreamResequenceSqlTests.Resequence_ATailOnlyMove_KeepsTheSnapshotsBelowTheFirstMovedEvent_AndRewindsFromItAsync, ReceivedStreamResequenceSqlTests.Resequence_AMoveAtTheStreamsStart_StillRewindsFromTheStartAsync, ReceivedStreamResequenceSqlTests.Resequence_ACursorFlaggedBelowTheFirstMovedEvent_KeepsItsTrigger_AndOneFlaggedAboveItTakesTheNewOneAsync, ReceivedStreamResequenceSqlTests.Apply_APlanThatMovesNoEvent_RemovesNoSnapshot_AndRewindsNothingAsync, ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync, ReceivedStreamResequenceSqlTests.DryRun_ReportsWhatItWouldChange_AndChangesNothingAsync}
 
-One case is not covered: if the event that becomes the stream's first is itself being applied by a worker at the moment
-the re-sequence commits, that worker's completion consumes the queued trigger. For a stream stored before the fix, that
+A stream whose tail is stored against its origin's commit order, with snapshots at versions 1, 2 and 3 and one that
+records no version:
+
+| Version | Stored before | Stored after | Snapshot |
+|---|---|---|---|
+| 1 | a | a | Kept |
+| 2 | b | b | Kept |
+| 3 | d | c | Removed: the first moved slot; `c` is the trigger, queued at version 3 |
+| 4 | c | d | |
+| (none) | | | Removed: it records no version |
+
+The run reports two snapshots removed, and so does a dry run of the same stream.
+{verified: ReceivedStreamResequenceSqlTests.Resequence_ATailOnlyMove_KeepsTheSnapshotsBelowTheFirstMovedEvent_AndRewindsFromItAsync}
+
+One case is not covered: if the event at the first moved slot is itself being applied by a worker at the moment the
+re-sequence commits, that worker's completion consumes the queued trigger. For a stream stored before the fix, that
 event was applied long ago.
 
 **Audit records keep the stream position they recorded.** An `EventAudited` record states where its event was stored
@@ -466,4 +568,5 @@ An out-of-order stream in one of these shapes is reported with its reason and no
   receivers that stored events before a receive fix
 - [Perspectives: rebuild](../../fundamentals/perspectives/perspectives.md#rebuild)
 - [Migrations](migrations.md): migration 555 adds the window, the lock helper and the apply; migration 1203 makes
-  both follow the stream order rule in force
+  both follow the stream order rule in force; migration 1391 adds the one order the window and the plan read; migration
+  1392 rewinds from the first moved event and keeps the snapshots below it
