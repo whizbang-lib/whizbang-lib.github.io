@@ -581,6 +581,10 @@ on 2; phase 5 depends on 1 to 4 and on D12 being resolved (upstream fixes shippe
 Each has options and a recommendation. Phase 0 needs none of them; phase 1 needs D2; phase 2 needs D10; a native
 EF Core service at all needs D12.
 
+**Decided 2026-12-16:** every recommendation below is accepted, D1 to D4 and D6 to D12. D5 (GraphQL filtering and
+sorting under native AOT) stays open until the inventory of what HotChocolate 16 and the other third-party libraries
+cannot do natively, and why, is reviewed (whizbang#3142).
+
 **D1. The consumer-facing lens query API under native AOT.**
 - (a) Declared `[LensQuery]` methods, generated as fixed chains with scope, expiry and the guard written in.
 - (b) Consumers write their own chains rooted at the context, with Whizbang supplying the scope values. The
