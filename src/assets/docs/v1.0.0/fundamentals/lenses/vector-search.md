@@ -49,7 +49,6 @@ If you need to configure the data source (e.g., for JSON options), pass a callba
 ```csharp{title="Customization" description="If you need to configure the data source (e." category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Lenses", "Customization"] unverified="configures the generated app-specific AddMyAppDbContext method plus an external Npgsql data-source builder; no mapped library test asserts this callback"}
 builder.Services.AddMyAppDbContext(connectionString, dataSourceBuilder => {
   dataSourceBuilder.ConfigureJsonOptions(jsonOptions);
-  dataSourceBuilder.EnableDynamicJson();
 });
 ```
 

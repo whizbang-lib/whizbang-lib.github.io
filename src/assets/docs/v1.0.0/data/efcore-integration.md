@@ -19,7 +19,9 @@ testReferences:
   - tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs
   - tests/Whizbang.Core.Tests/ValueObjects/TrackedGuidTests.cs
   - tests/Whizbang.Data.Schema.Tests/PostgresSchemaBuilderTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/CompiledModelGenerationTests.cs
+  - tests/Whizbang.Generators.Tests/EFCoreNativeAotDataSourceGenerationTests.cs
+lastMaintainedCommit: 'b584ef266'
 ---
 
 # EF Core Integration
@@ -845,9 +847,79 @@ Whizbang's EF Core schema setup needs no reflection: source generators emit all 
 |---|---|
 | JIT | Supported |
 | Trimmed (`PublishTrimmed=true`) | Supported. The query and migration services Whizbang swaps into EF Core keep their constructors through the trimmer {verified: ReplaceServiceTrimRootsTests.ReplaceServiceCallers_EveryReplacement_KeepsItsConstructorsForTheTrimmerAsync} |
-| Native AOT (`PublishAot=true`) | **Not yet.** The service stops at startup with `Model building is not supported when publishing with NativeAOT. Use a compiled model.` |
+| Native AOT (`PublishAot=true`) | **Not yet.** The compiled model works; Whizbang's queries can't be precompiled yet (below) |
 
-Native AOT under EF Core needs a compiled model and precompiled queries. Whizbang can't produce either today: its JSONB functions are registered with custom translations, which `dbcontext optimize` refuses, and several of its own queries build expression trees at runtime. Making the EF Core stores native-AOT ready is planned ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
+Native AOT under EF Core needs a compiled model and precompiled queries. Without a compiled model the service stops at
+startup with `Model building is not supported when publishing with NativeAOT. Use a compiled model.`
+
+- **Compiled model: works.** `dotnet ef dbcontext optimize` turns a generated Whizbang context into a compiled model
+  (steps below). {verified: CompiledModelGenerationTests.GeneratedContext_CompiledModel_GeneratesAsync}
+- **Precompiled queries: not yet.** EF Core 10 precompiles only the LINQ queries written in the project it optimizes.
+  The queries inside Whizbang's own assemblies are outside your project, so they are never precompiled, and under
+  native AOT a query that was not precompiled throws. Lens queries are composed on an `IQueryable` returned from a
+  method and GraphQL filters build their expressions at run time, and EF Core can precompile neither. Whizbang will
+  generate its queries into your project as code EF Core can precompile
+  ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design).
+
+Until then, publish a service on the EF Core stores trimmed rather than native.
+
+### Generating a compiled model {#compiled-model}
+
+A compiled model also shortens startup on the JIT, so it is worth generating before native AOT is in reach. Add the
+design-time package to the project that holds your `[WhizbangDbContext]`, then run `optimize` for each context:
+
+```bash{title="Generating a compiled model" description="Turn a generated Whizbang context into an EF Core compiled model" category="Implementation" difficulty="INTERMEDIATE" tags=["Data", "Bash", "Compiled Model", "AOT"]}
+dotnet tool install --global dotnet-ef
+dotnet add package Microsoft.EntityFrameworkCore.Design
+
+dotnet ef dbcontext optimize \
+  --context OrderDbContext \
+  --output-dir CompiledModels \
+  --namespace MyService.CompiledModels
+```
+
+EF Core uses a compiled model generated into the context's own assembly automatically; see EF Core's
+[compiled models](https://learn.microsoft.com/ef/core/performance/advanced-performance-topics#compiled-models) guide.
+Regenerate it after any change to the model: a new perspective, a changed perspective model or physical field, or a
+Whizbang upgrade that changes the infrastructure tables. A stale compiled model does not match the schema Whizbang
+creates.
+
+The jsonb containment rewrite ([JSONB containment](../fundamentals/perspectives/jsonb-containment)) keeps working
+under a compiled model. The generated `OnModelCreating` opts the model in with `modelBuilder.UseWhizbangJsonbContainment()`,
+which now sets a model annotation rather than registering functions with custom
+translations, which `optimize` refuses; an annotation is carried into the compiled model. The SQL translation is a
+service that `UseWhizbangFunctions()` and `UseWhizbangPhysicalFields()` add to the context options, which the generated
+registration calls. The SQL is unchanged.
+{verified: CompiledModelGenerationTests.GeneratedContext_CompiledModel_KeepsTheContainmentOptInAsync, CompiledModelGenerationTests.GeneratedContext_Model_RegistersNoContainmentFunctionAsync}
+
+### No dynamic JSON {#no-dynamic-json}
+
+The generated registration no longer calls `NpgsqlDataSourceBuilder.EnableDynamicJson()`, which raised `IL2026` and
+`IL3050` in every trimmed or native AOT publish and cannot run under native AOT. Whizbang's own `jsonb` columns
+(envelope metadata, inbox and outbox message data, service instance metadata) are written and read through value
+converters over the same source-generated options, and the event store's scope column is mapped as complex JSON, as a
+perspective row's already was. What is stored does not change.
+{verified: EFCoreNativeAotDataSourceGenerationTests.GeneratedRegistration_NeverEnablesDynamicJsonAsync}
+
+:::breaking
+**Upgrading a context that maps its own `jsonb` property.** An entity property of your own mapped to `jsonb` as a plain object, with no value converter and no `ComplexProperty(...).ToJson()`, relied on the dynamic JSON the generated registration used to enable. It now fails with `Type 'X' required dynamic JSON serialization`. Either give the property a value converter or map it with `ComplexProperty(...).ToJson()`, or call `EnableDynamicJson()` on a data source you build yourself and stay off native AOT.
+:::
+
+```csharp{title="Mapping your own jsonb property" description="A jsonb property needs a converter or complex JSON mapping now that dynamic JSON is off" category="Implementation" difficulty="INTERMEDIATE" tags=["Data", "C#", "JSONB", "AOT"] unverified="consumer EF Core model configuration; standard EF Core mapping APIs, not a Whizbang behavior under test"}
+protected override void OnModelCreating(ModelBuilder modelBuilder) {
+  // Complex JSON: EF Core reads and writes the members itself, and queries can reach them
+  modelBuilder.Entity<Customer>()
+    .ComplexProperty(c => c.Preferences, p => p.ToJson());
+
+  // Or a value converter over your own source-generated JsonSerializerContext
+  modelBuilder.Entity<Customer>()
+    .Property(c => c.Settings)
+    .HasColumnType("jsonb")
+    .HasConversion(
+      v => JsonSerializer.Serialize(v, MyAppJsonContext.Default.CustomerSettings),
+      v => JsonSerializer.Deserialize(v, MyAppJsonContext.Default.CustomerSettings)!);
+}
+```
 
 ### How It Works
 

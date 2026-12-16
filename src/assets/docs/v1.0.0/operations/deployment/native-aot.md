@@ -15,10 +15,13 @@ codeReferences:
   - src/Whizbang.Generators/ReceptorDiscoveryGenerator.cs
   - src/Whizbang.Core/Serialization/JsonContextRegistry.cs
   - Directory.Build.props
+  - tests/Whizbang.NativeAot.Integration.Tests/Whizbang.NativeAot.Integration.Tests.csproj
+  - .github/workflows/samples-aot.yml
 testReferences:
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.NativeAot.Integration.Tests/Messaging/RuntimeTypedReceiveTests.cs
+lastMaintainedCommit: 'b584ef266'
 ---
 
 # Native AOT
@@ -36,14 +39,23 @@ Microsoft's guide is the reference for the feature itself: [Native AOT deploymen
 
 | Area | Trimmed publish (`PublishTrimmed`) | Native AOT (`PublishAot`) |
 |---|---|---|
-| Messaging, dispatch, JSON | Supported | Built for it: generated dispatch and JSON contexts, no reflection (below) |
-| EF Core stores | Supported | **Not yet.** The app stops at startup: EF Core needs a compiled model and precompiled queries, which Whizbang can't produce yet. Planned in [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
-| Dapper driver | Supported | Built under the trim analyzers; not yet verified end to end |
+| Messaging, dispatch, JSON | Supported | Supported: generated dispatch and JSON contexts, no reflection (below). A received message is read and stored without building code at run time, and registering a tag hook draws no trim warning |
+| EF Core stores | Supported | **Not yet.** The compiled model works (`dotnet ef dbcontext optimize`), and the generated registration no longer needs dynamic JSON, but queries can't run natively yet: EF Core 10 precompiles only the queries written in your own project. Whizbang will generate its queries into your project ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
+| Dapper driver | Supported | **Not yet.** Dapper maps rows by generating code at run time, which native AOT can't run ([whizbang#3136](https://github.com/whizbang-lib/whizbang/issues/3136), in progress) |
 
-The library projects build with the trim and AOT analyzers on and treat `IL2026`, `IL2046` and `IL2075` as errors
-(`Whizbang.Core` runs the trim analyzer only, for now). `IL3050` (code that needs runtime code generation) is reported but
-not yet an error. CI will publish the sample apps with native AOT so a regression fails the build
-([whizbang#3117](https://github.com/whizbang-lib/whizbang/issues/3117)).
+Every shipped library, `Whizbang.Core` included, builds with the trim and AOT analyzers on and treats `IL2026`, `IL2046`,
+`IL2075` and `IL3050` (code that needs runtime code generation) as errors, so a change that would break native AOT fails
+Whizbang's own build ([whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137)).
+
+Two CI checks run Whizbang the way a native AOT service runs it:
+
+- **The native AOT test host** is published with `PublishAot` and run as a native executable against PostgreSQL on every
+  pull request whose change reaches it, as a required check. It covers Whizbang's main paths: dispatch and receptors,
+  message and tag payload JSON, envelope serialization, binding a wire type name, and storing a received message. The
+  database drivers join it as each becomes native AOT capable.
+- **The samples** are published with native AOT every night. The ones on the EF Core stores are listed as known
+  failures until [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105) lands; a known failure that starts
+  passing also fails the run, so the list only shrinks.
 
 ---
 
@@ -168,11 +180,11 @@ var receptors = receptorRegistry.GetReceptorsFor(typeof(OrderCreatedEvent),
 **Key differences**:
 - ✅ **No reflection** - Pre-compiled delegates and direct method calls
 - ✅ **No `MakeGenericType`** - All types known at compile-time
-- ✅ **Analyzer-enforced** - The library builds with `IsAotCompatible`, `EnableAotAnalyzer`, and `EnableTrimAnalyzer`, and treats IL2026/IL2046/IL2075 as **errors**
-- ✅ **Trim-safe** - No dynamic type loading
+- ✅ **Analyzer-enforced** - Every shipped library, `Whizbang.Core` included, builds with `IsAotCompatible`, `EnableAotAnalyzer`, and `EnableTrimAnalyzer`, and treats IL2026/IL2046/IL2075/IL3050 as **errors**
+- ✅ **Trim-safe** - No dynamic type loading: a wire type name binds only to a type a generated JSON context registered (see [Type binding](../../fundamentals/serialization/type-binding))
 
 :::updated
-At the current commit, the AOT analyzer property group in `Directory.Build.props` applies to all shipped packages **except `Whizbang.Core`**, which is temporarily excluded while the final JSON/dispatcher AOT phases complete; `Whizbang.Core` still builds with `IsTrimmable` and `EnableTrimAnalyzer` enabled. Source generator packages target `netstandard2.0` and run at compile time only, so AOT properties don't apply to them.
+`Whizbang.Core` is now analyzed for native AOT like every other library, and `IL3050` is an error library-wide (whizbang#3137). Source generator packages target `netstandard2.0` and run at compile time only, so AOT properties don't apply to them.
 :::
 
 ---
@@ -272,10 +284,15 @@ builder.Services.AddReceptors();           // every discovered receptor, registe
 
 ## Entity Framework Core {#efcore}
 
-The EF Core stores do not run under native AOT yet. EF Core's own native AOT support needs a compiled model
-(`dotnet ef dbcontext optimize`) and queries precompiled at build time (`--precompile-queries`), and Whizbang's model
-registers JSONB functions that a compiled model refuses, while several of its queries are built at runtime. Making them
-AOT-ready is planned in [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105).
+The EF Core stores do not run under native AOT yet. EF Core's own native AOT support needs two things: a compiled model
+(`dotnet ef dbcontext optimize`) and queries precompiled at build time (`--precompile-queries`).
+
+- **Compiled model: works.** A generated Whizbang context can be optimized into a compiled model, and the generated
+  registration no longer calls `NpgsqlDataSourceBuilder.EnableDynamicJson()`.
+- **Precompiled queries: not yet.** EF Core 10 precompiles only the queries written in the project it optimizes, so the
+  queries inside Whizbang's own assemblies are never precompiled, and lens and GraphQL queries are composed at run time.
+  Whizbang will generate its queries into your project instead
+  ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design).
 
 Until then, a service using the EF Core stores can publish trimmed; see
 [EF Core integration](../../data/efcore-integration#trimming-and-aot). EF Core's own guide is
@@ -285,7 +302,7 @@ Until then, a service using the EF Core stores can publish trimmed; see
 
 ## Dapper (Use With Care Under AOT)
 
-Classic Dapper materializes rows with runtime IL emission, which trimming and Native AOT restrict. Whizbang's Dapper-based Postgres driver builds under the repository's AOT analyzers (IL2026/IL2046/IL2075 as errors), which constrains usage to analyzer-clean patterns. For your own data access under AOT:
+Classic Dapper materializes rows with runtime IL emission, which trimming and Native AOT restrict. Whizbang's Dapper-based Postgres driver publishes trimmed but **can't run as a native executable yet**: its row mapping and type handlers depend on Dapper's runtime code generation ([whizbang#3136](https://github.com/whizbang-lib/whizbang/issues/3136), in progress). For your own data access under AOT:
 
 **✅ GOOD** - typed result classes with explicit column lists (analyzer-verifiable):
 
@@ -419,8 +436,9 @@ or Visual Studio could not be found.
 
 ## Key Takeaways
 
-- Whizbang's messaging, dispatch and JSON are source-generated, with no reflection.
-- The EF Core stores publish trimmed but not yet as native AOT ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
+- Whizbang's messaging, dispatch and JSON are source-generated, with no reflection, and CI runs them as a native executable.
+- The EF Core stores build a compiled model but can't run their queries natively yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
+- The Dapper driver publishes trimmed but not yet as native AOT ([whizbang#3136](https://github.com/whizbang-lib/whizbang/issues/3136)).
 - The build machine needs a native toolchain: `clang` on Linux, Visual Studio C++ tools on Windows, Xcode tools on macOS.
 - Build on the OS you target; use a container to build Linux binaries elsewhere.
 - A successful publish with AOT warnings is not a pass: aim for zero `IL2xxx` and `IL3xxx` warnings.
@@ -448,8 +466,9 @@ or Visual Studio could not be found.
 | **Edge Computing** | ✅ Yes (resource-constrained) |
 | **Long-Running Services** | ⚠️ Maybe (JIT eventually optimizes better) |
 | **Services on the EF Core stores** | ❌ Not yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)) |
+| **Services on the Dapper driver** | ❌ Not yet ([whizbang#3136](https://github.com/whizbang-lib/whizbang/issues/3136)) |
 | **Developer Workstations** | ❌ No (longer build times) |
 
 ---
 
-*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-15*
+*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-16*

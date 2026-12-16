@@ -17,6 +17,7 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Transports.Tests/IMessageSerializerTests.cs
   - tests/Whizbang.Transports.Tests/JsonMessageSerializerTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Transports/JsonMessageSerializerWireFormatTests.cs
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
 lastMaintainedCommit: '01f07906'
 ---
@@ -97,6 +98,26 @@ var serializer = new JsonMessageSerializer(options);
 ```
 
 If your goal is only to make new payload types serializable, register their generated context with `JsonContextRegistry.RegisterContext(...)` - no custom serializer needed.
+
+### Enums on the wire {#enums}
+
+`JsonMessageSerializer(JsonSerializerOptions)` writes the envelope's own enums by name, through a closed
+`JsonStringEnumConverter<TEnum>` for each one, which native AOT compiles ahead of time. What it writes through the
+registered options is byte for byte what earlier releases wrote, so a peer on an earlier release reads it
+([whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137)). Enums on
+message types described by Whizbang's generated contexts are written as numbers, as they always were.
+{verified: JsonMessageSerializerWireFormatTests.SerializeAsync_AnEnvelopeThroughTheRegisteredOptions_IsByteIdenticalToThePreviousVersionAsync, JsonMessageSerializerWireFormatTests.DeserializeAsync_ThePreviousVersionsBytes_ReadBackAsync, JsonMessageSerializerWireFormatTests.EveryEnumTheEnvelopeReaches_IsWrittenAsThePreviousVersionWroteItAsync}
+
+:::breaking
+**Upgrading a service that passes its own source-generated context.** Earlier releases added the non-generic `JsonStringEnumConverter`, which native AOT cannot guarantee, and it also wrote by name any enum described by a `System.Text.Json` source-generated context of your own included in the options you pass to `JsonMessageSerializer`. Those enums are now written as numbers (whizbang#3137). To keep their names on the wire, set `UseStringEnumConverter = true` on that context's `[JsonSourceGenerationOptions]`, as below. Enums on message types described by Whizbang's generated contexts are unaffected.
+:::
+
+```csharp{title="Keeping your enums by name" description="Write a context's enums as names without the non-generic converter" category="Extensibility" difficulty="INTERMEDIATE" tags=["Extending", "Extensibility", "JSON", "Enums"] unverified="consumer System.Text.Json source-generation option; a System.Text.Json behavior, not a Whizbang API under test"}
+[JsonSourceGenerationOptions(UseStringEnumConverter = true)]
+[JsonSerializable(typeof(ShippingQuote))]
+public partial class MyAppJsonContext : JsonSerializerContext {
+}
+```
 
 ---
 

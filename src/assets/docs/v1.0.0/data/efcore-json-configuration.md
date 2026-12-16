@@ -15,7 +15,8 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
   - tests/Whizbang.Core.Tests/JsonContextRegistryPriorityProfileTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Generators.Tests/EFCoreNativeAotDataSourceGenerationTests.cs
+lastMaintainedCommit: 'b584ef266'
 ---
 
 # EF Core 10 JSON Configuration
@@ -43,15 +44,20 @@ builder.Services.AddWhizbang()
 
 Under the hood, the generated callback does the equivalent of:
 
-```csharp{title="Generated Registration (simplified)" description="What the source-generated DbContext registration does for JSON" category="Implementation" difficulty="INTERMEDIATE" tags=["Data", "C#", "Generated"] unverified="NpgsqlDataSourceBuilder configuration (ConfigureJsonOptions/EnableDynamicJson); Npgsql data-source wiring, not covered by the JsonContextRegistry unit tests"}
+```csharp{title="Generated Registration (simplified)" description="What the source-generated DbContext registration does for JSON" category="Implementation" difficulty="INTERMEDIATE" tags=["Data", "C#", "Generated"] tests=["EFCoreNativeAotDataSourceGenerationTests.GeneratedRegistration_NeverEnablesDynamicJsonAsync"]}
 var dataSourceBuilder = new NpgsqlDataSourceBuilder(connectionString);
 dataSourceBuilder.ConfigureJsonOptions(JsonContextRegistry.CreateCombinedOptions());
-dataSourceBuilder.EnableDynamicJson();
 // dataSourceBuilder.UseVector() is added automatically when [VectorField] columns exist
 ```
 
+The registration does not call `EnableDynamicJson()`: it cannot run under native AOT and raised `IL2026` and `IL3050`
+in every trimmed publish ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)). Whizbang's own `jsonb`
+columns are bound through value converters over the same source-generated options, or mapped as complex JSON, so Npgsql
+only ever sees JSON text. A property of your own mapped to `jsonb` as a plain object now needs a converter or
+`ComplexProperty(...).ToJson()`; see [No dynamic JSON](efcore-integration#no-dynamic-json).
+
 :::updated{version="1.0.0"}
-Earlier drafts of this page recommended registering `JsonSerializerOptions` in DI and avoiding `NpgsqlDataSourceBuilder.ConfigureJsonOptions`. Shipped behavior is the opposite: the turnkey registration configures JSON at the **data source** level via `ConfigureJsonOptions(JsonContextRegistry.CreateCombinedOptions())` + `EnableDynamicJson()`. This is what guarantees that every JSONB read/write — EF Core queries, raw Npgsql commands, and the work-coordinator SQL surface — uses the identical converter set.
+Earlier drafts of this page recommended registering `JsonSerializerOptions` in DI and avoiding `NpgsqlDataSourceBuilder.ConfigureJsonOptions`. Shipped behavior is the opposite: the turnkey registration configures JSON at the **data source** level via `ConfigureJsonOptions(JsonContextRegistry.CreateCombinedOptions())`. This is what guarantees that every JSONB read and write (EF Core queries, raw Npgsql commands, and the work-coordinator SQL surface) uses the identical converter set.
 :::
 
 ## Registering Your Own Types and Converters
