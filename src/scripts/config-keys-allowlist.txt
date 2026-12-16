@@ -20,21 +20,3 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
-Whizbang:Collectives  # TEMPORARY: read by the whizbang pull request for #3028 (CollectiveDefaults); remove once it merges and its configuration-keys.txt lists the keys
-Whizbang:Perspectives:SoftDelete  # TEMPORARY: read by the whizbang pull request for #3063 (PerspectiveSoftDeleteOptions); remove once it merges and its configuration-keys.txt lists the keys
-Whizbang:MessageSecurity:RefuseRemoteSendsWithoutContext  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:Redelivery:ArchiveBudgetsPerBackfillAnswer  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:Redelivery:MaxArchiveBytesPerBackfillAnswer  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:DoubledDigestBucketRepair:GroupsPerCycle  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:DoubledDigestBucketRepair:MaxRepairsPerCycle  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:DoubledDigestBucketRepair:ScanStreamsPerCycle  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:MaxCoverageWalkStreamsPerQuery  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:OriginPositionFill:HeldSubsetMaxCandidates  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:OriginPositionFill:HeldSubsetMaxCombinations  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:OriginPositionFill:PlacedChildReaskMaxRowsRead  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:OriginPositionFill:UnannouncedOriginWarnAfter  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:OriginPositionFill:UnknownHeavyMinAnswers  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:StreamIntegrity:OriginPositionFill:UnknownHeavyRatio  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:Workers:Claim:OutboxHeadOverfetch  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:Workers:Maintenance:FailedCyclesBeforeError  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
-Whizbang:Workers:Maintenance:TableRewriteMinBytes  # TEMPORARY: read by whizbang#3123 (integrity round 11); remove once it merges and its configuration-keys.txt lists the key
