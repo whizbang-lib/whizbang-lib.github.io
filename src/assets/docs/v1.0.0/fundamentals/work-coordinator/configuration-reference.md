@@ -21,6 +21,7 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerStreamRunTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainWorkerGapTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDeserializeCacheByteBudgetTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxHeadOverfetchClaimSqlTests.cs
 ---
 
 # Configuration reference
@@ -56,6 +57,7 @@ See [notifications-and-pgbouncer](notifications-and-pgbouncer.md) for sizing mat
 | `Whizbang:Workers:Claim:MaxStreamsPerBatch` | int | 1000 | Max rows returned per `claim_work` call. |
 | `Whizbang:Workers:Claim:MaxOutboxRowsPerBatch` | int | 1000 | Outbox acquisition row bound per claim, independent of the stream window. A claim that fills it claims again at once. `0` restores the stream window as the bound. |
 | `Whizbang:Workers:Claim:OutboxRunLength` | int | 100 | Consecutive rows of one outbox stream a claim may lease (see [claim loop](claim-loop.md#outbox-streams-move-in-runs)). |
+| `Whizbang:Workers:Claim:OutboxHeadOverfetch` | int | 3 | Candidate outbox heads a claim reads per head it may take, so a claimer that finds a stream taken by an overlapping claim (its stream token held) moves on to the next instead of coming back short. Applies only with ownership by map off; below 1 is 1, and the read stays within the acquisition's 8x window. See [overlapping claimers settle a stream by token](claim-loop.md#outbox-stream-tokens). |
 | `Whizbang:Workers:Claim:MaxOutstandingOutboxRows` | int | 10000 | Ceiling on outbox rows an instance holds; bounds the immediate re-claims after full outbox acquisitions. |
 | `Whizbang:Workers:Claim:MinimumWorkShare` | double | 0.25 | The share of each inbox claim's row bound, and of the inbox dispatch consumers, that fresh work and re-taken work are each guaranteed (in the claim, unowned rows and rows under a lease that lapsed; in dispatch, rows by whether their claim charged a second attempt or later) while both have work; the rest goes in lane order, and re-taken work never takes the consumers reserved for fresh work. Above 0, at most 0.5; host start fails naming the key otherwise. See [claim loop](claim-loop.md#fresh-and-re-taken-work) and [inbox dispatch](inbox-dispatch.md#fresh-and-re-taken-work). |
 | `Whizbang:WorkCoordinator:PartitionCount` | int | 10000 | Modulo partition count. |

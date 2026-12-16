@@ -17,6 +17,7 @@ codeReferences:
   - src/Whizbang.Core/Workers/RetentionSettingsBridge.cs
   - src/Whizbang.Core/Workers/MaintenanceWorker.cs
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
+  - src/Whizbang.Core/Observability/MaintenanceMetrics.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MaintenanceTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/RetentionSettingsValidationTests.cs
@@ -24,6 +25,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/RetentionSettingsBindingTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/HousekeepingHigherRankDeferralTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/HousekeepingPersistedDeferralTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerTaskIsolationTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/FailedCyclesBeforeErrorValidationTests.cs
 ---
 
 # Maintenance Cycle
@@ -260,6 +263,34 @@ task with it. When the call timed out on a large backlog, a service ran none of 
 the lifecycle-completion cleanup, the offload sweep, bloat detection, the stuck-row sentinel or the registered steps
 for days, although none of them depended on the call. The cycle being a list is what keeps it that way: a task added
 to it is isolated without anyone remembering to catch its failure.
+
+## A task that keeps failing is reported {#a-task-that-keeps-failing-is-reported}
+
+{verified: MaintenanceWorkerTaskIsolationTests.AStepFailingCycleAfterCycle_IsCountedEachCycle_AndReportedOnceAtTheConfiguredRunAsync, MaintenanceWorkerTaskIsolationTests.AStepThatRecovers_ReportsItsRecovery_AndAFreshRunCountsFromOneAsync, MaintenanceWorkerTaskIsolationTests.ABuiltInTaskFailingCycleAfterCycle_IsReportedByItsNameAsync, FailedCyclesBeforeErrorValidationTests.TheDefault_ReportsTheThirdFailureInARowAsync, FailedCyclesBeforeErrorValidationTests.TheFailedCyclesBeforeError_IsAtLeastOneAsync}
+
+Isolation keeps one failing task from stopping the others, but it also makes a task that fails every cycle easy to
+miss: each failure is one warning, and the cycle goes on. On a shared dev deployment the origin-position fill timed out
+cycle after cycle and stopped the position and stream-version walks it runs, and only a search of the pod logs showed
+it. So the worker also counts each task's and each registered step's failures by name, and reports a run of them:
+
+| Signal | What it says |
+|--------|--------------|
+| `whizbang.maintenance.task_failures` (counter, tag `task`) | One per failed cycle of a task or step. |
+| `whizbang.maintenance.consecutive_failures` (gauge, tag `task`) | The cycles in a row a task or step that is failing has failed; the name leaves the gauge once it runs again. |
+| Error log (event 85): `Maintenance task '<task>' has failed <n> cycles in a row, so its work has not been done since...` | Once, on the failure that makes `Whizbang:Workers:Maintenance:FailedCyclesBeforeError` in a row (default 3). |
+| Information log (event 86): `Maintenance task '<task>' ran again after failing <n> cycles in a row: recovered` | Once, on the first run after a run that was reported. |
+
+Every failure is still a warning with its exception, as before. The error is logged once per run, not once per cycle,
+so a task that fails for a day does not flood the log; the gauge is what an alert watches. A task that recovers starts
+a fresh run from one. `FailedCyclesBeforeError` is at least 1, and it applies to the built-in tasks
+(`perform_maintenance`, `table_rewrite_detection` and the rest of the list above) and to every registered step alike.
+Nothing else needs configuring.
+
+A step can fail in part. The origin-position fill asks several sources in turn (exclusions, places, placed children,
+the position walk, then the stream versions); since #3068 each one fails on its own, counted in
+`whizbang.stream_integrity.origin_position_fill_source_failures{source}`, and the others still run. The step then reports
+the failure to the cycle, so a source that keeps failing shows here too
+([filling missing origin positions](../../resilience/stream-integrity#filling-missing-origin-positions)).
 
 ## Shared vector fields {#shared-vectors}
 {verified: SharedVectorReclaimSqlTests.TheMaintenanceStep_SweepsEverySharedField_UntilEachWalkFinishesAsync, SharedVectorReclaimSqlTests.TheMaintenanceStep_ConvertsAFieldTurnedSharedOverInlineRows_InBatchesThatResumeAsync, SharedVectorTurnOffTests.ATurnOff_ResumesAcrossRestarts_Settles_AndItsObjectsGoOnlyOnceEveryLiveInstanceReadThatAsync}

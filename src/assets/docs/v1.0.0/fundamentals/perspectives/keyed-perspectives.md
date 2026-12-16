@@ -31,6 +31,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/KeyedPerspectiveRunnerGeneratorTests.cs
   - tests/Whizbang.Generators.Tests/KeyedPerspectiveSchemaGenerationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/KeyedPerspectiveIntegrationTests.cs
+  - tests/Whizbang.Generators.Tests/EFCorePerspectiveConfigurationGeneratorCoverageTests.cs
 ---
 
 # Keyed Perspectives
@@ -237,6 +238,18 @@ touched a row is on the stream, so the result is exactly what live application w
 await rebuilder.RebuildStreamsAsync("MyApp.AssignmentRows", [ownerId]);
 await rebuilder.RebuildInPlaceAsync("MyApp.AssignmentRows");
 ```
+
+## Deleted rows {#deleted-rows}
+
+{verified: KeyedPerspectiveSchemaGenerationTests.Schema_AKeyedModel_KeepsNoLives_ItsTableHasNoLifeColumnsAsync, EFCorePerspectiveConfigurationGeneratorCoverageTests.Generator_UniquePhysicalField_OfAKeyedModel_HasNoLiveFilterAsync}
+
+A keyed model keeps **no lives**. An ordinary perspective's record has a live record and
+[deleted records](perspectives-with-actions.md#soft-delete) beside it, keyed by `(id, deleted_id)`; a keyed model's
+rows are the items of a collection its stream holds, keyed by the stream and the row-key parts. `RowsChange.Delete`
+removes an item from that collection: the row is gone, as an item removed from a list is gone, and that is not deleting
+the stream's record. So a keyed table has no `deleted_id` or `deleted_at` column, a
+`[PhysicalField(Unique = true)]` value is unique across all its rows (no live-record filter), and its
+[read contract](read-contract.md#deleted-records) has no `__lives` view.
 
 ## The reach catalog {#reach-catalog}
 

@@ -12,10 +12,14 @@ codeReferences:
   - src/Whizbang.Core/Workers/FailureFlushWorker.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Core/Workers/InboxHandlerWorker.cs
+  - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
+  - src/Whizbang.Data.Postgres/PostgresDeadlockRetry.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/FailureFlushWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerCoverageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PoisonOutboxLoopSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
 ---
 
 # Failure and recovery
@@ -92,7 +96,7 @@ What happens when each component fails, and how the system recovers.
 - All flush calls are idempotent (UPDATE WHERE processed_at IS NULL); already-processed rows ignored.
 - Items the flush would have completed are still claimable (or have a lease that will expire). Next claim re-delivers them; their handler runs again. Idempotency of handlers is required.
 
-## Concurrent drains and a deadlock (40P01)
+## Concurrent drains and a deadlock (40P01) {#concurrent-drains-and-a-deadlock}
 
 **What:** two sessions each wait on a row the other has locked, and PostgreSQL ends one of them with
 `40P01 deadlock detected`. With several instances draining one outbox, the sessions that write the
@@ -110,12 +114,33 @@ and its lease renewal.
   failure could reach past a later failed row of the same stream, so the flush held a later row while
   it waited on an earlier one.
   {verified: OutboxStreamRunDeadlockSqlTests.ProcessOutboxFailures_TwoFailuresOfAStream_WhileAnotherTransactionCompletesTheSecondAndTheRun_NeverDeadlocksAsync, OutboxStreamRunDeadlockSqlTests.ProcessOutboxFailures_ARowLeasedBehindAFailureAfterItsRowsAreLocked_IsNotTakenOutOfOrderAsync}
-- A write that does not have to happen now skips rows another session holds. The drain's stream
-  continuation skips a locked row (a run stops early; an activity timestamp is left to the session
-  already writing it), so in practice it does not wait. PostgreSQL can still make a skip-locked
-  statement wait in one narrow race, when a row's updater commits between the visibility check and
-  the lock, so a claim or continuation can rarely take part in a deadlock; that case is tracked in
-  [#2845](https://github.com/whizbang-lib/whizbang/issues/2845) and is covered by the retry below.
+- A write that does not have to happen now skips rows another session holds: the claim and the
+  drain's stream continuation lock with `SKIP LOCKED` (a run stops early; an activity timestamp is
+  left to the session already writing it). Skipping is not a promise never to wait. When a row's
+  updater commits between PostgreSQL's visibility check and the lock, PostgreSQL 17 follows the row's
+  update chain and waits on the newer version's locker, skip or no skip. The window is a few
+  instructions wide, but before migration 1340 it closed a cycle about once in 600 stress rounds: the
+  claim locked its heads in arrival order and then the runs behind them in plan order, so it could
+  hold a head while it waited on an earlier row a completion held, and the completion waited on the
+  head ([#2845](https://github.com/whizbang-lib/whizbang/issues/2845),
+  [#3104](https://github.com/whizbang-lib/whizbang/issues/3104)).
+- So the claim and both continuations now take their outbox rows in one sequence, in the same
+  `(stream_id, created_at, message_id)` order every waiting writer uses (migration 1340). The streams
+  are visited in that order; each stream's first row is locked, and the rest of the stream only once
+  the first is held. A wait the engine imposes is then on a row that sorts after everything the
+  statement holds, as an ordered waiting statement's is, and cannot close a cycle. A stream whose first
+  row another session holds is skipped whole, so none of its rows is left locked until the claim
+  commits without leasing it. Claimers whose windows overlap first settle each stream with a
+  transaction-scoped advisory try-lock (a stream token): it is only tried, never waited on, and
+  writes nothing, so it is in no cycle either. See
+  [overlapping claimers settle a stream by token](claim-loop.md#outbox-stream-tokens).
+  {verified: OutboxStreamRunDeadlockSqlTests.ClaimWork_TakesItsOutboxHeadsAndRunsInOneCanonicalSequence_InStreamOrderAsync, OutboxStreamRunDeadlockSqlTests.ContinueOutboxStreamsInEmissionOrder_TakesItsRunsInOneCanonicalSequence_InStreamOrderAsync, OutboxStreamRunDeadlockSqlTests.ContinueOutboxStreams_TakesItsRunsInOneCanonicalSequence_InStreamOrderAsync, OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AHeadAnotherTransactionHolds_LeavesNoneOfItsStreamsRowsLockedAsync, OutboxStreamRunDeadlockSqlTests.ContinueOutboxStreams_AFirstRowAnotherTransactionHolds_LeavesNoneOfItsStreamsRowsLockedAsync}
+- The race cannot be forced from SQL (it needs a server injection point the standard image does not
+  build), so the order itself is what the tests assert: they read the plans the server executed for
+  one call and require every lock step over the outbox to be fed by a sort on that order, or to lock
+  one row by its key inside a loop driven in that order. The concurrent stress tests are the safety
+  net: no deadlock in 100 runs of the three of them (up to 600 rounds each).
+  {verified: OutboxStreamRunDeadlockSqlTests.ConcurrentClaimsDrainsContinuationsCompletionsAndFailureReleases_NeverDeadlockAsync, OutboxStreamRunDeadlockSqlTests.ConcurrentClaims_WithNoInstanceRegistered_NeverDeadlockAsync, OutboxStreamRunDeadlockSqlTests.ConcurrentClaims_WithNoInstanceEverRegistered_NeverDeadlockAsync}
 - If a continuation still loses a deadlock or a serialization failure, the drain retries it at once
   from the same stream cursors, up to three attempts. The failed statement changed nothing, so the
   retry is exact.

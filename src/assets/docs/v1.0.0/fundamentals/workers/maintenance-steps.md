@@ -33,6 +33,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/UnregisteredPerspectiveCleanupStep.cs
   - src/Whizbang.Data.Postgres/Migrations/602_ARewindStartsOnlyFromAnEventThePerspectiveReads.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampPruneTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerStepTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceRunContextTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceStepRegistrationTests.cs
@@ -302,17 +303,19 @@ each run is admitted across the whole database server and put off a few passes a
 [An origin that does not own the type](../../resilience/stream-integrity#misattributed-origin-correction) has the
 failure it repairs and the reason for each rule.
 
-Each run then returns, once per ownership map, the events of this service's own lane that another service wrote:
-for the local-lane types another service owns, every row whose first hop names a known service other than this one
-moves to that service's lane, at most `ReattributionBatchSize` rows, all in one transaction (migration 1276), so the
-service records one rewrite of its history for them. An earlier release's lane return had taken such events for this
-service's own ([#3047](https://github.com/whizbang-lib/whizbang/issues/3047)). Once a run moves fewer rows than its
-bound, the map's fingerprint is kept in `wh_settings` (`integrity_returned_to_writers_fingerprint`) and the return does
-nothing until the map changes. Each return is logged at Warning and counted with the corrections; the result's
-`ReturnedToWriters` says how many moved.
+Each run then returns the events of this service's own lane that another service wrote: for the types the store holds
+that another service owns, every local row whose first hop names a known service other than this one moves to that
+service's lane, so the service records one rewrite of its history per call. An earlier release's lane return had taken
+such events for this service's own ([#3047](https://github.com/whizbang-lib/whizbang/issues/3047)). The return is a
+resumable walk ([#3087](https://github.com/whizbang-lib/whizbang/issues/3087), migration 1345): each call reads one page
+of `ReattributionBatchSize` rows of the commit order from a key kept in `wh_settings`
+(`integrity_returned_to_writers_cursor`) and evaluates the page's first hops together, and a run reads at most
+`MaxReattributionBatchesPerPass` pages. At the lane's end the key parks at the high-water and later runs read only the
+rows written since; the walk starts again from the lane's start only when the ownership map's fingerprint changes. Each
+return is logged at Warning and counted with the corrections; the result's `ReturnedToWriters` says how many moved.
 [Another service's events leave the local lane together](../../resilience/stream-integrity#another-services-events-leave-the-local-lane-together)
 has the reason.
-{verified: MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_OncePerOwnershipMapAsync, MisattributedOriginCorrectionSqlTests.Step_WithOnlyTheDatabaseRegistered_ReturnsAnotherServicesEventsAsync}
+{verified: MisattributedOriginCorrectionSqlTests.Step_ReturnsAnotherServicesEventsFromTheLocalLane_AndThenOnlyThoseWrittenSinceAsync, MisattributedOriginCorrectionSqlTests.Step_WithOnlyTheDatabaseRegistered_ReturnsAnotherServicesEventsAsync, MisattributedOriginCorrectionSqlTests.ReturnWalk_ParkedAtTheLanesEnd_ReadsOnlyTheRowsWrittenSinceAsync}
 
 ## Unregistered-perspective cleanup {#unregistered-perspective-cleanup}
 
@@ -361,6 +364,10 @@ it is past the window, with three exceptions, each for a reason:
   make a rewind fold the collective only into the rows it reached. They are deleted with the last dead letter of their
   collective, by a trigger on `wh_dead_letters`, not by this sweep. After that, a rewind folds that collective in full
   again.
+- **Never a record a collective stamp still names, or one an open absence may still need** (migration 1360). A replay
+  folds a stamp by its apply, and a record that returns catches the apply up, so both need the record. Whether a stamp
+  names it is one read of the stamps' apply index on each stamps table, never the record's `stamps` count, which is an
+  upper bound ([stamp retention](../messaging/collective-events#stamp-retention)).
 - **Nothing under `debug_mode`,** like every task here.
 
 A collective whose finished record was swept replays in full, which is right: it finished. The sweep adds no index: the
@@ -400,6 +407,24 @@ flowchart TD
   G -- no --> E
   G -- yes --> H["TRUNCATE: heap and<br/>index space returned"]
 ```
+
+## Collective stamp maintenance {#collective-stamp-maintenance}
+
+{verified: CollectiveStampPruneTests.TheStep_RecordsTheStampsTotal_ThePrunableAndPruned_AndTheOldestHeldAgeAsync, CollectiveStampPruneTests.ThePrune_RefusesAboveTheFloor_AndStopsAtItsBudgetAsync, CollectiveRecaptureTests.AnInterruptedPass_IsResumedAndClosedByTheMaintenanceStep_ACycleAtATimeAsync, CollectiveLegacySettlingTests.AnInterruptedPass_IsResumedByTheMaintenanceStep_ACycleAtATimeAsync, CollectiveFingerprintTests.AChangedDefault_IsReportedOnce_WithAnExactCountUnderTheCap_ThroughTheMaintenanceStepAsync, CollectiveStampingGateTests.AnApplyCreatedBeforeTheGateOpened_StaysLegacy_AfterItOpensAsync}
+
+A host with [collective events](../messaging/collective-events) runs four steps of its own. Each is bounded per cycle and
+resumes where it stopped:
+
+| Step | Each cycle | Bounded by |
+|---|---|---|
+| `collective-stamping-gate` | Opens the `collective_stamping` gate once no instance of a release before stamping is live ([the stamping gate](../../operations/infrastructure/migrations#collective-stamping)) | One statement |
+| `collective-stamp-prune` | Deletes the stamps at or below their record's replay floor, and the closed, caught-up absences the floor has passed; sets the `whizbang.collective.stamps.*` gauges ([stamp retention](../messaging/collective-events#stamp-retention)) | `StampPruneBatchSize` per batch (1,000), `StampPruneMaxBatchesPerCycle` batches (50) |
+| `collective-open-passes` | Carries every open [recapture](../messaging/collective-events#recapturing-recorded-decisions) and [legacy settling](../messaging/collective-events#settling-legacy-applies) pass forward by one cycle, and closes a recapture whose rewinds have run | `RecaptureBatchSize` records a page (1,000), `MaxBatchesPerCycle` pages (50) |
+| `collective-drift-report` | Logs each collective handler whose code changed, and changed collective defaults, once, with the recorded applies decided under the earlier one ([when the code or the defaults change](../messaging/collective-events#when-the-code-or-the-defaults-change)) | `DriftReportCountCap` applies counted per change (10,000) |
+
+The settings are under [`Whizbang:Collectives`](../../operations/configuration/configuration-reference#collectives).
+None of them purges a collective's stream or deletes an archive: collective streams are never purged automatically
+([a collective stream keeps its history](../messaging/collective-events#a-collective-stream-keeps-its-history)).
 
 ## Settings published before the sweep {#settings-published-before-the-sweep}
 

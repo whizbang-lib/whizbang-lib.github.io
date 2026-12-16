@@ -7,11 +7,11 @@ version: 1.0.0
 category: Core Concepts
 order: 5
 description: >-
-  Soft-delete and purge support for perspectives using IPerspectiveWithActionsFor,
-  ApplyResult, and ModelAction to control row lifecycle from pure Apply methods
+  Framework-owned soft delete, undelete, new lives and purge for perspectives, chosen from pure Apply methods
+  through IPerspectiveWithActionsFor, ApplyResult and ModelAction
 tags: >-
-  perspectives, delete, purge, soft-delete, ApplyResult, ModelAction,
-  row-removal, resurrect, purge-marker
+  perspectives, delete, purge, soft-delete, undelete, ApplyResult, ModelAction,
+  row-removal, resurrect, purge-marker, lives, deleted-records
 codeReferences:
   - src/Whizbang.Core/Perspectives/ReplayEventOrder.cs
   - src/Whizbang.Core/Perspectives/IPerspectiveWithActionsFor.cs
@@ -27,6 +27,19 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/264_DrainSaysWhichEventIsFirstInItsStream.sql
   - src/Whizbang.Core/Workers/PurgeMarkerBackfillStep.cs
   - src/Whizbang.Data.Postgres/Migrations/533_RowsPurgedBeforeMarkersGetTheirMarker.sql
+  - src/Whizbang.Core/Perspectives/PerspectiveLives.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveLifeLedger.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
+  - src/Whizbang.Core/Lenses/PerspectiveRow.cs
+  - src/Whizbang.Core/Lenses/IScopedLensAccess.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteOptions.cs
+  - src/Whizbang.Core/Attributes/SoftDeleteMarkerAttribute.cs
+  - src/Whizbang.Core/Observability/PerspectiveMetrics.cs
+  - src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeSql.cs
+  - src/Whizbang.Data.Postgres/Perspectives/PerspectiveDeletedLivesArchive.cs
+  - src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs
+  - src/Whizbang.Data.Postgres/Migrations/1350_APerspectiveRecordHasLives.sql
+  - src/Whizbang.Data.Postgres/Migrations/1351_ADeletedRecordIsArchivedApartFromItsStream.sql
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayEventOrderTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/IPerspectiveWithActionsForTests.cs
@@ -46,18 +59,30 @@ testReferences:
   - tests/Whizbang.Generators.Tests/PerspectiveDuplicateApplyTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PurgeMarkerBackfillStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PurgeMarkerBackfillSqlTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/SoftDeleteRunnerTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveLivesTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/SoftDeleteRetentionTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Lenses/SoftDeleteLensDefaultsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/SoftDeleteLensTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/SoftDeleteStoreSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/ArchivedLivesSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/ArchivedLivesStoreTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/SoftDeleteConvergenceTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Perspectives/DapperSoftDeleteStoreTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Perspectives/DapperArchivedLivesTests.cs
+lastMaintainedCommit: 'df5b9701c'
 ---
 
 # Perspectives with Actions
 
-**IPerspectiveWithActionsFor** extends the standard perspective pattern with support for **soft-delete** and **hard-delete (purge)** operations. While `IPerspectiveFor` always returns an updated model, `IPerspectiveWithActionsFor` returns an `ApplyResult<TModel>` that can express deletion semantics alongside normal updates.
+**IPerspectiveWithActionsFor** extends the standard perspective pattern with support for **soft delete**, **undelete**, **new lives** and **hard delete (purge)**. While `IPerspectiveFor` always returns an updated model, `IPerspectiveWithActionsFor` returns an `ApplyResult<TModel>` that can express deletion semantics alongside normal updates.
 
 ## Overview
 
 Standard perspectives (`IPerspectiveFor`) assume every event produces a model update. But real-world systems need to remove read models too:
 
-- **Soft delete**: Mark a row as deleted (set `DeletedAt`) while preserving it for audit queries
+- **Soft delete**: Move the stream's record aside as a deleted record, kept for audit reads, and stop applying events
+  to it until it is undeleted ([soft delete](#soft-delete), owned by Whizbang)
 - **Hard delete (purge)**: Remove the row from the database entirely when data retention is not required
 
 `IPerspectiveWithActionsFor` solves this by changing the `Apply` return type from `TModel` to `ApplyResult<TModel>`, giving the perspective control over the model's lifecycle.
@@ -104,9 +129,9 @@ perspective may implement it any number of times, beside any number of `IPerspec
 
 ## ApplyResult Struct
 
-`ApplyResult<TModel>` is a readonly struct that pairs an optional model with a `ModelAction`. It provides five static factory methods and three implicit conversions for ergonomic usage.
+`ApplyResult<TModel>` is a readonly struct that pairs an optional model with a `ModelAction`. It provides seven static factory methods and three implicit conversions for ergonomic usage.
 
-```csharp{title="ApplyResult Factory Methods" description="Static factory methods for creating ApplyResult instances" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Perspectives", "ApplyResult", "Factory"] tests=["ApplyResultTests.ApplyResult_None_ReturnsNullModelWithNoneActionAsync", "ApplyResultTests.ApplyResult_Delete_ReturnsNullModelWithDeleteActionAsync", "ApplyResultTests.ApplyResult_Purge_ReturnsNullModelWithPurgeActionAsync", "ApplyResultTests.ApplyResult_Update_ReturnsModelWithNoneActionAsync", "ApplyResultTests.ApplyResult_Resurrect_ReturnsModelWithResurrectActionAsync"]}
+```csharp{title="ApplyResult Factory Methods" description="Static factory methods for creating ApplyResult instances" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Perspectives", "ApplyResult", "Factory"] tests=["ApplyResultTests.ApplyResult_None_ReturnsNullModelWithNoneActionAsync", "ApplyResultTests.ApplyResult_Delete_ReturnsNullModelWithDeleteActionAsync", "ApplyResultTests.ApplyResult_Purge_ReturnsNullModelWithPurgeActionAsync", "ApplyResultTests.ApplyResult_Update_ReturnsModelWithNoneActionAsync", "ApplyResultTests.ApplyResult_Resurrect_ReturnsModelWithResurrectActionAsync", "ApplyResultTests.ApplyResult_Undelete_ReturnsNullModelWithUndeleteActionAsync", "ApplyResultTests.ApplyResult_UndeleteWithModel_ReturnsModelWithUndeleteActionAsync"]}
 namespace Whizbang.Core.Perspectives;
 
 public readonly struct ApplyResult<TModel> where TModel : class {
@@ -115,10 +140,12 @@ public readonly struct ApplyResult<TModel> where TModel : class {
 
     // Factory methods
     public static ApplyResult<TModel> None();           // No change (skip update)
-    public static ApplyResult<TModel> Delete();         // Soft delete (row preserved)
-    public static ApplyResult<TModel> Purge();          // Hard delete (remove row)
+    public static ApplyResult<TModel> Delete();         // Soft delete (the record becomes a deleted record)
+    public static ApplyResult<TModel> Purge();          // Hard delete (remove every record of the stream)
     public static ApplyResult<TModel> Update(TModel model);  // Update model
-    public static ApplyResult<TModel> Resurrect(TModel model);  // Recreate a purged row
+    public static ApplyResult<TModel> Resurrect(TModel model);  // Recreate a purged row, or start a new life
+    public static ApplyResult<TModel> Undelete();       // Make the most recent deleted record live again
+    public static ApplyResult<TModel> Undelete(TModel model);  // ...holding this model
 
     // Implicit conversions
     public static implicit operator ApplyResult<TModel>(TModel model);              // Model -> Update
@@ -133,9 +160,12 @@ public readonly struct ApplyResult<TModel> where TModel : class {
 |---|---|---|---|
 | `Update(model)` | The updated model | `None` | Upserts the model |
 | `None()` | `null` | `None` | Skips update |
-| `Delete()` | `null` | `Delete` | Soft delete (row preserved; see below). On a stream with no row it is a no-op |
-| `Purge()` | `null` | `Purge` | Hard delete (removes row); later events on the stream are skipped |
-| `Resurrect(model)` | The new model | `Resurrect` | Recreates a purged row and forgets the purge; an ordinary update otherwise |
+| `Delete()` | `null` | `Delete` | [Soft delete](#soft-delete): the live record becomes a deleted record holding the current model; later events are skipped. On a stream with no row it is a no-op |
+| `(model, ModelAction.Delete)` | The final model | `Delete` | The same, with the deleted record holding this model |
+| `Undelete()` | `null` | `Undelete` | The most recent deleted record becomes live again and folding continues from it; on a live stream, a reported conflict that changes nothing |
+| `Undelete(model)` | The model to restore | `Undelete` | The same, the restored record holding this model |
+| `Purge()` | `null` | `Purge` | Hard delete: removes every record of the stream; later events on the stream are skipped |
+| `Resurrect(model)` | The new model | `Resurrect` | Recreates a purged row and forgets the purge; on a deleted stream, starts a new life beside the deleted records; an ordinary update on a live stream |
 
 ### Implicit Conversions
 
@@ -165,14 +195,15 @@ public class OrderPerspective : IPerspectiveWithActionsFor<OrderView, OrderUpdat
 
 `ModelAction` specifies the lifecycle action for a perspective model after an Apply method executes.
 
-```csharp{title="ModelAction Enum" description="Enum controlling perspective model lifecycle: None, Delete (soft), Purge (hard)" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Perspectives", "ModelAction", "Enum"] tests=["ModelActionTests.ModelAction_None_HasValueZeroAsync", "ModelActionTests.ModelAction_Delete_HasValueOneAsync", "ModelActionTests.ModelAction_Purge_HasValueTwoAsync", "ModelActionTests.ModelAction_Resurrect_HasValueThreeAsync", "ModelActionTests.ModelAction_HasFourValuesAsync"]}
+```csharp{title="ModelAction Enum" description="Enum controlling perspective model lifecycle: None, Delete (soft), Purge (hard)" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Perspectives", "ModelAction", "Enum"] tests=["ModelActionTests.ModelAction_None_HasValueZeroAsync", "ModelActionTests.ModelAction_Delete_HasValueOneAsync", "ModelActionTests.ModelAction_Purge_HasValueTwoAsync", "ModelActionTests.ModelAction_Resurrect_HasValueThreeAsync", "ModelActionTests.ModelAction_HasFiveValuesAsync"]}
 namespace Whizbang.Core.Perspectives;
 
 public enum ModelAction {
     None = 0,      // Keep the model as-is or use the returned model
-    Delete = 1,    // Soft delete: row remains (set DeletedAt on the model yourself)
-    Purge = 2,     // Hard delete: remove the row entirely; it stays removed
-    Resurrect = 3  // Recreate a purged row with the returned model
+    Delete = 1,    // Soft delete: the live record becomes a deleted record, keyed by this event
+    Purge = 2,     // Hard delete: remove every record of the stream; it stays removed
+    Resurrect = 3, // Recreate a purged row, or start a new life on a deleted stream
+    Undelete = 4   // Make the most recent deleted record live again
 }
 ```
 
@@ -180,11 +211,12 @@ public enum ModelAction {
 
 | | Delete (Soft) | Purge (Hard) |
 |---|---|---|
-| **Row in database** | Preserved (set `DeletedAt` on the model in `Apply`) | Removed entirely |
-| **Audit queries** | Queryable via temporal lens | Gone forever |
-| **Model requirement** | Convention: a `DateTimeOffset? DeletedAt` property your `Apply` sets | No requirement |
+| **Row in database** | Kept as a deleted record, keyed by the deleting event's id and dated at its time | Removed entirely, every record of the stream |
+| **Reads** | Not returned by default; [`IncludeDeleted()`, `OnlyDeleted()` or `GetByIdAsync(id, deletedId)`](#reading-deleted-records) read it | Gone forever |
+| **Model requirement** | None: Whizbang keeps the deleted state, not the model | None |
+| **Later events** | Skipped, logged and counted, until an Apply returns `Undelete` or `Resurrect` | Skipped until an Apply returns `Resurrect` |
 | **Use case** | Orders, users, anything needing history | Temporary data, GDPR right-to-erasure |
-| **Reversible** | Yes (replay without the delete event) | Only by an event whose Apply returns `Resurrect` (see [Purge stays purged](#purge-stays-purged)) |
+| **Reversible** | Yes: an event whose Apply returns `Undelete` | Only by an event whose Apply returns `Resurrect` (see [Purge stays purged](#purge-stays-purged)) |
 
 ---
 
@@ -385,26 +417,349 @@ Event Stream:  [Created] → [Updated] → [Cancelled]
                   ↓            ↓            ↓
 Apply Result:  model₁       model₂       Delete()
                   ↓            ↓            ↓
-Runner State:  track        track        keep model, mark written
+Runner State:  track        track        live record becomes a deleted record
                                               ↓
-Unit of Work:              Save final model + checkpoint ONCE
+Unit of Work:              Save the records + checkpoint ONCE
 ```
 
 :::updated
-Shipped behavior: `ModelAction.Delete` does **not** automatically stamp `DeletedAt`. The runner keeps the model returned by the perspective (or the prior model when `Delete()` returns null) and upserts it at the end of the batch. To record a tombstone timestamp, set `DeletedAt` on the model yourself — either in the `Apply` method via `Update(current with { DeletedAt = @event.CancelledAt })`, or by returning a modified model alongside `ModelAction.Delete` using the tuple conversion.
+Soft delete is Whizbang's ([#3063](https://github.com/whizbang-lib/whizbang/issues/3063)). `ModelAction.Delete` used to
+keep the row as it was and leave marking it deleted to the model (a `DeletedAt` its `Apply` set, filtered by hand). It
+now moves the record aside as a deleted record that default reads do not return, and skips the stream's later events
+until one undeletes it. See [soft delete](#soft-delete), and
+[upgrading a model that marked itself deleted](#upgrading-a-model-that-marked-itself-deleted).
 :::
 
 **Runner behavior per action**:
 
 1. **`ModelAction.None`** (update): The runner keeps the returned model and continues applying events. At the end of the batch, it upserts the final model and saves the checkpoint atomically.
 
-2. **`ModelAction.Delete`** (soft delete): The runner keeps the model (the one returned with the action, or the prior model if none was returned) and upserts it at save time. The row remains in the database for audit and temporal queries. Setting `DeletedAt` is the perspective's responsibility. A `Delete()` that returns no model on a stream with no row is a no-op: there is nothing to mark, so no row is created (see [A declined stream gets no row](#declined-stream-no-row)).
+2. **`ModelAction.Delete`** (soft delete): The runner moves the stream's live record aside as a deleted record, keyed by the deleting event's id and dated at that event's business time, holding the model returned with the action or else the current one. Later events on the stream are skipped until an Apply returns `Undelete` or `Resurrect` ([soft delete](#soft-delete)). A `Delete()` that returns no model on a stream with no row is a no-op: there is nothing to delete, so no record is created (see [A declined stream gets no row](#declined-stream-no-row)).
 
 3. **`ModelAction.Purge`** (hard delete): The runner marks the stream purged for this perspective and nulls the model. Every later event on the stream, in this batch or any later one, advances the checkpoint and is skipped unless its Apply returns `Resurrect`. At save time, the runner records the purge and then calls `IPerspectiveStore.PurgeAsync()` to remove the row entirely.
 
-4. **`ModelAction.Resurrect`**: On a purged stream, the runner recreates the row with the returned model and forgets the purge; the events after it apply to the new row as usual. On a stream that is not purged, it is an ordinary update.
+4. **`ModelAction.Resurrect`**: On a purged stream, the runner recreates the row with the returned model and forgets the purge; the events after it apply to the new row as usual. A `Resurrect` with no model on a purged stream is skipped like any other event there. On a soft-deleted stream it starts a [new life](#a-new-life-beside-the-deleted-records) beside the deleted records. On a live stream it is an ordinary update.
+
+5. **`ModelAction.Undelete`**: On a soft-deleted stream, the most recent deleted record becomes live again and folding continues from it ([undelete](#undelete)). On a live stream it is a reported conflict that changes nothing.
 
 **Important**: a purged row stays purged. See the next section.
+
+---
+
+## Soft delete {#soft-delete}
+
+{verified: SoftDeleteRunnerTests.Delete_MovesTheLiveRecordAside_KeyedByTheDeletingEvent_AndDatedAtItsTimeAsync, SoftDeleteRunnerTests.LaterBatch_AfterDelete_IsSkipped_AndCountedAsync, SoftDeleteRunnerTests.Undelete_RestoresTheDeletedRecord_AndKeepsFoldingFromItAsync, SoftDeleteRunnerTests.Resurrect_AfterDelete_StartsANewLife_BesideTheDeletedRecordAsync, SoftDeleteRunnerTests.Purge_AfterSeveralLives_RemovesEveryLifeAsync, SoftDeleteRunnerTests.Rebuild_ReproducesTheRecordsLiveProducedAsync}
+
+Soft delete belongs to Whizbang, not to the model ([#3063](https://github.com/whizbang-lib/whizbang/issues/3063)). An
+`Apply` says *that* the record is deleted by returning `ModelAction.Delete`; Whizbang keeps the deleted state, keeps
+the deleted record out of default reads, and keeps the stream's later events from changing it. The model needs no
+`DeletedAt` or `IsDeleted` of its own.
+
+### A perspective record has lives {#a-perspective-record-has-lives}
+
+A stream's record in a perspective table has **lives**. The **live record** is the one reads return and events fold
+into. A delete ends the life: the record stays in the table as a **deleted record**, and a later
+[`Resurrect`](#a-new-life-beside-the-deleted-records) starts a new life beside it. Each record is told apart by two
+columns:
+
+| Column | Live record | Deleted record |
+|---|---|---|
+| `deleted_id` | `00000000-0000-0000-0000-000000000000` (the all-zero id) | The id of the event that deleted it |
+| `deleted_at` | `NULL` | That event's business time |
+
+A perspective table is keyed by `(id, deleted_id)`, so a stream has at most one live record and any number of deleted
+ones. Two checks keep the columns in agreement: `wh_live_has_no_deleted_at` (a live record has no `deleted_at`) and
+`wh_deleted_has_deleted_at` (a deleted record has one). The all-zero id can never be an event's id, since every event
+id is a UUIDv7. Each record's metadata also carries `LifeId`, the id of the event that started its life (the stream's
+first event, or a `Resurrect`); it is the same before a delete and after an undelete, and is empty on a record written
+before life ids existed.
+{verified: PerspectiveLivesTests.ToDeletedId_AndToKey_RoundTrip_AndTheSentinelIsNeverADeletedIdAsync, SoftDeleteStoreSqlTests.TheTable_IsKeyedByTheStreamAndItsLife_AndItsChecksKeepTheColumnsInAgreementAsync, SoftDeleteStoreSqlTests.TheUpsert_LandsOnTheLiveRecord_AndNeverTouchesADeletedOneAsync}
+
+```mermaid{caption="The lives of one stream's record: a delete moves the live record aside, an undelete brings the most recent deleted record back, a resurrect starts a new life beside the deleted ones, and a purge removes every life." tests=["SoftDeleteRunnerTests.Delete_MovesTheLiveRecordAside_KeyedByTheDeletingEvent_AndDatedAtItsTimeAsync", "SoftDeleteRunnerTests.Undelete_RestoresTheDeletedRecord_AndKeepsFoldingFromItAsync", "SoftDeleteRunnerTests.Resurrect_AfterDelete_StartsANewLife_BesideTheDeletedRecordAsync", "SoftDeleteRunnerTests.Undelete_OnALiveStream_IsAReportedConflict_AndChangesNothingAsync", "SoftDeleteRunnerTests.Purge_AfterSeveralLives_RemovesEveryLifeAsync"]}
+stateDiagram-v2
+    [*] --> Live: first event
+    Live --> Live: event applied
+    Live --> Live: Undelete (reported conflict, nothing changes)
+    Live --> Deleted: Delete (record keyed by the deleting event)
+    Deleted --> Deleted: event skipped, logged and counted
+    Deleted --> Live: Undelete (most recent deleted record is live again)
+    Deleted --> NewLife: Resurrect (new live record, deleted ones kept)
+    NewLife --> Deleted: Delete
+    Live --> Purged: Purge (every life removed)
+    Deleted --> Purged: Purge
+    Purged --> Live: Resurrect with a model
+```
+
+A perspective that deletes, undeletes and starts new lives returns the actions from its `Apply` methods, as any
+action:
+
+```csharp{title="A perspective whose events delete, undelete and start new lives" description="Delete keeps the current model as the deleted record, or a model of its own; Undelete brings the most recent deleted record back; Resurrect starts a new life." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "soft-delete", "undelete", "resurrect", "lives"] tests=["SoftDeleteRunnerTests.Delete_MovesTheLiveRecordAside_KeyedByTheDeletingEvent_AndDatedAtItsTimeAsync", "SoftDeleteRunnerTests.Delete_WithAModel_KeepsThatModelAsTheDeletedRecordsFinalStateAsync", "SoftDeleteRunnerTests.Undelete_RestoresTheDeletedRecord_AndKeepsFoldingFromItAsync", "SoftDeleteRunnerTests.Undelete_WithAModel_RestoresThatModelAsync", "SoftDeleteRunnerTests.Resurrect_AfterDelete_StartsANewLife_BesideTheDeletedRecordAsync", "SoftDeleteRunnerTests.Resurrect_WithNoModel_AfterDelete_StartsTheNewLifeFromAnEmptyModelAsync"]}
+public sealed class LivesPerspective :
+    IPerspectiveFor<LivesModel, LivesCreated>,
+    IPerspectiveWithActionsFor<LivesModel, LivesDeleted>,
+    IPerspectiveWithActionsFor<LivesModel, LivesDeletedAs>,
+    IPerspectiveWithActionsFor<LivesModel, LivesRestored>,
+    IPerspectiveWithActionsFor<LivesModel, LivesRestoredAs>,
+    IPerspectiveWithActionsFor<LivesModel, LivesReopened>,
+    IPerspectiveWithActionsFor<LivesModel, LivesReopenedBare> {
+  public LivesModel Apply(LivesModel currentData, LivesCreated @event) =>
+    new() { Id = @event.StreamId, Name = @event.Name, Changes = 1 };
+
+  // The deleted record holds the current model.
+  public ApplyResult<LivesModel> Apply(LivesModel currentData, LivesDeleted @event) => ModelAction.Delete;
+
+  // The deleted record holds this model.
+  public ApplyResult<LivesModel> Apply(LivesModel currentData, LivesDeletedAs @event) =>
+    (new LivesModel { Id = @event.StreamId, Name = @event.Name, Changes = currentData.Changes + 1 }, ModelAction.Delete);
+
+  // The most recent deleted record is live again, and folding continues from its state.
+  public ApplyResult<LivesModel> Apply(LivesModel currentData, LivesRestored @event) => ApplyResult<LivesModel>.Undelete();
+
+  // The same, holding this model.
+  public ApplyResult<LivesModel> Apply(LivesModel currentData, LivesRestoredAs @event) =>
+    ApplyResult<LivesModel>.Undelete(new LivesModel { Id = @event.StreamId, Name = @event.Name, Changes = currentData.Changes + 1 });
+
+  // A new life beside the deleted records, from this model.
+  public ApplyResult<LivesModel> Apply(LivesModel currentData, LivesReopened @event) =>
+    ApplyResult<LivesModel>.Resurrect(new LivesModel { Id = @event.StreamId, Name = @event.Name, Changes = 100 });
+
+  // A new life from an empty model.
+  public ApplyResult<LivesModel> Apply(LivesModel currentData, LivesReopenedBare @event) => ModelAction.Resurrect;
+}
+```
+
+| Behavior | Why | Verified |
+|---|---|---|
+| `Delete` moves the live record aside as a deleted record, keyed by the deleting event's id and dated at that event's business time. It holds the model returned with the action, or else the current model. | The deleting event names the life it ended, so several deleted records of one stream never collide, and a replay keys them the same way. | {verified: SoftDeleteRunnerTests.Delete_MovesTheLiveRecordAside_KeyedByTheDeletingEvent_AndDatedAtItsTimeAsync, SoftDeleteRunnerTests.Delete_WithAModel_KeepsThatModelAsTheDeletedRecordsFinalStateAsync} |
+| A `Delete` with no model on a stream with no record writes nothing. | There is no record to delete. | {verified: SoftDeleteRunnerTests.Delete_WithNoModel_OnANewStream_WritesNothingAsync} |
+| A purge removes every life of the stream, live and deleted. | A purge says the stream's data must go; a deleted record is still its data. | {verified: SoftDeleteRunnerTests.Purge_AfterSeveralLives_RemovesEveryLifeAsync, SoftDeleteRunnerTests.PurgeThenResurrect_InOneBatch_LeavesOnlyTheNewLiveRecordAsync} |
+| Live application, a rewind and a rebuild produce the same records, live and deleted. | Each life is keyed by an event, so a replay of the same events writes the same keys. | {verified: SoftDeleteRunnerTests.Rebuild_ReproducesTheRecordsLiveProducedAsync, SoftDeleteRunnerTests.Rewind_ReproducesTheLivesItsEventsCloseAsync, SoftDeleteConvergenceTests.UndeleteConflict_ChangesNothing_AndConvergesAsync} |
+| The set-based write path hands a stream with a deleted record and no live one, or a batch that moves a record between lives, back to the per-stream path; it asks the store which streams have a deleted record in one query per batch. | Moving a record between lives is a key change, which the set-based batch's upsert does not make. See [write modes](write-modes#prepare-and-commit). | {verified: SoftDeleteRunnerTests.APreparedPair_TheBatchFoundADeletedRecordFor_RunsPerPairAsync, SoftDeleteRunnerTests.APreparedPair_TheBatchFoundNoDeletedRecordFor_IsNeverReadForOneAsync, SoftDeleteStoreSqlTests.DeletedAmong_NamesTheStreamsWithADeletedRecord_InOneQueryAsync} |
+
+### Events after a delete {#events-after-a-delete}
+
+An event on a stream whose record is deleted is **skipped**: its cursor advances, nothing is applied, and the deleted
+record keeps the state it was deleted with. This mirrors [purge stays purged](#purge-stays-purged): a delayed
+follow-up event, such as an update that lands after the delete, must not quietly bring the record back. Only an event
+whose `Apply` returns `Undelete` or `Resurrect` does.
+
+Each batch that skips events on a stream logs once, at Information, and adds the count to
+`whizbang.perspective.deleted_events_skipped` (tag `perspective_name`):
+
+```text{title="Events skipped on a deleted stream" description="One Information line per stream and batch that skipped events after a soft delete." tests=["SoftDeleteRunnerTests.LaterBatch_AfterDelete_IsSkipped_AndCountedAsync"]}
+Skipped {SkippedCount} event(s) for {PerspectiveName} stream {StreamId}: its record was soft-deleted and no Apply undeleted it or started a new life
+```
+
+An `Apply` that throws on a deleted stream is a skip too, logged at Debug, not an error.
+{verified: SoftDeleteRunnerTests.LaterBatch_AfterDelete_IsSkipped_AndCountedAsync, SoftDeleteRunnerTests.SameBatch_DeleteThenFollowUp_SkipsTheFollowUpAsync, SoftDeleteRunnerTests.FailingApply_OnADeletedStream_IsSkipped_NotAnErrorAsync}
+
+### Undelete {#undelete}
+
+`ModelAction.Undelete` (`ApplyResult<TModel>.Undelete()`) makes the stream's **most recent** deleted record (the
+latest `deleted_at`, then the highest `deleted_id`) its live record again, and the stream keeps folding from that
+record's state, or from the model returned with the action (`Undelete(model)`). A deleted record that was
+[archived on its own](#retention-of-deleted-records) is put back from the archive first, so the undelete gives the
+same record live and on a rebuild.
+
+An undelete is allowed only while the stream has no live record. On a live stream, including one whose new life is
+live beside deleted records, it is a **reported conflict**: nothing changes, the returned model is ignored, the cursor
+moves past the event, and the runner logs at Warning and counts it in `whizbang.perspective.undelete_conflicts` (tag
+`perspective_name`):
+
+```text{title="An undelete on a live stream" description="The Warning a refused undelete logs; nothing changes." tests=["SoftDeleteRunnerTests.Undelete_OnALiveStream_IsAReportedConflict_AndChangesNothingAsync"]}
+Undelete of {PerspectiveName} stream {StreamId} by event {EventId} refused: the stream has a live record, so nothing changed
+```
+
+{verified: SoftDeleteRunnerTests.Undelete_RestoresTheDeletedRecord_AndKeepsFoldingFromItAsync, SoftDeleteRunnerTests.Undelete_WithAModel_RestoresThatModelAsync, SoftDeleteRunnerTests.SeveralLives_EachDeleteKeepsItsRecord_AndUndeleteRestoresTheMostRecentAsync, SoftDeleteRunnerTests.Undelete_OnALiveStream_IsAReportedConflict_AndChangesNothingAsync, SoftDeleteRunnerTests.Undelete_WhileANewLifeIsLive_IsAReportedConflict_AndKeepsTheDeletedRecordAsync, SoftDeleteRunnerTests.DeleteThenUndelete_InOneBatch_LeavesOneLiveRecordAsync, SoftDeleteRunnerTests.Undelete_OfAnArchivedRecord_PutsItBack_AndKeepsFoldingFromItAsync}
+
+### A new life beside the deleted records {#a-new-life-beside-the-deleted-records}
+
+`ModelAction.Resurrect` on a deleted stream starts a **new life**: a new live record from the returned model (an empty
+model, built as for a [new stream](#no-row-contract), when none is returned), with every deleted record kept beside it.
+The new life's `LifeId` is the resurrecting event's id. One action serves both a deleted stream and a
+[purged](#purge-stays-purged) one; on a purged stream, a `Resurrect` with no model is skipped as before.
+{verified: SoftDeleteRunnerTests.Resurrect_AfterDelete_StartsANewLife_BesideTheDeletedRecordAsync, SoftDeleteRunnerTests.Resurrect_WithNoModel_AfterDelete_StartsTheNewLifeFromAnEmptyModelAsync, SoftDeleteRunnerTests.Resurrect_OnALiveStream_IsAnOrdinaryUpdateAsync, PurgeStaysPurgedTests.Resurrect_OnPurgedStream_RecreatesRow_AndClearsMarkerAsync}
+
+On a database an earlier release migrated, a delete waits until every live instance keeps lives, and a new life beside
+a deleted record waits until the table's key is swapped to `(id, deleted_id)`. Both are held, not lost: see
+[perspective record lives](../../operations/infrastructure/migrations#perspective-record-lives).
+
+### Reading deleted records {#reading-deleted-records}
+
+A lens reads **live records only** by default, through `Query` and `GetByIdAsync(id)` alike. Three members of
+[`IScopedLensAccess<TModel>`](../lenses/scoped-queries#scoped-lens-access) read the deleted ones:
+
+| Member | Reads |
+|---|---|
+| `IncludeDeleted()` | Live and deleted records. `GetByIdAsync(id)` through it still reads the live record |
+| `OnlyDeleted()` | Deleted records only. `GetByIdAsync(id)` through it reads the most recently deleted record |
+| `GetByIdAsync(id, deletedId)` | The one record of that life: the deleted record keyed by `deletedId`, or `null` |
+
+`PerspectiveRow<TModel>` shows which record a row is: `DeletedId` (`null` on the live record), `DeletedAt` and
+`IsDeleted`.
+
+```csharp{title="Reading deleted records through a lens" description="The default scope reads live records; IncludeDeleted and OnlyDeleted widen or narrow it, and GetByIdAsync with a deleted id reads one life." framework="NET10" category="Lenses" difficulty="BEGINNER" tags=["lenses", "soft-delete", "IncludeDeleted", "OnlyDeleted"] tests=["SoftDeleteLensTests.ByDefault_ALensReadsLiveRecordsOnlyAsync", "SoftDeleteLensTests.IncludeDeleted_ReadsLiveAndDeletedRecordsAsync", "SoftDeleteLensTests.OnlyDeleted_ReadsDeletedRecordsOnlyAsync", "SoftDeleteLensTests.GetByIdAsync_WithADeletedId_ReadsThatLifeAsync"]}
+// Live records only (the default).
+var rows = await lens.DefaultScope.Query.ToListAsync();
+
+// Live and deleted records; each row says which it is.
+var everyLife = await lens.DefaultScope.IncludeDeleted().Query.ToListAsync();
+var deletedCount = everyLife.Count(r => r.IsDeleted);
+
+// Deleted records only.
+var deleted = await lens.DefaultScope.OnlyDeleted().Query.ToListAsync();
+
+// One life, by the id of the event that deleted it.
+var life = await lens.DefaultScope.GetByIdAsync(streamId, deletedId);
+```
+
+A store that keeps no deleted records answers the new members with defaults: `IncludeDeleted()` is the same access,
+`OnlyDeleted()` reads nothing and `GetByIdAsync(id, deletedId)` returns `null`. A record
+[archived on its own](#retention-of-deleted-records) is out of the table, so neither `IncludeDeleted()` nor
+`OnlyDeleted()` reads it; `IPerspectiveStore<TModel>.ReadArchivedLivesAsync` does.
+{verified: SoftDeleteLensDefaultsTests.AStoreWithoutDeletedRecords_IncludeDeleted_IsTheSameAccessAsync, SoftDeleteLensDefaultsTests.AStoreWithoutDeletedRecords_OnlyDeleted_ReadsNothingAsync, SoftDeleteLensDefaultsTests.AStoreWithoutDeletedRecords_ReadsNoDeletedLifeAsync, ArchivedLivesStoreTests.ALensWithIncludeDeleted_DoesNotReadAnArchivedRecordAsync, PerspectiveLivesTests.PerspectiveRow_DeletedRecord_ExposesItsDeletingEventAsync}
+
+### Retention of deleted records {#retention-of-deleted-records}
+
+By default a deleted record stays in its table **until the stream is archived**, and is archived with it
+([perspective rows](../events/archive-store#perspective-rows)). A model whose deleted records should leave the table
+sooner archives them on their own:
+
+| `DeletedLivesRetention` | What happens to a deleted record |
+|---|---|
+| `KeepUntilStreamArchived` (0, the default) | Stays in the table until the stream is archived whole, and goes with it |
+| `ArchiveSeparately` (1) | Moved out of the table once it has been deleted longer than its window (30 days by default), into `wh_perspective_archived_lives` |
+
+A perspective declares it with `[DeletedLives]` on its class; configuration sets the consumer's default for every
+other model. The attribute outranks the configuration, field by field.
+
+```csharp{title="Archive a perspective's deleted records on their own" description="Deleted records of this model leave the table seven days after their delete; another perspective keeps the consumer's default window." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "soft-delete", "retention", "DeletedLives"] tests=["SoftDeleteRetentionTests.APerspectivesAttribute_OutranksTheConsumersDefault_FieldByFieldAsync", "SoftDeleteRetentionTests.AModelWithNoAttribute_TakesTheConsumersDefault_OrTheBuiltInOneAsync"]}
+[DeletedLives(DeletedLivesRetention.ArchiveSeparately, ArchiveAfterDays = 7)]
+public sealed class RetainedLivesPerspective : IPerspectiveFor<RetainedLivesModel, RetainedLivesTouched> {
+  public RetainedLivesModel Apply(RetainedLivesModel currentData, RetainedLivesTouched @event) => currentData;
+}
+
+[DeletedLives(DeletedLivesRetention.ArchiveSeparately)]
+public sealed class RetainedLivesDefaultTimePerspective : IPerspectiveFor<RetainedLivesDefaultTimeModel, RetainedLivesTouched> {
+  public RetainedLivesDefaultTimeModel Apply(RetainedLivesDefaultTimeModel currentData, RetainedLivesTouched @event) => currentData;
+}
+```
+
+| Key | Default | Environment variable | Purpose |
+|---|---|---|---|
+| `Whizbang:Perspectives:SoftDelete:DeletedLives` | `KeepUntilStreamArchived` | `Whizbang__Perspectives__SoftDelete__DeletedLives` | Where every model without a `[DeletedLives]` keeps its deleted records |
+| `Whizbang:Perspectives:SoftDelete:ArchiveDeletedLivesAfter` | `30.00:00:00` | `Whizbang__Perspectives__SoftDelete__ArchiveDeletedLivesAfter` | How long a deleted record stays in the table under `ArchiveSeparately`, unless its perspective's `ArchiveAfterDays` says otherwise |
+
+{verified: ProcessWideOptionsBindingTests.PerspectiveSoftDeleteOptions_EveryKeyBinds_AndUnconfiguredKeepsDeletedRecordsWithTheStreamAsync, SoftDeleteRetentionTests.ADeclaration_IsFoundByTheModelsStoredTypeName_AndAnyOtherNameTakesTheConsumersAsync}
+
+The `perspective-deleted-lives-archive` [maintenance step](../workers/maintenance-steps) does the moving, for this
+service's perspective tables only:
+
+- It moves at most **5,000** deleted records a cycle, across all tables, so a backlog drains over several cycles.
+- Before it first scans a table it builds a partial index of the table's deleted records (`<table>_deleted_at`)
+  concurrently, so its scan never reads the live records.
+- It never moves a live record, and a deleted record under an active [row hold](pre-destruction-holds) stays.
+- `wh_perspective_archived_lives` (migration 1351) is keyed by `(stream_id, table_name, deleted_id)` and keeps the
+  whole record as `row_data`, with `deleted_at` and `archived_at`.
+
+{verified: ArchivedLivesSqlTests.TheMover_MovesOnlyDeletedRecordsOlderThanTheWindow_AndNeverALiveOneAsync, ArchivedLivesSqlTests.TheMover_MovesNoMoreThanItsLimit_AndARecordUnderAHoldStaysAsync, ArchivedLivesSqlTests.TheStep_UnderArchiveSeparately_MovesWithinItsBudget_AndSaysWhenItIsDrainingAsync, ArchivedLivesSqlTests.TheStep_UnderKeepUntilStreamArchived_MovesNothing_AndAnotherServicesTablesAreNotItsAsync, ArchivedLivesSqlTests.TheStep_APerspectivesDeclaration_OutranksTheConsumersDefaultAsync, ArchivedLivesSqlTests.TheStep_BuildsThePartialIndexOfDeletedRecords_AndTheMoversScanReadsIt_NeverTheLiveRecordsAsync}
+
+An archived deleted record:
+
+| | |
+|---|---|
+| Lens reads (`IncludeDeleted()`, `OnlyDeleted()`) | Do not return it |
+| `IPerspectiveStore<TModel>.ReadArchivedLivesAsync(streamId)` | Returns the stream's archived records, newest deletion first (`PerspectiveArchivedLife<TModel>`: `DeletedId`, `DeletedAt`, `ArchivedAt`, `Model`) |
+| An undelete of it | Puts it back from the archive, then makes it live |
+| A replay, rewind or rebuild that reproduces it | Leaves it archived |
+| A purge of the stream | Removes it |
+| A whole-stream archive | Follows the table's [archived-stream policy](../events/archive-store#perspective-rows) |
+
+{verified: ArchivedLivesStoreTests.ReadArchivedLives_ReadsTheStreamsArchivedRecords_NewestDeletionFirstAsync, ArchivedLivesStoreTests.AMoveFromAnArchivedRecord_PutsItBackFirst_AsAnUndeleteDoesAsync, SoftDeleteRunnerTests.Rebuild_OfAStreamThatEndsDeleted_LeavesItsArchivedRecordArchived_AndWritesNothingAsync, SoftDeleteRunnerTests.Rewind_AcrossAnArchivedLife_LeavesItArchived_AndKeepsTheLaterLifeLiveAsync, ArchivedLivesStoreTests.APurge_RemovesTheStreamsArchivedRecordsTooAsync, ArchivedLivesStreamPathsSqlTests.APurge_RemovesTheStreamsArchivedDeletedRecords_AndADryRunOnlyCountsThemAsync, SoftDeleteConvergenceTests.UndeleteOfAnArchivedLife_PutsItBack_AndConvergesAsync}
+
+`IPerspectiveStore<TModel>` gained `ReadArchivedLivesAsync`, `ArchivedLivesAmongAsync` and `RemoveArchivedLivesAsync`
+with defaults that archive nothing, so a custom store that keeps no deleted records needs no change.
+{verified: IPerspectiveStoreDefaultsTests.TheArchiveMembers_Default_ArchiveNothingAsync}
+
+### Upgrading a model that marked itself deleted {#upgrading-a-model-that-marked-itself-deleted}
+
+Before Whizbang owned soft delete, a model marked itself deleted (a `DateTimeOffset? DeletedAt` or a `bool IsDeleted`
+its `Apply` set) and every read filtered by hand. After the upgrade:
+
+1. **Return `ModelAction.Delete`** from the event that deletes, instead of setting the field. Keep the field if the
+   model still wants it; it is an ordinary field now.
+2. **Declare `[SoftDeleteMarker]`** on that member, so the records deleted before the upgrade become deleted records
+   too. Once, per table, the `perspective-soft-delete-backfill` maintenance step moves every live record whose marker
+   says deleted (a `bool` that is true, or any other member that is set) aside as a deleted record, keyed by the last
+   event the record applied and dated at the record's `updated_at`. A record with no event id in its metadata stays
+   live. The backfill is recorded in `wh_soft_delete_backfills` and never runs again for that table, and it waits until
+   [lives are in force](../../operations/infrastructure/migrations#perspective-record-lives). A model declares at most
+   one marker ([WHIZ049](../../operations/diagnostics/whiz049)).
+3. **Read deleted records on purpose.** A deleted record is no longer returned by default, so a read that must see one
+   uses [`IncludeDeleted()`, `OnlyDeleted()` or `GetByIdAsync(id, deletedId)`](#reading-deleted-records), and a hand
+   filter on the old field can go.
+4. **Return `Undelete` or `Resurrect`** from the event that brings a record back. An event after a delete is
+   [skipped](#events-after-a-delete), where it used to be applied to the row.
+
+```csharp{title="Declaring the pre-upgrade deletion marker" description="The member the model used to mark itself deleted; the backfill moves the records it marks aside once." framework="NET10" category="Perspectives" difficulty="BEGINNER" tags=["perspectives", "soft-delete", "upgrade", "SoftDeleteMarker"] tests=["SoftDeleteMarkerAnalyzerTests.OneMarker_OrNone_IsNotReported_AndAFieldCountsAsAMemberAsync", "SoftDeleteConvergenceTests.BackfillMarker_MovesThePreUpgradeDeletedRowsAside_AndConvergesWithARebuildAsync"]}
+using System;
+using Whizbang.Core.Attributes;
+namespace Shop;
+public class Order { [SoftDeleteMarker] public DateTimeOffset? DeletedAt { get; init; } }
+```
+
+{verified: SoftDeleteConvergenceTests.BackfillMarker_MovesThePreUpgradeDeletedRowsAside_AndConvergesWithARebuildAsync}
+
+### SQL you wrote against a perspective table {#hand-written-sql}
+
+Hand-written SQL that touches a perspective table (a script, a seeder, a test fixture, a query, a trigger) sees the new
+key:
+
+- **An upsert that names `ON CONFLICT (id)` fails with `42P10`** once the table's key is swapped, whether or not the
+  perspective ever deletes. Write `ON CONFLICT (id, deleted_id)`, which updates the live record (an insert that leaves
+  `deleted_id` out takes the all-zero default) and works as soon as the `perspective-life-keys` step has built the
+  table's unique index, or drop the target from an `ON CONFLICT DO NOTHING`. A copy made with
+  `CREATE TABLE ... (LIKE ... INCLUDING ALL)` takes the new key with it.
+- **A read, update or mirror by `id`** sees every record of the stream once the perspective deletes. Add
+  `deleted_id = '00000000-0000-0000-0000-000000000000'` to keep to the live record. A delete is now an `UPDATE` of
+  `deleted_id`, not a `DELETE`.
+- **The [read contract](read-contract#deleted-records)** already shows only the live record, and its `__lives` view
+  reads every record.
+
+```sql{title="Upsert the live record of a perspective table" description="The conflict target is the table's key, the stream and its life; leaving deleted_id out writes the live record." category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "soft-delete", "sql", "upgrade"] unverified="your own SQL against the table; the key it targets is verified in SoftDeleteStoreSqlTests"}
+INSERT INTO wh_per_order (id, data, metadata, scope)
+VALUES (@id, @data, @metadata, @scope)
+ON CONFLICT (id, deleted_id) DO UPDATE
+  SET data = EXCLUDED.data, metadata = EXCLUDED.metadata, scope = EXCLUDED.scope;
+
+-- Only the live record of each stream.
+SELECT data FROM wh_per_order WHERE deleted_id = '00000000-0000-0000-0000-000000000000';
+```
+
+### Collectives over deleted records {#collectives-over-deleted-records}
+
+By default (`SoftDeletedRows = Apply`) a [collective apply](../messaging/collective-events#soft-deleted-records)
+reaches deleted records in place, as it did before lives, and stamps each record by its life. A handler or the
+consumer's defaults can choose otherwise ([coverage](../messaging/collective-events#coverage),
+[#3028](https://github.com/whizbang-lib/whizbang/issues/3028)):
+
+- **`Defer`** leaves deleted records out of the batch and records each one's [absence](../messaging/collective-events#absences);
+  an `Undelete` brings the record back and the apply is caught up right after the undelete event.
+- **`Skip`** leaves them out for good: an undelete has nothing pending.
+
+A `Purge` removes the record's stamps and absences with every life, so a `Resurrect` after it starts a life no apply
+reached.
+{verified: CollectiveCoverageSoftDeleteTests.H39_SoftDeletedRow_Apply_IsReachedInPlace_AndStampedByItsLifeAsync, CollectiveCoverageSoftDeleteTests.H40_SoftDeletedRow_Skip_ThenUndeleted_NothingPendingAsync, CollectiveCoverageSoftDeleteTests.H41_SoftDeletedRow_Defer_UndeletedLater_CaughtUpAfterTheUndeleteEventAsync, CollectiveCoverageAbsenceTests.H48_PurgeThenResurrect_NoCatchUp_AndThePurgeRemovesTheStampsAsync}
+
+### Soft-delete metrics {#soft-delete-metrics}
+
+| Metric | Type | Tags | Counts |
+|---|---|---|---|
+| `whizbang.perspective.deleted_events_skipped` | Counter\<long\> | `perspective_name` | Events skipped because their stream's record was soft-deleted |
+| `whizbang.perspective.undelete_conflicts` | Counter\<long\> | `perspective_name` | Undeletes refused because the stream already had a live record |
+
+See the [metrics reference](../../operations/observability/metrics#perspectives).
+{verified: SoftDeleteRunnerTests.LaterBatch_AfterDelete_IsSkipped_AndCountedAsync, SoftDeleteRunnerTests.Undelete_OnALiveStream_IsAReportedConflict_AndChangesNothingAsync}
 
 ---
 
@@ -573,19 +928,10 @@ left as they are. Migration 533 adds the backfill; nothing needs to be run by ha
 
 ### For Soft Delete
 
-By convention, models that support soft delete include a `DateTimeOffset? DeletedAt` property, which the perspective's `Apply` method sets (the framework does not stamp it automatically):
-
-```csharp{title="Soft Delete Model" description="Read model with DeletedAt property for soft-delete support" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Perspectives", "SoftDelete", "Model"] unverified="read-model DTO — property-only, no behavior to assert"}
-using Whizbang.Core;
-
-public record OrderView {
-    [StreamId]
-    public Guid OrderId { get; init; }
-    public string CustomerName { get; init; } = string.Empty;
-    public decimal Total { get; init; }
-    public DateTimeOffset? DeletedAt { get; init; }  // Required for soft delete
-}
-```
+None. Whizbang keeps the deleted state beside the record (`deleted_id`, `deleted_at`), so the model needs no
+`DeletedAt` or `IsDeleted` of its own. A model that kept one before the upgrade can keep it as an ordinary field and
+declare it with [`[SoftDeleteMarker]`](#upgrading-a-model-that-marked-itself-deleted) so the records deleted before the
+upgrade are moved aside too.
 
 ### For Purge
 
@@ -705,7 +1051,8 @@ public class OrderPerspectiveTests {
 
 - Use `IPerspectiveFor` for events that always produce a model update
 - Use `IPerspectiveWithActionsFor` only for events that may delete
-- Include `DateTimeOffset? DeletedAt` on models that support soft delete, and set it in `Apply`
+- Return `ModelAction.Delete` to soft-delete, and let Whizbang keep the deleted state; read deleted records with `IncludeDeleted()` or `OnlyDeleted()`
+- Return `Undelete` or `Resurrect` from the event that brings a deleted record back
 - Prefer `Delete()` over `Purge()` unless data retention is explicitly not required
 - Use implicit conversions for clean, readable Apply methods (`return ModelAction.Purge;` from an `ApplyResult<TModel>` Apply)
 - Implement `IPerspectiveFor` and `IPerspectiveWithActionsFor` side by side, each as many times as you like
@@ -719,6 +1066,8 @@ public class OrderPerspectiveTests {
 - Don't expect a later event to bring a purged row back: return `Resurrect` from the event that should
 - Don't write a create-or-update Apply as a way to undo a purge; it is skipped on a purged stream
 - Don't rely on `Purge` for soft-delete scenarios (use `Delete` to preserve the row)
+- Don't mark a model deleted with a field of its own and filter by hand: a later event would still apply to it, and a rebuild could not tell its lives apart
+- Don't write `ON CONFLICT (id)` against a perspective table; its key is `(id, deleted_id)`
 
 ---
 
@@ -726,10 +1075,13 @@ public class OrderPerspectiveTests {
 
 **Perspectives**:
 - [Perspectives Guide](perspectives.md) - Core perspective concepts, IPerspectiveFor, pure functions, and testing
-- [Temporal Queries](temporal.md) - Querying soft-deleted models via temporal lenses
+- [Temporal Queries](temporal.md) - Querying a model's history through temporal lenses
+- [The read contract](read-contract.md#deleted-records) - Deleted records in the contract and its `__lives` view
 
 **Related Concepts**:
-- [Lenses](../lenses/lenses.md) - Query interfaces for read models (including deleted rows)
+- [Lenses](../lenses/lenses.md) - Query interfaces for read models
+- [Scoped lens queries](../lenses/scoped-queries.md#scoped-lens-access) - `IncludeDeleted()`, `OnlyDeleted()` and `GetByIdAsync(id, deletedId)`
+- [Perspective record lives](../../operations/infrastructure/migrations.md#perspective-record-lives) - Upgrading a database to lives
 - [Receptors](../receptors/receptors.md) - Command handlers that produce events leading to deletes
 - [Dispatcher](../dispatcher/dispatcher.md) - How to publish delete/purge events
 
@@ -738,4 +1090,4 @@ public class OrderPerspectiveTests {
 
 ---
 
-*Version 1.0.0 - Foundation Release | Last Updated: 2026-03-26*
+*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-14*

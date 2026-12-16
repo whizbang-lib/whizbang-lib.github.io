@@ -16,11 +16,16 @@ codeReferences:
   - src/Whizbang.Data.Postgres/PostgresStreamPurger.cs
   - src/Whizbang.Data.Postgres/Migrations/180_StreamPurge.sql
   - src/Whizbang.Data.Postgres/Migrations/260_StreamLifecycleLedger.sql
+  - src/Whizbang.Core/Messaging/CollectiveStreamRetainedException.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveStreamRetention.cs
+  - src/Whizbang.Data.Postgres/Migrations/1360_ACollectiveStreamKeepsItsHistoryWhileStampsNeedIt.sql
   - tools/Whizbang.CLI/Program.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/StreamPurgeRequestTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRetentionGateTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
 ---
 
 # Purging Streams
@@ -41,6 +46,7 @@ Everything keyed by the listed streams, in one transaction per batch:
 | Events | `wh_event_store`, `wh_event_body`, `wh_event_archive`, `wh_event_destruction_hold`, `wh_lifecycle_completions`, and the stream's [lifecycle ledger](../../fundamentals/events/stream-end-of-life.md#the-stream-lifecycle-ledger) row (`wh_stream_lifecycle`): a purged stream is gone, so no end-of-life sweep is left a row to act on |
 | Perspectives | every registered perspective table's row for the stream, `wh_perspective_events`, `wh_perspective_cursors`, `wh_perspective_snapshots`, `wh_perspective_applied`, `wh_perspective_row_hold`, `wh_row_eviction_journal`, `wh_apply_fold_watermarks` |
 | Messaging | `wh_outbox`, `wh_inbox`, `wh_inbox_state`, `wh_message_deduplication` (the stream's events and inbox messages), `wh_active_streams` |
+| Collectives | the [stamps](../../fundamentals/messaging/collective-events.md#stamp-retention) of the records it removes, hot and archived (`wh_collective_stamps`, `wh_collective_stamps_archive`, reported as `wh_collective_stamps`) |
 | Integrity | `wh_integrity_ledger`. The stream's `wh_stream_digests` buckets are kept, with their whole digest carried, and the epochs record what was removed, so the purge refolds nothing and bumps no generation; the buckets and the purge marker are the stream's tombstone, and a redelivered event of a purged stream is refused at the inbox ([cuts carry their digest](../../resilience/stream-integrity#cuts-carry-their-digest), #2363). The `wh_stream_digests` row of the result reports 0 |
 
 Dead letters are left alone: maintenance settles a dead letter whose stream no longer exists.
@@ -53,6 +59,35 @@ Then, so the purge holds:
 - **Each committed batch is audited** in `wh_stream_purge_audit`: the purge id, the batch, who asked, why, when, the stream ids, and the rows removed per table.
 
 Deleting a stream's deduplication entries means a message of that stream delivered again is processed again. Stop whatever produces messages for the streams before you purge them.
+
+## Collective streams {#collective-streams}
+
+{verified: CollectiveRetentionGateTests.APurge_WithLiveStampsOrOpenAbsences_IsRefusedAsync, CollectiveRetentionGateTests.AForcedPurge_RecordsALossReport_AndPurgesAsync, CollectiveRetentionGateTests.AForcedDryRun_CountsTheLosses_AndRecordsNothingAsync, CollectiveStreamRetainedExceptionTests.TheRefusal_NamesEachApply_WhyItNeedsTheStream_AndHowToForceItAsync, CollectiveStampingRetentionTests.H21_CollectiveStreamPurgeWithLiveStamps_IsRefused_AndADeletedArchiveIsReportedAsync}
+
+A [collective event](../../fundamentals/messaging/collective-events.md)'s stream holds the setters a replay folds into
+every record the collective reached. So the purge first asks, for all its streams, whether an apply of a collective
+stored on them still needs the payload: it holds a stamp, it is stamped and unfinished, or a record away from its table
+awaits it ([a collective stream keeps its history](../../fundamentals/messaging/collective-events.md#a-collective-stream-keeps-its-history)).
+
+- **Refused** (the default): before any batch runs, the purge throws
+  [`CollectiveStreamRetainedException`](../diagnostics/error-reference.md#collective-stream-retained), whose
+  `Dependents` name each apply, its stream and why it still needs it. Nothing is purged, one warning is logged, and
+  `whizbang.collective.stream_purge_refused` counts it. A dry run is refused the same way, so the dry run tells you
+  first, and is not counted.
+- **Forced**: with `ForceCollectiveLoss = true`, each batch records a loss report first
+  (`wh_collective_retention_losses`, one row per apply, and `payload_lost_at` on its apply record), counts the applies in
+  `whizbang.collective.stream_purge_forced`, logs a warning naming the purge and the requester, and purges. The report's
+  totals include `wh_collective_retention_losses`. A forced dry run counts the losses and records nothing.
+
+```csharp{title="Forcing a purge past the collective gate" description="From CollectiveRetentionGateTests: the forced purge records the loss report and purges." framework="NET10" category="Operations" difficulty="ADVANCED" tags=["stream-purge", "collective-events", "ForceCollectiveLoss"] testFile="tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRetentionGateTests.cs" testMethod="AForcedPurge_RecordsALossReport_AndPurgesAsync" tests=["CollectiveRetentionGateTests.AForcedPurge_RecordsALossReport_AndPurgesAsync"]}
+var report = await purger.PurgeAsync(_request([stream]) with { ForceCollectiveLoss = true });
+// report.Totals["wh_collective_retention_losses"] == 1
+```
+
+Force a purge only when losing the collective is the intent: every record it reached keeps its value live, but a
+rewind or rebuild of one leaves the collective out, raises one error per collective naming it, and a rebuild ends
+`CompletedWithRecordedLosses` ([a collective whose payload is gone](../../fundamentals/messaging/collective-events.md#a-collective-whose-payload-is-gone)).
+Purging a stream whose records hold stamps (not a collective's own stream) needs no force: its stamps go with it.
 
 ## Run it from the CLI
 

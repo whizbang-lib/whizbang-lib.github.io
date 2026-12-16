@@ -14,12 +14,16 @@ codeReferences:
   - src/Whizbang.Core/Lenses/ScopedLensQuery.cs
   - src/Whizbang.Core/Lenses/ILensQueryFactory.cs
   - src/Whizbang.Core/Lenses/LensQueryFactory.cs
+  - src/Whizbang.Core/Lenses/IScopedLensAccess.cs
+  - src/Whizbang.Data.EFCore.Postgres/EFCorePerspectiveLives.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Lenses/ScopedLensQueryTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Lenses/LensQueryFactoryTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Lenses/QueryScopeMapperTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ScopedLensQueryIntegrationTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/SoftDeleteLensTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Lenses/SoftDeleteLensDefaultsTests.cs
+lastMaintainedCommit: 'df5b9701c'
 ---
 
 # Scoped Lens Queries
@@ -162,19 +166,51 @@ public enum QueryScope {
 
 `Scope()`, `ScopeOverride()`, and `DefaultScope` return an `IScopedLensAccess<TModel>` with scope filters pre-applied:
 
-```csharp{title="IScopedLensAccess" description="Scope-filtered query access returned by the fluent scope API" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Lenses", "IScopedLensAccess"] unverified="IScopedLensAccess interface declaration and scope-selection usage; not exercised by the scoped-query or factory tests referenced on this page"}
+```csharp{title="IScopedLensAccess" description="Scope-filtered query access returned by the fluent scope API; live records by default, deleted ones on request" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Lenses", "IScopedLensAccess", "Soft delete"] tests=["SoftDeleteLensTests.ByDefault_ALensReadsLiveRecordsOnlyAsync", "SoftDeleteLensTests.IncludeDeleted_ReadsLiveAndDeletedRecordsAsync", "SoftDeleteLensTests.OnlyDeleted_ReadsDeletedRecordsOnlyAsync", "SoftDeleteLensTests.GetByIdAsync_WithADeletedId_ReadsThatLifeAsync", "SoftDeleteLensDefaultsTests.AStoreWithoutDeletedRecords_IncludeDeleted_IsTheSameAccessAsync", "SoftDeleteLensDefaultsTests.AStoreWithoutDeletedRecords_OnlyDeleted_ReadsNothingAsync", "SoftDeleteLensDefaultsTests.AStoreWithoutDeletedRecords_ReadsNoDeletedLifeAsync"]}
 public interface IScopedLensAccess<TModel> where TModel : class {
-  // Queryable access to perspective rows with scope filters pre-applied
+  // Queryable access to perspective rows with scope filters pre-applied (live records only)
   IQueryable<PerspectiveRow<TModel>> Query { get; }
 
-  // Fast single-item lookup by ID within the applied scope
+  // Fast single-item lookup by ID within the applied scope (the live record)
   Task<TModel?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+  // One deleted record: the life the event deletedId ended (null when there is none)
+  Task<TModel?> GetByIdAsync(Guid id, Guid deletedId, CancellationToken cancellationToken = default);
+
+  // The same access over live and deleted records
+  IScopedLensAccess<TModel> IncludeDeleted();
+
+  // The same access over deleted records only
+  IScopedLensAccess<TModel> OnlyDeleted();
 }
 
 // Usage
 var tenantOrders = lens.Scope(QueryScope.Tenant).Query;
 var adminView = lens.Scope(QueryScope.Global).Query;
 var order = await lens.DefaultScope.GetByIdAsync(orderId, ct);
+```
+
+Reads return **live records** by default. A perspective that [soft-deletes](../perspectives/perspectives-with-actions.md#soft-delete)
+keeps each stream's deleted records beside its live one, and the three members above read them:
+
+| Member | `Query` returns | `GetByIdAsync(id)` returns |
+|---|---|---|
+| (none, the default) | Live records | The live record, or `null` |
+| `IncludeDeleted()` | Live and deleted records | The live record, or `null` |
+| `OnlyDeleted()` | Deleted records | The stream's most recently deleted record, or `null` |
+
+`GetByIdAsync(id, deletedId)` reads one deleted record by the id of the event that deleted it; `Guid.Empty` (the live
+record's key) returns `null`. Each `PerspectiveRow<TModel>` says which record it is (`DeletedId`, `DeletedAt`,
+`IsDeleted`). The members have defaults for a store that keeps no deleted records: `IncludeDeleted()` returns the same
+access, `OnlyDeleted()` reads nothing and `GetByIdAsync(id, deletedId)` returns `null`, so a custom
+`IScopedLensAccess<TModel>` keeps compiling. A deleted record archived on its own is not in the table and is read
+through the store instead ([retention of deleted records](../perspectives/perspectives-with-actions.md#retention-of-deleted-records)).
+{verified: SoftDeleteLensTests.ByDefault_ALensReadsLiveRecordsOnlyAsync, SoftDeleteLensTests.IncludeDeleted_ReadsLiveAndDeletedRecordsAsync, SoftDeleteLensTests.OnlyDeleted_ReadsDeletedRecordsOnlyAsync, SoftDeleteLensTests.GetByIdAsync_WithADeletedId_ReadsThatLifeAsync, ArchivedLivesStoreTests.ALensWithIncludeDeleted_DoesNotReadAnArchivedRecordAsync}
+
+```csharp{title="Reading deleted records" description="IncludeDeleted widens the default scope to deleted records, OnlyDeleted narrows it to them, and GetByIdAsync with a deleted id reads one life." framework="NET10" category="Lenses" difficulty="BEGINNER" tags=["Lenses", "Soft delete", "IncludeDeleted", "OnlyDeleted"] tests=["SoftDeleteLensTests.IncludeDeleted_ReadsLiveAndDeletedRecordsAsync", "SoftDeleteLensTests.OnlyDeleted_ReadsDeletedRecordsOnlyAsync", "SoftDeleteLensTests.GetByIdAsync_WithADeletedId_ReadsThatLifeAsync"]}
+var rows = await lens.DefaultScope.IncludeDeleted().Query.ToListAsync();
+var deleted = await lens.DefaultScope.OnlyDeleted().Query.ToListAsync();
+var life = await lens.DefaultScope.GetByIdAsync(streamId, deletedId);
 ```
 
 ### Default Scope {#default-scope}

@@ -36,11 +36,14 @@ codeReferences:
   - src/Whizbang.Sagas/Models/IncompleteSaga.cs
   - src/Whizbang.Sagas/Repositories/ISagaItemRepository.cs
   - src/Whizbang.Core/Dispatcher.cs
+  - src/Whizbang.Core/Messaging/ISelfAddressedEvent.cs
 testReferences:
   - tests/Whizbang.Sagas.Tests/Services/TryRecoverViaWatchdogTickAsyncTests.cs
   - tests/Whizbang.Sagas.Tests/Services/TryRecoverViaWatchdogAsyncTests.cs
   - tests/Whizbang.Sagas.Tests/CompletionOrchestrationGapTests.cs
   - tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs
+  - tests/Whizbang.Sagas.Component.Tests/Services/SagaFrameworkEventRoutingTests.cs
+  - tests/Whizbang.Core.Component.Tests/Dispatcher/SelfAddressedEventComponentTests.cs
   - tests/Whizbang.Sagas.Component.Tests/SagaWatchdogTickDeliveryIntegrationTests.cs
   - tests/Whizbang.Sagas.Component.Tests/SagaWatchdogTickSubscriptionIntegrationTests.cs
   - tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs
@@ -219,11 +222,14 @@ this same service published, which is why a generated receiver there never saw i
 ticks, and only the stranded-saga sweep's ticks reached it.
 
 Each host that receives a tick handles it once. **Each service handles its own saga's ticks.** Ticks
-share one topic, so two differently named services that both declare the same saga both receive every
-tick for it. Each keeps its own saga state, so each checks its own state on the tick: one whose saga has
-completed ends its watchdog chain, and one whose saga is still running re-arms it. There is no per-tick
-claim across services, the same rule as for any receptor shared by two services
-([once per service](../receptors/exactly-once-firing#once-per-service)).
+share one topic, but a tick is a [self-addressed event](../messaging/directed-messages#self-addressed-events):
+it is written to the outbox directed at the service that armed it, so only that service processes it, and
+any other service subscribed to the saga topic stores its copy settled, with no body, no event-store append and no
+dispatch (#3078). Two differently named services that both declare the same saga each arm, receive and check their
+own ticks against their own saga state: one whose saga has completed ends its watchdog chain, and one whose saga is
+still running re-arms it. There is no per-tick claim across services, the same rule as for any receptor shared by
+two services ([once per service](../receptors/exactly-once-firing#once-per-service)).
+{verified: SelfAddressedEventComponentTests.ASelfAddressedEvent_IsWrittenAddressedToThePublishingServiceAsync, SagaFrameworkEventRoutingTests.AnotherServicesReclaimTrigger_IsNeitherStoredNorDeliveredAsync}
 
 ## Hand-written sagas {#hand-written-sagas}
 
@@ -234,7 +240,7 @@ with `[Saga]` gets a generated receiver for its ticks. A saga service written by
 subclasses `BaseSagaService` directly and is registered with the container — does not, so register
 it with `AddSagaService`:
 
-```csharp{title="Registering a hand-written saga service" description="Exposes a BaseSagaService subclass to the framework's watchdog router and subscribes the host to the tick's topic, so its ticks are received" category="Configuration" difficulty="BEGINNER" tags=["Sagas", "Watchdog", "Configuration"] tests=["SagaWatchdogTickRoutingTests.AddSagaService_RegistersTheServiceAndItsWatchdogParticipationAsOneInstanceAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_RegistersTheRouterRegistrarAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_DeclaresTheTickAsConsumed_OnceHoweverOftenItIsCalledAsync", "SagaWatchdogTickSubscriptionIntegrationTests.AddSagaServiceOnly_SubscribesToTheTicksTopic_AndAPublishedTickReachesTheSagaAsync", "HandWrittenSagaRunStreamTests.AddSagaService_RegistersTheRunStreamOfTheServicesInitiatedEvent_WithTheSagasClosedClaimAsync"]}
+```csharp{title="Registering a hand-written saga service" description="Exposes a BaseSagaService subclass to the framework's watchdog router and subscribes the host to the tick's topic, so its ticks are received" category="Configuration" difficulty="BEGINNER" tags=["Sagas", "Watchdog", "Configuration"] tests=["SagaWatchdogTickRoutingTests.AddSagaService_RegistersTheServiceAndItsWatchdogParticipationAsOneInstanceAsync", "SagaWatchdogTickRoutingTests.AddWhizbangSagas_RegistersTheRouterRegistrarAsync", "SagaWatchdogTickRoutingTests.AddSagaService_DeclaresTheTickAsConsumed_OnceHoweverOftenItIsCalledAsync", "SagaFrameworkEventRoutingTests.AServiceWithNoSaga_SubscribesToNoSagaFrameworkEventAsync", "SagaWatchdogTickSubscriptionIntegrationTests.AddSagaServiceOnly_SubscribesToTheTicksTopic_AndAPublishedTickReachesTheSagaAsync", "HandWrittenSagaRunStreamTests.AddSagaService_RegistersTheRunStreamOfTheServicesInitiatedEvent_WithTheSagasClosedClaimAsync"]}
 services.AddWhizbangSagas();
 services.AddSagaService<ImportSagaService>("Import", TimeSpan.FromDays(1));   // instead of services.AddScoped<ImportSagaService>()
 ```
@@ -252,14 +258,39 @@ participant whose saga name it carries.
 **These two calls are all a hand-written saga needs, including the transport subscription.** A
 service's subscriptions are normally derived at compile time from the receptors and perspectives the
 source generator finds, and the router is registered at startup where that discovery cannot see it.
-So `AddWhizbangSagas()` also declares the tick as an event the host consumes
+So `AddSagaService` declares the tick, the abandon deadline and the reclaim trigger as events the host consumes
 ([runtime event subscriptions](../dispatcher/routing#runtime-event-subscriptions)), and the transport
-consumer subscribes to the tick's topic (`whizbang.sagas`) exactly as it would for a generated
+consumer subscribes to their topic (`whizbang.sagas`) exactly as it would for a generated
 receiver. The subscription is created and logged at startup like every other one. Do not write a tick
 receptor of your own to get it: if a receptor you already have forwards ticks to a saga that is now
 registered with `AddSagaService`, remove it, or each tick is recovered twice and re-armed twice. A host
 that keeps such a receptor (for a saga not registered with `AddSagaService`) still subscribes to the
 topic once, so each tick is delivered once.
+
+### Only a service that runs a saga subscribes {#only-a-saga-service-subscribes}
+
+{verified: SagaFrameworkEventRoutingTests.AServiceWithNoSaga_SubscribesToNoSagaFrameworkEventAsync, SagaWatchdogTickRoutingTests.AddSagaService_DeclaresTheTickAsConsumed_OnceHoweverOftenItIsCalledAsync, SagaWatchdogTickRoutingTests.AddWhizbangSagas_RegistersTheRouterRegistrarAsync}
+
+`AddWhizbangSagas()` registers the saga infrastructure (options, routers, maintenance steps) and subscribes the host
+to no saga framework event. The subscriptions to the tick, the abandon deadline and the reclaim trigger come from what
+runs a saga: `AddSagaService` for a hand-written saga, and a `[Saga]`'s generated receivers for a declared one. A
+service that calls `AddWhizbangSagas()` from shared infrastructure registration but runs no saga therefore does not
+subscribe to the shared saga topic, and never stores another service's saga triggers. Those triggers are also
+[directed at the service that armed them](../messaging/directed-messages#self-addressed-events), so a service that
+does subscribe, because it runs a saga of its own, stores another service's triggers settled and does not append
+them to its event store.
+
+Before #3078, `AddWhizbangSagas()` declared the three subscriptions itself, so every service that called it
+subscribed to the saga topic and appended every other service's ticks, deadlines and reclaim triggers to its own
+event store, even with no saga. A copy that then failed there (for a missing security context, for example) was a
+dead letter in a service with no reason to hold it.
+
+:::updated
+**Upgrade.** A host with a hand-written saga that relied on `AddWhizbangSagas()` alone for the tick subscription
+receives no ticks, deadlines or reclaim triggers after this change. Register the saga with
+`AddSagaService<TService>(sagaName, abandonAfter)`, which the routers already required to find it. A `[Saga]`-declared
+saga needs nothing: its generated receivers declare their own subscriptions.
+:::
 
 **Why it matters.** Before the router existed, a hand-written saga armed its tick, the transport
 delivered it on time, and at the stage the inbox invokes there was no receptor for it — so it was

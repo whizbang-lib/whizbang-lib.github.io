@@ -31,6 +31,7 @@ codeReferences:
   - src/Whizbang.Core/Archival/ArchivedStreamRowPolicies.cs
   - src/Whizbang.Data.Postgres/Schema/PerspectiveRetentionIndexes.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveModelRegistrationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EvictionCompanionCleanupSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperEvictionCompanionCleanupTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperRowRetentionTests.cs
@@ -46,6 +47,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RetentionAutoAdoptionTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ArchivedStreamRowsSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/RetentionUpdatedAtIndexReconcileTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EvictionCompanionCleanupSqlTests.cs
 ---
 
 # Perspective Row Retention
@@ -208,6 +210,16 @@ It leaves alone:
   evicting one model's row says nothing about the others.
 - **The events.** The event log is the authority the row is rebuilt from. Event retention is a
   separate axis (see [ephemeral event retention](../../operations/configuration/configuration-reference.md#ephemeraloptions)).
+- **The row's [collective stamps](../messaging/collective-events.md#stamp-retention).** Its events stay hot, so the
+  wake that rebuilds it, and any rebuild, still fold them.
+
+When a [collective](../messaging/collective-events.md) handler names the model, the eviction also records the row's
+[absence](../messaging/collective-events.md#absences) in the same transaction, so an apply that passes the row while it
+is evicted (under `EvictedRows = Defer`, the default) is caught up when it wakes, before the events that woke it. A
+model no handler names records nothing: each collective model is
+[registered when its host starts](../messaging/collective-events.md#collective-model-registration), and only a
+registered model that is not retired records an absence.
+{verified: CollectiveStampingRetentionTests.H26_EvictedRow_KeepsItsStamps_ForTheReplaysItsHistoryStillAllowsAsync, CollectiveModelRegistrationSqlTests.AnEvictedRecord_OfAModelNoCollectiveCovers_RecordsNoAbsenceAsync, CollectiveModelRegistrationSqlTests.AnEvictedRecord_OfAModelRegisteredBeforeItsFirstApply_RecordsItsAbsenceAsync, CollectiveCoverageAbsenceTests.H38_EvictedRowWokenByAnEvent_CaughtUpBeforeTheWakingEvent_OrNotAsync}
 
 The SQL learns which perspectives fold a model from the perspective registry: at startup,
 `reconcile_perspective_registry` records each model's perspectives (their CLR type names, the form
@@ -249,6 +261,21 @@ The probe runs only for perspectives whose rows can be evicted, or whose rows an
 configured), so a perspective that declares none of these pays nothing on first contact. It is perspective-aware: a stream shared
 by several contracts holds history this perspective never folded, and that history is not a sign of
 an evicted row. {verified: EvictedRowRebuildTests.CappedPerspective_EvictedRow_NextEventRebuildsTheWholeRowFromHistoryAsync, EvictedRowRebuildTests.CappedPerspective_EvictedRowWithSnapshot_RestoresTheSnapshotAndReplaysTheTailAsync, EvictedRowRebuildTests.CascadedGroupMember_EvictedRow_NextEventRebuildsTheWholeRowFromHistoryAsync, EvictedRowRebuildTests.EphemeralPerspective_EvictedRowWithSnapshot_RestoresTheSnapshotAndReplaysTheTailAsync, EvictedRowRebuildTests.EphemeralPerspective_EvictedRowWithoutSnapshot_StartsFreshAndWarnsAsync, EvictedRowRebuildTests.EphemeralPerspective_EvictedRowWithStaleSnapshot_StartsFreshFromTheIncomingBatchAndWarnsAsync, EvictedRowRebuildTests.UnretainedPerspective_MissingRow_NeverProbesTheLogAsync, ResurrectionProbeIsPerspectiveAwareTests.FirstContact_OnStreamWithUnhandledHistory_CreatesRow_DoesNotRewindAsync}
+
+### Deleted records {#deleted-records}
+
+{verified: EvictionCompanionCleanupSqlTests.CapReap_CountsStreams_ByTheirLiveRecord_AndEvictsEveryLifeOfAStreamItEvictsAsync}
+
+A perspective that [soft-deletes](perspectives-with-actions.md#soft-delete) keeps a stream's deleted records beside its
+live record. A [row cap](#rowcap-a-bound-on-how-many-rows-a-scope-keeps) works on **streams**, not on records:
+
+- **A row cap counts streams**, ranking each stream once, by its live record (or, for a stream with only deleted
+  records, by its most recently deleted one). Deleted records never take a place in the cap that a live stream needs.
+- **A stream the cap evicts loses every life**: its live record and all its deleted records go together, with the
+  companions listed above.
+
+A deleted record that has its own retention leaves the table on its own schedule: see
+[retention of deleted records](perspectives-with-actions.md#retention-of-deleted-records).
 
 ### Rows of archived streams {#archived-stream-rows}
 

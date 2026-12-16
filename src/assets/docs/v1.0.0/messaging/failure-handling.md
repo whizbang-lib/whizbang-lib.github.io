@@ -25,6 +25,8 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageFailureTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageFailureReasonTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageProcessingStatusTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresFunctionTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
@@ -76,7 +78,7 @@ public enum MessageFailureReason {
     LeaseExpired = 6,                          // Work lease expired mid-processing
     EventStorageFailure = 7,                   // Event store append failed
     Throttled = 8,                             // Broker throttled the publish
-    SecurityContextEstablishmentFailure = 10,  // Could not establish security context
+    SecurityContextEstablishmentFailure = 10,  // Establishing the security context timed out (transient, retried)
     EmptyStreamId = 11,                        // Event arrived with an empty stream id
     MessageBodyTooLarge = 12,                  // Body exceeds transport limits
     BodyClaimProviderUnknown = 13,             // Offloaded-body claim provider unknown
@@ -98,6 +100,10 @@ public enum MessageFailureReason {
     ReceptorQuarantined = 29,                  // A receptor interceptor quarantined the message for review
     AwaitingStreamHead = 30,                   // Not a failure: an inbox row waiting for its stream's head
     EventBodyMissing = 31,                     // A perspective row's event has no body (reaped); failed, then dead-lettered
+    AwaitingPredecessor = 32,                  // Not a failure: an order-critical event waiting for its stream's earlier event
+    StreamVersionConflict = 33,                // Another writer appended between the handling's read and its commit; delivered again
+    DerivedIdCollision = 34,                   // A derived id already held by a different emission; held for review
+    SecurityContextRequired = 35,              // The receiver's policy requires a security context the message lacks; held, never retried
     Unknown = 99                               // Default (not classified)
 }
 ```
@@ -106,6 +112,13 @@ public enum MessageFailureReason {
 earlier event of its stream that is not yet stored; it costs no attempt, never dead-letters the row, and clears when
 the row is stored. See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 {verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync}
+
+`SecurityContextRequired` (35) and `SecurityContextEstablishmentFailure` (10) are different failures. Reason 35 is a
+message that carries no context under a policy that requires one: the inbox worker dead-letters it at its first
+refusal, before any receptor runs, and recovery holds it for review without retrying, because the same stored envelope
+is refused the same way every time. Reason 10 is a context lookup that timed out, which is transient and retried. See
+[the receiver holds a message with no context](../fundamentals/security/message-security#missing-context-dead-letter).
+{verified: InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync}
 
 **Purpose**:
 - Enable typed filtering (e.g., "retry only TransportUnavailable failures")
