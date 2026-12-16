@@ -45,7 +45,7 @@ Microsoft's guide is the reference for the feature itself: [Native AOT deploymen
 
 Every shipped library, `Whizbang.Core` included, builds with the trim and AOT analyzers on and treats `IL2026`, `IL2046`,
 `IL2075` and `IL3050` (code that needs runtime code generation) as errors, so a change that would break native AOT fails
-Whizbang's own build.
+Whizbang's own build ([whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137)).
 
 Two CI checks run Whizbang the way a native AOT service runs it:
 
@@ -184,8 +184,7 @@ var receptors = receptorRegistry.GetReceptorsFor(typeof(OrderCreatedEvent),
 - ✅ **Trim-safe** - No dynamic type loading: a wire type name binds only to a type a generated JSON context registered (see [Type binding](../../fundamentals/serialization/type-binding))
 
 :::updated
-`Whizbang.Core` is now analyzed for native AOT like every other library, and `IL3050` is an error library-wide
-([whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137)). Source generator packages target `netstandard2.0` and run at compile time only, so AOT properties don't apply to them.
+`Whizbang.Core` is now analyzed for native AOT like every other library, and `IL3050` is an error library-wide (whizbang#3137). Source generator packages target `netstandard2.0` and run at compile time only, so AOT properties don't apply to them.
 :::
 
 ---

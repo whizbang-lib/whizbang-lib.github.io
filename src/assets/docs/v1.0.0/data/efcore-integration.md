@@ -902,11 +902,7 @@ perspective row's already was. What is stored does not change.
 {verified: EFCoreNativeAotDataSourceGenerationTests.GeneratedRegistration_NeverEnablesDynamicJsonAsync}
 
 :::breaking
-**Upgrading a context that maps its own `jsonb` property.** An entity property of your own mapped to `jsonb` as a plain
-object, with no value converter and no `ComplexProperty(...).ToJson()`, relied on the dynamic JSON the generated
-registration used to enable. It now fails with `Type 'X' required dynamic JSON serialization`. Either give the property a
-value converter or map it with `ComplexProperty(...).ToJson()`, or call `EnableDynamicJson()` on a data source you
-build yourself and stay off native AOT.
+**Upgrading a context that maps its own `jsonb` property.** An entity property of your own mapped to `jsonb` as a plain object, with no value converter and no `ComplexProperty(...).ToJson()`, relied on the dynamic JSON the generated registration used to enable. It now fails with `Type 'X' required dynamic JSON serialization`. Either give the property a value converter or map it with `ComplexProperty(...).ToJson()`, or call `EnableDynamicJson()` on a data source you build yourself and stay off native AOT.
 :::
 
 ```csharp{title="Mapping your own jsonb property" description="A jsonb property needs a converter or complex JSON mapping now that dynamic JSON is off" category="Implementation" difficulty="INTERMEDIATE" tags=["Data", "C#", "JSONB", "AOT"] unverified="consumer EF Core model configuration; standard EF Core mapping APIs, not a Whizbang behavior under test"}

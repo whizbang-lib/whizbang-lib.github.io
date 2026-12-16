@@ -76,12 +76,10 @@ registered under two names (by two contexts) is not ambiguous and still binds.
 {verified: MultiPassMessageTypeBinderTests.Bind_AFullNameTwoRegisteredTypesShare_IsAMissAsync, MultiPassMessageTypeBinderTests.Bind_AFullNameOneTypeIsRegisteredUnderTwice_StillHitsPass3Async}
 
 :::updated
-Binding by wire type name is registry-only ([whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137)).
-Earlier releases also searched the loaded assemblies with `Type.GetType` and `Assembly.GetType`, so a type no generated
-context registered could bind, and pass 3 took the first loaded type with a matching full name. Now only registered
-types bind, and a full name two different registered types share no longer binds. Nothing a service could read before
-is lost: an unregistered type could not be read as typed.
+Binding by wire type name is registry-only (whizbang#3137). Earlier releases also searched the loaded assemblies with `Type.GetType` and `Assembly.GetType`, so a type no generated context registered could bind, and pass 3 took the first loaded type with a matching full name. Now only registered types bind, and a full name two different registered types share no longer binds. Nothing a service could read before is lost: an unregistered type could not be read as typed.
 :::
+
+The change is tracked in [whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137).
 
 A context that loads late registers after earlier lookups, and later lookups find its names.
 {verified: MultiPassMessageTypeBinderTests.Bind_ANameRegisteredAfterAnEarlierLookup_IsFoundByPass3Async}
