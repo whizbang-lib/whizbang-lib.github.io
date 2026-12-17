@@ -12,7 +12,7 @@ description: >-
   convention, and moves documents stored under the old keys once.
 tags: >-
   perspectives, jsonb, document keys, JsonPropertyName, HasJsonPropertyName, DocumentKeyAlignment,
-  DocumentKeyMismatchException, stored-form rewrite, migration 1395, ToJson
+  DocumentKeyMismatchException, stored-form rewrite, migration 1396, ToJson
 codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAgreement.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
@@ -22,7 +22,7 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs
   - src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs
   - src/Whizbang.Data.EFCore.Postgres.Generators/Templates/DbContextSchemaExtensionTemplate.cs
-  - src/Whizbang.Data.Postgres/Migrations/1395_DocumentKeysMoveToTheModelsKeys.sql
+  - src/Whizbang.Data.Postgres/Migrations/1396_DocumentKeysMoveToTheModelsKeys.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/DocumentKeyAgreementTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/DocumentKeyAlignmentTests.cs
@@ -228,7 +228,7 @@ name. The moves cover members at any depth and inside every element of a collect
 update moves a renamed object and the renamed members inside it.
 {verified: DocumentKeyRewriteIntegrationTests.TheMoves_AreEveryMismatch_FromTheSerializersKeyToTheModels_ParentsFirstAsync, DocumentKeyRewriteIntegrationTests.ASerializerFormDocument_IsMovedToTheModelsKeys_AndReadsAndContainmentFindItAsync, DocumentKeyRewriteIntegrationTests.ADocumentEntityFrameworkSavedBeforeTheConvention_IsMovedToTheAttributesKeys_AndReadsWholeAsync, DocumentKeyRewriteIntegrationTests.AnAttributeRename_IsMovedEvenWhenTheModelOptsOutOfAlignment_AndAnExplicitNameIsNotAsync}
 
-**It never overwrites a value.** Migration 1395 adds `wh_rename_json_key_at(doc, path, old, new)`, which moves one key
+**It never overwrites a value.** Migration 1396 adds `wh_rename_json_key_at(doc, path, old, new)`, which moves one key
 at one path. An object that holds the old key and not the new one gets the value under the new key; an object that
 holds both, or neither, is left as it was. A document already in the model's form is not touched, and running the
 rewrite again changes nothing.

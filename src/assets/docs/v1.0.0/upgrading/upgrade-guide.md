@@ -24,7 +24,7 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
-  - src/Whizbang.Data.Postgres/Migrations/1395_DocumentKeysMoveToTheModelsKeys.sql
+  - src/Whizbang.Data.Postgres/Migrations/1396_DocumentKeysMoveToTheModelsKeys.sql
   - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
@@ -1198,7 +1198,7 @@ SELECT wh_append_event(
 
 ### A perspective document's two writers store every member under one key {#document-keys-aligned}
 
-*[#3139](https://github.com/whizbang-lib/whizbang/issues/3139). Migration 1395.*
+*[#3139](https://github.com/whizbang-lib/whizbang/issues/3139). Migration 1396.*
 
 - **What changed:** a perspective document has two writers on the EF Core driver. Entity Framework reads, queries and
   saves it under its model's names (`HasJsonPropertyName`, and `[JsonPropertyName]` on a scalar); the fast write path
@@ -1219,7 +1219,7 @@ SELECT wh_append_event(
   under the serializer's key, and a nested object or collection renamed only by `[JsonPropertyName]` that Entity
   Framework itself stored under its C# name on a tracked save. A member the context names with `HasJsonPropertyName`
   itself, such as the scope's extensions in the generated contexts, is not scanned. The move is a journaled stored-form
-  rewrite (`document-key:<table>:<hash>`, migration 1395) that runs in batches under its own lock at startup and in the
+  rewrite (`document-key:<table>:<hash>`, migration 1396) that runs in batches under its own lock at startup and in the
   maintenance cycle, never overwrites a value (a row holding both keys keeps both), does nothing the second time, and
   waits while an instance of an earlier release is still running, so nothing writes an old key behind it. Until a table
   is settled, Entity Framework reads a document the rewrite has not reached yet without the moved member.
