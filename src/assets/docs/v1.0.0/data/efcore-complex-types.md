@@ -141,6 +141,10 @@ modelBuilder.Entity<PerspectiveRow<OrderModel>>(entity => {
 
 A renamed nested member such as `Extensions` (stored as `ex`) is read and queried under its declared name only from EF Core Relational 10.0.16, which the package references for that reason; see [EF Core version](efcore-integration#efcore-version).
 
+A context mapped by hand gets the same `ex` key without configuring it: the options extension (`UseWhizbangFunctions()`)
+gives every nested object and collection in a perspective document its `[JsonPropertyName]`, and a member the two
+writers of a document still name differently is aligned. See [Document Keys](../fundamentals/perspectives/document-keys.md).
+
 Models whose read model uses abstract or `[JsonPolymorphic]` types are configured differently: the generator maps `Data`/`Metadata`/`Scope` with `Property().HasColumnType("jsonb")` (so `System.Text.Json` polymorphic serialization can handle the type hierarchy) and adds GIN indexes on the `Data` and `Scope` columns, instead of using `ComplexProperty().ToJson()`.
 
 ## Reading and Writing Through the Store

@@ -23,6 +23,8 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Custom/DbStatement.cs
   - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
+  - src/Whizbang.Data.Postgres/Migrations/1395_DocumentKeysMoveToTheModelsKeys.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
@@ -1192,3 +1194,36 @@ SELECT wh_append_event(
   that relied on those columns being NULL.
 - **What to do:** nothing. The upgrade does not rewrite rows written that way before it: a row's columns are filled
   the next time it is written, by its runner or through the store, or when the model is rebuilt. See [Rows written through the store](../fundamentals/perspectives/physical-fields.md#rows-written-through-the-store).
+
+### A perspective document's two writers store every member under one key {#document-keys-aligned}
+
+*[#3139](https://github.com/whizbang-lib/whizbang/issues/3139). Migration 1395.*
+
+- **What changed:** a perspective document has two writers on the EF Core driver. Entity Framework reads, queries and
+  saves it under its model's names (`HasJsonPropertyName`, and `[JsonPropertyName]` on a scalar); the fast write path
+  (the atomic upsert) serializes the model, which honors `[JsonPropertyName]` everywhere and never sees a fluent rename.
+  Two changes close the gap. The Whizbang options extension adds a convention that gives a nested object or collection
+  its `[JsonPropertyName]`, so Entity Framework uses the key the serializer writes (an explicit `HasJsonPropertyName`
+  still wins). A member the two still name differently (a fluent rename) is aligned by default
+  (`DocumentKeyAlignment.AlignWithModel`): the fast write path writes Entity Framework's keys, with no change to its SQL
+  or per-write work. A model that opts out with `modelBuilder.UseWhizbangDocumentKeyAlignment(DocumentKeyAlignment.Refuse)`
+  fails when it is built with `DocumentKeyMismatchException`, naming the type, the member path and both keys. One member
+  the model names two ways, or two members landing on one key, cannot be aligned and is refused either way.
+- **Who is affected:** services on the EF Core driver whose perspective models rename a document member fluently with
+  `HasJsonPropertyName`, or rename a nested object or collection with `[JsonPropertyName]`. A hand-configured context
+  that maps `PerspectiveScope` with `ToJson("scope")` and carries the options extension now reads the scope's
+  extensions under `ex` without mapping the key itself.
+- **What happens on the first start:** a service whose model renames a document member fluently to a key the
+  serializer did not write moves the documents the fast write path stored before from the serializer's key to the
+  model's. It is a journaled stored-form rewrite (`document-key:<table>:<hash>`) that runs in batches under its own lock
+  at startup and in the maintenance cycle, never overwrites a value, and waits while an instance of an earlier release
+  is still running, so nothing writes the old key behind it. Until a table is settled, Entity Framework reads a
+  document it has not reached yet without the moved member. A nested object or collection renamed with
+  `[JsonPropertyName]` is now read and queried under the attribute's key, where the fast write path has always written
+  it; a document Entity Framework itself saved (a tracked save) under the C# name keeps that key and reads it as missing
+  until the row is written again.
+- **What to do:** nothing for the default. To keep the old refusal instead of alignment, call
+  `UseWhizbangDocumentKeyAlignment(DocumentKeyAlignment.Refuse)` in `OnModelCreating`. If startup fails with
+  `DocumentKeyMismatchException`, give the listed members one name each. Deploy without a mixed fleet, or expect the
+  rewrite to wait until the last instance of the earlier release stops. See
+  [Document Keys](../fundamentals/perspectives/document-keys.md).
