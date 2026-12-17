@@ -231,6 +231,8 @@ codeReferences:
   - src/Whizbang.Core/Observability/IntegrityHealthReport.cs
   - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
   - src/Whizbang.Data.Postgres/Migrations/1420_IntegrityStatesItsHealth.sql
+  - src/Whizbang.Data.Postgres/Migrations/1460_LegacyCompositeChildrenAreStatedInTheHealthReport.sql
+  - src/Whizbang.Data.Postgres/LegacyCompositeChildHealthStep.cs
   - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
 testReferences:
   - tests/Whizbang.Core.Tests/Observability/IntegrityHealthLogTests.cs
@@ -239,6 +241,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerIntegrityHealthTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityHealthReportSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildrenApiTests.HealthFacts.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/OriginCopyPredicateGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochLaneDiscoverySqlTests.cs
@@ -10578,10 +10581,27 @@ var reading = await coordinator.GetIntegrityHealthAsync(maxRepairAttempts: 8);
 | Fact | Recorded by | For |
 | --- | --- | --- |
 | `coverage_gap_streams` | The integrity audit, after each coverage walk | The service: the distinct streams of the gaps the walk's page found (see above) |
+| `legacy_child_eligible_duplicates` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#in-the-integrity-health-report) whose stream holds the origin's copy, duplicates an operator can [clear now](legacy-composite-children#clearing-the-duplicates). The 31640 line links there |
 
 Facts come back in ordinal name order, and when several are above zero the line names the first. Name a fact in
 `snake_case`, the way the framework's own are named, and document what an operator does about it beside the code that
 records it.
+
+**A per-origin fact a finder counts: `wh_integrity_replace_health_fact`** (migration 1460). The single upsert records
+one origin's count, but a finder that counts many origins each cycle also has to retire the origins it no longer finds,
+or an origin with nothing left would state its old count for good. `wh_integrity_replace_health_fact(p_fact, p_origins,
+p_values, p_complete, p_at)` records the fact for every origin the finder counted, the later replacing the earlier, and,
+when `p_complete` says the finder read everything, records zero for every other origin still stating a count of that
+fact. A finder whose read stopped at a bound passes `false`, and the origins it did not reach keep their counts: a stale
+count is safer than a false zero. It is one call per fact per cycle: an upsert per counted origin and one update over
+the fact's rows. The legacy composite children's step records its fact this way.
+{verified: LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync, LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync}
+
+```sql{title="Record a per-origin fact a finder counted" description="Records the fact for each counted origin and, after a complete read, zero for every other origin still stating a count of it." category="Observability" difficulty="ADVANCED" tags=["stream-integrity", "health-facts", "sql", "extension-point"] tests=["LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync", "LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync"]}
+SELECT wh_integrity_replace_health_fact($1, $2, $3, $4, $5);
+-- $1 the fact's name, $2 the origins counted (uuid[]), $3 their counts (bigint[], same order),
+-- $4 true when the read was complete, $5 when it was recorded
+```
 
 ### Integrity dashboard and alerts {#integrity-dashboard-and-alerts}
 

@@ -14,14 +14,19 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IntegrityExclusions.cs
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
   - src/Whizbang.Data.Postgres/PostgresLegacyCompositeChildren.cs
+  - src/Whizbang.Data.Postgres/LegacyCompositeChildHealthStep.cs
+  - src/Whizbang.Core/Observability/IntegrityHealth.cs
   - src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs
   - src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs
   - src/Whizbang.Hosting.AspNet/LegacyCompositeChildEndpoints.cs
   - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
   - src/Whizbang.Data.Postgres/Migrations/984_AnOriginPlacesAChildByItsLegacyId.sql
+  - src/Whizbang.Data.Postgres/Migrations/1460_LegacyCompositeChildrenAreStatedInTheHealthReport.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildrenApiTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildrenApiTests.HealthFacts.cs
+  - tests/Whizbang.Core.Tests/Observability/IntegrityHealthLogTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/OriginCopyPredicateGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/PlacedChildOriginIdReadGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/LegacyDuplicateCleanupConvergenceTests.cs
@@ -197,6 +202,34 @@ await exclusions.UnexcludeAsync(new IntegrityUnexclusionRequest {
 });
 ```
 
+## In the integrity health report {#in-the-integrity-health-report}
+
+{verified: LegacyCompositeChildrenApiTests.HealthStep_RecordsEachOriginsEligibleDuplicates_AndTheHealthReportStatesThemAsync, LegacyCompositeChildrenApiTests.HealthStep_AStoreWithOnlyWaitingChildren_ReportsTheirOriginHealthyAsync, LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync, LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync, LegacyCompositeChildrenApiTests.ThePostgresDriver_RegistersTheHealthStep_AfterTheExclusionStepAsync, IntegrityHealthLogTests.EligibleLegacyDuplicates_AreNamedAsSuch_AndPointAtClearingThemAsync}
+
+Eligible duplicates need an operator, so the [integrity health report](stream-integrity#integrity-health-report) states
+them without being asked. The maintenance step `LegacyCompositeChildHealthStep` (`legacy-composite-child-health`),
+which both Postgres drivers register after the exclusion step, runs the identification once each cycle and records
+each origin's `EligibleDuplicate` count as the [health fact](stream-integrity#health-facts)
+`legacy_child_eligible_duplicates`. The report, the `health_facts` gauge and the log read that fact and count nothing of
+their own: there is one source, the identification, under its bound and through its own indexes, on the instance
+holding the maintainer duty, never on a claim, inbox, outbox or emit path. Because the step runs after the exclusion
+step, a cleanup applied in a cycle is counted in the same cycle.
+
+- **A pair with eligible duplicates is unhealthy for that reason.** Its 31640 line names the fact,
+  `legacy_child_eligible_duplicates`, says the duplicates are ones an operator can clear now, and links
+  [clearing the duplicates](#clearing-the-duplicates).
+- **Waiting children are not a health fact.** A child held without a position and no copy beside it is the normal state
+  while the origin's re-ask is pending, and the engine settles it on its own, or escalates it once if the origin keeps
+  answering unknown. Its origin is reported healthy for it. Waiting children stay visible through the
+  [identification](#identifying-them) and `wh_legacy_composite_children`.
+- **A complete read clears.** When the identification read every source to its end, an origin it no longer names (its
+  duplicates were cleared, or the rule excluded them) is recorded at zero, so no origin is left stating an old count. A
+  read that stopped at `MaxRowsRead` leaves the origins it did not reach as they were: a stale count is safer than a
+  false zero.
+- **Only audited origins appear per origin.** The report lists an origin pair only for an origin this service holds a
+  seal for and knows a request address of, so the duplicates of an origin it does not audit are counted but not stated
+  per origin; the identification still names them.
+
 ## One predicate {#one-predicate}
 
 {verified: OriginCopyPredicateGuardTests.TheOriginCopyPredicate_IsWrittenOnce_AndTheRuleTheCleanupAndTheIdentificationCallItAsync, OriginCopyPredicateGuardTests.TheGuard_FlagsASecondCopyOfThePredicate_AndNotACommentAsync, LegacyCompositeChildSqlTests.TheRule_ExcludesAtItsBound_ExactlyWhatTheCleanupSelectsNowAsync}
@@ -299,4 +332,4 @@ The cleanup's batches and the audit log's retention are the [exclusions' setting
 - [A placed child folds under the origin's id](stream-integrity#a-placed-child-folds-under-the-origins-id)
 - [An event the origin never stored is resolved](stream-integrity#an-event-the-origin-never-stored-is-resolved)
 - [Integrity exclusions](integrity-exclusions)
-- [The integrity health report](stream-integrity#integrity-health-report)
+- [The integrity health report](stream-integrity#integrity-health-report) and its [health facts](stream-integrity#health-facts)
