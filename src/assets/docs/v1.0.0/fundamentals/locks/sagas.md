@@ -16,8 +16,10 @@ codeReferences:
   - src/Whizbang.Core/Locks/NamedLocks.Sagas.cs
   - src/Whizbang.Sagas/Services/BaseSagaService.Locks.cs
   - src/Whizbang.Generators/LockDiscoveryGenerator.cs
+  - src/Whizbang.Data.Postgres/Migrations/1414_AHoldingIsJudgedByOneRule.sql
 testReferences:
   - tests/Whizbang.Sagas.Tests/SagaLockTests.cs
+  - src/Whizbang.Testing/Contracts/LockStoreContractTests.cs
   - tests/Whizbang.Generators.Tests/Locks/LockDiscoveryGeneratorTests.cs
 ---
 
@@ -88,12 +90,14 @@ it starts ([WHIZ193](../../operations/diagnostics/whiz193)); otherwise the run-t
 
 ## Watchdog {#watchdog}
 
-{verified: SagaLockTests.Watchdog_ProgressRenewsTheRunsLocks_AndNoProgressDoesNotAsync}
+{verified: SagaLockTests.Watchdog_ProgressRenewsTheRunsLocks_AndNoProgressDoesNotAsync, LockStoreContractTests.AnExpiredHolding_LiveWorkCarries_IsRenewedByItsHolder_AsTheReaperWouldAsync}
 
 The saga's completion watchdog looks after its lifetime locks on every tick:
 
 - A tick that saw progress (more items finished than at the last tick) renews every holding of the run. A slow saga keeps
-  its locks; a stuck one stops renewing.
+  its locks; a stuck one stops renewing. The renewal judges each holding by the same
+  [standing rule](named-locks#one-standing-rule) as the fence and the reaper: a holding whose lease ran out while live
+  work of the run still carries its grant still holds and is renewed, so it is neither taken back nor lost.
 - A lifetime lock the run no longer holds live is taken back when nobody else has it: a lease that ran out with no
   contender is not a loss.
 - A lock another holder took (after a forced release, a deadlock, or an expiry someone else used), or one the order rule

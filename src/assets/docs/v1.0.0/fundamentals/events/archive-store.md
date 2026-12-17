@@ -92,6 +92,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1330_ARecoveredMessageSettlesItsOlderDeadLetters.sql
   - src/Whizbang.Data.Postgres/Migrations/911_ClosingTheBooksWaitsForARestoredStreamsReplay.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCommitSequenceLookupTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperEventCommitSequenceLookupTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageAbsenceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampArchiveTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveRetentionGateTests.cs
@@ -575,6 +577,19 @@ row in the same statement as the hot store (#1933), on both drivers, through one
 | A restored stream answers from the hot store alone, and a stream never archived answers as it always did. | A restore puts every event back hot and clears the locator. The control tests show the probe still answers "no" before a stream's first event. | {verified: ArchivedStreamHistoryProbeSqlTests.Probe_AStreamNeverArchived_BeforeItsFirstEvent_HasNoHistory_OnBothFormsAsync, ArchivedStreamHistoryProbeSqlTests.Probe_AStreamArchivedWhole_AndAfterItsArchiveIsDeleted_HasHistory_AndAfterARestoreOnlyItsHotEventsCountAsync} |
 | Each question is one statement, so a stream never archived pays no extra round trip; the last-version question reads the ledger only when nothing is hot (`EXPLAIN ANALYZE` shows the ledger lookup "never executed" otherwise). | The probe runs on the apply path of every first contact; one statement per question is what it cost before. | {verified: ArchivedStreamHistoryProbeSqlTests.NeverArchived_EachQuestionIsOneStatement_AndTheLastSequenceReadsTheLedgerOnlyWhenNothingIsHotAsync} |
 | On the EF Core driver the questions run on the context's connection, in its current transaction. | As the append does, so a caller inside a transaction sees its own uncommitted archive or append. | {verified: ArchivedStreamHistoryProbeSqlTests.Questions_InsideTheContextsTransaction_SeeWhatItHasNotCommittedAsync} |
+
+**An event's commit sequence, wherever it lives** (#3193). `GetCommitSequenceAsync` answers the commit sequence of
+one event through one statement (`ArchivedStreamHistorySql.CommitSequenceOf`), on both drivers: the hot store's (null
+while the event is not stamped yet), else the one the table archive kept, else the one an object archive's
+[position index](../../resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position) kept; null for an event the store never held.
+A replay from a snapshot reads where it starts this way, and decides which collectives follow by commit sequences alone
+([the follows rule](../messaging/collective-events#collective-replay-from-a-start)), so an archived snapshot event read
+as unstamped would leave out every stamped collective committed after it. Before, the read looked at the hot store
+alone, and the Dapper driver answered no sequence at all. The Dapper driver now answers it, and its event reads carry
+each event's commit sequence (`LocalCommitSequence`) as the EF Core driver's do, so a replay start or a fan-out key on
+that driver is no longer read as unstamped. No migration: each lookup is a probe by the event id, and the archives are
+read only for an event the hot store does not hold.
+{verified: EventCommitSequenceLookupTests.AHotEvent_AnswersItsStamp_OrNoneWhileUnstampedAsync, EventCommitSequenceLookupTests.AnEventInTheTableArchive_AnswersTheStampItWasArchivedWithAsync, EventCommitSequenceLookupTests.AnEventInAnObjectArchive_AnswersTheStampItsPositionIndexKeepsAsync, DapperEventCommitSequenceLookupTests.AHotEvent_AnswersItsStamp_OrNoneWhileUnstampedAsync, DapperEventCommitSequenceLookupTests.AnEventInTheTableArchive_AnswersTheStampItWasArchivedWithAsync, DapperEventCommitSequenceLookupTests.AnEventInAnObjectArchive_AnswersTheStampItsPositionIndexKeepsAsync, DapperPostgresEventStoreEdgeCaseTests.ReadPolymorphicAsync_CarriesEachEventsCommitSequence_AndNoneForAnUnstampedOneAsync, CollectiveReplayRebuildIntegrationTests.Rebuild_FromASnapshotWithNoMark_WhoseEventIsArchived_FoldsAStampedCollectiveCommittedAfterItAsync}
 
 ## Appending to an archived stream {#appending-to-an-archived-stream}
 

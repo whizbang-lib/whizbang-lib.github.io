@@ -28,6 +28,7 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/IFanOutLateApplyRewinds.cs
   - src/Whizbang.Data.Postgres/Collective/PostgresFanOutLateApplyRewinds.cs
   - src/Whizbang.Data.Postgres/Migrations/1393_AFanOutAppliedLateFollowsTheOneOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/1450_AFanOutFollowsTheKeyByCommitOrderAlone.sql
   - src/Whizbang.Data.Postgres/Collective/FanOutMisses.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Data.EFCore.Postgres/PerspectiveCoverageGapSql.cs
@@ -48,6 +49,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutLateApplyRewindSqlTests.OneOrder.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FanOutMissedRewindSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveFollowsStartAgreementTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayRunnerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerCollectiveSinkTests.FanOut.cs
   - tests/Whizbang.Generators.Tests/PerspectiveFanOutNoPurgeTests.cs
@@ -786,6 +788,18 @@ rare miss does it write, creating the row's cursor if its first completion has n
 from the batch's first event.
 {verified: FanOutReplayIntegrationTests.Live_TheSinkCommitsARenameBetweenTheOrdersReadAndItsWrite_TheOrderIsRewound_AsReplayAsync, FanOutMissedRewindSqlTests.AMissedAppliedFanOut_RewindsTheRow_AndAnyOtherFanOutDoesNotAsync, FanOutReplayIntegrationTests.Live_ABatchThatMissedNoFanOut_FlagsNoRewindAsync}
 
+**"Committed after the row took the key" is decided by commit sequences alone** (migration 1450, #3154). The lookup
+asks `wh_collective_follows_start`, the [one rule](../messaging/collective-events#collective-replay-from-a-start) a
+replay uses for whether a collective follows its start: a fan-out follows a key that names no position; an unstamped
+fan-out follows every key; a stamped fan-out follows a stamped key only with a higher sequence, and never follows a key
+taken at an unstamped event. 761 compared ids when either side carried no sequence. A derived id keeps its cause's
+timestamp, so a rename derived from an older cause that committed after the key sorted before the key's event by id:
+while the key's event was unstamped, the lookup missed it and did not rewind the row, the stamper then numbered the
+rename after the key, and a replay folded it, so the live row and its replay differed. The lookup keeps its name and
+arguments, so an instance of an earlier release calls it unchanged. The key a row took carries its event's commit
+sequence (`FanOutKeyTaken`), and the replay's fold of a row's fan-outs uses the same rule, so live and replay agree.
+{verified: FanOutReplayIntegrationTests.Live_TheRaceWithTheKeyUnstamped_AndARenameDerivedFromAnOlderCause_ComesOutAsItsReplay_OnceStampedAsync, FanOutMissedRewindSqlTests.AKeyWithNoStart_FollowsEveryEventAsync, FanOutMissedRewindSqlTests.AKeyTakenAtAnUnstampedEvent_IsFollowedByAnUnstampedFanOut_AndByNoStampedOne_WhateverTheirIdsAsync, FanOutMissedRewindSqlTests.AStampedKey_IsFollowedByAnUnstampedFanOut_WhoseIdSortsBeforeItAsync, StreamOrderOneImplementationGuardTests.TheMissedFanOutLookup_ReadsTheOneFollowsRuleAsync, CollectiveFollowsStartAgreementTests.AStartsFollows_AndTheLookupsNaming_AgreeOnEveryCaseAsync}
+
 The lookup is conservative: a rename the sink completed after the write and before the lookup is counted as missed
 too, and that row is rewound for nothing. The rewind's replay still comes out as the live row, so the only cost is the
 rewind.
@@ -867,9 +881,13 @@ row has no own event left to fold the foreign events after. The contract holds i
 by event id, and folds a foreign event only while the row's key holds its stream.
 
 **Why.** Commit order is already global, and it is the order live applied them in, so a late rename comes out right on
-live, rewind and rebuild alike. An event id records when its producer minted it, not when this store committed it.
+live, rewind and rebuild alike. An event id records when its producer minted it, not when this store committed it, and
+a derived id keeps its cause's timestamp. So a fan-out with no commit sequence yet is not placed by its id either: an
+unstamped fan-out folds after the row's stamped events, since the stamper will number it after them (#3192), as live
+applied it.
 
-**Locked by** `FanOutReplayApplierTests.InterleaveFanOutsAsync_MergesByCommitOrder_NeverByEventIdAsync`,
+**Locked by** `FanOutReplayIntegrationTests.Rebuild_WithTheStamperBehind_FoldsAnUnstampedRenameAfterTheStampedEventItCommittedAfter_AsLiveAsync`,
+`FanOutReplayApplierTests.InterleaveFanOutsAsync_MergesByCommitOrder_NeverByEventIdAsync`,
 `FanOutReplayApplierTests.ApplyInMemory_FoldsAFanOut_OnlyWhileTheRowsKeyHoldsItsStream_ThroughEachFanOutOfItsTypeAsync`
 and `FanOutReplayIntegrationTests.Rebuild_AnOrderMovedToAnotherCustomer_FoldsEachCustomersRenamesOnlyWhileTheOrderIsTheirs_AsLiveAsync`.
 

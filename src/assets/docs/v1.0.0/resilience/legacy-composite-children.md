@@ -1,0 +1,335 @@
+---
+title: Legacy Composite Children
+pageType: guide
+version: 1.0.0
+category: Resilience
+order: 7
+description: >-
+  Composite children a receiver holds under the ids it derived before #2266: the four states they can be in and what
+  each needs, how to identify them in a store, and how an operator clears the duplicates among them now instead of
+  after days of re-asks, through the integrity exclusion path, reversibly.
+tags: 'stream-integrity, legacy-composite-children, composite-events, exclusions, operator, runbook, duplicates'
+codeReferences:
+  - src/Whizbang.Core/Messaging/LegacyCompositeChildren.cs
+  - src/Whizbang.Core/Messaging/IntegrityExclusions.cs
+  - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
+  - src/Whizbang.Data.Postgres/PostgresLegacyCompositeChildren.cs
+  - src/Whizbang.Data.Postgres/LegacyCompositeChildHealthStep.cs
+  - src/Whizbang.Core/Observability/IntegrityHealth.cs
+  - src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs
+  - src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs
+  - src/Whizbang.Hosting.AspNet/LegacyCompositeChildEndpoints.cs
+  - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
+  - src/Whizbang.Data.Postgres/Migrations/984_AnOriginPlacesAChildByItsLegacyId.sql
+  - src/Whizbang.Data.Postgres/Migrations/1460_LegacyCompositeChildrenAreStatedInTheHealthReport.sql
+testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildrenApiTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildrenApiTests.HealthFacts.cs
+  - tests/Whizbang.Core.Tests/Observability/IntegrityHealthLogTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/OriginCopyPredicateGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/PlacedChildOriginIdReadGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/LegacyDuplicateCleanupConvergenceTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/LegacyCompositeChildEndpointsTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
+---
+
+# Legacy composite children
+
+Before #2266, a receiver that expanded a composite event derived each child's id from its own rendering of the child's
+type name, while the origin stored the child under an id of its own. A receiver that ran those releases still holds
+such children under ids the origin never stored: **legacy composite children**. The
+[stream integrity](stream-integrity) engine settles them on its own, by
+[placing them by correspondence](stream-integrity#composite-children-derived-before-2266) and by
+[excluding the duplicates among them by rule](stream-integrity#an-event-the-origin-never-stored-is-resolved). This page
+is the operator's view of the same thing: which state each child is in, which states need anything, how to count them
+in a store, and how to clear the duplicates now rather than after the rule's re-asks.
+
+`ILegacyCompositeChildren` (registered by both Postgres drivers, next to the
+[integrity exclusions](integrity-exclusions)) answers both questions, and
+[opt-in endpoints](#the-operator-endpoints) put them on HTTP.
+
+## Which kind needs what {#which-kind-needs-what}
+
+{verified: LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync, LegacyCompositeChildSqlTests.Identify_AChildWhoseStreamHoldsTheOriginsCopy_IsEligible_AndAnyOtherWaitsAsync, LegacyCompositeChildSqlTests.Identify_APlacedChildExcludedAfterItsPlacement_IsCountedOnce_AsExcludedAsync}
+
+Every legacy child is in exactly one state, and only one state is an operator's to act on:
+
+| State | The child | What it needs |
+| --- | --- | --- |
+| `Placed` | Was placed at the origin's position by correspondence, with the origin's own id recorded beside it (`wh_placed_child_origin_ids`) | **Nothing.** Every integrity fold reads it under the origin's id, by design ([a placed child folds under the origin's id](stream-integrity#a-placed-child-folds-under-the-origins-id)) |
+| `Excluded` | Is excluded from integrity, by the #2818 rule or by an operator: a duplicate the origin never stored | Nothing: it is settled |
+| `EligibleDuplicate` | Is held without a position, and its stream holds the origin's copy of it | Nothing, eventually: the #2818 rule excludes it once the origin has answered it unknown three times, asked once a day with a backoff, so days from now. [The cleanup](#clearing-the-duplicates) excludes it now |
+| `Waiting` | Is held without a position, with no copy of the origin's beside it | Waits for the origin's answer; the position fill asks for it. If the origin keeps answering unknown, it is [escalated to an operator once](stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off) |
+
+```mermaid{caption="Each legacy composite child is in one state: a placed child is corrected by design and an excluded one is settled; a child held without a position is an eligible duplicate when its stream holds the origin's copy, and waits otherwise." tests=["LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync", "LegacyCompositeChildSqlTests.Identify_AChildWhoseStreamHoldsTheOriginsCopy_IsEligible_AndAnyOtherWaitsAsync", "LegacyCompositeChildSqlTests.Identify_APlacedChildExcludedAfterItsPlacement_IsCountedOnce_AsExcludedAsync"]}
+flowchart TD
+  A[A received event whose id embeds a time<br/>before this store's legacy-child boundary] --> X{excluded from integrity?}
+  X -- yes --> E[Excluded: settled]
+  X -- no --> P{placed, origin's id recorded?}
+  P -- yes --> PL[Placed: corrected by design,<br/>never re-keyed]
+  P -- no, held without a position --> C{stream holds the origin's copy:<br/>same origin, type and body, positioned?}
+  C -- yes --> D[EligibleDuplicate: the rule excludes it after its re-asks;<br/>the cleanup excludes it now]
+  C -- no --> W[Waiting: on the origin's answer]
+  class E,PL layer-core
+  class D layer-command
+  class W layer-read
+```
+
+**Why a placed child is never re-keyed.** A placed child keeps the legacy id it is stored under, and the folds correct it
+to the origin's id instead. The stored id is what the inbox's deduplication, every perspective that folded the event,
+and the archive know the event by. Re-keying it would mean rewriting all of them, and missing one would make the same
+event two events; a correction derived from the rows leaves every one of them as it is and stops applying on its own
+when the child is excluded, purged, archived or moved. So `Placed` is a finished state, not a backlog, however large its
+count.
+{verified: PlacedChildOriginIdSqlTests.AFill_ThatNamesTheOriginsId_RecordsIt_AndEveryWindowedFoldFoldsTheOriginsIdAsync, PlacedChildOriginIdSqlTests.AnExcludedPurgedArchivedOrRepositionedChild_StopsBeingCorrected_WithNothingToUndoAsync}
+
+## Which events are legacy children {#which-events-are-legacy-children}
+
+{verified: LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync, LegacyCompositeChildSqlTests.Select_LegacyDuplicates_PicksExactlyTheEligibleDuplicates_InBoundedBatchesAsync}
+
+A legacy child is recognized from its id, without reading a body. Every id involved is a version 7 UUID, whose first 48
+bits are the millisecond it was made. Each store records the instant it first ran the release that places legacy
+children (`wh_legacy_child_id_boundary`, migration 984); #2266 shipped earlier, so nothing this store derived after that
+instant is a legacy id. An event counts as a legacy child when:
+
+- it was received from another service (its origin is neither empty nor this service), and
+- its id embeds a time before the boundary (`_wh_legacy_child_id`, migration 1400), and
+- it is placed (recorded in `wh_placed_child_origin_ids`), excluded (a mark in `wh_integrity_exclusions`), or held
+  without the origin's position.
+
+A child of either kind that is excluded counts once, as `Excluded`. An event this service wrote itself, or received
+after the boundary, is never one.
+
+## Identifying them {#identifying-them}
+
+{verified: LegacyCompositeChildrenApiTests.Identify_MapsEachState_PerOriginTenantAndType_UnderTheConfiguredBoundsAsync, LegacyCompositeChildSqlTests.Identify_CountsEveryChildOfAGroup_AndSamplesTheFirstIdsAsync, LegacyCompositeChildSqlTests.Identify_ReadsEachSourceUpToItsBound_AndSaysWhenItStoppedThereAsync, LegacyCompositeChildSqlTests.Identify_OnALargeStore_ReadsItsBoundThroughTheIndexes_NeverTheStoreAsync, LegacyCompositeChildrenApiTests.Identify_AReadThatStoppedAtItsBoundWithNothingClassified_SaysSo_AndNamesNoGroupAsync, LegacyCompositeChildrenApiTests.Identify_AStateANewerReleaseNames_IsIgnoredByThisOneAsync}
+
+`IdentifyAsync` answers a store's legacy children per origin, tenant, type and state, each group with its count and a
+sample of its ids, for every origin or one. It is read-only and bounded, so it is safe to run on a busy store:
+
+```csharp{
+title: "Count a store's legacy composite children by state"
+description: "Identifies the legacy children of every origin or one, then sums one state over every group; Truncated says a read stopped at its bound, so the counts are floors."
+framework: "NET10"
+category: "Operations"
+difficulty: "INTERMEDIATE"
+tags: ["stream-integrity", "legacy-composite-children", "operator", "identification"]
+nugetPackages: ["Whizbang.Data.Postgres"]
+tests: ["LegacyCompositeChildrenApiTests.Identify_MapsEachState_PerOriginTenantAndType_UnderTheConfiguredBoundsAsync", "LegacyCompositeChildOptionsTests.Report_CountOf_SumsOneStateOverEveryGroupAsync"]
+}
+var children = services.GetRequiredService<ILegacyCompositeChildren>();
+
+var report = await children.IdentifyAsync();            // every origin
+var one = await children.IdentifyAsync(originServiceId); // one origin
+
+foreach (var group in report.Counts) {
+  // OriginServiceId, TenantScope, EventType, State, Count, SampleEventIds
+  Console.WriteLine($"{group.OriginServiceId} {group.EventType} {group.State}: {group.Count}");
+}
+
+var eligible = report.CountOf(LegacyCompositeChildState.EligibleDuplicate);
+var floorsOnly = report.Truncated;   // a read stopped at MaxRowsRead: the counts are at least these
+```
+
+**Bounded reads.** The identification (`wh_legacy_composite_children`) reads three sources, each through its own index
+and at most `MaxRowsRead` rows (and one more, to know it stopped there): the placed record by its origin index, the
+exclusion marks by their origin index, and the events held without a position by the index that holds only those. Each
+held legacy child costs two more probes, one by primary key and one by the stream index, to decide between
+`EligibleDuplicate` and `Waiting`. It never reads the store whole, however large it is.
+
+**A read that stopped at its bound** sets `Truncated`: the counts are floors. When a read stopped there and classified
+nothing, the answer names no group and says `Truncated`, so an empty, untruncated answer is a complete one. Raise
+`MaxRowsRead`, or ask one origin at a time.
+
+**Rolling deploys.** A state a newer release names is left out by this one instead of failing the read.
+
+```sql{title="The identification in SQL" description="The same report, per origin, tenant, type and state, for every origin (NULL) or one, under a bound of rows read per source and a sample size." category="Operations" difficulty="INTERMEDIATE" tags=["stream-integrity", "legacy-composite-children", "sql", "operator"] tests=["LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync", "LegacyCompositeChildSqlTests.Identify_ReadsEachSourceUpToItsBound_AndSaysWhenItStoppedThereAsync"]}
+SELECT origin_service_id, tenant_scope, event_type, state, event_count, sample_event_ids, truncated
+FROM wh_legacy_composite_children(NULL, 10000, 5);   -- every origin, MaxRowsRead, SampleSize
+```
+
+## Clearing the duplicates {#clearing-the-duplicates}
+
+{verified: LegacyCompositeChildrenApiTests.Clear_ByDefault_ReportsTheEligibleDuplicates_AndChangesNothingAsync, LegacyCompositeChildrenApiTests.Clear_WhenApplied_QueuesAnExclusion_ThatTheStepAppliesInBoundedBatches_WithItsAuditLogAsync, LegacyCompositeChildrenApiTests.Clear_AnAppliedExclusion_IsReversedByItsRequest_AndTheDuplicatesAreEligibleAgainAsync, LegacyCompositeChildrenApiTests.Clear_ValidatesTheRequestAsync, LegacyDuplicateCleanupConvergenceTests.WithTheCleanupApplied_TheDuplicateIsExcludedOnTheFirstDay_WithoutTheRulesReAsks_AndThePairConvergesAsync, LegacyDuplicateCleanupConvergenceTests.WithoutIt_TheRuleExcludesTheDuplicate_OnlyOnceTheOriginHasAnsweredItUnknownThreeTimesAsync}
+
+An eligible duplicate holds its window undecided until the #2818 rule excludes it: three unknown answers from the
+origin, asked a day apart, then excluded. `ClearDuplicatesAsync` excludes exactly what the rule would exclude, now:
+
+- **Report-only by default.** Without `Apply` it counts, per origin, what would be excluded, and changes nothing: no
+  mark and no queued request. A report stops counting at 100,000 events and says so with `Capped`.
+- **Applied, it is an integrity exclusion.** With `Apply = true` it queues an
+  [integrity exclusion](integrity-exclusions) whose selection is the kind
+  [`LegacyDuplicates`](integrity-exclusions#selections), optionally narrowed to one origin. The maintenance step applies
+  it in bounded batches of `Exclusions:BatchSize`, writes the audit log, and records who asked and why on every mark. The
+  call returns the request id, and it is logged at Warning with that id.
+- **Reversed by its request id**, through the existing unexclude: the marks go, and the duplicates are eligible again.
+- **Only eligible duplicates.** A child still `Waiting` is never excluded, and neither is a placed child.
+- **A reason and who asked are required**; the default reason names the cleanup. Naming this service as the origin is
+  refused.
+
+With the cleanup applied before an audit, the duplicate is excluded in the maintenance cycle that applies the request,
+on the first day, and the rule's re-asks never happen; left alone, the pair converges too, once the origin has answered
+the duplicate unknown three times. Both are runs of the [convergence harness](integrity-convergence-harness#the-scenario-set).
+
+```csharp{
+title: "Report, apply and reverse the legacy duplicate cleanup"
+description: "A report-only run first, then the cleanup applied for one origin, which queues an integrity exclusion the maintenance step applies; its request id reverses it."
+framework: "NET10"
+category: "Operations"
+difficulty: "INTERMEDIATE"
+tags: ["stream-integrity", "legacy-composite-children", "exclusions", "operator"]
+nugetPackages: ["Whizbang.Data.Postgres"]
+tests: ["LegacyCompositeChildrenApiTests.Clear_ByDefault_ReportsTheEligibleDuplicates_AndChangesNothingAsync", "LegacyCompositeChildrenApiTests.Clear_WhenApplied_QueuesAnExclusion_ThatTheStepAppliesInBoundedBatches_WithItsAuditLogAsync", "LegacyCompositeChildrenApiTests.Clear_AnAppliedExclusion_IsReversedByItsRequest_AndTheDuplicatesAreEligibleAgainAsync"]
+}
+// 1. Report: what would be excluded, per origin (outcome "marked"); nothing changes.
+var report = await children.ClearDuplicatesAsync(new LegacyDuplicateCleanupRequest {
+  RequestedBy = "operator-a",
+});
+
+// 2. Apply: queues an integrity exclusion of the eligible duplicates; the maintenance step applies it.
+var applied = await children.ClearDuplicatesAsync(new LegacyDuplicateCleanupRequest {
+  RequestedBy = "operator-a",
+  OriginServiceId = origin,
+  Apply = true,
+});
+
+// 3. Reverse, if needed: the request id names every mark the cleanup made.
+await exclusions.UnexcludeAsync(new IntegrityUnexclusionRequest {
+  Reason = "reverse the cleanup",
+  RequestedBy = "operator-a",
+  RequestId = applied.RequestId,
+});
+```
+
+## In the integrity health report {#in-the-integrity-health-report}
+
+{verified: LegacyCompositeChildrenApiTests.HealthStep_RecordsEachOriginsEligibleDuplicates_AndTheHealthReportStatesThemAsync, LegacyCompositeChildrenApiTests.HealthStep_AStoreWithOnlyWaitingChildren_ReportsTheirOriginHealthyAsync, LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync, LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync, LegacyCompositeChildrenApiTests.ThePostgresDriver_RegistersTheHealthStep_AfterTheExclusionStepAsync, IntegrityHealthLogTests.EligibleLegacyDuplicates_AreNamedAsSuch_AndPointAtClearingThemAsync}
+
+Eligible duplicates need an operator, so the [integrity health report](stream-integrity#integrity-health-report) states
+them without being asked. The maintenance step `LegacyCompositeChildHealthStep` (`legacy-composite-child-health`),
+which both Postgres drivers register after the exclusion step, runs the identification once each cycle and records
+each origin's `EligibleDuplicate` count as the [health fact](stream-integrity#health-facts)
+`legacy_child_eligible_duplicates`. The report, the `health_facts` gauge and the log read that fact and count nothing of
+their own: there is one source, the identification, under its bound and through its own indexes, on the instance
+holding the maintainer duty, never on a claim, inbox, outbox or emit path. Because the step runs after the exclusion
+step, a cleanup applied in a cycle is counted in the same cycle.
+
+- **A pair with eligible duplicates is unhealthy for that reason.** Its 31640 line names the fact,
+  `legacy_child_eligible_duplicates`, says the duplicates are ones an operator can clear now, and links
+  [clearing the duplicates](#clearing-the-duplicates).
+- **Waiting children are not a health fact.** A child held without a position and no copy beside it is the normal state
+  while the origin's re-ask is pending, and the engine settles it on its own, or escalates it once if the origin keeps
+  answering unknown. Its origin is reported healthy for it. Waiting children stay visible through the
+  [identification](#identifying-them) and `wh_legacy_composite_children`.
+- **A complete read clears.** When the identification read every source to its end, an origin it no longer names (its
+  duplicates were cleared, or the rule excluded them) is recorded at zero, so no origin is left stating an old count. A
+  read that stopped at `MaxRowsRead` leaves the origins it did not reach as they were: a stale count is safer than a
+  false zero.
+- **Only audited origins appear per origin.** The report lists an origin pair only for an origin this service holds a
+  seal for and knows a request address of, so the duplicates of an origin it does not audit are counted but not stated
+  per origin; the identification still names them.
+
+## One predicate {#one-predicate}
+
+{verified: OriginCopyPredicateGuardTests.TheOriginCopyPredicate_IsWrittenOnce_AndTheRuleTheCleanupAndTheIdentificationCallItAsync, OriginCopyPredicateGuardTests.TheGuard_FlagsASecondCopyOfThePredicate_AndNotACommentAsync, LegacyCompositeChildSqlTests.TheRule_ExcludesAtItsBound_ExactlyWhatTheCleanupSelectsNowAsync}
+
+"Its stream holds the origin's copy" is decided in one place, `_wh_origin_copy_held` (migration 1400): the event's
+stream holds a positioned event of the same origin, other than it, of the same type and with the same body. The #2818
+rule ([an event the origin never stored is resolved](stream-integrity#an-event-the-origin-never-stored-is-resolved)),
+the cleanup's selection and the identification each call it, so the cleanup excludes now exactly what the rule would
+exclude later, and the identification's `EligibleDuplicate` is exactly what the cleanup would pick. A guard test fails
+when a second function compares two events' bodies, or when any of the three stops calling the predicate.
+
+| Choice | Why | Verified |
+| --- | --- | --- |
+| One predicate, called by the rule, the cleanup and the identification | Three copies of "the same body" drift: a cleanup that picked a child the rule would not exclude would exclude real data, and an identification that disagreed would send an operator after the wrong count. | {verified: OriginCopyPredicateGuardTests.TheOriginCopyPredicate_IsWrittenOnce_AndTheRuleTheCleanupAndTheIdentificationCallItAsync, LegacyCompositeChildSqlTests.TheRule_ExcludesAtItsBound_ExactlyWhatTheCleanupSelectsNowAsync} |
+| The cleanup goes through the exclusion path, not a step of its own | The exclusion path already queues, batches, audits and reverses. A second way to mark events would need all four again. | {verified: LegacyCompositeChildrenApiTests.Clear_WhenApplied_QueuesAnExclusion_ThatTheStepAppliesInBoundedBatches_WithItsAuditLogAsync, LegacyCompositeChildrenApiTests.Clear_AnAppliedExclusion_IsReversedByItsRequest_AndTheDuplicatesAreEligibleAgainAsync} |
+| Report-only by default | Excluding is an operator's act on integrity; the safe call is the one that changes nothing. | {verified: LegacyCompositeChildrenApiTests.Clear_ByDefault_ReportsTheEligibleDuplicates_AndChangesNothingAsync, LegacyCompositeChildOptionsTests.CleanupRequest_IsReportOnlyByDefault_WithTheDocumentedReasonAsync} |
+| `LegacyDuplicates` is a kind of its own, outside `All` | `All` keeps its value, so a selection an operator saved before this release picks what it picked then. | {verified: LegacyCompositeChildOptionsTests.LegacyDuplicates_IsAKindOfItsOwn_OutsideAllAsync, LegacyCompositeChildSqlTests.Select_AnEarlierReleasesKinds_PickAsBefore_AndABitItDoesNotKnowPicksNothingAsync} |
+
+**Cost.** Nothing on the emit, claim, inbox or apply paths. The rule's per-event probe has the same plan as before (one
+primary-key probe and one stream-index probe), now behind a function call. The selection kind reads the held rows of
+the selection's origin, as `Undecided` does, and probes the predicate per legacy row.
+
+**Rolling deploys.** No function signature changes. A release before 1400 calls the rule with the same arguments and
+gets the same answers; its selections name only the kinds it knows, which pick as before. Migration 1400 is reversible:
+its down file restores the earlier rule and selection and drops the new functions, and exclusions the cleanup made stay,
+reversible through their request id.
+
+## The operator endpoints {#the-operator-endpoints}
+
+{verified: LegacyCompositeChildEndpointsTests.Get_AnswersTheIdentification_ForEveryOriginOrOneAsync, LegacyCompositeChildEndpointsTests.Get_AnOriginThatIsNoServiceId_AnswersBadRequestAsync, LegacyCompositeChildEndpointsTests.Clear_WithoutApply_IsAReport_AndAnswersOkWithWhatWouldBeExcludedAsync, LegacyCompositeChildEndpointsTests.Clear_WithApply_QueuesIt_AndAnswersAcceptedWithTheRequestAsync, LegacyCompositeChildEndpointsTests.Clear_ARefusedOrUnreadableRequest_AnswersBadRequestAsync, LegacyCompositeChildEndpointsTests.Map_RejectsANullBuilderOrAnEmptyPrefixAsync}
+
+Opt-in, from `Whizbang.Hosting.AspNet`, beside the [exclusion](integrity-exclusions#the-operator-endpoints) endpoints,
+and like them unauthenticated until the host requires authorization on the returned group, which it should before
+exposing them. Mount them on the service that holds the children:
+
+```csharp{
+title: "Mapping the legacy composite child endpoints"
+description: "The opt-in operator endpoints over a store's legacy composite children, behind the host's authorization."
+framework: "NET10"
+category: "Operations"
+difficulty: "BEGINNER"
+tags: ["stream-integrity", "legacy-composite-children", "asp-net-core", "operator"]
+nugetPackages: ["Whizbang.Hosting.AspNet"]
+tests: ["LegacyCompositeChildEndpointsTests.Get_AnswersTheIdentification_ForEveryOriginOrOneAsync", "LegacyCompositeChildEndpointsTests.Map_RejectsANullBuilderOrAnEmptyPrefixAsync"]
+}
+app.MapWhizbangLegacyCompositeChildEndpoints()      // "/whizbang/integrity/legacy-children"
+   .RequireAuthorization("operators");
+```
+
+| Endpoint | Body | Answer |
+| --- | --- | --- |
+| `GET /whizbang/integrity/legacy-children?origin={id}` | | `200` with the identification (`origin` optional), `400` for an origin that is no service id |
+| `POST /whizbang/integrity/legacy-children/clear` | `{ "requestedBy", "reason"?, "originServiceId"?, "apply"? }` | `200` with what would be excluded (no `apply`), `202` with the queued request's id (`"apply": true`), `400` for a refused or unreadable request |
+
+JSON is camel-case and source-generated, and states are written by name (`"state": "EligibleDuplicate"`).
+
+### A runbook {#a-runbook}
+
+To clear one origin's legacy duplicates on a service, report first, then apply, then confirm; keep the request id until
+you are sure.
+
+1. **Count.** `GET /whizbang/integrity/legacy-children?origin={origin}`. Read the `EligibleDuplicate` groups: that is
+   what the cleanup would exclude. `Placed` and `Excluded` need nothing; `Waiting` is not touched by the cleanup. If
+   `truncated` is `true`, the counts are floors: raise `LegacyCompositeChildren:MaxRowsRead` or read again later.
+2. **Report.** `POST /whizbang/integrity/legacy-children/clear` with `{ "requestedBy": "operator-a", "originServiceId":
+   "{origin}" }`. The answer's `outcomes` count, per origin, the events that would be `marked`; nothing changes.
+3. **Apply.** The same body with `"apply": true` and a reason for the audit log:
+
+   ```json{title="Apply the legacy duplicate cleanup for one origin" description="Queues an integrity exclusion of the origin's eligible legacy duplicates; the answer is 202 with the request id that reverses it." category="Operations" difficulty="BEGINNER" tags=["stream-integrity", "legacy-composite-children", "operator", "http"] tests=["LegacyCompositeChildEndpointsTests.Clear_WithApply_QueuesIt_AndAnswersAcceptedWithTheRequestAsync"]}
+   { "requestedBy": "operator-a", "reason": "runbook step 4",
+     "originServiceId": "0199a1b2-0000-7000-8000-0000000000aa", "apply": true }
+   ```
+
+   The answer is `202` with `requestId`. Record it. The maintenance step applies the request in batches, under the
+   maintainer duty; each batch logs a Warning per origin and writes `wh_integrity_exclusion_log`.
+4. **Confirm.** Once the request is applied (`GET /whizbang/integrity/exclusions` shows no request still queued), count
+   again: `EligibleDuplicate` is gone and `Excluded` grew by as much. The audit then compares the windows the duplicates
+   held without them.
+5. **Reverse, if needed.** `POST /whizbang/integrity/exclusions/unmark` with `{ "reason": "...", "requestedBy":
+   "operator-a", "requestId": "{requestId}" }`. The marks go, the events are folded back, and the duplicates are
+   eligible again, for the rule or a later cleanup.
+
+## Configuration {#configuration}
+
+{verified: LegacyCompositeChildOptionsTests.LegacyCompositeChildren_HaveTheDocumentedDefaultsAsync, LegacyCompositeChildOptionsTests.LegacyCompositeChildren_BindFromTheirSectionAsync, LegacyCompositeChildOptionsTests.LegacyCompositeChildren_ABoundOutsideItsRange_FailsNamingTheKeyAsync, LegacyCompositeChildOptionsTests.LegacyCompositeChildren_AtTheirBounds_AreValidAsync, LegacyCompositeChildrenApiTests.ThePostgresDriver_RegistersTheLegacyChildrenAsync, LegacyCompositeChildrenApiTests.FromServices_ReadsTheHostsOptions_AndLogsToTheHostsLoggerAsync}
+
+`Whizbang:StreamIntegrity:LegacyCompositeChildren`, bound with its defaults and validated at host start.
+`ILegacyCompositeChildren` is registered by both Postgres drivers with nothing to call.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `MaxRowsRead` | `10000` | The most rows one identification reads of each of its three sources. At least 1. |
+| `SampleSize` | `5` | The ids each group names. From 0 to 100. |
+
+The cleanup's batches and the audit log's retention are the [exclusions' settings](integrity-exclusions#configuration).
+
+## Related {#related}
+
+- [Composite children derived before #2266](stream-integrity#composite-children-derived-before-2266)
+- [A placed child folds under the origin's id](stream-integrity#a-placed-child-folds-under-the-origins-id)
+- [An event the origin never stored is resolved](stream-integrity#an-event-the-origin-never-stored-is-resolved)
+- [Integrity exclusions](integrity-exclusions)
+- [The integrity health report](stream-integrity#integrity-health-report) and its [health facts](stream-integrity#health-facts)
