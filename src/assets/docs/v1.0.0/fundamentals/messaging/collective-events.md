@@ -626,9 +626,12 @@ event lands behind its cursor before the collective's commit-order cut, and the 
 
 **A removal that lowers the row's position (H07).** When a removal moves history back below the row's recorded
 position, the rewind's write lowers the recorded position to its frontier when that frontier is at or above the change
-point, so the ordering guard does not refuse the rewind. An ordinary late event's change point carries a fresh commit
-sequence, above the row's, so it never lowers it; every other write keeps the ordering guard as it is.
-{verified: DapperRowHistoryChangeGuardTests.AReplayWrite_LowersTheRecordedPosition_OnlyToAFrontierAtOrAboveARemovalsChangePoint_NeverAnOrdinaryLateEventsAsync, DapperRowHistoryChangeGuardTests.AReplayWriteOfAVersionedRow_LowersItsRecordedEventId_OnlyToOneAtOrAboveTheChangePointAsync, CollectiveStampingConvergenceTests.H07_RewriteRemovesTheAnchor_ReDecidesAtTheCommitOrderCutOfTheAnchorAsync}
+point, so the ordering guard does not refuse the rewind. For a [versioned apply target](../perspectives/versioned-apply)
+"at or above" is by stream position: the write's event at or after the change point's event in the stream, by the
+version the store holds each at, and by commit sequence only when they are not events of one stream (#3153). An
+ordinary late event's change point carries a fresh commit sequence, above the row's, so it never lowers it; every other
+write keeps the ordering guard as it is.
+{verified: DapperRowHistoryChangeGuardTests.AReplayWrite_LowersTheRecordedPosition_OnlyToAFrontierAtOrAboveARemovalsChangePoint_NeverAnOrdinaryLateEventsAsync, DapperRowHistoryChangeGuardTests.AReplayWriteOfAVersionedRow_LowersItsRecordedEvent_OnlyToOneAtOrAfterTheChangePointInTheStreamAsync, CollectiveStampingConvergenceTests.H07_RewriteRemovesTheAnchor_ReDecidesAtTheCommitOrderCutOfTheAnchorAsync}
 
 **A rebuild leaves deciding to the rewind.** A rebuild folds the recorded decisions and decides none again, so its
 cursor write keeps a rewind flag that carries a change point, whether it was set before the rebuild or while it ran;
