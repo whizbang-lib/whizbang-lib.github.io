@@ -1,15 +1,15 @@
 ---
 title: Native AOT
 pageType: guide
-verifiedAgainstCommit: efafe12cd
-verifiedDate: 2026-12-16
+verifiedAgainstCommit: 5a68ade5c
+verifiedDate: 2026-12-17
 version: 1.0.0
 category: Advanced Topics
 order: 3
 description: >-
   Deploy with Native AOT - current support, build prerequisites for Linux,
   Windows and macOS, containers, and AOT-safe patterns
-tags: 'native-aot, aot, reflection, trim-safe, deployment, clang, prerequisites, docker, dapper, dapper-aot'
+tags: 'native-aot, aot, reflection, trim-safe, deployment, clang, prerequisites, docker, dapper, dapper-aot, graphql, hotchocolate, upstream-workarounds'
 codeReferences:
   - src/Whizbang.Generators/MessageJsonContextGenerator.cs
   - src/Whizbang.Generators/ReceptorDiscoveryGenerator.cs
@@ -23,6 +23,10 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Custom/DbStatement.cs
   - src/Whizbang.Data.Dapper.Sqlite/DapperSqliteEventStore.cs
   - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
+  - tests/Whizbang.NativeAot.GraphQL.Tests/Whizbang.NativeAot.GraphQL.Tests.csproj
+  - tests/Whizbang.NativeAot.GraphQL.Tests/native-aot-warnings.txt
+  - .github/upstream-workarounds.txt
+  - .github/workflows/upstream-workarounds.yml
 testReferences:
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
@@ -32,7 +36,8 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresStatementTests.cs
   - tests/Whizbang.NativeAot.Integration.Tests/Sqlite/SqliteStoreTests.cs
   - tests/Whizbang.Data.Tests/DbStatementTests.cs
-lastMaintainedCommit: 'efafe12cd'
+  - tests/Whizbang.NativeAot.GraphQL.Tests/ValueTypeFilterKnownFailureTests.cs
+lastMaintainedCommit: '5a68ade5c'
 ---
 
 # Native AOT
@@ -54,12 +59,13 @@ Microsoft's guide is the reference for the feature itself: [Native AOT deploymen
 | EF Core stores | Supported | **Not yet.** The compiled model works (`dotnet ef dbcontext optimize`), and the generated registration no longer needs dynamic JSON, but queries can't run natively yet: EF Core 10 precompiles only the queries written in your own project. Whizbang will generate its queries into your project ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
 | Dapper PostgreSQL driver (`Whizbang.Data.Dapper.Postgres`) | Supported | Supported: its Dapper calls are generated at build time by Dapper.AOT, and the few Dapper.AOT cannot generate run as plain Npgsql commands. Nothing to configure (below) |
 | Dapper SQLite driver (`Whizbang.Data.Dapper.Sqlite`) and the custom Dapper base stores (`Whizbang.Data.Dapper.Custom`) | Supported | Supported: every statement runs as a plain ADO.NET command, with no runtime mapper. Nothing to configure; a custom driver built on the base stores runs natively too (below) |
+| GraphQL (`Whizbang.Transports.HotChocolate`, HotChocolate 16) | Supported, with the trimming roots the package ships | **Partly.** The schema, Whizbang's generated fields and mutations, string filters and sorts, `[WhizbangId]` equality and DataLoaders run natively; HotChocolate's filters and sorts over value types do not yet, and a lens over the EF Core stores waits on [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105). See [GraphQL and Native AOT](../../apis/graphql/native-aot.md) |
 
 Every shipped library, `Whizbang.Core` included, builds with the trim and AOT analyzers on and treats `IL2026`, `IL2046`,
 `IL2075` and `IL3050` (code that needs runtime code generation) as errors, so a change that would break native AOT fails
 Whizbang's own build ([whizbang#3137](https://github.com/whizbang-lib/whizbang/issues/3137)).
 
-Two CI checks run Whizbang the way a native AOT service runs it:
+Three CI checks run Whizbang the way a native AOT service runs it:
 
 - **The native AOT test host** is published with `PublishAot` and run as a native executable against PostgreSQL on every
   pull request whose change reaches it, as a required check. It covers Whizbang's main paths: dispatch and receptors,
@@ -67,12 +73,51 @@ Two CI checks run Whizbang the way a native AOT service runs it:
   Dapper PostgreSQL driver end to end (schema initialization, the event store and outbox through the work coordinator,
   the perspective worker, and the inbox), and the Dapper SQLite driver's event store, sequence provider and
   request/response store. The EF Core stores join it when they become native AOT capable.
+- **The native AOT GraphQL test host** ([below](#graphql-host)) does the same for `Whizbang.Transports.HotChocolate`,
+  with its own warning baseline, because HotChocolate is not yet clean under native AOT.
 - **The samples** are published with native AOT every night. The ones on the EF Core stores are listed as known
   failures until [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105) lands, and the GraphQL services
-  also until HotChocolate publishes cleanly ([whizbang#3142](https://github.com/whizbang-lib/whizbang/issues/3142)); a
+  also until HotChocolate publishes cleanly ([GraphQL and Native AOT](../../apis/graphql/native-aot.md)); a
   known failure that starts passing also fails the run, so the list only shrinks. The sample API services already use
   the native AOT setups of FastEndpoints, FastEndpoints.OpenApi and HotChocolate 16
   ([the API stack's native AOT setup](../../learn/tutorial/order-management#api-stack-native-aot)).
+
+### The native AOT GraphQL host {#graphql-host}
+
+`Whizbang.Transports.HotChocolate` runs on HotChocolate 16, which still needs reflection and run-time code in places,
+so a separate test host proves what a GraphQL service's native binary gets. It is published with `PublishAot` and run as
+a native executable (`Test · Native AOT GraphQL`) on every pull request whose change reaches it, as a required check. No
+database is involved; everything runs in memory.
+
+- **What it runs:** schema creation with the transport's own fields, a query, a Whizbang-generated mutation dispatched
+  to its receptor, string filters and sorts, a `[WhizbangId]` equality filter and a DataLoader.
+- **The package's trimming roots, as a consumer gets them.** The host imports the package's `buildTransitive` targets
+  exactly as NuGet imports them, so a change that leaves the roots short fails here
+  ([the trimming roots](../../apis/graphql/native-aot.md#trimming-roots)).
+- **Expected failures.** The paths HotChocolate cannot run natively yet (an `int` filter, a `Guid` equality, a
+  `[WhizbangId]` `in` list, a `decimal` sort, an enum filter;
+  [ChilliCream/graphql-platform#11410](https://github.com/ChilliCream/graphql-platform/issues/11410)) are tests that
+  assert today's error. When a HotChocolate release fixes one, its test fails, and it becomes an ordinary test that
+  asserts the result. They are never skipped.
+- **A warning baseline.** HotChocolate's assemblies produce trim and AOT warnings, so the publish cannot fail on them.
+  The host's baseline (`native-aot-warnings.txt`) lists every warning, one per HotChocolate assembly, and the job fails
+  on a warning it does not list and on an entry the publish no longer reports, so the list only shrinks. Whizbang's
+  assemblies and the host's own code report each warning at its call site and must have none.
+
+{verified: SchemaAndQueryTests.Schema_BuildsWithTheTransportFieldsTheApplicationTypesAndTheGeneratedMutationAsync, FilterSortAndDataLoaderTests.WhizbangIdEqualityFilter_KeepsTheRowWithThatIdAsync, ValueTypeFilterKnownFailureTests.DecimalSort_FailsNatively_UntilHotChocolateStopsBuildingTheOrderingMethodAtRunTimeAsync}
+
+### Upstream workarounds {#upstream-workarounds}
+
+Some of Whizbang's native AOT support works around a defect in a dependency: the HotChocolate trimming roots
+(ChilliCream/graphql-platform#10566), the plain Npgsql commands where Dapper.AOT cannot generate a call
+(DapperLib/DapperAOT#251), and the rules Whizbang's generated EF Core queries follow to avoid precompiler defects, among
+others. Each one is listed in the Whizbang repository's `.github/upstream-workarounds.txt` with its upstream issue or pull
+request, the files that carry it and what to remove when it is fixed, and each of those files carries an
+`upstream-workaround:` marker naming the reference. A check on every change keeps the list and the markers in step.
+
+Every Monday a scheduled workflow asks GitHub about each reference. When an upstream issue is closed as completed or a
+pull request is merged, it opens one issue in the Whizbang repository, labeled `upstream-fixed`, naming the files and
+what to remove. A fix upstream is not yet a fix here: the workaround goes once a release Whizbang can take carries it.
 
 ---
 
@@ -500,6 +545,7 @@ or Visual Studio could not be found.
 - Whizbang's messaging, dispatch and JSON are source-generated, with no reflection, and CI runs them as a native executable.
 - The EF Core stores build a compiled model but can't run their queries natively yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
 - The Dapper PostgreSQL and SQLite drivers, and a custom driver on the Dapper base stores, run as native executables, with nothing to configure.
+- GraphQL runs on HotChocolate 16 with the trimming roots the package ships; HotChocolate's value-type filters and sorts do not run natively yet ([GraphQL and Native AOT](../../apis/graphql/native-aot.md)).
 - The build machine needs a native toolchain: `clang` on Linux, Visual Studio C++ tools on Windows, Xcode tools on macOS.
 - Build on the OS you target; use a container to build Linux binaries elsewhere.
 - A successful publish with AOT warnings is not a pass: aim for zero `IL2xxx` and `IL3xxx` warnings.
@@ -528,8 +574,9 @@ or Visual Studio could not be found.
 | **Long-Running Services** | ⚠️ Maybe (JIT eventually optimizes better) |
 | **Services on the EF Core stores** | ❌ Not yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)) |
 | **Services on the Dapper PostgreSQL or SQLite driver, or a custom Dapper driver** | ✅ Yes |
+| **GraphQL services** | ⚠️ Partly: string filters and sorts, not value types yet ([GraphQL and Native AOT](../../apis/graphql/native-aot.md)) |
 | **Developer Workstations** | ❌ No (longer build times) |
 
 ---
 
-*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-16*
+*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-17*

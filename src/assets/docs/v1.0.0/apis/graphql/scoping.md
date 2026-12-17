@@ -313,6 +313,10 @@ public IQueryable<PerspectiveRow<OrderReadModel>> GetOrders(
 }
 ```
 
+`[UseRequirePermission]` reads `[RequirePermission]` from the member HotChocolate binds the field to. Applied where
+HotChocolate supplies no member (a field declared through the descriptor with only a resolver delegate), it fails
+schema creation, because no permission could be read and the field would otherwise let every caller through.
+
 ## Testing Scoped Queries
 
 ```csharp{title="Testing Scoped Queries" description="Testing Scoped Queries" category="API" difficulty="INTERMEDIATE" tags=["Apis", "Graphql", "Testing", "Scoped"] unverified="verified by ScopedQueryTests, which is outside the current coverage map"}

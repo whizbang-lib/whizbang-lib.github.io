@@ -9,7 +9,7 @@ order: 1
 description: >-
   Overview of Whizbang's HotChocolate GraphQL integration for Lenses with
   automatic query generation, filtering, sorting, paging, projection, and
-  scope-aware multi-tenancy. Fully AOT compatible via source generators.
+  scope-aware multi-tenancy, on HotChocolate 16 with fields written at compile time.
 tags: 'graphql, hotchocolate, lenses, aot, query-generation, paging, projection'
 codeReferences:
   - src/Whizbang.Transports.HotChocolate/Extensions/HotChocolateWhizbangExtensions.cs
@@ -24,7 +24,7 @@ lastMaintainedCommit: '01f07906'
 
 # GraphQL Integration
 
-Whizbang provides seamless HotChocolate GraphQL integration for Lenses, enabling powerful filtering, sorting, paging, and projection capabilities with full AOT compatibility.
+Whizbang provides HotChocolate GraphQL integration for Lenses, with filtering, sorting, paging and projection, on HotChocolate 16.
 
 ## Overview
 
@@ -33,7 +33,7 @@ The `Whizbang.Transports.HotChocolate` package integrates Whizbang Lenses with [
 - **Automatic Query Generation** - Source generators create type-safe GraphQL queries from `[GraphQLLens]` attributes
 - **Full Data Operations** - `[UseFiltering]`, `[UseSorting]`, `[UsePaging]`, `[UseProjection]` support
 - **Scope-Aware Queries** - Multi-tenancy and security filtering via middleware
-- **AOT Compatible** - Zero reflection, source-generated at compile time
+- **Written at compile time** - Whizbang's fields are generated and declared with resolver delegates, none bound by reflection; see [GraphQL and Native AOT](native-aot.md) for what HotChocolate itself runs on a native binary
 
 ## Quick Start
 
@@ -42,6 +42,7 @@ The `Whizbang.Transports.HotChocolate` package integrates Whizbang Lenses with [
 ```bash{title="Install the Package" description="Install the Package" category="API" difficulty="BEGINNER" tags=["Apis", "Graphql", "Install", "Package"]}
 dotnet add package SoftwareExtravaganza.Whizbang.Transports.HotChocolate
 dotnet add package HotChocolate.AspNetCore
+dotnet add package HotChocolate.Types.Analyzers
 ```
 
 The integration needs only HotChocolate's execution engine. To serve GraphQL over HTTP (`AddGraphQLServer`,
@@ -114,6 +115,7 @@ app.MapGraphQL();
 | [Sorting](sorting.md) | Sort operations |
 | [Scoping](scoping.md) | Multi-tenancy and security |
 | [Production Hardening](production-hardening.md) | Introspection and error-detail hardening for production |
+| [GraphQL and Native AOT](native-aot.md) | Trimming roots, and what runs on a native binary |
 
 ## Architecture
 

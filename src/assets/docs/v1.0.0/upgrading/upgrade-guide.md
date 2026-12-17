@@ -23,6 +23,9 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Custom/DbStatement.cs
   - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
+  - src/Whizbang.Data.Postgres/Migrations/1396_DocumentKeysMoveToTheModelsKeys.sql
+  - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
@@ -1192,3 +1195,64 @@ SELECT wh_append_event(
   that relied on those columns being NULL.
 - **What to do:** nothing. The upgrade does not rewrite rows written that way before it: a row's columns are filled
   the next time it is written, by its runner or through the store, or when the model is rebuilt. See [Rows written through the store](../fundamentals/perspectives/physical-fields.md#rows-written-through-the-store).
+
+### A perspective document's two writers store every member under one key {#document-keys-aligned}
+
+*[#3139](https://github.com/whizbang-lib/whizbang/issues/3139). Migration 1396.*
+
+- **What changed:** a perspective document has two writers on the EF Core driver. Entity Framework reads, queries and
+  saves it under its model's names (`HasJsonPropertyName`, and `[JsonPropertyName]` on a scalar); the fast write path
+  (the atomic upsert) serializes the model, which honors `[JsonPropertyName]` everywhere and never sees a fluent rename.
+  Two changes close the gap. The Whizbang options extension adds a convention that gives a nested object or collection
+  its `[JsonPropertyName]`, so Entity Framework uses the key the serializer writes (an explicit `HasJsonPropertyName`
+  still wins). A member the two still name differently (a fluent rename) is aligned by default
+  (`DocumentKeyAlignment.AlignWithModel`): the fast write path writes Entity Framework's keys, with no change to its SQL
+  or per-write work. A model that opts out with `modelBuilder.UseWhizbangDocumentKeyAlignment(DocumentKeyAlignment.Refuse)`
+  fails when it is built with `DocumentKeyMismatchException`, naming the type, the member path and both keys. One member
+  the model names two ways, or two members landing on one key, cannot be aligned and is refused either way.
+- **Who is affected:** services on the EF Core driver whose perspective models rename a document member fluently with
+  `HasJsonPropertyName`, or rename a nested object or collection with `[JsonPropertyName]`. A hand-configured context
+  that maps `PerspectiveScope` with `ToJson("scope")` and carries the options extension now reads the scope's
+  extensions under `ex` without mapping the key itself.
+- **What happens on the first start:** a service moves the keys its stored documents hold to the keys its model now
+  reads, in two cases: a member the model renames fluently (with `HasJsonPropertyName`) that the fast write path stored
+  under the serializer's key, and a nested object or collection renamed only by `[JsonPropertyName]` that Entity
+  Framework itself stored under its C# name on a tracked save. A member the context names with `HasJsonPropertyName`
+  itself, such as the scope's extensions in the generated contexts, is not scanned. The move is a journaled stored-form
+  rewrite (`document-key:<table>:<hash>`, migration 1396) that runs in batches under its own lock at startup and in the
+  maintenance cycle, never overwrites a value (a row holding both keys keeps both), does nothing the second time, and
+  waits while an instance of an earlier release is still running, so nothing writes an old key behind it. Until a table
+  is settled, Entity Framework reads a document the rewrite has not reached yet without the moved member.
+- **What to do:** nothing for the default. To keep the old refusal instead of alignment, call
+  `UseWhizbangDocumentKeyAlignment(DocumentKeyAlignment.Refuse)` in `OnModelCreating`. If startup fails with
+  `DocumentKeyMismatchException`, give the listed members one name each. Deploy without a mixed fleet, or expect the
+  rewrite to wait until the last instance of the earlier release stops. See
+  [Document Keys](../fundamentals/perspectives/document-keys.md).
+
+### `Whizbang.Transports.HotChocolate` runs on HotChocolate 16 {#hotchocolate-16}
+
+*[#3142](https://github.com/whizbang-lib/whizbang/issues/3142)*
+
+- **What changed:** the transport moves from HotChocolate 15 to HotChocolate 16, and its GraphQL fields are written at
+  compile time instead of bound by reflection: the transport's own query fields come from HotChocolate's source
+  generator, and the fields Whizbang generates for `[GraphQLLens]` lenses and `[CommandEndpoint(GraphQLMutation = ...)]`
+  commands are declared through the descriptor with resolver delegates. Generated mutations compile again (their
+  dispatch call matched no `IDispatcher.LocalInvokeAsync` overload). `[UseRequirePermission]` applied where HotChocolate
+  supplies no member now fails schema creation instead of letting every caller through. A trimmed or native AOT publish
+  gets the HotChocolate trimming roots from the package.
+- **Who is affected (breaking):** every application that references `Whizbang.Transports.HotChocolate`.
+- **What to do:**
+  - Move the application to HotChocolate 16 (16.8.2 or later) and add `HotChocolate.Types.Analyzers` for its own types;
+    HotChocolate's 15 to 16 migration guide lists its renames (`ISchema` to `Schema`, `IOperationResult` to
+    `OperationResult`, the scalar coercion methods, `...Definition` to `...Configuration`).
+  - Register generated mutations with `.AddWhizbangMutations()` instead of `.AddTypeExtension<XCommandMutation>()` for
+    each one. The mutation classes no longer carry `[ExtendObjectType]`; their hooks are unchanged.
+  - Drop any `Query` class kept in a lens's namespace only for the generated lens fields: they extend the query type by
+    name. `AddWhizbangLensQueries()` is still the registration.
+  - Replace uses of `WhizbangStartupQueries` and `WhizbangApplyStackQueries`, which are no longer public, with
+    `AddWhizbangStartupStatus()` and `AddWhizbangApplyStacks()`.
+  - Replace `GraphQLLensScopeResolver.OPTIONS_CONTEXT_KEY`, which is removed, with
+    `IDescriptorContext.Features.Get<WhizbangGraphQLOptions>()`.
+
+  See [Moving to HotChocolate 16](../apis/graphql/setup.md#hotchocolate-16) and
+  [GraphQL and native AOT](../apis/graphql/native-aot.md).
