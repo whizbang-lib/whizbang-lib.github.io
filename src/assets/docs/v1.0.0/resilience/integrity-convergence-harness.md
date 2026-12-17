@@ -23,6 +23,9 @@ codeReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceRunner.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/IntegrityEras.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceScenarios.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/IntegrityEraMatrix.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/IntegrityEntryPoints.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/TwoServiceHarness.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceScenarioTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceSnapshotTests.cs
@@ -56,6 +59,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveOptionsRecaptureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectivePayloadLossTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/LegacyDuplicateCleanupConvergenceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceLocalRebuildTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginUpgradeTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceMessageSecurityTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceHeldSealTests.cs
 lastMaintainedCommit: '4bbbfc6f1'
 ---
 
@@ -376,6 +383,78 @@ Two things make these runs honest:
   rewrite lowered nothing asserts the cycle logged no "history generation changed" event (event 61), the guard's own
   account of a lowering.
 
+## Runs beside the set {#runs-beside-the-set}
+
+A shared deployment, read after round 11, showed situations the set and the era matrix did not cover: no mechanism was a
+local rebuild, and no run covered a mixed-version pair or message security (#3169). Each is a run of its own now, and
+each was green on arrival, so it stays as a regression guard; one shape was withdrawn as one that does not occur.
+
+### A local rebuild, and its liveness {#a-local-rebuild-and-its-liveness}
+
+{verified: ConvergenceLocalRebuildTests.APerspectiveAddedAfterItsHistory_UnderThePerAuditRebuildCap_ReachesNoGapWithinTheCyclesTheCapAllowsAsync, IntegrityEraMatrixGuardTests.EveryMechanism_HasAnEntryPoint_AndTheCycleAndTheWire_DriveWhatTheirClassificationSaysAsync}
+
+A perspective registered after its history owes every settled stream of it a row it never folded: a local
+[coverage gap](/v1.0.0/resilience/stream-integrity#phase-l-local-perspective-coverage-audit). The audit's local half
+finds them and rebuilds a few per audit, in this service, never through the transport. That is the **local rebuild**
+mechanism. It has no entry point of its own: the audit worker drives it in the same run as the audit, so an entry point
+may now drive more than one mechanism, and the guard that every mechanism has an entry point counts both.
+
+The liveness run registers two perspectives over seven settled streams, one of them ending in a soft delete, so the
+service owes 14 gaps. Under a cap of two rebuilds per audit (`MaxAutoRebuildsPerAudit`), the gaps fall by two each cycle
+and reach zero within the bound the cap allows, `ceil(gaps / cap)` cycles (7), and stay there. The gaps are read from the
+store, not from the engine. The deleted stream's rebuilt record lives on as a deleted life, as its history says.
+
+### An origin upgraded mid-run {#an-origin-upgraded-mid-run}
+
+{verified: ConvergenceOriginUpgradeTests.AnOriginUpgradedMidRun_ReAsksTheChildrenItAnsweredUnknown_PlacesEveryOne_AndNeverCountsTheOldAnswersAsync}
+
+The harness has a second earlier release, `BeforeCompositeChildPlacement`: one before migrations 1191 and 1192, which
+answers as [the earlier release](#the-earlier-release) does and answers unknown every asked composite child it could
+place only by correspondence. A run-specific capability, `origin-upgraded-mid-run`, starts the origin on it with an
+instance of it beating, and at a chosen cycle (4) stops that instance and restarts the origin on this build, which says
+hello at its new level.
+
+The consumer holds a composite's children under their legacy ids, stamped as composite fan-out stamps them, without
+positions. The earlier origin answers them unknown. Those answers are
+[not evidence](/v1.0.0/resilience/stream-integrity#an-answer-counts-only-for-the-questions-its-level-can-answer): they are
+recorded as answers it could not give and never counted toward the unknown-answer bound. After the upgrade every child
+is asked again, every child is placed, and the pair converges.
+
+### Message security on {#message-security-on}
+
+{verified: ConvergenceMessageSecurityTests.WithAnonymousMessagesRefused_NoMessageTheEngineSends_IsRefusedByItsReceiverAsync}
+
+Receivers refuse anonymous messages (`AllowAnonymous = false`, the framework's
+[message security context provider](/v1.0.0/fundamentals/security/message-security#default-provider) registered). Four
+pairs that between them send every kind of integrity traffic (the eras received without an origin position and
+legacy composite-child ids, and the scenarios `purged-before-positions-kept` and
+`seal-re-answer-at-a-lowered-bulk-threshold`) run to their fixed point, and every message either side sent toward a
+receiver is put through the receiver's gate as the type it was sent as, never as raw JSON: manifest asks and answers,
+checkpoints, position asks and answers, repair requests, redelivery bundles and the reports the integrity workers
+publish. None is refused, so none is retried to its attempt limit and dead-lettered, and each pair converges as it does
+without security. The harness hosts no saga, so a saga's reclaim, tick or deadline is not in this traffic; those are
+held by [their own guard](/v1.0.0/fundamentals/messaging/directed-messages#saga-triggers-carry-a-context).
+
+### A seal held inside a sealed epoch {#a-seal-held-inside-a-sealed-epoch}
+
+{verified: ConvergenceHeldSealTests.ASealHeldInsideASealedEpoch_ClearsWithinTheNamedCycles_OnceItsHeldEventsAreSettledAsync}
+
+The consumer holds two events of the origin's third epoch without their positions, and the origin answers no position
+ask for three cycles. The seal stands at the start of that epoch and never passes the first held event. Once the held
+events are settled, by either way the run tries, the origin's answer filling their positions or an operator excluding
+them, the seal reaches the origin's sealable head within **N = 1** cycle of the cycle that settles them, and passes no
+difference. N is one, not zero, because a cycle runs its audit before its position fill and its exclusion step: the
+cycle that settles the events audits the epoch as it was, and the next cycle's audit is the first to see it settled.
+
+### Withdrawn: events received under a sibling id {#withdrawn-sibling-id}
+
+An era was added for events an origin stored under an id beside the one it sent (the same millisecond and random part,
+differing only in the trailing counter bits), and then withdrawn: the shape does not occur. The deployed events it was
+modeled on were legacy composite children placed by correspondence, which the `LegacyCompositeChildIds` era already
+covers and which run green under both stream order rules; an operator sees them on
+[legacy composite children](legacy-composite-children). The era, its census kind, its fixture and its scenario are
+gone, and the registry of known-red shapes it needed went with it.
+
 ## The production-volume cell {#the-production-volume-cell}
 
 {verified: ConvergenceProductionVolumeTests.AtProductionVolume_NoStatementReadsTheLanePerCall_AndThePairSealsAsync, StatementWorkMeterTests.AStatementReadingTheEventTablePerCall_IsAFinding_NamingItsStep_AndALookupByKeyIsNotAsync, StatementWorkMeterTests.TheEpochClosingStatement_IsJudgedAgainstOneEpochsFold_AndEveryOtherAgainstOneLanePassAsync, StatementWorkMeterTests.TheBound_IsOneEpochsFold_ForTheClosingStatementOnly_RoundedUpPerEventAsync}
@@ -455,7 +534,7 @@ Every era and scenario runs with every capability, one test per capability so ea
 on the 4,000-wide volume scenario, where placing the healthy tenants past the audit's reach would add 20,000 events to a
 shape the small ones already cover; a guard keeps one test per capability
 {verified: ConvergenceCapabilityTests.TheMatrix_RunsEveryCapability_ByATestOfItsOwnAsync}. The matrix is every shape
-(24 eras and 31 scenarios) under each of the eight capabilities, all of them, so nothing is sampled: 439 runs (55 shapes
+(24 eras and 32 scenarios) under each of the eight capabilities, all of them, so nothing is sampled: 447 runs (56 shapes
 × 8 capabilities, less tenants on the volume scenario, excluded for its size). Before round 11 all 383 runs over the
 first 48 shapes passed; it was 223 runs over the first 28 shapes, about twelve minutes on one machine. Each run prints what its capability did, passing or
 not, because a disturbance that never fired proves nothing. Each capability is also proven on a pair that converges
@@ -518,6 +597,9 @@ that release does differently at the boundaries the harness can see:
   stands down, started once with `Whizbang:Startup:Platform:AllowLossyRollback=true` it rolls 1207 back to 1200 and the
   switch with it, and the pair converges again under rule 1 with nothing sealed over
   {verified: ConvergenceCapabilityTests.AfterTheSwitch_AnEarlierInstanceIsRefusedAtStartup_AndAllowLossyRollbackReturnsThePairToRuleOneAsync}.
+
+One run uses a release earlier still, one that cannot place composite children at all (`BeforeCompositeChildPlacement`):
+see [an origin upgraded mid-run](#an-origin-upgraded-mid-run).
 
 ### What else is not simulated {#capability-limits}
 
@@ -634,8 +716,9 @@ era its absence opens, or says why it opens none, and a new column fails a guard
 {verified: IntegrityEraFixtureTests.EveryColumnOfEveryHistoryTable_NamesTheEraItsAbsenceOpens_OrWhyItOpensNoneAsync}.
 Every maintenance step that settles old data names the era it settles.
 
-A **mechanism** is a part of the engine that moves integrity state: folds, the checkpoint, the audit with its seal and
-re-answer, repair and redelivery, the ledger re-check, the origin-position fill, placement and exclusion. The list is
+A **mechanism** is a part of the engine that moves integrity state, or that the audit drives: folds, the checkpoint,
+the audit with its seal and re-answer, repair and redelivery, the ledger re-check, the origin-position fill, placement,
+exclusion, and the [local rebuild](#a-local-rebuild-and-its-liveness). The list is
 derived from the code: every maintenance step, hosted worker and receptor of the shipped engine is found by reflection
 and classified, and an unclassified one fails a guard
 {verified: IntegrityEraMatrixGuardTests.EveryEntryPointOfTheEngine_IsClassified_AndNoClassificationIsStaleAsync}.
@@ -654,8 +737,11 @@ upgraded: the base pair and the era's fixture are written under stream order rul
 live on each side, so the cycle's gate latches rule 2 (origin stream version first), and the origin stream version walk
 and the re-sequence by the rule in force meet the era. That run must converge too, and both sides must have switched,
 since a run whose gate never opened would prove nothing about rule 2
-{verified: IntegrityEraFixtureTests.EachEra_AfterTheFleetOrdersByOriginStreamVersion_RunThroughTheWholeEngine_ConvergesAsync}. The matrix holds 24 eras and 8 mechanisms: 39
-cells that cannot occur, each with its reason, no recorded gap, and a test for every other cell.
+{verified: IntegrityEraFixtureTests.EachEra_AfterTheFleetOrdersByOriginStreamVersion_RunThroughTheWholeEngine_ConvergesAsync}. The matrix holds 24 eras and 9 mechanisms: 63
+cells that cannot occur, each with its reason, no recorded gap, and a test for every other cell. Twenty-four of those
+are the local rebuild's, one per era, for one reason: a local rebuild refolds this service's own perspectives from the
+events it holds, whatever their origin, position or id, and writes no integrity state (no digest, position, ledger row
+or seal), so no era changes what it does or what integrity sees.
 
 The pair runs as a deployed one does: the origin's checkpoint worker sends real checkpoints, announcing the domains the
 origin owns, which the consumer's checkpoint receptor records for the misattribution correction; every event's first
