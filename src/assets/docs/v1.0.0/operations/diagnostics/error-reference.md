@@ -38,8 +38,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/SchemaBootstrapPhase.cs
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
   - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
+  - src/Whizbang.Core/Messaging/LegacyCompositeChildren.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/RemoteSendSecurityComponentTests.cs
@@ -1083,6 +1085,20 @@ Whizbang:StreamIntegrity:HealthLog:Interval must be positive (was 00:00:00); it 
 **Trigger**: [`HealthLog:Interval`](../../resilience/stream-integrity#health-report-configuration) set to zero or less.
 
 **Fix**: Set a positive duration, or remove the key to take the default of `01:00:00`. To stop the report, set `HealthLog:Enabled` to `false` instead.
+
+### A legacy composite child setting out of range {#legacy-composite-child-setting-out-of-range}
+{verified: LegacyCompositeChildOptionsTests.LegacyCompositeChildren_ABoundOutsideItsRange_FailsNamingTheKeyAsync, LegacyCompositeChildOptionsTests.LegacyCompositeChildren_AtTheirBounds_AreValidAsync}
+
+```text
+Whizbang:StreamIntegrity:LegacyCompositeChildren:MaxRowsRead must be at least 1 (was 0); it is the rows one identification of legacy composite children reads of each source, and a bound below one reads none (#3184).
+Whizbang:StreamIntegrity:LegacyCompositeChildren:SampleSize must be from 0 to 100 (was 101); it is the ids each group of legacy composite children names (#3184).
+```
+
+**Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
+
+**Trigger**: [`LegacyCompositeChildren:MaxRowsRead`](../../resilience/legacy-composite-children#configuration) set below 1, or `SampleSize` set below 0 or above 100.
+
+**Fix**: Set a value in range, or remove the key to take the default (10,000 and 5).
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}

@@ -55,6 +55,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveCoverageRaceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveOptionsRecaptureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectivePayloadLossTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/LegacyDuplicateCleanupConvergenceTests.cs
 lastMaintainedCommit: '4bbbfc6f1'
 ---
 
@@ -284,9 +285,9 @@ upgraded, with an instance of this build live on each side, so the stream order 
 version first) and the origin stream version walk and the re-sequence by the rule in force meet the shape
 {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}.
 
-The set holds 31 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
+The set holds 32 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
 11, all 53 runs of the first 26 passed (each scenario under rule 1 and rule 2, and the never-sealed-past check); round 11
-adds the last five rows, for 63 runs.
+adds the last five rows, for 63 runs, and round 13 adds `legacy-children-beside-a-duplicate-not-yet-excluded`, for 65.
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -295,6 +296,7 @@ adds the last five rows, for 63 runs.
 | `legacy-children-placed-under-their-legacy-ids` | The same children placed at the origin's positions, still folding under their legacy ids | #2962, #2991, #3015, #3016, #3035 | as above, without the excluded duplicate |
 | `legacy-children-placed-then-archived` | The same children placed, then the consumer archives their stream | #2962, #2991, #3035 | the cut carried each child under its legacy id, so an epoch refolded after the archive disagreed and an unneeded redelivery followed |
 | `legacy-child-excluded-after-placement` | One placed child is then excluded from integrity | #2962, #2991, #3035 | the exclusion removed the child under its legacy id, which the origin never held, so every window holding it was reported |
+| `legacy-children-beside-a-duplicate-not-yet-excluded` | The children of the rows above, with the origin's copy of one delivered beside the consumer's legacy copy of it, as a repair delivers it, and that copy not excluded yet | #2818, #3184 | converged, slowly: nothing excluded the duplicate until the origin had answered it unknown three times, asked once a day. With the operator's [legacy duplicate cleanup](legacy-composite-children#clearing-the-duplicates) applied first, the first cycle's exclusion step excludes it and the rule's re-asks never happen {verified: LegacyDuplicateCleanupConvergenceTests.WithTheCleanupApplied_TheDuplicateIsExcludedOnTheFirstDay_WithoutTheRulesReAsks_AndThePairConvergesAsync, LegacyDuplicateCleanupConvergenceTests.WithoutIt_TheRuleExcludesTheDuplicate_OnlyOnceTheOriginHasAnsweredItUnknownThreeTimesAsync} |
 | `stream-archived-before-its-history-arrived` | A consumer archived a stream while it lacked an origin event of it | #2993, #3016 | the repair was refused by the archived stream, given up, re-armed and given up again |
 | `stream-archived-after-its-carried-detail-rolled-off` | The same, with the archive's carried detail rolled off before the restore | #2993, #3037 | the restore folded the stream's events into its bucket a second time and left them in their epochs' removed part: the type fold mismatched while every stream matched, and the drill-down named no stream |
 | `stream-the-origin-archived-to-objects-before-the-consumer-received-it` | The origin archived a stream to its object store before the consumer received it | #3034 | the origin's stream-level window left out the history only its object store holds, so the drill-down named no stream |

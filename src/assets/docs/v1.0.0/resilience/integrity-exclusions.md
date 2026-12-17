@@ -19,8 +19,13 @@ codeReferences:
   - src/Whizbang.Rules/RuleSemantics.cs
   - src/Whizbang.Data.Postgres/Migrations/662_TheEligibilityRuleLeavesOutExcludedEvents.sql
   - src/Whizbang.Data.Postgres/Migrations/663_AnOperatorCanExcludeReceivedEventsFromIntegrity.sql
+  - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
   - src/Whizbang.Rules/RuleNegotiation.cs
   - src/Whizbang.Rules/rule-versions.txt
+testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityExclusionSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
 ---
 
 # Integrity exclusions
@@ -131,8 +136,12 @@ var summary = await exclusions.SummarizeAsync();
 
 ### Selections {#selections}
 
-A selection names an origin, stored event types and a `From`/`Until` range of when the events were stored. Every
-condition given must hold. Selections never pick this service's own events.
+A selection names an origin, stored event types and a `From`/`Until` range of when the events were stored, and, as a
+set of `IntegrityUnresolvedKinds` flags, what is currently unresolved ([below](#the-past-everything-unresolved-before-a-time)).
+Every condition given must hold. Selections never pick this service's own events, and never an event already excluded.
+A selection is walked by event id in bounded batches (`wh_integrity_exclusion_select`), and a flag the database function
+does not know picks nothing.
+{verified: IntegrityExclusionSqlTests.Select_ByOriginTypeAndTime_WalksInBoundedBatches_AndNeverPicksOwnEventsAsync, LegacyCompositeChildSqlTests.Select_AnEarlierReleasesKinds_PickAsBefore_AndABitItDoesNotKnowPicksNothingAsync}
 
 ### The past: everything unresolved before a time {#the-past-everything-unresolved-before-a-time}
 
@@ -143,7 +152,8 @@ condition given must hold. Selections never pick this service's own events.
 | `UnknownAnswers` | Events whose origin answered that it does not know them, recorded before `Until`. |
 | `Undecided` | Events held without their origin's commit sequence, stored before `Until`. |
 | `Unhealed` | The stored events of repair-ledger stream buckets marked unhealable or exhausted, first seen before `Until`. The events such a bucket is missing are not stored here and stay counted ([#2616](https://github.com/whizbang-lib/whizbang/issues/2616)). |
-| `All` | All three. |
+| `All` | All three. It keeps its value (7): `LegacyDuplicates` is not in it. |
+| `LegacyDuplicates` (8) | [Legacy composite children](legacy-composite-children) held without their origin's position whose stream holds the origin's copy: the duplicates the #2818 rule excludes once the origin has answered them unknown, by [the same predicate](legacy-composite-children#one-predicate). What the [legacy duplicate cleanup](legacy-composite-children#clearing-the-duplicates) selects; it is a kind of its own so a selection saved before it picks what it picked then. |
 
 An event its origin keeps answering unknown is resolved without an operator when its stream holds the origin's own copy
 of it: it is excluded by rule, `marked_by` `integrity (by rule)`, after `OriginPositionFill:UnknownAnswersBeforeResolution`

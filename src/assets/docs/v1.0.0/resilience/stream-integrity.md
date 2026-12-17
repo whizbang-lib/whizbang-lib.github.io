@@ -238,6 +238,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerIntegrityHealthTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityHealthReportSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/OriginCopyPredicateGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochLaneDiscoverySqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochSqlTests.cs
@@ -8016,6 +8018,14 @@ flowchart TD
 The eligibility rule does not change: [version 2](#one-eligibility-rule) already leaves an excluded event out. Only
 which events are marked does.
 
+**One predicate decides "holds the origin's copy"** (migration 1400, #3184). The rule asks `_wh_origin_copy_held`, the
+predicate the operator's [legacy duplicate cleanup](legacy-composite-children#clearing-the-duplicates) and the
+[identification of legacy composite children](legacy-composite-children#identifying-them) call too, so a duplicate the
+cleanup excludes now is exactly one the rule would exclude at its bound, with the same per-event plan as before (one
+primary-key probe and one stream-index probe). A guard test fails when a second function compares two events' bodies
+([one predicate](legacy-composite-children#one-predicate)).
+{verified: OriginCopyPredicateGuardTests.TheOriginCopyPredicate_IsWrittenOnce_AndTheRuleTheCleanupAndTheIdentificationCallItAsync, LegacyCompositeChildSqlTests.TheRule_ExcludesAtItsBound_ExactlyWhatTheCleanupSelectsNowAsync}
+
 ##### An event the origin keeps answering unknown backs off {#an-event-the-origin-keeps-answering-unknown-backs-off}
 
 {verified: OriginPositionUnknownBackoffTests.AnEventTheOriginKeepsAnsweringUnknown_IsAskedOnABackoff_AndEscalatedOnce_FromWhatTheStoreKeepsAsync, OriginPositionFillSqlTests.Ask_PastTheBound_WaitsTheRecheckTimesTheFactorToThePowerOfTheAnswersPastIt_AndWithoutTheBoundAsBeforeAsync, OriginPositionFillSqlTests.Backoff_IsOneBelowTheBound_TheFactorToThePowerPastIt_AndCappedAsync, OriginPositionFillSqlTests.Resolve_EscalatesAnEventLeftForAnOperatorOnce_AndAgainOnlyOnceItsRowIsGoneAsync, OriginPositionFillSqlTests.AnswerReceptor_EscalatesAnEventOnce_WithOneWarningAndOneCount_HoweverOftenItIsAnsweredAsync}
@@ -9486,6 +9496,10 @@ flowchart LR
 receiver places the child as before, records nothing, and the child folds under its own id, so its window is reported
 and never sealed over. A receiver on an earlier release ignores the field.
 {verified: PlacedChildOriginIdSqlTests.AFill_FromAnOriginThatNamesNoId_RecordsNothing_AndFoldsAsBeforeAsync, LegacyCompositeChildPositionSqlTests.OriginPosition_TheOriginsId_IsOptional_InBothMixedVersionDirectionsAsync}
+
+**Counting them.** Which of a store's legacy children are placed, excluded, eligible duplicates or still waiting, and
+why a placed child needs nothing, is on [legacy composite children](legacy-composite-children#which-kind-needs-what),
+with the operator's identification and cleanup.
 
 **The stored digest.** The stored per-stream digest (`wh_stream_digests`) is kept by the event store's own fold under
 the id each event is held under, and is never rewritten: it differs from the origin's by exactly the placed children.
