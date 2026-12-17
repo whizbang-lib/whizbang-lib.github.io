@@ -97,7 +97,7 @@ HotChocolate's own providers on either engine.
 | Vectors (`[VectorField]`) | as a list of numbers | by distance (`orderByDistance`) | supported | list filter only; no distance ordering |
 | Physical columns (extracted or split) | as their member | as their member | supported | supported |
 | Protected members, plaintext | as their type | yes | supported | supported |
-| Protected members, sealed and indexed | `eq`, `neq`, `in` (by lookup hash) | refused | supported | offered, but every lookup fails |
+| Protected members, sealed and indexed | `eq`, `neq`, `in` (by lookup hash) | refused | supported | supported |
 | Protected members, sealed | refused | refused | refused | refused |
 | Row parts (`id`, `createdAt`, `updatedAt`, `version`, `scope`, `metadata`) | as their type | yes | supported | supported |
 
@@ -157,8 +157,9 @@ engine still answers as it did.
 |------|----------------|------------|
 | A key or value filter on a dictionary member | fails: "Property 'Key' is not defined" | finds the rows with a matching entry |
 | A filter on the elements of a list of polymorphic members | fails: "could not be translated" | filters the stored elements |
-| `eq` or `in` on an indexed sealed protected member | fails evaluating the hash parameter | compares the stored lookup hash |
-| A sealed protected member selected through a lens field | returns the stored envelope (ciphertext, key ids, lookup hash) | returns the opened value |
+
+Both engines return a sealed protected member a lens field selects as its value, never the envelope stored in the
+row, and both answer `eq` and `in` on an indexed one through its lookup hash.
 
 A member missing from a stored document reads as its declared default on both engines, so a document written before a
 member was added answers as if it held the default.
