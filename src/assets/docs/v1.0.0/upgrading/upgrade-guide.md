@@ -20,6 +20,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/078_DropInlineBodyColumns.sql
   - src/Whizbang.Core/Messaging/IStreamPurger.cs
   - src/Whizbang.Data.Postgres/Perspectives/DeclaredKeySpellingPass.cs
+  - src/Whizbang.Data.Dapper.Custom/DbStatement.cs
+  - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
@@ -1136,3 +1139,56 @@ SELECT wh_append_event(
   lifted to 10.0.16.
 - **What to do:** nothing, unless the service pins `Microsoft.EntityFrameworkCore.Relational` below 10.0.16: lift the
   pin. See [EF Core version](../data/efcore-integration.md#efcore-version).
+
+### `IDbExecutor` and `DapperDbExecutor` are removed; the Dapper stores run natively {#dapper-executor-removed}
+
+*[#3150](https://github.com/whizbang-lib/whizbang/issues/3150)*
+
+- **What changed:** the Dapper SQLite driver and the `Whizbang.Data.Dapper.Custom` base stores (`DapperEventStoreBase`,
+  `DapperSequenceProviderBase`, `DapperRequestResponseStoreBase`) ran their statements through `IDbExecutor`, whose
+  Dapper implementation builds code at run time and cannot run under native AOT. Every statement now runs as a
+  [`DbStatement`](../extending/extensibility/custom-storage.md#dbstatement), a plain ADO.NET command, and SQLite rows are
+  written in exactly the form they were before. `IDbExecutor` (`Whizbang.Core.Data`) and `DapperDbExecutor`
+  (`Whizbang.Data.Dapper.Custom`) are removed, with the `IDbExecutor` parameter of every Dapper store and base class
+  constructor, the base classes' `Executor` property, and the `IDbExecutor` registration `AddWhizbangPostgres` made. Each
+  base class gains `protected virtual CreateStatement`, the one place a driver says which command its statements run as.
+  The SQLite stores no longer need the `SqliteGuidHandler` and `SqliteDateTimeOffsetHandler` Dapper type handlers.
+- **Who is affected (breaking):** code that constructs a Dapper store itself, a custom driver built on the base stores,
+  and code that resolved `IDbExecutor` from the container or called it. Hosts on `AddWhizbangPostgres` change nothing.
+- **What to do:** construct a store without the executor argument, for example
+  `new DapperSqliteEventStore(connectionFactory, jsonOptions, policyEngine)` or
+  `new DapperPostgresSequenceProvider(connectionFactory)`. A custom driver's base constructor call drops it the same way
+  (`base(connectionFactory, jsonOptions)`). To change how a custom driver's statements run (its own command, a wrapper, a
+  retry), override `CreateStatement`, or a single statement member (`QueryEventsBetweenAsync`,
+  `ExecuteUpdateSequenceAsync`, `QueryRequestAsync` and the others). Code that ran SQL through `IDbExecutor` runs it as a
+  `DbStatement` or through Dapper directly. A host that registered `SqliteGuidHandler` or `SqliteDateTimeOffsetHandler`
+  only for the SQLite stores can stop registering them. See
+  [Dapper base stores](../extending/extensibility/custom-storage.md#dapper-base-stores) and
+  [Native AOT](../operations/deployment/native-aot.md#dapper).
+
+### The SQLite stores apply their own schema {#sqlite-schema-initializer}
+
+*[#3181](https://github.com/whizbang-lib/whizbang/issues/3181)*
+
+- **What changed:** the schema file embedded in `Whizbang.Data.Dapper.Sqlite` created `wh_*` tables its stores never
+  used, and nothing applied it. It now creates exactly the tables and indexes the stores use (`whizbang_event_store`,
+  `whizbang_request_response` and `whizbang_sequences`), and the new `SqliteSchemaInitializer` applies it. Every
+  statement in it is idempotent. Existing SQLite databases keep their tables and data.
+- **Who is affected:** hosts on the SQLite stores, which wrote their own DDL for those tables.
+- **What to do:** call `await new SqliteSchemaInitializer(connectionFactory).InitializeSchemaAsync()` on every start,
+  before the stores are used, in place of your own DDL. There is no registration call for SQLite. See
+  [The SQLite stores](../data/drivers.md#sqlite-driver).
+
+### A perspective row written through the store fills its promoted columns {#store-writes-fill-promoted-columns}
+
+*[#3179](https://github.com/whizbang-lib/whizbang/issues/3179)*
+
+- **What changed:** `IPerspectiveStore<T>`'s `UpsertAsync`, `TryUpsertAsync` and `UpsertByPartitionKeyAsync` wrote the
+  document only, so a row seeded, migrated or written by a test through the store left every `[PhysicalField]` column
+  NULL, and a filter or index on one of them did not find it. Every write given no physical values now writes the row
+  the model's runner writes, on the Dapper PostgreSQL store and the EF Core store alike: the promoted columns filled, and
+  a Split model's document without its promoted fields. A model with no generated perspective is written as before.
+- **Who is affected:** code that writes perspective rows through the store outside a perspective runner, and tests
+  that relied on those columns being NULL.
+- **What to do:** nothing. The upgrade does not rewrite rows written that way before it: a row's columns are filled
+  the next time it is written, by its runner or through the store, or when the model is rebuilt. See [Rows written through the store](../fundamentals/perspectives/physical-fields.md#rows-written-through-the-store).

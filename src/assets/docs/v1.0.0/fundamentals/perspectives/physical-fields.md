@@ -1,11 +1,12 @@
 ---
 title: Physical Fields
 pageType: concept
-verifiedAgainstCommit: ec5e0b069
-verifiedDate: 2026-12-13
+verifiedAgainstCommit: efafe12cd
+verifiedDate: 2026-12-16
 version: 1.0.0
 category: Perspectives
 codeReferences:
+  - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
   - src/Whizbang.Data.Postgres/Migrations/169_Fold.sql
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/SearchContainsRewriter.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/StreamIdPrimaryKeyRewriter.cs
@@ -55,6 +56,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/OptionalExtensionBlocks.cs
     src/Whizbang.Data.EFCore.Postgres/QueryTranslation/WhizbangDbContextOptionsBuilderExtensions.cs
 testReferences:
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Perspectives/DapperPerspectiveStorePromotedColumnTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveStorePromotedColumnTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/StrongIdJsonIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CollectiveJsonIndexUsageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/StreamIdPrimaryKeySqlTests.cs
@@ -1442,6 +1445,31 @@ release writes has to have its column right at once, not ten minutes later. Its 
 Queries could instead read `COALESCE(column, document value)` for a promoted field, which is correct but
 is a different expression from the column. A filter on it cannot use the column's index, and that index
 is the reason to promote the field. Filling the column keeps every query on the indexed column.
+
+## Rows written through the store {#rows-written-through-the-store}
+
+:::updated
+A row written through `IPerspectiveStore<T>` outside its perspective runner now fills its promoted columns
+([whizbang#3179](https://github.com/whizbang-lib/whizbang/issues/3179)). Before, `UpsertAsync`, `TryUpsertAsync`
+and `UpsertByPartitionKeyAsync` wrote the document only, and every `[PhysicalField]` column of the row stayed NULL.
+:::
+
+A seed, a data migration or a test often writes a model straight through the store. Every store write that is given
+no physical values writes the row the model's runner writes: the promoted columns filled, and a Split model's document
+without its promoted fields. Both come from the same generated code the runner uses (`PerspectiveRowForms.RowOf`), on
+the Dapper PostgreSQL store and the EF Core store alike, so a filter or an index on a promoted column finds the row:
+
+```csharp{title="A row written through the store is found by its promoted column" description="UpsertAsync fills the [PhysicalField] columns the runner would" framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["Perspectives", "PhysicalField", "IPerspectiveStore", "Seeding"] tests=["PerspectiveStorePromotedColumnTests.AWriteOutsideTheRunner_FillsThePromotedColumns_SoAFilterOnOneFindsTheRowAsync", "DapperPerspectiveStorePromotedColumnTests.AWriteOutsideTheRunner_FillsThePromotedColumns_SoAFilterOnOneFindsTheRowAsync"]}
+await store.UpsertAsync(orderId, new OrderView { OrderId = orderId, Status = "Shipped", Priority = 7 });
+await store.FlushAsync();
+
+// Status and Priority are [PhysicalField]s: the write filled their columns, so this finds the row.
+//   SELECT id, priority FROM wh_per_order_view WHERE status = 'Shipped'
+```
+
+A write that passes its own physical values (`UpsertWithPhysicalFieldsAsync`) writes them as given. A model with no
+generated perspective has no row form, and is written as before. For loading many rows at once, see
+[seeding through the store](../../operations/testing/read-model-sql.md#seeding-through-the-store).
 
 ## Storage moves {#storage-moves}
 
