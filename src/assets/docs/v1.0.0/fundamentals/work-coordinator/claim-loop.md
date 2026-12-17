@@ -495,10 +495,16 @@ indexes' ids, so a dropped or rebuilt index is noticed and an index present but 
 query unchanged; without them it runs the same query, which is slower, never differently ordered. Until 1430 the claim
 fell back, without them, to an older query that took a stream's work by event id alone, so a concurrent build that
 failed reverted claims to id order without a word, and an event whose derived id sorts below an earlier version's was
-claimed ahead of it, even while that earlier version was leased elsewhere. Without the indexes, each selected stream's
-pending rows are read and sorted, and each ordering probe reads its perspective's pending rows on the stream: the cost
-of each selected stream's depth, never another stream's backlog. With them, a test measures the rows one claim reads
-under the earlier definition and under 1430's, equal.
+claimed ahead of it, even while that earlier version was leased elsewhere. Without the indexes (since 1461), the claim
+decides each window pair's blocker once (the earliest pending event of that stream and perspective, in the stream's
+order, under a live lease or scheduled later), reads each selected stream's pending rows once and walks them in memory
+against those blockers. Its cost is linear in the depth of the streams it examines, never another stream's backlog,
+and about what the indexed claim costs: a test declares a ceiling of 2,000 blocks a call plus 20 for each row of depth,
+and measures 854 to 1,256 blocks a call at depths 12 to 200, against 1,197 to 1,606 with the indexes. Between 1430 and
+1461 the claim probed once for every row it walked, so a deep stream cost its depth times the rows walked, up to about
+20,000 blocks a call at depth 200. With the indexes, a test measures the rows one claim reads under the earlier
+definition and under 1461's, equal.
+{verified: ClaimPollPerCallCostScenarioTests.ClaimPollPerCallCost_WithoutTheStreamOrderIndexes_FollowsDepthLinearlyAsync, ClaimPollPerCallCostScenarioTests.ClaimPollPerCallCost_DoesNotFollowStreamDepth_ReportAsync}
 
 **A missing index is reported.** A claim that runs without the indexes raises the notice
 `whizbang.perspective_claim_unindexed=true`, which both drivers' coordinators count on
