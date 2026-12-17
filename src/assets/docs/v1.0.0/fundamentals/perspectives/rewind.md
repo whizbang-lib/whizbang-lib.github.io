@@ -48,6 +48,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/901_ALateEventWithoutAPositionIsComparedWithEveryAppliedEventOfItsOrigin.sql
   - src/Whizbang.Data.Postgres/Migrations/902_ARewindAskedForWhileAWorkerAppliesTheStreamIsNotClearedByIt.sql
   - src/Whizbang.Data.Postgres/Migrations/903_AStragglerIsJudgedFromTheCursorsOriginMarks.sql
+  - src/Whizbang.Data.Postgres/Migrations/1431_AFlaggedStragglerIsConfirmedByTheOneOrder.sql
   - src/Whizbang.Core/Workers/PerspectiveWorker.DrainGroups.cs
   - src/Whizbang.Core/Perspectives/PerspectiveOrderGuarantee.cs
   - src/Whizbang.Core/Perspectives/StrictPerspectiveCollectiveValidator.cs
@@ -99,6 +100,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayFloorTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/FoldedVersionPrefixTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/UnpositionedStragglerDeclarationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.ConfirmedByTheOrder.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorGenerationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.CursorGeneration.cs
@@ -331,6 +333,21 @@ flowchart TD
 
 **Under stream order rule 2** ([origin version order](../event-store/origin-version-order), migration 1201) two events of an origin that both carry an origin stream version are ordered by it, so the test reads the version marks first: with every applied event of the origin versioned, a versioned late event is a straggler exactly when an applied version is after its own, whatever the commit sequences say. An update that arrives after its creating event is then no straggler though its commit sequence is the lower one. Elsewhere the test above stands, which declares when either position places an applied event after the late one. While an instance of an earlier release is live, rule 1 is in force and the test is the one above, unchanged.
 {verified: CursorOriginMarksSqlTests.UnderRuleTwo_AnUpdateArrivingAfterItsCreatingEvent_IsNoStraggler_ThoughItsSequenceIsLowerAsync, CursorOriginMarksSqlTests.UnderRuleTwo_TheMarks_DeclareWhenTheReplayNeedsIt_AndExactlyThatWhenEveryEventIsVersionedAsync}
+
+**The marks are a screen; the one order decides** (migration 1431, #3165). The tests above are cheap and stay on the
+inbox hot path, but they are a screen, not the verdict. When an origin's commit sequences run against its stream
+versions they flag events the replay does not move: under rule 2, a newcomer at origin version 5 after an applied
+version 4, whose sequence 10 sits below an applied 11, was flagged, and each such flag cost a rewind. So the receive
+chain confirms only the events the screen flags, against `wh_received_stream_order`, the one SQL implementation of a
+stream's order ([the order](../../operations/infrastructure/resequencing-received-streams#the-order)), over the event
+types the perspective reads: a flagged event is a straggler only when the order places an event of its origin at or
+below the cursor's version after it. The confirmation is the `THEN` of a `CASE` on the screen, so an **unflagged
+receipt reads and writes exactly what it did**, row for row; a flagged one adds one read of the stream. A property test
+receives each late event under the earlier definition and under 1431's and holds 1431's verdict to "the screen flagged
+it and the replay needs it", under both rules, on complete marks and on incomplete cursors. On an incomplete cursor
+the screen itself is unchanged, and under rule 1 it can still miss a straggler: a known follow-up. A guard test fails if
+the receive chain stops confirming through the one order.
+{verified: CursorOriginMarksSqlTests.TheVerdict_IsTheScreensFlagConfirmedByTheReplay_UnderEachRule_WhateverTheMarksAsync, CursorOriginMarksSqlTests.UnderRuleTwo_AnEventAfterTheAppliedVersion_WithALowerSequence_IsNoStraggler_OnCompleteMarksAsync, CursorOriginMarksSqlTests.UnderRuleTwo_AnEventAfterTheAppliedVersion_WithALowerSequence_IsNoStraggler_OnAnIncompleteCursorAsync, CursorOriginMarksSqlTests.UnderRuleTwo_AnEventBeforeTheAppliedVersion_IsStillDeclared_OnAnIncompleteCursorAsync, CursorOriginMarksSqlTests.AnUnflaggedReceipt_ReadsWhatItReadBeforeTheConfirmation_AndAFlaggedOneReadsTheStreamOnceAsync, StreamOrderOneImplementationGuardTests.TheReceiveChain_ConfirmsEveryFlaggedStraggler_ThroughTheOneOrderAsync}
 
 The completion writes the marks in the statement that already writes the cursor: a live run's merged in, a rewind's recomputed from the events it replayed. A cursor made by the perspective's first run has complete marks. One made by another writer, or one that existed before the marks did, has none yet: for it the chain still walks the stream's applied events of the origin, as migration 901 does, until its next rewind recomputes them. Wherever the cursor's fold is the replay's order, the marks and the walk decide alike.
 
@@ -978,7 +995,9 @@ fan-out the sink applied after a newer event of the row is put back in commit or
 
 The replay checkpoints at the **frontier** — the *maximum* event id and *maximum* local `commit_sequence` applied — not the origin-order-last event's stamp. The idempotency floor's meaning is "everything at or below this is applied", and under origin-order replay the final event applied can carry a *lower* local stamp than a backfilled straggler it slotted. A below-floor checkpoint would also be refused by the perspective store's cross-pod lost-update guard, silently discarding the very correction the rewind computed. The catch-up anchor is the event read last in stream order (#2379), and the store reads after its version, so a refetch never re-serves the window's tail and never skips past an event stored between. Pinned by `ReconcileRewindScenarioTests` (`RewindReplay_BackfilledStraggler_SlotsIntoOriginOrder_NewerWriterWinsAsync`, `Reconcile_OlderConflictingWriterBackfilled_DeclaredRewindRestoresIntendedOrderAsync`, `Reconcile_LateInitializer_DeclaredRewindMergesBothWritersInOriginOrderAsync`) and `ReconcileRewindDeclarationSqlTests`.
 
-The row's checkpoint is the id frontier; the **cursor** the rewind reports is not. It is the replayed event last by version, with the commit-sequence frontier ([one order for a stream](#one-order-for-a-stream)).
+The row is stamped at its **last event by stream version** (#3153), the position a
+[versioned apply target](versioned-apply)'s guard compares, and at the id frontier only for a store that gives no
+versions; the **cursor** the rewind reports is not the id frontier either. It is the replayed event last by version, with the commit-sequence frontier ([one order for a stream](#one-order-for-a-stream)).
 
 ## Overwrite-only perspectives {#overwrite-only}
 
