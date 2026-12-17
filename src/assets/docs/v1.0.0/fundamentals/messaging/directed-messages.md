@@ -20,12 +20,14 @@ codeReferences:
   - src/Whizbang.Sagas/SagaAbandonDeadlineEvent.cs
   - src/Whizbang.Sagas/SagaReclaimDueEvent.cs
   - src/Whizbang.Sagas/SagaServiceCollectionExtensions.cs
+  - src/Whizbang.Sagas/Services/DispatcherSagaEventEmitter.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerDirectedTargetTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/SelfAddressedEventComponentTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/SelfAddressedEventComponentTestTypes.cs
   - tests/Whizbang.Sagas.Component.Tests/Services/SagaFrameworkEventRoutingTests.cs
   - tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaBackgroundTriggerSecurityTests.cs
 ---
 
 # Directed Messages
@@ -134,6 +136,23 @@ Two cases keep the event a broadcast:
 - **This service cannot name itself.** With no service name (an unwired `IServiceInstanceProvider`, or the "unknown"
   placeholder), the dispatcher leaves the target empty. A target it cannot name would make every receiver, the
   publisher included, store the event settled, and nothing would ever act on it.
+
+### A saga trigger always carries a context {#saga-triggers-carry-a-context}
+
+{verified: SagaBackgroundTriggerSecurityTests.EverySelfAddressedSagaEvent_PublishedEveryWayWithNoContext_IsAcceptedByAStrictReceiverAsync, SagaBackgroundTriggerSecurityTests.ReDriveStalledSaga_FromABackgroundJob_ArmsATickAStrictReceiverAcceptsAsync, SagaBackgroundTriggerSecurityTests.Sweep_ClosedRunWithNoTenant_ItsTriggerIsAcceptedByAStrictReceiver_AndTheRunIsReclaimedAsync}
+
+A self-addressed event is often published from a background path with no request behind it: the stranded-saga sweep on
+a maintenance worker, or a re-drive from a scheduled job. Only the publishing service acts on it, and one stored with no
+security scope is refused by that service's own receiver when its
+[message security](../security/message-security) refuses anonymous messages: it is retried to the attempt limit and
+dead-lettered, and the saga it was meant to move never moves (#3162).
+
+So the saga event emitter (`DispatcherSagaEventEmitter`) publishes every self-addressed event that has no ambient
+context as the system for all tenants, however it is published: immediately, scheduled, once, or once with a holder.
+An event published inside a caller's context keeps that context, and any other event is published in the caller's
+context as before. A guard test publishes every self-addressed saga event every way the emitter offers, with no
+context, through the real dispatcher and the real security provider, and fails when a new event type or a new publish
+path is added without this guarantee.
 
 ### Why the saga triggers are self-addressed {#why-saga-triggers-are-self-addressed}
 
