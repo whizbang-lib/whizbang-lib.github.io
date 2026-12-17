@@ -232,6 +232,8 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
   - src/Whizbang.Data.Postgres/Migrations/1420_IntegrityStatesItsHealth.sql
   - src/Whizbang.Data.Postgres/Migrations/1460_LegacyCompositeChildrenAreStatedInTheHealthReport.sql
+  - src/Whizbang.Data.Postgres/Migrations/1441_AnEpochsSettlednessIsDecidedOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1442_TheEpochGridIsComputedOnce.sql
   - src/Whizbang.Data.Postgres/LegacyCompositeChildHealthStep.cs
   - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
 testReferences:
@@ -242,6 +244,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityHealthReportSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildrenApiTests.HealthFacts.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/UnsettledEpochAgreementTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnsettledEpochGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EpochGridAgreementTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/EpochGridGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/OriginCopyPredicateGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochLaneDiscoverySqlTests.cs
@@ -1521,6 +1527,18 @@ epochs:
 - **Narrowing stops at one epoch.** A drill-down toward a gap does not narrow a window that lies inside one sealed
   epoch (`IntegrityEpochGrid.IsWithinOneEpoch`): the origin would answer the same epoch again. The seal stays at the
   epoch, and the next audit asks again; the stream-level drill-down still finds and repairs a real gap there.
+
+**The grid is computed once in each language** (migration 1442, #3157). The epoch a position falls in is the position
+divided by the lane's epoch width, and an epoch starts at its number times the width. In SQL that is `wh_epoch_of` and
+`wh_epoch_start`, inlinable helpers every function that maps a position to its epoch or an epoch to its first position
+now asks (85 sites in 37 functions computed it inline before, and a test `x % width = 0` became `x` compared with the
+start of its own epoch, the same truth under truncating division). In C# it is `IntegrityEpochGrid.EpochOf` and
+`EpochStart`, which the alignment methods above, the verified placement window and the grid read use. A property test
+holds the two to one answer over generated positions and widths, the no-position mark `-1` and the boundaries
+included, and fails when the C# floors instead of truncating; it counts no call of either helper through the closure,
+the fold, the re-check, the type reads and the seal reading. A guard test fails on a position or an epoch divided,
+multiplied or taken modulo by an epoch width outside the one implementation, in SQL or in C#.
+{verified: EpochGridAgreementTests.TheGrid_InSqlAndInCSharp_AgreesOverGeneratedPositionsAndWidthsAsync, EpochGridAgreementTests.TheGridFunctions_AreInlined_NeverCalledByTheEpochPathsAsync, EpochGridGuardTests.NoSqlFunction_ComputesTheEpochGridInline_OutsideTheOneImplementationAsync, EpochGridGuardTests.NoCSharpPath_ComputesTheEpochGrid_OutsideTheOneImplementationAsync}
 
 The ask says the consumer reads aligned answers (`RequestIntegrityManifest.AlignsToEpochs`), and the answer says how
 it aligned: `IntegrityManifest.EpochWidth` and `IntegrityManifest.EpochSealedEnd` (exclusive). The consumer compares
@@ -6673,6 +6691,20 @@ Each sealed epoch, empty epochs included, records when it was sealed and when it
 (`wh_digest_epoch_seals`, migration 450). A run takes the epochs sealed within the lookback that are due, never
 re-checked first and then least recently re-checked, up to its cap. An epoch holding an arrival younger than the settle
 window is skipped whole, as closure skips it, and stays first in line.
+
+**One unsettled rule, one read per epoch** (migration 1441, #3158). Whether an epoch is still unsettled is decided by
+one pair of inlinable helpers: `wh_unsettled_from` (the settle instant, now less the settle window) and
+`wh_arrived_unsettled` (whether one arrival is at or after it). The re-check, the closure's settled maximum and the
+fold's read all ask them, where each used to write the rule inline. They agreed before the change, and a test asks all
+three of an epoch holding each kind of row: a fresh event holds the epoch open in all three, and a settled event,
+history a cut carried away, or an event placed by verification holds it open in none. The re-check also reads each
+epoch **once**, through the same fold's read the closure asks, which answers whether an unsettled arrival sits in the
+epoch beside its buckets: it used to probe the range for a fresh arrival and then read it again. A settled epoch is
+read once where it was read twice; an epoch found blocked is read whole where the probe stopped at the first fresh row.
+The helpers are inlined, so no call of either is counted through the three, and the closure's settled maximum keeps the
+plan its inline text had. A guard test fails on the settle instant computed, or an arrival compared with it, inline
+anywhere else ([inlinable helpers](../../contributors/data-engines/writing-migrations.md#inlinable-stable-helpers)).
+{verified: UnsettledEpochAgreementTests.TheClosureTheReadAndTheRecheck_GiveOneAnswer_ForAnEpochHoldingEachKindOfRowAsync, UnsettledEpochAgreementTests.TheRule_IsInlined_NeverCalledByTheClosureTheReadOrTheRecheckAsync, UnsettledEpochAgreementTests.TheClosuresSettledMaximum_HasThePlanTheInlineTextHadAsync, UnsettledEpochGuardTests.TheClosureTheReadAndTheRecheck_EachReadTheOneRuleAsync, UnsettledEpochGuardTests.NoSqlFunction_DecidesAnArrivalsSettlednessInline_OutsideTheOneRuleAsync}
 
 Since #2572 every write into a sealed epoch refolds it ([What keeps a seal true](#what-keeps-a-seal-true)), and the
 drift that came before it is healed once without the re-check ([Healing epochs that drifted](#healing-epochs-that-drifted)),

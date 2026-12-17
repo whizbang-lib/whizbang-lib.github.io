@@ -76,6 +76,7 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/CollectiveApplyEntry.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveApplyReach.cs
+  - src/Whizbang.Data.Postgres/Migrations/1440_ACollectiveApplysReachIsDecidedOnce.sql
   - src/Whizbang.Data.Postgres/Collective/CollectiveApplyHookPlan.cs
   - src/Whizbang.Data.Dapper.Postgres/Collective/DapperCollectiveEventApplier.cs
   - src/Whizbang.Data.Postgres/Migrations/279_CollectiveApplyProgress.sql
@@ -163,6 +164,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyReachTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyPassedAgreementTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/CollectiveApplyPassedGuardTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyHookPlanTests.cs
   - tests/Whizbang.Generators.Tests/PerspectiveRunnerSplitSnapshotTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampingSqlTests.cs
@@ -2052,6 +2055,26 @@ number of applies that pass while the record is away:
 | `left_event_id`, `left_commit_sequence` | The record's last folded event when it left: where the catch-up anchors |
 | `returned_mark`, `return_event_id` | Where it came back (null while it is away) |
 | `caught_up_through`, `caught_up_at` | How far the catch-up has decided, and when it finished |
+
+#### "Has the apply passed this record?" is decided once {#apply-passed-decided-once}
+
+{verified: CollectiveApplyPassedAgreementTests.ThePassedRule_InTheReachTheCatchUpAndTheDeparture_AgreesOverGeneratedRecordsAsync, CollectiveApplyPassedAgreementTests.TheRule_IsInlined_NeverCalledByTheDepartureOrTheCatchUpAsync, CollectiveApplyPassedGuardTests.TheReachTheCatchUpAndTheDeparture_EachReadTheOneImplementationAsync, CollectiveApplyPassedGuardTests.NoSqlFunction_DecidesWhetherAnApplyPassedARecordInline_OutsideTheOneImplementationAsync, CollectiveApplyPassedGuardTests.NoCSharpPath_DecidesWhetherAnApplyPassedARecord_OutsideTheOneImplementationAsync}
+
+An apply has **passed** a record when it completed, or when the record's id sorts at or below the apply's `through_id`
+in uuid order. The departure's unfinished collectives, the catch-up's pending applies and the replay's reach all ask
+that question, and it is answered in one place in each language (#3156):
+
+- **In SQL, `wh_collective_apply_passed`** (migration 1440). The departure (both of its uses) and the catch-up's pending
+  read ask it. It is an inlinable SQL function, declared `STABLE` on purpose, so the planner writes its expression into
+  each caller's plan and nothing calls it at run time: each plan is the plan it had.
+- **In C#, `CollectiveApplyReach.Passed`**, which the replay's reach (`Reaches`) asks.
+
+The two were written three times before, and agreed only because uuid order is the order of the ids' text, which the C#
+compared. Now a property test holds the reach, the catch-up, the departure and the function to one answer over 576
+generated apply and record pairs, with ids drawn so their in-memory byte order and their uuid order disagree; it fails
+when the C# compares bytes. It also counts no call of the function through the departure and the catch-up. A guard
+test fails on any SQL function or C# path that compares a record with `through_id` outside the one implementation; the
+sink's batch walk, which defines `through_id`, is the one site it allows, by its exact text.
 
 #### The departure is lock-free (Option C) {#lock-free-departure}
 
