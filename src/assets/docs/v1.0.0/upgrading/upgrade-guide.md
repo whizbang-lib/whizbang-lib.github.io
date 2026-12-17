@@ -25,6 +25,7 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
   - src/Whizbang.Data.Postgres/Migrations/1395_DocumentKeysMoveToTheModelsKeys.sql
+  - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
@@ -1227,3 +1228,31 @@ SELECT wh_append_event(
   `DocumentKeyMismatchException`, give the listed members one name each. Deploy without a mixed fleet, or expect the
   rewrite to wait until the last instance of the earlier release stops. See
   [Document Keys](../fundamentals/perspectives/document-keys.md).
+
+### `Whizbang.Transports.HotChocolate` runs on HotChocolate 16 {#hotchocolate-16}
+
+*[#3142](https://github.com/whizbang-lib/whizbang/issues/3142)*
+
+- **What changed:** the transport moves from HotChocolate 15 to HotChocolate 16, and its GraphQL fields are written at
+  compile time instead of bound by reflection: the transport's own query fields come from HotChocolate's source
+  generator, and the fields Whizbang generates for `[GraphQLLens]` lenses and `[CommandEndpoint(GraphQLMutation = ...)]`
+  commands are declared through the descriptor with resolver delegates. Generated mutations compile again (their
+  dispatch call matched no `IDispatcher.LocalInvokeAsync` overload). `[UseRequirePermission]` applied where HotChocolate
+  supplies no member now fails schema creation instead of letting every caller through. A trimmed or native AOT publish
+  gets the HotChocolate trimming roots from the package.
+- **Who is affected (breaking):** every application that references `Whizbang.Transports.HotChocolate`.
+- **What to do:**
+  - Move the application to HotChocolate 16 (16.8.2 or later) and add `HotChocolate.Types.Analyzers` for its own types;
+    HotChocolate's 15 to 16 migration guide lists its renames (`ISchema` to `Schema`, `IOperationResult` to
+    `OperationResult`, the scalar coercion methods, `...Definition` to `...Configuration`).
+  - Register generated mutations with `.AddWhizbangMutations()` instead of `.AddTypeExtension<XCommandMutation>()` for
+    each one. The mutation classes no longer carry `[ExtendObjectType]`; their hooks are unchanged.
+  - Drop any `Query` class kept in a lens's namespace only for the generated lens fields: they extend the query type by
+    name. `AddWhizbangLensQueries()` is still the registration.
+  - Replace uses of `WhizbangStartupQueries` and `WhizbangApplyStackQueries`, which are no longer public, with
+    `AddWhizbangStartupStatus()` and `AddWhizbangApplyStacks()`.
+  - Replace `GraphQLLensScopeResolver.OPTIONS_CONTEXT_KEY`, which is removed, with
+    `IDescriptorContext.Features.Get<WhizbangGraphQLOptions>()`.
+
+  See [Moving to HotChocolate 16](../apis/graphql/setup.md#hotchocolate-16) and
+  [GraphQL and native AOT](../apis/graphql/native-aot.md).

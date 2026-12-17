@@ -1,8 +1,8 @@
 ---
 title: GraphQL Setup
 pageType: guide
-verifiedAgainstCommit: 1b31f58d
-verifiedDate: 2026-07-16
+verifiedAgainstCommit: 5a68ade5c
+verifiedDate: 2026-12-17
 version: 1.0.0
 category: GraphQL
 order: 2
@@ -19,6 +19,9 @@ codeReferences:
   - src/Whizbang.Transports.HotChocolate/Extensions/HotChocolateWhizbangIdExtensions.cs
   - src/Whizbang.Transports.HotChocolate/Types/WhizbangIdType.cs
   - src/Whizbang.Transports.HotChocolate/Types/WhizbangIdTypeDiscoveryHandler.cs
+  - src/Whizbang.Transports.HotChocolate.Generators/Templates/GraphQLMutationTypeTemplate.cs
+  - src/Whizbang.Transports.HotChocolate.Generators/Templates/GraphQLLensQueryTypeTemplate.cs
+  - src/Whizbang.Transports.HotChocolate/Types/GraphQLLensScopeResolver.cs
 testReferences:
   - tests/Whizbang.Transports.HotChocolate.Tests/Unit/ServiceRegistrationTests.cs
   - tests/Whizbang.Transports.HotChocolate.Tests/Unit/WhizbangGraphQLOptionsTests.cs
@@ -29,6 +32,8 @@ testReferences:
   - tests/Whizbang.Transports.HotChocolate.Ids.Tests/Unit/WhizbangIdSchemaRegistrationTests.cs
   - tests/Whizbang.Transports.HotChocolate.Ids.Tests/Unit/WhizbangIdSchemaTimingTests.cs
   - tests/Whizbang.Transports.HotChocolate.Ids.Tests/Unit/WhizbangIdFilteringTests.cs
+  - tests/Whizbang.Generators.Tests/GraphQLMutationSchemaTests.cs
+  - tests/Whizbang.Generators.Tests/GraphQLLensScopeSchemaTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -41,7 +46,13 @@ This guide covers installation and configuration of Whizbang's HotChocolate Grap
 ```bash{title="Installation" description="Installation" category="API" difficulty="BEGINNER" tags=["Apis", "Graphql", "Installation"]}
 dotnet add package SoftwareExtravaganza.Whizbang.Transports.HotChocolate
 dotnet add package HotChocolate.AspNetCore
+dotnet add package HotChocolate.Types.Analyzers
 ```
+
+The package runs on **HotChocolate 16** (16.8.2 or later). `HotChocolate.Types.Analyzers` is HotChocolate's source
+generator: it writes the registration of the application's own `[QueryType]`, `[MutationType]` and `[DataLoader]`
+types at compile time, the way the transport's own fields are written, so nothing in the schema is bound by
+reflection. An application coming from HotChocolate 15 follows [Moving to HotChocolate 16](#hotchocolate-16).
 
 The integration needs only HotChocolate's execution engine. To serve GraphQL over HTTP (`AddGraphQLServer`,
 `MapGraphQL`), the application references `HotChocolate.AspNetCore` itself. The Whizbang package doesn't bring it,
@@ -191,6 +202,32 @@ builder.Services
     .AddWhizbangLensQueries();
 ```
 
+The generated lens fields extend the query type by its name, `Query`, so they need no `Query` class in the lens's
+namespace; the application declares its query root type as usual (`AddQueryType<Query>()`, a `[QueryType]` class, or
+`AddQueryType()` when it has no fields of its own). Each field is declared through HotChocolate's descriptor with a
+generated resolver delegate, and calling `AddWhizbangLensQueries()` twice adds the fields once
+{verified: GraphQLLensScopeSchemaTests.GeneratedLensField_BindsNoMemberAsync, GraphQLLensScopeSchemaTests.GeneratedLensFields_RegisteredTwice_AreAddedOnceAsync}.
+
+## Generated Mutations {#generated-mutations}
+
+A command marked `[CommandEndpoint<TCommand, TResult>(GraphQLMutation = "...")]` gets a mutation field. One call adds
+every generated mutation of the project:
+
+```csharp{title="Registering generated mutations" description="Add every generated Whizbang mutation field to the schema" category="API" difficulty="BEGINNER" tags=["Apis", "Graphql", "Mutations", "AddWhizbangMutations"] tests=["GraphQLMutationSchemaTests.GeneratedMutationField_DispatchesTheCommandAsync", "GraphQLMutationSchemaTests.GeneratedMutations_RegisteredTwice_AreAddedOnceAsync"]}
+builder.Services
+    .AddGraphQLServer()
+    .AddWhizbangLenses()
+    .AddQueryType<Query>()
+    .AddWhizbangMutations();   // generated next to the mutation classes
+```
+
+`AddWhizbangMutations()` is generated into the project that declares the commands. It adds a mutation type when the
+schema has none, and calling it twice adds the fields once. Each field is declared through the descriptor with a
+generated resolver that parses the input into the command (or the [request DTO](../mutations/custom-request-dto.md))
+and dispatches it to its receptor; the mutation class's hooks (`OnBeforeExecuteAsync`, `OnAfterExecuteAsync`,
+`OnErrorAsync`, `MapRequestToCommandAsync`) run as before ([Mutation Hooks](../mutations/hooks.md))
+{verified: GraphQLMutationSchemaTests.GeneratedMutationFields_BindNoMemberAndKeepTheirNonNullTypeAsync, GraphQLMutationSchemaTests.GeneratedMutationField_WithARequestType_MapsItToTheCommandAsync}.
+
 ## Strong IDs {#strong-ids}
 
 A resolver can take a [`[WhizbangId]`](../../fundamentals/identity/whizbang-ids) type as an argument or an input
@@ -304,8 +341,58 @@ Update client queries and filters, and regenerate generated client types against
 
 - One scalar per `[WhizbangId]` type the schema uses (see [Strong IDs](#strong-ids))
 
+## Moving to HotChocolate 16 {#hotchocolate-16}
+
+:::new{type="breaking"}
+`Whizbang.Transports.HotChocolate` moved from HotChocolate 15 to HotChocolate 16, and its GraphQL fields are now
+written at compile time instead of bound by reflection ([whizbang#3142](https://github.com/whizbang-lib/whizbang/issues/3142)).
+:::
+
+What changed in the transport:
+
+- **The transport's own fields** (`whizbangStartup`, `whizbangApplyStacks`, `whizbangApplyStackStreams`) come from
+  HotChocolate's source generator.
+- **Generated lens and mutation fields** are declared through the descriptor with resolver delegates, so HotChocolate no
+  longer compiles their resolvers from C# members at run time, which native AOT cannot do. Generated mutations compile
+  again: their dispatch passed a cancellation token to an `IDispatcher.LocalInvokeAsync` overload that does not take one.
+- **The `[WhizbangId]` scalar** implements HotChocolate 16's coercion API.
+- **The lens options** reach the schema through the descriptor context's features.
+- **`[UseRequirePermission]`** applied where HotChocolate supplies no member now fails schema creation instead of
+  letting every caller through ([With Attributes](scoping.md#with-attributes)).
+- **A trimmed or native AOT publish** gets the HotChocolate trimming roots from the package
+  ([GraphQL and native AOT](native-aot.md#trimming-roots)).
+
+What to change in the application:
+
+1. **Move to HotChocolate 16** (16.8.2 or later) and add `HotChocolate.Types.Analyzers` for the application's own
+   types. HotChocolate's 15 to 16 migration guide lists its own renames: `ISchema` to `Schema`, `IOperationResult` to
+   `OperationResult`, the scalar coercion methods, and `...Definition` to `...Configuration`.
+2. **Register generated mutations with `.AddWhizbangMutations()`** instead of `.AddTypeExtension<XCommandMutation>()` for
+   each one. The mutation classes no longer carry `[ExtendObjectType]`; their partial hooks are unchanged.
+
+   ```csharp{title="Generated mutation registration, before and after" description="Replace per-mutation type extensions with AddWhizbangMutations" category="API" difficulty="BEGINNER" tags=["Apis", "Graphql", "Mutations", "Upgrading"] tests=["GraphQLMutationSchemaTests.GeneratedMutationField_DispatchesTheCommandAsync"]}
+   // Before (HotChocolate 15)
+   builder.Services.AddGraphQLServer()
+       .AddMutationType<Mutation>()
+       .AddTypeExtension<CreateOrderCommandMutation>()
+       .AddTypeExtension<CancelOrderCommandMutation>();
+
+   // After (HotChocolate 16)
+   builder.Services.AddGraphQLServer()
+       .AddWhizbangMutations();
+   ```
+
+3. **Drop a `Query` class kept only for the generated lens fields.** They extend the query type by name, so a `Query`
+   class in the lens's namespace is no longer needed. `AddWhizbangLensQueries()` is still the registration.
+4. **Use the registration calls for the transport's own fields.** `WhizbangStartupQueries` and
+   `WhizbangApplyStackQueries` are no longer public: add the fields with `AddWhizbangStartupStatus()` and
+   `AddWhizbangApplyStacks()`, the only supported way.
+5. **Read the lens options from the descriptor context.** `GraphQLLensScopeResolver.OPTIONS_CONTEXT_KEY` is removed; a
+   type interceptor or descriptor reads the options with `IDescriptorContext.Features.Get<WhizbangGraphQLOptions>()`.
+
 ## Next Steps
 
 - [Lens Integration](lens-integration.md) - Configure `[GraphQLLens]` attributes
 - [Filtering](filtering.md) - Query filtering examples
 - [Scoping](scoping.md) - Multi-tenancy configuration
+- [GraphQL and native AOT](native-aot.md) - Trimming roots and what runs on a native binary
