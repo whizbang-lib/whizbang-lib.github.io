@@ -63,6 +63,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginUpgradeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceMessageSecurityTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceHeldSealTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceReceivedDerivedIdTailTests.cs
 lastMaintainedCommit: '4bbbfc6f1'
 ---
 
@@ -386,7 +387,8 @@ Two things make these runs honest:
 ## Runs beside the set {#runs-beside-the-set}
 
 A shared deployment, read after round 11, showed situations the set and the era matrix did not cover: no mechanism was a
-local rebuild, and no run covered a mixed-version pair or message security (#3169). Each is a run of its own now, and
+local rebuild, no run covered a mixed-version pair or message security, and no run put a derived-id event at a
+received stream's tail (#3169). Each is a run of its own now, and
 each was green on arrival, so it stays as a regression guard; one shape was withdrawn as one that does not occur.
 
 ### A local rebuild, and its liveness {#a-local-rebuild-and-its-liveness}
@@ -445,6 +447,28 @@ events are settled, by either way the run tries, the origin's answer filling the
 them, the seal reaches the origin's sealable head within **N = 1** cycle of the cycle that settles them, and passes no
 difference. N is one, not zero, because a cycle runs its audit before its position fill and its exclusion step: the
 cycle that settles the events audits the epoch as it was, and the next cycle's audit is the first to see it settled.
+
+### A derived-id event at a received stream's tail {#a-derived-id-tail}
+
+{verified: ConvergenceReceivedDerivedIdTailTests.AReceivedStreamWithADerivedIdAtItsTail_ReachesAFixedPoint_WhereASecondResequencePassMarksNoStreamAsync}
+
+Beside the era of received streams stored out of their origin's order, a stream's tail is an event whose id is derived
+from its first event, so its id sorts just after the first event and below every event it commits after (#3132). The
+origin commits four entries and then the derived tail. Four arrangements deliver the stream to the consumer:
+
+| Arrangement | The consumer receives |
+| --- | --- |
+| In commit order | e1 e2 e3 e4 d: only the tail's id is out of order |
+| The tail before the event it follows | e1 e2 e3 d e4 |
+| An event after the tail | e1 e2 e4 d e3, the late event without its origin stream version, as the era's fixture delivers it |
+| The tail first | d e1 e2 e3 e4 |
+
+Each runs through the whole engine under stream order rule 1 and, with the fleet upgraded, rule 2: eight runs. Before
+the run, the [re-sequence](/v1.0.0/operations/infrastructure/resequencing-received-streams) window marks the stream
+exactly when it is stored out of the origin's commit order; the tail's id alone marks nothing. At the fixed point the
+pair converges, the window marks no stream, so a second re-sequence pass moves nothing, and the consumer holds the
+stream in the origin's commit order with the derived tail last, whatever its id: the window and the plan ask the same
+order, and an id never decides it.
 
 ### Withdrawn: events received under a sibling id {#withdrawn-sibling-id}
 
