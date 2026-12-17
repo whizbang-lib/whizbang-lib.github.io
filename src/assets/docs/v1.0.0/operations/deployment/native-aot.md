@@ -1,7 +1,7 @@
 ---
 title: Native AOT
 pageType: guide
-verifiedAgainstCommit: d645121ef
+verifiedAgainstCommit: efafe12cd
 verifiedDate: 2026-12-16
 version: 1.0.0
 category: Advanced Topics
@@ -20,6 +20,9 @@ codeReferences:
   - src/Whizbang.Data.Dapper.Postgres/DapperAotModule.cs
   - src/Whizbang.Data.Dapper.Postgres/PostgresStatement.cs
   - src/Whizbang.Data.Dapper.Custom/TrackedGuidHandler.cs
+  - src/Whizbang.Data.Dapper.Custom/DbStatement.cs
+  - src/Whizbang.Data.Dapper.Sqlite/DapperSqliteEventStore.cs
+  - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
 testReferences:
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
@@ -27,7 +30,9 @@ testReferences:
   - tests/Whizbang.NativeAot.Integration.Tests/Dapper/DapperPerspectiveTests.cs
   - tests/Whizbang.NativeAot.Integration.Tests/Dapper/DapperInboxTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresStatementTests.cs
-lastMaintainedCommit: 'd645121ef'
+  - tests/Whizbang.NativeAot.Integration.Tests/Sqlite/SqliteStoreTests.cs
+  - tests/Whizbang.Data.Tests/DbStatementTests.cs
+lastMaintainedCommit: 'efafe12cd'
 ---
 
 # Native AOT
@@ -48,7 +53,7 @@ Microsoft's guide is the reference for the feature itself: [Native AOT deploymen
 | Messaging, dispatch, JSON | Supported | Supported: generated dispatch and JSON contexts, no reflection (below). A received message is read and stored without building code at run time, and registering a tag hook draws no trim warning |
 | EF Core stores | Supported | **Not yet.** The compiled model works (`dotnet ef dbcontext optimize`), and the generated registration no longer needs dynamic JSON, but queries can't run natively yet: EF Core 10 precompiles only the queries written in your own project. Whizbang will generate its queries into your project ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
 | Dapper PostgreSQL driver (`Whizbang.Data.Dapper.Postgres`) | Supported | Supported: its Dapper calls are generated at build time by Dapper.AOT, and the few Dapper.AOT cannot generate run as plain Npgsql commands. Nothing to configure (below) |
-| Dapper SQLite driver and the custom Dapper base stores | Supported | **Not yet.** `Whizbang.Data.Dapper.Sqlite` and `IDbExecutor` with the `Whizbang.Data.Dapper.Custom` base stores that default to it still map rows with Dapper's runtime code generation ([whizbang#3150](https://github.com/whizbang-lib/whizbang/issues/3150), planned) |
+| Dapper SQLite driver (`Whizbang.Data.Dapper.Sqlite`) and the custom Dapper base stores (`Whizbang.Data.Dapper.Custom`) | Supported | Supported: every statement runs as a plain ADO.NET command, with no runtime mapper. Nothing to configure; a custom driver built on the base stores runs natively too (below) |
 
 Every shipped library, `Whizbang.Core` included, builds with the trim and AOT analyzers on and treats `IL2026`, `IL2046`,
 `IL2075` and `IL3050` (code that needs runtime code generation) as errors, so a change that would break native AOT fails
@@ -60,7 +65,8 @@ Two CI checks run Whizbang the way a native AOT service runs it:
   pull request whose change reaches it, as a required check. It covers Whizbang's main paths: dispatch and receptors,
   message and tag payload JSON, envelope serialization, binding a wire type name, storing a received message, and the
   Dapper PostgreSQL driver end to end (schema initialization, the event store and outbox through the work coordinator,
-  the perspective worker, and the inbox). The EF Core stores join it when they become native AOT capable.
+  the perspective worker, and the inbox), and the Dapper SQLite driver's event store, sequence provider and
+  request/response store. The EF Core stores join it when they become native AOT capable.
 - **The samples** are published with native AOT every night. The ones on the EF Core stores are listed as known
   failures until [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105) lands, and the GraphQL services
   also until HotChocolate publishes cleanly ([whizbang#3142](https://github.com/whizbang-lib/whizbang/issues/3142)); a
@@ -315,39 +321,40 @@ Until then, a service using the EF Core stores can publish trimmed; see
 
 :::updated
 The Dapper PostgreSQL driver now runs as a native executable ([whizbang#3136](https://github.com/whizbang-lib/whizbang/issues/3136)). Before, a native AOT service using it aborted before `Main`.
+The Dapper SQLite driver and a custom driver built on the `Whizbang.Data.Dapper.Custom` base stores run natively too ([whizbang#3150](https://github.com/whizbang-lib/whizbang/issues/3150)).
 :::
 
 Classic Dapper materializes rows by emitting IL at run time, which native AOT cannot run, and Dapper carries no trim or
 AOT annotations, so the analyzers never warn about it: the failure appears only in the native executable.
-`Whizbang.Data.Dapper.Postgres` avoids it this way:
+Whizbang's Dapper drivers avoid it this way:
 
 - **Dapper.AOT generates its calls at build time.** Every Dapper call in the driver is replaced, when the package is
   built, by code generated by [Dapper.AOT](https://github.com/DapperLib/DapperAOT) (Apache-2.0). Dapper.AOT's runtime
   library is a dependency of the package and flows to your service; its analyzer does not, so your own Dapper calls are
   not checked by it unless you add it yourself.
-- **Plain Npgsql commands where Dapper.AOT cannot generate the call.** A cancellable call whose SQL is chosen at run
+- **Plain ADO.NET commands where Dapper.AOT cannot generate the call.** A cancellable call whose SQL is chosen at run
   time is one Dapper.AOT 1.1.0 cannot generate ([DapperLib/DapperAOT#251](https://github.com/DapperLib/DapperAOT/issues/251)).
-  The driver's stores run those statements as plain Npgsql commands on the framework's attributed command, binding and
-  reading values the way Dapper did.
+  The event store, sequence provider and request/response store of every Dapper driver are such calls: the
+  `Whizbang.Data.Dapper.Custom` base stores run them as a
+  [`DbStatement`](../../extending/extensibility/custom-storage.md#dbstatement), a plain ADO.NET command that binds and
+  reads values the way Dapper did. The PostgreSQL driver runs them on the framework's attributed Npgsql command; the
+  SQLite driver on Microsoft.Data.Sqlite's own, and its rows are stored in exactly the form they were before.
 - **No runtime registration under native AOT.** The `TrackedGuid` type handler is registered with Dapper's runtime
   mapper only where the process can run that mapper (`RuntimeFeature.IsDynamicCodeSupported`), so the native compiler
   removes it from the executable. Under the JIT it is registered as before.
-- **No `IDbExecutor`.** The PostgreSQL event store, sequence provider and request/response store override protected
-  members of their `Whizbang.Data.Dapper.Custom` base classes (`QueryEventsBetweenAsync`,
-  `ExecuteUpdateSequenceAsync`, `QueryRequestAsync` and the others) instead of routing their statements through
-  `IDbExecutor`, whose generic, reflection-mapped calls native AOT cannot run.
+- **No `IDbExecutor`.** `IDbExecutor` and `DapperDbExecutor`, whose generic, reflection-mapped calls native AOT cannot
+  run, are removed ([upgrade note](../../upgrading/upgrade-guide.md#dapper-executor-removed)).
 
-**What you need to do: nothing.** Reference `Whizbang.Data.Dapper.Postgres`, set `PublishAot` in your project, and
-publish. The driver's calls are already generated inside the package, so your project needs no `InterceptorsNamespaces`
-entry and no Dapper.AOT setup for Whizbang's sake. The native AOT test host runs the driver on every pull request that
-reaches it.
+**What you need to do: nothing.** Reference `Whizbang.Data.Dapper.Postgres` or `Whizbang.Data.Dapper.Sqlite`, set
+`PublishAot` in your project, and publish. The drivers' calls are already generated inside the packages, so your project
+needs no `InterceptorsNamespaces` entry and no Dapper.AOT setup for Whizbang's sake. The native AOT test host runs both
+drivers on every pull request that reaches it. A SQLite host applies the driver's schema itself with
+[`SqliteSchemaInitializer`](../../data/drivers.md#sqlite-driver).
 
-**Not native yet** ([whizbang#3150](https://github.com/whizbang-lib/whizbang/issues/3150)):
-
-- `Whizbang.Data.Dapper.Sqlite`.
-- A custom driver built on the `Whizbang.Data.Dapper.Custom` base stores. Their new protected members default to
-  `IDbExecutor`, so such a driver keeps working unchanged under the JIT, but `IDbExecutor` and its Dapper
-  implementation still use Dapper's runtime mapper, so it does not run natively yet.
+**A custom driver** built on the `Whizbang.Data.Dapper.Custom` base stores runs natively with no change: it supplies its
+SQL, and the base stores run it as plain ADO.NET commands on its provider's own command. A driver that needs its own
+command overrides `CreateStatement`, which stays native as long as the override does not call Dapper's runtime mapper.
+See [Dapper base stores](../../extending/extensibility/custom-storage.md#dapper-base-stores).
 
 ### Your own Dapper queries {#dapper-own-queries}
 
@@ -492,7 +499,7 @@ or Visual Studio could not be found.
 
 - Whizbang's messaging, dispatch and JSON are source-generated, with no reflection, and CI runs them as a native executable.
 - The EF Core stores build a compiled model but can't run their queries natively yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
-- The Dapper PostgreSQL driver runs as a native executable, with nothing to configure; the SQLite driver and the custom Dapper base stores follow ([whizbang#3150](https://github.com/whizbang-lib/whizbang/issues/3150)).
+- The Dapper PostgreSQL and SQLite drivers, and a custom driver on the Dapper base stores, run as native executables, with nothing to configure.
 - The build machine needs a native toolchain: `clang` on Linux, Visual Studio C++ tools on Windows, Xcode tools on macOS.
 - Build on the OS you target; use a container to build Linux binaries elsewhere.
 - A successful publish with AOT warnings is not a pass: aim for zero `IL2xxx` and `IL3xxx` warnings.
@@ -520,8 +527,7 @@ or Visual Studio could not be found.
 | **Edge Computing** | ✅ Yes (resource-constrained) |
 | **Long-Running Services** | ⚠️ Maybe (JIT eventually optimizes better) |
 | **Services on the EF Core stores** | ❌ Not yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)) |
-| **Services on the Dapper PostgreSQL driver** | ✅ Yes |
-| **Services on the Dapper SQLite driver or a custom Dapper driver** | ❌ Not yet ([whizbang#3150](https://github.com/whizbang-lib/whizbang/issues/3150)) |
+| **Services on the Dapper PostgreSQL or SQLite driver, or a custom Dapper driver** | ✅ Yes |
 | **Developer Workstations** | ❌ No (longer build times) |
 
 ---

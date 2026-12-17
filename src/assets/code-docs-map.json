@@ -6959,21 +6959,15 @@
     "symbol": "BackfillWindowAnswerReceptor",
     "docs": "resilience/stream-integrity#paced-backfill"
   },
-  "first": {
-    "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 154,
-    "symbol": "first",
-    "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
-  },
   "UpdateMetadataInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1268,
+    "line": 1274,
     "symbol": "UpdateMetadataInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
   "UpdateScopeInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1286,
+    "line": 1292,
     "symbol": "UpdateScopeInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
@@ -8719,31 +8713,31 @@
   },
   "DapperPostgresEventStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.Statements.cs",
-    "line": 13,
+    "line": 12,
     "symbol": "DapperPostgresEventStore",
     "docs": "data/drivers"
   },
   "_prepareJsonbAsync": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 64,
+    "line": 63,
     "symbol": "_prepareJsonbAsync",
     "docs": "fundamentals/events/event-store#appending-and-concurrency"
   },
   "GetEventsBetweenSql": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 231,
+    "line": 230,
     "symbol": "GetEventsBetweenSql",
     "docs": "fundamentals/perspectives/rewind#one-order-for-a-stream"
   },
   "_getReadInStreamOrderSql": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 481,
+    "line": 480,
     "symbol": "_getReadInStreamOrderSql",
     "docs": "fundamentals/perspectives/rewind#one-order-for-a-stream"
   },
   "JsonbPersistenceModel": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 545,
+    "line": 544,
     "symbol": "JsonbPersistenceModel",
     "docs": "fundamentals/events/archive-store#read-through"
   },
@@ -8851,43 +8845,43 @@
   },
   "_addSchemaInitialization": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 576,
+    "line": 574,
     "symbol": "_addSchemaInitialization",
     "docs": "data/turnkey-initialization"
   },
   "_addUnsupportedFeatureRefusals": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 609,
+    "line": 607,
     "symbol": "_addUnsupportedFeatureRefusals",
     "docs": "data/drivers#what-dapper-refuses-at-startup"
   },
   "AddStreamPurge": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 650,
+    "line": 647,
     "symbol": "AddStreamPurge",
     "docs": "operations/infrastructure/purging-streams"
   },
   "ProbeDatabaseName": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 826,
+    "line": 823,
     "symbol": "ProbeDatabaseName",
     "docs": "operations/infrastructure/postgres-extensions#startup-report"
   },
   "_addTableStatistics": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 904,
+    "line": 901,
     "symbol": "_addTableStatistics",
     "docs": "operations/observability/metrics#table-statistics"
   },
   "_addClaimedEmissionStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 943,
+    "line": 940,
     "symbol": "_addClaimedEmissionStore",
     "docs": "fundamentals/dispatcher/publish-once"
   },
   "_addDeadLetterRecoveryService": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 969,
+    "line": 966,
     "symbol": "_addDeadLetterRecoveryService",
     "docs": "operations/dead-letter-queue/recovery"
   },
@@ -17545,7 +17539,7 @@
   },
   "PerspectiveRowForm": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs",
-    "line": 48,
+    "line": 64,
     "symbol": "PerspectiveRowForm",
     "docs": "operations/testing/read-model-sql#seeding-through-the-store"
   },
@@ -27545,12 +27539,6 @@
     "symbol": "IDbConnectionFactory",
     "docs": "extending/extensibility/custom-storage"
   },
-  "IDbExecutor": {
-    "file": "src/Whizbang.Core/Data/IDbExecutor.cs",
-    "line": 20,
-    "symbol": "IDbExecutor",
-    "docs": "extending/extensibility/custom-storage"
-  },
   "DataJson": {
     "file": "src/Whizbang.Core/Data/IJsonbPersistenceAdapter.cs",
     "line": 83,
@@ -29476,5 +29464,23 @@
     "line": 15,
     "symbol": "AzureBlobArchiveServiceCollectionExtensions",
     "docs": "fundamentals/storage/azure-blob#migrating-from-the-earlier-packages"
+  },
+  "SqliteSchemaInitializer": {
+    "file": "src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs",
+    "line": 14,
+    "symbol": "SqliteSchemaInitializer",
+    "docs": "data/drivers"
+  },
+  "DbStatement": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 33,
+    "symbol": "DbStatement",
+    "docs": "extending/extensibility/custom-storage"
+  },
+  "DbStatementRow": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 165,
+    "symbol": "DbStatementRow",
+    "docs": "extending/extensibility/custom-storage"
   }
 }

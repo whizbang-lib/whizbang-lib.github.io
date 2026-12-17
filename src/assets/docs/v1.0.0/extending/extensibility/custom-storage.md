@@ -1,23 +1,32 @@
 ---
 title: Custom Storage
 pageType: guide
-verifiedAgainstCommit: 0bc6065b
-verifiedDate: 2026-08-05
+verifiedAgainstCommit: efafe12cd
+verifiedDate: 2026-12-16
 version: 1.0.0
 category: Extensibility
 order: 10
 description: >-
   Implement custom storage backends - Redis, MongoDB, Elasticsearch, Cassandra,
-  or custom databases
-tags: 'storage, iperspectivestore, custom-backends, redis, mongodb'
+  or custom databases - and custom Dapper drivers on the Dapper base stores
+tags: 'storage, iperspectivestore, custom-backends, redis, mongodb, dapper, dbstatement, native-aot'
 codeReferences:
   - src/Whizbang.Core/Perspectives/IPerspectiveStore.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
+  - src/Whizbang.Data.Dapper.Custom/DbStatement.cs
+  - src/Whizbang.Data.Dapper.Custom/DapperEventStoreBase.cs
+  - src/Whizbang.Data.Dapper.Custom/DapperSequenceProviderBase.cs
+  - src/Whizbang.Data.Dapper.Custom/DapperRequestResponseStoreBase.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/IPerspectiveStoreTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/IPerspectiveStoreDefaultsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCorePostgresPerspectiveStoreTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/Perspectives/DapperPostgresPerspectiveStoreTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRowFormsTests.cs
+  - tests/Whizbang.Data.Tests/DbStatementTests.cs
+  - tests/Whizbang.Data.Tests/DapperEventStoreBaseTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresStatementTests.cs
+lastMaintainedCommit: 'efafe12cd'
 ---
 
 # Custom Storage
@@ -93,6 +102,12 @@ Key behavioral contracts (locked by the built-in stores' tests):
 - **Purge is idempotent**: purging a non-existent model does not throw
 - **`FlushAsync`** guarantees data is queryable before `PostPerspectiveInline` receptors fire
 - **Metadata overloads** record the last-applied `EventId` per row so re-runs after a crash skip already-applied events
+- **A write given no physical values writes the runner's row**: `UpsertAsync`, `TryUpsertAsync`,
+  `UpsertByPartitionKeyAsync` and the other writes that take no physical values fill the model's promoted
+  (`[PhysicalField]`) columns, so a filter on one finds a row a seed, a migration or a test wrote through the store
+  ([whizbang#3179](https://github.com/whizbang-lib/whizbang/issues/3179)). A store takes that row from
+  `PerspectiveRowForms.RowOf(model)`: the document (a Split model's without its promoted fields) and the physical values,
+  from the same generated code the runner uses, or the model and no values when the model has no generated perspective.
 
 ---
 
@@ -216,6 +231,107 @@ public class ElasticsearchPerspectiveStore<TModel> : IPerspectiveStore<TModel>
 
 ---
 
+## Dapper base stores {#dapper-base-stores}
+
+`Whizbang.Data.Dapper.Custom` holds the base classes the Dapper drivers are built on: `DapperEventStoreBase`,
+`DapperSequenceProviderBase` and `DapperRequestResponseStoreBase`. A driver for another database derives from them and
+supplies its SQL (`GetUpdateSequenceSql`, `GetEventsBetweenSql` and the others); the base classes run it.
+
+:::updated
+The base stores run their statements as plain ADO.NET commands, so a custom driver built on them runs under
+[native AOT](../../operations/deployment/native-aot.md#dapper) with no change
+([whizbang#3150](https://github.com/whizbang-lib/whizbang/issues/3150)). `IDbExecutor` and `DapperDbExecutor` are
+removed, with the executor parameter of every base class constructor and the `Executor` property; see the
+[upgrade note](../../upgrading/upgrade-guide.md#dapper-executor-removed).
+:::
+
+### DbStatement {#dbstatement}
+
+Every base-store statement runs as a `DbStatement`: one plain ADO.NET command, cancellable, with values bound by name and
+rows read by column name. It needs no code generated at run time, which is why it runs natively, and it behaves the way
+Dapper did:
+
+- **Binding:** `Bind(name, value)` adds a value only when the SQL names it (`@Name`, ignoring case, and `@Id` is not
+  named by `@Ids`), with the `DbType` Dapper gave its type, so a null still has a type. Identifiers, 32- and 64-bit
+  integers, text and instants have overloads.
+- **Reading:** `ExecuteAsync` returns the rows affected, `ScalarAsync` and `ScalarInt64Async` the first column of the
+  first row (null for no row or NULL), and `QueryAsync(read, ...)` every row through a `DbStatementRow`, which reads
+  a column by name, ignoring case; a missing column or a NULL gives the default you pass.
+- **Stored forms:** values are bound by their own `DbType`, so each provider stores them in the form it always did.
+  Microsoft.Data.Sqlite writes an identifier and an instant as its own text forms, with no type handler.
+
+`DbStatement.On(connection, sql, transaction)` runs on a command the connection creates;
+`DbStatement.On(command, sql, transaction)` runs on a command you made, which the statement then owns and disposes.
+Code that ran its own SQL through `IDbExecutor` runs it the same way:
+
+```csharp{title="Run a statement as a DbStatement" description="A plain ADO.NET command, bound by name and read by column name, that runs under native AOT" framework="NET10" category="Extensibility" difficulty="INTERMEDIATE" tags=["Extending", "Extensibility", "Dapper", "DbStatement", "AOT-Compatible"] tests=["DbStatementTests.Bind_EachType_RoundTripsAsync", "DbStatementTests.Bind_AValueTheStatementDoesNotName_IsNotBoundAsync", "DbStatementTests.Row_AColumnTheStatementDoesNotSelect_LeavesTheMemberAsItWasAsync"]}
+await using var statement = DbStatement.On(connection, """
+  SELECT sequence_key, current_value
+  FROM whizbang_sequences
+  WHERE sequence_key = @SequenceKey
+  """)
+  .Bind("SequenceKey", "orders");
+
+var rows = await statement.QueryAsync(
+  row => (Key: row.GetString("sequence_key"), Value: row.GetInt64("current_value")),
+  cancellationToken);
+```
+
+### CreateStatement: the override point {#createstatement}
+
+Each base class has `protected virtual DbStatement CreateStatement(IDbConnection connection, string sql,
+IDbTransaction? transaction = null)`, the one place a driver says which command its statements run as. By default it is
+`DbStatement.On(connection, sql, transaction)`, the provider's own command, which is right for most drivers. Override it
+to run every statement on a command of your own: a wrapper, a command timeout, or an attributed command. The PostgreSQL
+driver overrides it with the framework's attributed Npgsql command and overrides nothing else.
+
+To change a single statement instead (a different read, a retry), override that statement's member:
+`QueryEventsBetweenAsync`, `QueryLastSequenceAsync`, `ExecuteUpdateSequenceAsync`, `ExecuteInsertSequenceAsync`,
+`QueryCurrentSequenceAsync`, `ExecuteResetSequenceAsync`, `ExecuteSaveRequestAsync`, `QueryRequestAsync`,
+`ExecuteSaveResponseAsync` and `ExecuteCleanupExpiredAsync`. Either way, the driver stays native as long as the
+override does not call Dapper's runtime mapper.
+
+```csharp{title="A custom Dapper driver's sequence provider" description="Supplies its SQL and runs every statement on its own command; runs under native AOT" framework="NET10" category="Extensibility" difficulty="ADVANCED" tags=["Extending", "Extensibility", "Dapper", "CreateStatement", "AOT-Compatible"] tests=["DapperEventStoreBaseTests.GetEventsBetweenAsync_RunsAsTheStatementTheDerivedStoreCreatesAsync", "DbStatementTests.OnACommand_RunsThatCommandAsync"]}
+public sealed class MySequenceProvider(IDbConnectionFactory connectionFactory)
+    : DapperSequenceProviderBase(connectionFactory) {
+  protected override string GetUpdateSequenceSql() => """
+    UPDATE whizbang_sequences SET current_value = current_value + 1, last_updated_at = @Now
+    WHERE sequence_key = @SequenceKey
+    RETURNING current_value
+    """;
+
+  protected override string GetInsertOrUpdateSequenceSql() => """
+    INSERT INTO whizbang_sequences (sequence_key, current_value, last_updated_at)
+    VALUES (@SequenceKey, 0, @Now)
+    ON CONFLICT (sequence_key) DO UPDATE
+    SET current_value = whizbang_sequences.current_value + 1, last_updated_at = @Now
+    RETURNING current_value
+    """;
+
+  protected override string GetCurrentSequenceSql() =>
+    "SELECT current_value FROM whizbang_sequences WHERE sequence_key = @SequenceKey";
+
+  protected override string GetResetSequenceSql() => """
+    INSERT INTO whizbang_sequences (sequence_key, current_value, last_updated_at)
+    VALUES (@SequenceKey, @NewValue - 1, @Now)
+    ON CONFLICT (sequence_key) DO UPDATE SET current_value = @NewValue - 1, last_updated_at = @Now
+    """;
+
+  // Optional: every statement on a command of the driver's own, here with a short timeout.
+  protected override DbStatement CreateStatement(
+      IDbConnection connection, string sql, IDbTransaction? transaction = null) {
+    var command = ((DbConnection)connection).CreateCommand();
+    command.CommandTimeout = 5;
+    return DbStatement.On(command, sql, transaction);
+  }
+}
+```
+
+The base constructors take no executor: `base(connectionFactory)` for the sequence provider,
+`base(connectionFactory, jsonOptions)` for the event store and the request/response store.
+
+---
+
 ## Registration
 
 ```csharp{title="Custom Store Registration" description="Register the custom store for all models" category="Extensibility" difficulty="BEGINNER" tags=["Extending", "Extensibility", "Registration", "DI"] unverified="user extension example — DI registration of a custom store"}
@@ -233,6 +349,10 @@ builder.Services.AddSingleton(typeof(IPerspectiveStore<>), typeof(MongoPerspecti
 **Extensibility**:
 - [Custom Perspectives](custom-perspectives.md) - Advanced perspective patterns
 
+**Drivers**:
+- [Drivers](../../data/drivers.md) - The shipped drivers and the SQLite stores
+- [Native AOT](../../operations/deployment/native-aot.md#dapper) - How the Dapper drivers run natively
+
 ---
 
-*Version 1.0.0 - Foundation Release | Last Updated: 2026-07-16*
+*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-16*

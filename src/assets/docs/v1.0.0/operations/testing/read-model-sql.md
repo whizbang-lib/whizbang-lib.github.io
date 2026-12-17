@@ -23,6 +23,8 @@ testReferences:
   - tests/Whizbang.Testing.Integration.Tests/ReadModels/StorageLayoutMatrixTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReadModelSchemaSelectionTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRowFormsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveStorePromotedColumnTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/Perspectives/DapperPerspectiveStorePromotedColumnTests.cs
 ---
 
 # Testing SQL Against Read Models
@@ -76,6 +78,12 @@ Each batch (500 rows by default) is one copy, so thousands of rows with 3,072-di
 whose id the table already holds is overwritten. A row the database refuses fails the seed with an
 `InvalidOperationException` naming the row, carrying what the database reported; so does a model with no generated
 perspective, or one that is not a read model of the context.
+
+A few rows written one at a time through `IPerspectiveStore<T>` (`UpsertAsync`, `TryUpsertAsync`,
+`UpsertByPartitionKeyAsync`) land in the same form: a write given no physical values takes the runner's row from
+`PerspectiveRowForms.RowOf`, so the promoted columns are filled and a filter on one finds the row
+([whizbang#3179](https://github.com/whizbang-lib/whizbang/issues/3179); see
+[rows written through the store](../../fundamentals/perspectives/physical-fields.md#rows-written-through-the-store)).
 
 ## The storage-layout matrix {#the-storage-layout-matrix}
 
