@@ -26,6 +26,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/OperatingMode/PgOperatingStateStore.NamedLocks.cs
   - src/Whizbang.Generators/LockDiscoveryGenerator.cs
   - src/Whizbang.Data.Postgres/Migrations/882_NamedLocksAreAcquiredWaitedForAndReaped.sql
+  - src/Whizbang.Data.Postgres/Migrations/1413_AHoldingIsCarriedByWhatWasStoredSinceItsGrant.sql
+  - src/Whizbang.Data.Postgres/Migrations/1414_AHoldingIsJudgedByOneRule.sql
+  - src/Whizbang.Data.Postgres/Migrations/1415_APendingRowIsFoundByItsPositionNotItsHostsClock.sql
+  - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
 testReferences:
   - src/Whizbang.Testing/Contracts/LockStoreContractTests.cs
   - tests/Whizbang.Core.Tests/Locks/NamedLocksTests.cs
@@ -33,6 +37,9 @@ testReferences:
   - tests/Whizbang.Core.Tests/Locks/LockSupportTests.cs
   - tests/Whizbang.Core.Tests/Locks/InMemoryNamedLockStoreTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockCarrierIndexTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/NamedLockStandingReversalTests.cs
+  - tests/Whizbang.Core.Component.Tests/Startup/CoordinationSourceGuardTests.cs
   - tests/Whizbang.Generators.Tests/Locks/LockDiscoveryGeneratorTests.cs
 ---
 
@@ -250,8 +257,10 @@ tests=["LockGateTests.Enter_AFencedStep_RunsWhileItsOperationHolds_AndIsRefusedO
 public sealed record WriteFamilyRecord(Guid ActivationId, Guid FamilyId) : ICommand;
 ```
 
-Before the receptor runs, the operation's holding is checked and its lease renewed. A holding that is gone (expired,
-forced, a deadlock's victim) refuses the step with code `lock-lost`. With no `OperationId`, the operation is the one
+Before the receptor runs, the operation's holding is checked and its lease renewed, both by the
+[one standing rule](#leases-and-passive-renewal). A holding whose lease ran out while live work of the operation still
+carries its grant still holds: the step runs and the lease is renewed. A holding that is gone (its lease ran out and
+nothing carries it any longer, forced, a deadlock's victim) refuses the step with code `lock-lost`. With no `OperationId`, the operation is the one
 whose grant the step's cascade carries. A fenced step that also takes a lock must take one with a higher `Order` than
 the one it requires ([WHIZ191](../../operations/diagnostics/whiz191)).
 
@@ -270,28 +279,122 @@ tags: ["locks", "fencing", "sql", "whl01"]
 tests=["PgNamedLockSqlTests.Assert_RaisesWhl01_ForAStaleOrLapsedToken_AndPassesAValidOneAsync"]
 }
 BEGIN;
-SELECT wh_lock_assert(@token);   -- SQLSTATE WHL01 when the holding is gone or its lease ran out
+SELECT wh_lock_assert(@token);   -- SQLSTATE WHL01 unless the holding still holds (held, or carried by live work)
 UPDATE family_records SET status = 'active' WHERE family_id = @family_id;
 COMMIT;
 ```
 
-`ILocks.IsHeldAsync(token)` answers the same question without raising. The grants a receptor runs under are on
-`LockGrantCarrier.Current` while its body runs.
+`wh_lock_assert` raises `WHL01` exactly when the [standing rule](#leases-and-passive-renewal) says the holding no longer
+holds: there is no such holding, it was forced or released, its session holder's instance is dead, or **its lease ran
+out and no live work carries its grant**. A holding whose lease ran out while a pending inbox or outbox row, or an event
+stored since its grant, still carries the grant passes the fence, because the reaper would renew it rather than vacate
+it. Before #3152 the fence judged the lease alone: for such a holding it raised `WHL01`, and then the next sweep renewed
+the holding and the fence passed again, so the verdict depended on which ran last.
+{verified: PgNamedLockSqlTests.Assert_RaisesWhl01_ForAStaleOrLapsedToken_AndPassesAValidOneAsync, PgNamedLockSqlTests.TheFenceAndTheReaper_JudgeAnExpiredButCarriedHoldingAlike_InEitherOrderAsync, LockStoreContractTests.AnExpiredHolding_LiveWorkCarries_IsHeldByTheFence_AsTheReaperJudgesItAsync}
+
+`ILocks.IsHeldAsync(token)` answers the same question without raising (`wh_lock_is_held`: held or carried). The grants a
+receptor runs under are on `LockGrantCarrier.Current` while its body runs.
 
 ## Leases and passive renewal {#leases-and-passive-renewal}
 
 A holding has a lease, so a lock an operation never ends is not held forever. A long operation is not penalized for
 being long, though: **live work that carries a grant renews it**, with no write per message. When the reaper (or a
 takeover) finds a holding whose lease ran out, it first looks for work that still carries the grant in its hop
-metadata: a pending inbox row, a pending outbox row, or an event stored since the holding was acquired. If it finds
+metadata: a pending inbox row, a pending outbox row, or an event stored since the holding was granted. If it finds
 one, the lease is renewed instead; only a holding nothing carries any longer is vacated as `expired`.
 
 {verified: PgNamedLockSqlTests.AnExpiredHolding_CarriedByAPendingInboxRow_IsRenewed_NotExpiredAsync, PgNamedLockSqlTests.AnExpiredHolding_CarriedByAPendingOutboxRow_OrAStoredEvent_IsRenewedAsync, LockStoreContractTests.AnExpiredHolding_LiveWorkCarries_IsRenewed_NotTakenOverAsync}
 
-**What it costs.** The lookup runs only for a holding whose lease ran out, never on the claim path, and each probe is
-bounded to rows that arrived since the holding was acquired, through indexes the tables already have
-(`wh_inbox.received_at`, `wh_outbox (status, created_at)`, and the time-ordered primary key of `wh_event_body`), and
-stops at the first match. No index was added for it.
+### One standing rule {#one-standing-rule}
+
+Whether a holding still holds is decided by one rule, `_wh_lock_standing(token)` (migration 1414, #3152), and every
+part of the engine that judges a holding asks it:
+
+| Standing | The holding | Holds? | What happens to it |
+| --- | --- | --- | --- |
+| `held` | Its lease has not run out (for a session holding, its instance is also live), or it is the operating mode's | Yes | Nothing |
+| `carried` | An operation's or a saga's holding whose lease ran out, but live work still carries its grant | Yes | The next sweep, takeover or renewal renews its lease |
+| `expired` | Its lease ran out and nothing carries it | No | Vacated as `expired` |
+| `holder_dead` | A session holding whose instance is not live | No | Vacated as `holder_dead` |
+
+The fence (`wh_lock_assert`, `wh_lock_is_held`, `ILocks.IsHeldAsync`), the renewals (`wh_lock_renew`,
+`wh_lock_renew_operation`, which a fenced step, a saga's watchdog and a session keepalive call), the takeover and the
+reaper all act on it: a holding the rule calls held or carried holds everywhere, and one it calls expired or holder_dead
+is gone everywhere, in whichever order they run. The in-memory store follows the same rule. A guard test fails when any
+function other than the rule asks whether a holding is carried, or compares a lease, so the rule cannot be written a
+second time.
+
+```mermaid{caption="Every judgment of a named-lock holding asks one rule: within its lease it is held; past its lease an operation's or saga's holding that live work still carries is carried and renewed; anything else is gone." tests=["PgNamedLockSqlTests.TheFenceAndTheReaper_JudgeAnExpiredButCarriedHoldingAlike_InEitherOrderAsync", "LockStoreContractTests.AnExpiredHolding_LiveWorkCarries_IsHeldByTheFence_AsTheReaperJudgesItAsync", "CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync"]}
+flowchart TD
+  Q["fence, renewal, takeover or reaper"] --> R{"_wh_lock_standing(token)"}
+  R --> S{session holding,<br/>instance not live?}
+  S -- yes --> D[holder_dead: gone]
+  S -- no --> L{lease run out?}
+  L -- no --> H[held: holds]
+  L -- yes --> C{live work carries the grant?<br/>pending inbox or outbox row,<br/>or an event stored since the grant}
+  C -- yes --> CA[carried: holds; the lease is renewed]
+  C -- no --> E[expired: gone, vacated]
+  class H,CA layer-core
+  class D,E layer-event
+```
+
+{verified: PgNamedLockSqlTests.TheFenceAndTheReaper_JudgeAnExpiredButCarriedHoldingAlike_InEitherOrderAsync, LockStoreContractTests.AnExpiredHolding_LiveWorkCarries_IsHeldByTheFence_AsTheReaperJudgesItAsync, LockStoreContractTests.AnExpiredHolding_LiveWorkCarries_IsRenewedByItsHolder_AsTheReaperWouldAsync, LockStoreContractTests.TheReaper_ExpiresAHolding_OrRenewsOneLiveWorkCarriesAsync, CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync, NamedLockStandingReversalTests.TheReverseScripts_LeaveTheEngineAsBefore_AndAppliedAgainAHoldingFromBetweenIsStillCarriedAsync}
+
+### How the carrying work is found {#how-carrying-work-is-found}
+
+A row or an event that carries a grant was written after the grant: the token did not exist before it. So each holding
+records, when it is granted, where the event store, the inbox and the outbox stood: positions the database hands out as
+rows are written, never a time a host recorded and never an event id.
+
+| Recorded at the grant (`wh_lock_holdings`) | From | The probe walks |
+| --- | --- | --- |
+| `events_inserted_through` | the event insert order handed out so far | events not stamped yet, above it, through `idx_event_store_unstamped_insert_order` |
+| `events_stamped_through` | the highest commit sequence stamped so far | events stamped above it, through `idx_event_store_commit_sequence` |
+| `inbox_arrived_through` | the inbox arrival position handed out so far | inbox rows that arrived above it and carry a grant, through `idx_inbox_lock_carriers` |
+| `outbox_emitted_through` | the outbox emission position handed out so far | outbox rows written above it that carry a grant, through `idx_outbox_lock_carriers` |
+
+Each walk goes in its index order, checks each candidate's metadata for this grant, and stops at the first that carries
+it. Rows written before the grant are never read. The bounds only limit the walk: a row they let in that does not carry
+the token is passed over, so a bound that lets in more costs a row read, never a wrong answer.
+
+- **Stored events, by their stored order (#3151, migration 1413).** The probe used to take the events whose id sorts at
+  or after a UUIDv7 of the time the holding was acquired. A derived id keeps the time of the message that caused it, so
+  an event the lock-holding handler cascaded usually sorted below that bound; once its outbox row was gone, the reaper
+  or a takeover vacated a holding the stored work still carried. An event is now found by the insert order and commit
+  sequence the database gave it. No index is added: the walks read indexes the event store already has, and each entry
+  costs one primary-key probe of the event's body.
+- **Pending rows, by their position (#3185, migration 1415).** The probe used to take the inbox and outbox rows whose
+  `received_at` or `created_at` is at or after the holding's `acquired_at`. `acquired_at` is the database's clock, but
+  those columns record the writing host's clock, so a row a host running behind the database wrote after the grant
+  recorded a time before it, the probe missed it, and the holding was vacated with pending work still carrying it. A
+  row is now found by the arrival or emission position the database gave it.
+
+{verified: PgNamedLockSqlTests.AnExpiredHolding_CarriedOnlyByAStoredEventWithADerivedId_IsRenewed_NotVacatedAsync, PgNamedLockSqlTests.TheStoredEventProbe_ReadsOnlyTheEventsStoredSinceTheGrantAsync, PgNamedLockCarrierIndexTests.AnExpiredHolding_CarriedByARowAHostBehindTheDatabaseWrote_IsRenewed_NotVacatedAsync, PgNamedLockCarrierIndexTests.TheInboxAndOutboxProbes_ReadOnlyTheCarriersWrittenSinceTheGrantAsync}
+
+**The carrier indexes, and what they cost a write.** `idx_inbox_lock_carriers` on `wh_inbox (arrival_position)` and
+`idx_outbox_lock_carriers` on `wh_outbox (emission_position)` are partial: each holds only the rows whose metadata
+carries some grant (`metadata @> '{"Hops":[{"md":{"whizbang.locks":[]}}]}'`). On every service, locks or not, each insert
+into either table, and each update that is not heap-only, evaluates that predicate once: one containment test of the
+row's metadata against a constant. A row that carries no grant adds no index entry. A row that carries a grant (work
+running under a named lock) adds one entry to one index, as any index on the table does. No statement gains a write.
+They are built concurrently after the migrations ([indexes built after the migrations](../../operations/infrastructure/migrations#indexes-built-after-the-migrations)),
+so no write waits for a build.
+{verified: PgNamedLockCarrierIndexTests.TheCarrierIndexes_HoldOnlyRowsThatCarryAGrant_SoAnOrdinaryWriteAddsNoEntryAsync}
+
+**The fallback.** Until an index is valid, and for a holding granted before migration 1415 (it recorded no position),
+the inbox or outbox side keeps the earlier time bound, through the indexes it used before (`wh_inbox.received_at`,
+`wh_outbox (status, created_at)`). A holding granted before migration 1413 recorded no insert order: it is carried by any
+unstamped event (all of them are walked; the stamper keeps that set short), by an event stamped after 1413 was applied,
+or, as before, by an event whose id sorts at or after its grant. What stays uncovered for such a holding is what was
+uncovered before: an event with a derived id, stored and stamped before 1413, whose outbox row is gone. A release before
+these migrations calls the same functions and gets the same answers.
+{verified: PgNamedLockCarrierIndexTests.WithoutTheCarrierIndexes_OrForAHoldingGrantedBeforeThePositions_TheProbeKeepsItsTimeBoundAsync, PgNamedLockSqlTests.AHoldingGrantedBeforeTheStoredOrderWasRecorded_IsStillCarriedByWhatCarriesItAsync}
+
+**What it costs.** The probe runs only for a holding whose lease ran out, never on the claim, inbox, outbox or emit
+path. A grant reads three more sequence positions and the top entry of the commit-sequence index, written into the
+insert the grant already makes. The fence and the renewals now pay the probe for an operation's or a saga's holding past
+its lease, where before they refused it unread; the reaper and the takeover pay what they paid before. A holding within
+its lease costs what it did: the rule reads it by its primary key and stops at the lease.
 
 A session holding is different: it lives while its holder keeps it alive (see [session locks](session-locks)), and
 dies with its instance.

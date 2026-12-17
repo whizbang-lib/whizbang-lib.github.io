@@ -154,6 +154,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/MigrationAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSchemaAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockCarrierIndexTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/PacedBackfillIndexTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerPendingCountSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/RedefinedFunctionsCarryEveryBranchTests.cs
@@ -1422,7 +1423,7 @@ holds a lock that blocks every write to the table until the build commits. On a 
 but it cannot run inside a transaction at all. So a framework index on such a table is never created by a migration.
 It is declared in `ConcurrentIndexBuild.FrameworkIndexes` and built after the migrations by the `framework-index-build`
 [maintenance step](../../fundamentals/workers/maintenance-steps#framework-index-build), which the EF Core Postgres
-driver registers. There are seven:
+driver registers. Among them:
 
 | Index | Table | What reads it |
 | --- | --- | --- |
@@ -1433,6 +1434,8 @@ driver registers. There are seven:
 | `idx_perspective_stream_order` | `wh_perspective_events` | The perspective claim's walk of a stream's pending work in its version order, `(stream_id, version, event_id)` ([the perspective walk](../../fundamentals/work-coordinator/claim-loop#perspective-walk-by-version), #2800); replaces `idx_perspective_stream_pending` |
 | `idx_perspective_stream_probe` | `wh_perspective_events` | The claim's ordering probe, reading one perspective's earlier work on a stream as one range, `(stream_id, perspective_name, version, event_id)`; replaces `idx_perspective_event_order`, which duplicated the unique key `uq_perspective_event` |
 | `idx_perspective_event_urgency_versioned` | `wh_perspective_events` | The claim's window of the most urgent work, covering each row's stream version so the window stays index-only; replaces `idx_perspective_event_urgency` |
+| `idx_inbox_lock_carriers` | `wh_inbox` | The named-lock reaper's [carried check](../../fundamentals/locks/named-locks#how-carrying-work-is-found), walking the inbox rows that arrived since a grant, by `arrival_position`. Partial: only rows whose metadata carries a named-lock grant are entries, so any other write evaluates the predicate and adds nothing (#3185) |
+| `idx_outbox_lock_carriers` | `wh_outbox` | The same check over the outbox rows written since a grant, by `emission_position`; partial in the same way (#3185) |
 
 Each index that replaces another is built first and the one it replaces is dropped only once it is valid, so the queue
 keeps its index count and a read always has an index to use. The perspective claim keeps its earlier query until both
@@ -1442,6 +1445,11 @@ The ledger is far smaller than the event store, but the drain's claims and the c
 so its index is kept out of the migration (371) for the same reason: a build inside the migration's transaction would
 hold every one of those writes until it committed.
 {verified: IntegrityAnswerPendingCountSqlTests.Count_OnceTheIndexIsBuilt_IsAnsweredFromItAsync}
+
+Until the two lock-carrier indexes are valid, the carried check reads the inbox and outbox by the time bound it used
+before, so nothing waits for the build; once they are, it finds a row by the position the database gave it, whatever
+clock its host kept.
+{verified: PgNamedLockCarrierIndexTests.TheCarrierIndexes_HoldOnlyRowsThatCarryAGrant_SoAnOrdinaryWriteAddsNoEntryAsync, PgNamedLockCarrierIndexTests.WithoutTheCarrierIndexes_OrForAHoldingGrantedBeforeThePositions_TheProbeKeepsItsTimeBoundAsync}
 
 | What the step finds | What it does |
 | --- | --- |
@@ -1487,7 +1495,8 @@ FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
 WHERE c.relname IN ('idx_event_store_type_commit_sequence', 'idx_integrity_ledger_answer_pending',
                     'idx_inbox_state_held_lanes_covering', 'idx_inbox_state_lease_order',
                     'idx_perspective_stream_order', 'idx_perspective_stream_probe',
-                    'idx_perspective_event_urgency_versioned');
+                    'idx_perspective_event_urgency_versioned',
+                    'idx_inbox_lock_carriers', 'idx_outbox_lock_carriers');
 ```
 
 ### The inbox held-lanes index covers the walk {#the-inbox-held-lanes-index-covers-the-walk}
