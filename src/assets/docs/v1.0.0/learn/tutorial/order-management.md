@@ -473,11 +473,12 @@ them can follow the same steps to publish with native AOT:
   root types are registered by the generated `Add...Types()` call, named by the `[assembly: HotChocolate.Module]`
   attribute.
 
-These versions are set for the sample alone; the shipped `Whizbang.Transports.FastEndpoints` and
-`Whizbang.Transports.HotChocolate` packages are unchanged. The sample services do not publish natively yet: they use
+`Whizbang.Transports.HotChocolate` runs on HotChocolate 16 too, and ships the trimming roots a native schema needs
+([GraphQL and Native AOT](../../apis/graphql/native-aot.md)). The sample services do not publish natively yet: they use
 the EF Core stores, whose queries cannot run natively until
-[whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), and the API services also wait on HotChocolate's
-own trim and AOT warnings ([whizbang#3142](https://github.com/whizbang-lib/whizbang/issues/3142)); see
+[whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), and HotChocolate's `IQueryable` filtering over a
+value type does not run natively yet either
+([GraphQL and Native AOT](../../apis/graphql/native-aot.md#filtering)); see
 [Native AOT](../../operations/deployment/native-aot#status).
 
 :::updated

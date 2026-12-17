@@ -19,4 +19,11 @@ Whizbang:Database:Stamper:AdvisoryLockKey               # configuration-referenc
 Whizbang:Database:PartitionAssigner:Enabled             # configuration-reference#removed-keys and partition-assignment list it as a removed key (#2559): the partition assigner always runs
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
+Whizbang:StreamIntegrity:HealthLog                            # TEMPORARY: read by whizbang#3198 (integrity round 13, #3164/#3184); drop once it merges
+Whizbang:StreamIntegrity:HealthLog:Enabled                    # TEMPORARY: read by whizbang#3198 (integrity round 13, #3164/#3184); drop once it merges
+Whizbang:StreamIntegrity:HealthLog:Interval                   # TEMPORARY: read by whizbang#3198 (integrity round 13, #3164/#3184); drop once it merges
+Whizbang:StreamIntegrity:HealthLog:Level                      # TEMPORARY: read by whizbang#3198 (integrity round 13, #3164/#3184); drop once it merges
+Whizbang:StreamIntegrity:LegacyCompositeChildren              # TEMPORARY: read by whizbang#3198 (integrity round 13, #3164/#3184); drop once it merges
+Whizbang:StreamIntegrity:LegacyCompositeChildren:MaxRowsRead  # TEMPORARY: read by whizbang#3198 (integrity round 13, #3164/#3184); drop once it merges
+Whizbang:StreamIntegrity:LegacyCompositeChildren:SampleSize   # TEMPORARY: read by whizbang#3198 (integrity round 13, #3164/#3184); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key

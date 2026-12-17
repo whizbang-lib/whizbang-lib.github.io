@@ -106,6 +106,28 @@ Because every test process on a machine shares that one container, a test that t
 
 {verified: BackendTerminationScopeTests.EveryBackendTermination_EndsOnlyItsOwnDatabasesSessionsAsync}
 
+A fixture's scratch database is created, migrated and dropped only through the guarded helpers (#3174). On the Dapper
+reference a fixture that needs only the migrated schema derives from `PostgresTestBase`, which copies the run's schema
+template, and every fixture drops its database through `PerTestDatabaseFactory.DropAsync`. A fixture that created an
+empty database and migrated it in its own setup hook, or issued its own `DROP DATABASE`, did so on Npgsql's default
+timeouts, outside the guard every base-class test runs under; on a loaded server its drops queued behind other
+backends, and a setup hook that failed was reported as a test failing in 0 ms whose body never ran. Guard tests read every
+fixture's source and fail on a new one that works outside the helpers, each with an allowance list that only shrinks:
+in both the EF Core and the Dapper test assemblies, a fixture that creates or drops its own scratch database; on Dapper,
+also a fixture that migrates an empty database, which is allowed only when the schema initializer's own pass on it is
+what the fixture tests.
+
+{verified: ScratchDatabaseLifecycleGuardTests.EveryFixtureCreatesItsScratchDatabaseThroughTheFactoryAsync, ScratchDatabaseLifecycleGuardTests.EveryFixtureDropsItsScratchDatabaseThroughTheFactoryAsync, ScratchDatabaseLifecycleGuardTests.TheListOfFixturesDroppingTheirOwn_OnlyShrinksAsync, SchemaTemplateGuardTests.NoFixture_MigratesAFreshDatabaseWithoutAReasonAsync, SchemaTemplateGuardTests.TheListOfFixturesMigratingFromScratch_OnlyShrinksAsync}
+
+A test that measures work through the cumulative statistics views (`pg_stat_user_tables`, `pg_statio_*`) reads them
+after `SELECT pg_stat_force_next_flush();`, which the server honors before it answers that statement, never after a
+delay that hopes the counters were flushed. A test that measures how a cost grows seeds only the volume that shows the
+growth (#3189): the body-split pass cost test seeds 20,000 rows, not 200,000, because the shape it guards against
+re-reads in proportion to rows times slices, and a seed as long as the pass it measures crossed the command timeout
+under load.
+
+{verified: MigrationBatchConvergenceTests.TheWholePassCostsBlocksInProportionToTheRowsNotTheirSquareAsync}
+
 ## Conformance suite (future)
 
 The plan calls for an engine-agnostic conformance suite — a shared test project that any engine can run by providing a fixture. Today, Postgres is the only engine and tests live alongside it. When SQL Server or MySQL backends start, refactor the Postgres tests to depend on a shared `IWorkCoordinatorContractTests` base.

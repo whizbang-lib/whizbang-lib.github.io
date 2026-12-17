@@ -29,6 +29,8 @@ description: >-
   claimers settle each stream by a token and move on.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
+  - src/Whizbang.Data.Postgres/Migrations/1430_APerspectiveClaimKeepsTheStreamOrderWithoutItsIndexes.sql
+  - src/Whizbang.Data.Postgres/PerspectiveClaimIndexNotices.cs
   - src/Whizbang.Core/Workers/ClaimWorker.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperWorkCoordinator.cs
   - src/Whizbang.Core/Workers/AdaptiveClaimWindow.cs
@@ -74,6 +76,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveClaimIndexNoticesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoalesceFoldCoordinatorSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MultiStream/MultiStreamCommandStoreSqlTests.cs
@@ -475,7 +478,7 @@ from `pg_stat_user_tables` how many tuples each table gave up for that one call.
 a few batches; one bounded by the backlog reads all of it.
 
 ### The perspective walk follows the stream's versions {#perspective-walk-by-version}
-{verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.OnceTheIndexesAreBuilt_TheWalkAndItsProbesReadTheStreamOrderIndexesAsync, PerspectiveClaimStreamOrderSqlTests.BeforeTheIndexesAreBuilt_TheClaimKeepsItsEarlierShape_ReadingWhatItLeasesAsync, PerspectiveClaimStreamOrderSqlTests.ASecondClaimOnTheSameSession_DoesNotReadTheCatalogAgainAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexDroppedAfterTheSessionSawItValid_TheClaimFallsBack_AndDoesNotFail_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexRebuiltUnderItsName_IsCheckedAgain_AndUsedOnceValid_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexPresentButNotYetValid_KeepsTheEarlierQuery_AndIsNotRemembered_LockInAsync}
+{verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.OnceTheIndexesAreBuilt_TheWalkAndItsProbesReadTheStreamOrderIndexesAsync, PerspectiveClaimStreamOrderSqlTests.BeforeTheIndexesAreBuilt_TheClaimTakesTheStreamInItsOrder_AndSaysTheIndexesAreMissingAsync, PerspectiveClaimStreamOrderSqlTests.ASecondClaimOnTheSameSession_DoesNotReadTheCatalogAgainAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexDroppedAfterTheSessionSawItValid_TheClaimKeepsItsOrder_AndDoesNotFail_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexRebuiltUnderItsName_IsCheckedAgain_AndUsedOnceValid_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexPresentButNotYetValid_KeepsTheOrder_AndIsNotRemembered_LockInAsync}
 
 The perspective acquisition walks a chosen stream in its version order, not by event id
 ([claiming a stream's perspective work](../event-store/version-ordering#claiming-perspective-work), migration 923). The
@@ -485,11 +488,29 @@ version, id). The window it chooses streams from reads each row's version from `
 without a heap fetch.
 
 The three indexes are [built concurrently after the migrations](../../operations/infrastructure/migrations#indexes-built-after-the-migrations).
-Until the two stream-order indexes are valid, the claim keeps the query it ran before this release, which takes a
-stream's work by event id: without them the stream-order query would read every stream it selects whole, and a deep
-queue during a bulk load is exactly when the maintenance that builds them may wait. Whether they are valid is read from
-the catalog once per database session and then kept, by the indexes' ids, so a dropped or rebuilt index is noticed and
-an index present but not yet valid is not remembered.
+Whether the two stream-order indexes are valid is read from the catalog once per database session and then kept, by the
+indexes' ids, so a dropped or rebuilt index is noticed and an index present but not yet valid is not remembered.
+
+**Both branches keep the stream order** (migration 1430, #3155). With the indexes valid the claim runs its stream-order
+query unchanged; without them it runs the same query, which is slower, never differently ordered. Until 1430 the claim
+fell back, without them, to an older query that took a stream's work by event id alone, so a concurrent build that
+failed reverted claims to id order without a word, and an event whose derived id sorts below an earlier version's was
+claimed ahead of it, even while that earlier version was leased elsewhere. Without the indexes, each selected stream's
+pending rows are read and sorted, and each ordering probe reads its perspective's pending rows on the stream: the cost
+of each selected stream's depth, never another stream's backlog. With them, a test measures the rows one claim reads
+under the earlier definition and under 1430's, equal.
+
+**A missing index is reported.** A claim that runs without the indexes raises the notice
+`whizbang.perspective_claim_unindexed=true`, which both drivers' coordinators count on
+`whizbang.work_coordinator.perspective_claims_unindexed` and log at Warning the first time in a process:
+
+```text
+The perspective claim runs without its stream-order indexes (idx_perspective_stream_order, idx_perspective_stream_probe missing or not valid): it still takes each stream's work in the stream's order, reading each selected stream's pending rows to do so. ...
+```
+
+A counter that keeps climbing means the `framework-index-build` maintenance step has not built them; a build that keeps
+failing is logged there.
+{verified: PerspectiveClaimStreamOrderSqlTests.WithoutTheProbeIndex_AnEventBehindALeasedEarlierVersion_IsNotClaimed_ThoughItsIdSortsFirstAsync, PerspectiveClaimStreamOrderSqlTests.WithoutTheIndexes_TheClaimReadsTheSelectedStreams_NeverTheOthersBacklogAsync, PerspectiveClaimStreamOrderSqlTests.WithTheIndexesBuilt_TheClaimReadsWhat1231Read_AndRaisesNoNoticeAsync, PerspectiveClaimStreamOrderSqlTests.TheQueryTheIndexedClaimRuns_Is1231sStreamOrderQuery_TokenForTokenAsync, PerspectiveClaimIndexNoticesTests.AClaimWithoutTheIndexes_IsCountedEachTime_AndWarnedOnceAsync, PerspectiveClaimIndexNoticesTests.WithTheIndexesBuilt_AClaimIsNeitherCountedNorWarnedAsync, PerspectiveClaimIndexNoticesTests.TheScope_CountsOnlyTheUnindexedNotice_AndReportsOncePerCallAsync}
 
 ### The stream walk stops at its bound at every depth {#the-stream-walk-stops-at-every-depth}
 {verified: ClaimPollPerCallCostScenarioTests.ClaimPollPerCallCost_DoesNotFollowStreamDepth_ReportAsync}

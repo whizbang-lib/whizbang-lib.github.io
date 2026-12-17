@@ -91,6 +91,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveStampingGateStep.cs
   - src/Whizbang.Core/Messaging/HeartbeatRequest.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveLivesAgreement.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.ReceptorTable.cs
@@ -154,6 +155,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/MigrationAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSchemaAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockCarrierIndexTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/GeneratedContextLivesAgreementTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/PacedBackfillIndexTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerPendingCountSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/RedefinedFunctionsCarryEveryBranchTests.cs
@@ -1422,7 +1426,7 @@ holds a lock that blocks every write to the table until the build commits. On a 
 but it cannot run inside a transaction at all. So a framework index on such a table is never created by a migration.
 It is declared in `ConcurrentIndexBuild.FrameworkIndexes` and built after the migrations by the `framework-index-build`
 [maintenance step](../../fundamentals/workers/maintenance-steps#framework-index-build), which the EF Core Postgres
-driver registers. There are seven:
+driver registers. Among them:
 
 | Index | Table | What reads it |
 | --- | --- | --- |
@@ -1433,6 +1437,8 @@ driver registers. There are seven:
 | `idx_perspective_stream_order` | `wh_perspective_events` | The perspective claim's walk of a stream's pending work in its version order, `(stream_id, version, event_id)` ([the perspective walk](../../fundamentals/work-coordinator/claim-loop#perspective-walk-by-version), #2800); replaces `idx_perspective_stream_pending` |
 | `idx_perspective_stream_probe` | `wh_perspective_events` | The claim's ordering probe, reading one perspective's earlier work on a stream as one range, `(stream_id, perspective_name, version, event_id)`; replaces `idx_perspective_event_order`, which duplicated the unique key `uq_perspective_event` |
 | `idx_perspective_event_urgency_versioned` | `wh_perspective_events` | The claim's window of the most urgent work, covering each row's stream version so the window stays index-only; replaces `idx_perspective_event_urgency` |
+| `idx_inbox_lock_carriers` | `wh_inbox` | The named-lock reaper's [carried check](../../fundamentals/locks/named-locks#how-carrying-work-is-found), walking the inbox rows that arrived since a grant, by `arrival_position`. Partial: only rows whose metadata carries a named-lock grant are entries, so any other write evaluates the predicate and adds nothing (#3185) |
+| `idx_outbox_lock_carriers` | `wh_outbox` | The same check over the outbox rows written since a grant, by `emission_position`; partial in the same way (#3185) |
 
 Each index that replaces another is built first and the one it replaces is dropped only once it is valid, so the queue
 keeps its index count and a read always has an index to use. The perspective claim keeps its earlier query until both
@@ -1442,6 +1448,11 @@ The ledger is far smaller than the event store, but the drain's claims and the c
 so its index is kept out of the migration (371) for the same reason: a build inside the migration's transaction would
 hold every one of those writes until it committed.
 {verified: IntegrityAnswerPendingCountSqlTests.Count_OnceTheIndexIsBuilt_IsAnsweredFromItAsync}
+
+Until the two lock-carrier indexes are valid, the carried check reads the inbox and outbox by the time bound it used
+before, so nothing waits for the build; once they are, it finds a row by the position the database gave it, whatever
+clock its host kept.
+{verified: PgNamedLockCarrierIndexTests.TheCarrierIndexes_HoldOnlyRowsThatCarryAGrant_SoAnOrdinaryWriteAddsNoEntryAsync, PgNamedLockCarrierIndexTests.WithoutTheCarrierIndexes_OrForAHoldingGrantedBeforeThePositions_TheProbeKeepsItsTimeBoundAsync}
 
 | What the step finds | What it does |
 | --- | --- |
@@ -1487,7 +1498,8 @@ FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
 WHERE c.relname IN ('idx_event_store_type_commit_sequence', 'idx_integrity_ledger_answer_pending',
                     'idx_inbox_state_held_lanes_covering', 'idx_inbox_state_lease_order',
                     'idx_perspective_stream_order', 'idx_perspective_stream_probe',
-                    'idx_perspective_event_urgency_versioned');
+                    'idx_perspective_event_urgency_versioned',
+                    'idx_inbox_lock_carriers', 'idx_outbox_lock_carriers');
 ```
 
 ### The inbox held-lanes index covers the walk {#the-inbox-held-lanes-index-covers-the-walk}
@@ -2213,6 +2225,32 @@ Two ways out:
    **deletes every deleted record** (in the tables and in `wh_perspective_archived_lives`), keys each perspective table
    by `id` again, turns each stream archived as an array of lives back into its live record (the form that release
    restores), and drops the gate, its latch and the two tables. Every live record is kept.
+
+### The model and the catalog agree at startup {#perspective-lives-agree-at-startup}
+
+{verified: PerspectiveLivesAgreementTests.TheStartupStep_RefusesADisagreement_NamingTheTableAndEachSideAsync, PerspectiveLivesAgreementTests.ATableMidwayThroughItsKeyMigration_AgreesWithTheModel_AndTheReadAndTheWriteNarrowAlike_AtEveryStageAsync, PerspectiveLivesAgreementTests.AModelMappedBeforeTheSchemaPassRan_DisagreesWithTheCatalogAsync, PerspectiveLivesAgreementTests.AContextThatMapsNoLives_OverATableThatKeepsThem_DisagreesWithTheCatalog_InsideTheCallersTransactionAsync, PerspectiveLivesAgreementTests.ATableTheDatabaseDoesNotHold_HasNothingToDisagreeOnAsync, GeneratedContextLivesAgreementTests.EveryPerspectiveTableOfAGeneratedContext_KeepsLivesExactlyWhereItsModelMapsThemAsync, PostgresDriverExtensionsTests.Postgres_RegistersThePerspectiveLivesStartupStep_Once_OverEveryRegisteredContextAsync}
+
+Whether a table keeps a stream's records by their life is decided twice: by the writes, from the table's catalog (its
+`deleted_id` column and key), and by the reads through Entity Framework, from the context's model (whether it maps the
+row's life). They agree whenever the schema pass has run and the model is the generated one. Where they disagree, a read
+and a write disagree on which record is live (#3159). Two shapes do:
+
+- **The model maps lives the table does not have**: a model mapped over a table the schema pass has not reached. Every
+  read through the model fails while writes go to the table as it is.
+- **The table keeps lives the model does not map**: a hand-written context that maps no lives over a table that keeps
+  them. A read through the model can take a deleted record for the live one, while a write narrows to the live record.
+
+So the EF Core Postgres driver registers the blocking **`PerspectiveLives`** [startup step](../startup/startup-pipeline#framework-steps),
+run on every instance after `Migrate`. For every perspective table of every context the driver registered, it reads
+the table's shape from the catalog and compares it with the model. When any table disagrees, it stops startup with
+[`PerspectiveLivesDisagreeException`](../diagnostics/perspective-lives-disagree), naming each context, table and side,
+and the instance does not become ready. A table the database does not hold is left out, since a context maps every
+perspective its assembly declares and a database holds only the tables of those it serves. A table midway through its
+[key migration](#perspective-life-key-steps) already has the life columns, so it agrees with a model that maps them at
+every stage, and a read and a write narrow alike throughout. The model's live filter is built by the same function the
+writes use, so the two narrow with one text.
+
+**Cost.** One catalog read per perspective table, once per start; nothing is written.
 
 ## Collective stamping {#collective-stamping}
 

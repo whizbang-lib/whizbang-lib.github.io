@@ -38,6 +38,8 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/WhizbangHostExtensions.cs
   - src/Whizbang.Core/Workers/DatabaseFailureEscalation.cs
   - src/Whizbang.Core/Workers/DatabaseFailureEscalationOptions.cs
+  - src/Whizbang.Core/Observability/IntegrityHealthLog.cs
+  - src/Whizbang.Core/Workers/IntegrityAuditWorker.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainWorkerGapTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs
@@ -84,6 +86,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerCoverageTests.TransientFailure.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathChannelTests.TransientFailure.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.TransientFailure.cs
+  - tests/Whizbang.Core.Tests/Observability/IntegrityHealthLogTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerIntegrityHealthTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -245,6 +249,25 @@ means.
 
 Categories are prefixed `Whizbang.Core.Workers.`. Every Warning above reaches the default `Information` level.
 {verified: InboxDrainWorkerGapTests.HandingBackFails_IsLoggedWithWhatItCostsAsync, InboxDispatchWorkerHeldLeaseTests.Keeper_ManyLapsesInOneSweep_LogTheFirstIndividually_ThenASummaryAsync, InboxDispatchWorkerHeldLeaseTests.Keeper_ManyRowsItsRenewalDidNotCover_LogTheFirstIndividually_ThenASummaryAsync, InboxDispatchWorkerControlPlaneDropLogTests.Drop_WithARecordedFailure_LogsTheErrorAndNamesItAsARecordedFailureAsync, InboxHandlerWorkerTests.ManyCommitFailuresInOneFlush_LogTheFirstIndividually_ThenOneSummaryOfTheRestAsync, InboxDrainWorkerGapTests.UnreadableRow_BelowTheAttemptBound_IsFailedForBackoff_AndLoggedAtWarningAsync, InboxDrainWorkerGapTests.UnreadableRow_PastTheAttemptBound_WhenTheMoveFails_IsFailedForAnotherTryAsync, InboxDispatchWorkerCompositeCommitTests.Composite_WhoseCommitFails_IsFailedForBackoffAndTheAttemptBound_AndLoggedAtWarningAsync}
+
+## Integrity Health Events {#integrity-health-events}
+
+The [integrity health report](../../resilience/stream-integrity#integrity-health-report) states whether this service's
+data from each origin is verified, on the maintenance tick of the instance holding the maintainer duty, including the
+healthy case, so a log with no Warning here is evidence of health.
+
+| Category | EventId | Level | When |
+|---|---|---|---|
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31640 | `HealthLog:Level` (Warning) | An origin pair is not healthy: once per pair in each full report (every `HealthLog:Interval`, one hour by default), and at once when a pair turns unhealthy. Names the reason (`pinned`, `sealed_epoch`, `held_events`, `awaiting_operator`, or a health fact) and links what to do. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31641 | `HealthLog:Level` (Warning) | The service's own findings: a service health fact, such as `coverage_gap_streams`, is above zero. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31642 | Information | Every origin pair and the service are healthy: in each full report, and at once when the last unhealthy one recovers. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31643 | Information | A pair that was not healthy is healthy again. |
+| `Whizbang.Core.Workers.MaintenanceWorker` | 89 | Warning | The health findings could not be read: the health gauges report nothing and no report is logged until a later tick reads them. Carries the exception. |
+| `Whizbang.Core.Workers.IntegrityAuditWorker` | 102 | Warning | The audit found coverage-gap streams but could not record their count; the report states the previous audit's count until the next audit records one. Carries the exception. |
+
+`Whizbang:StreamIntegrity:HealthLog:Enabled` (default `true`) switches the four report lines off; the two failure lines
+are always logged.
+{verified: IntegrityHealthLogTests.TheFirstReport_LogsOneLinePerUnhealthyPair_AtWarning_AndOneForTheServiceAsync, IntegrityHealthLogTests.EveryPairHealthy_LogsOneInformationLineForTheService_SoAQuietLogIsEvidenceOfHealthAsync, IntegrityHealthLogTests.APairThatTurnsUnhealthy_IsLoggedAtOnce_AndWhenItRecovers_SoIsThatAsync, MaintenanceWorkerIntegrityHealthTests.AFailedRead_WithdrawsTheReading_LogsWhatFailed_AndTheTickCarriesOnAsync, IntegrityAuditWorkerTests.CoverageGaps_ACountThatCannotBeRecorded_IsLogged_AndTheAuditGoesOnAsync}
 
 ## Dead-Lettered Messages {#dead-lettered-messages}
 

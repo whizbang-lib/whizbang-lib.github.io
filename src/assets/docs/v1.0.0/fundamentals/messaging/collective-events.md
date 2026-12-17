@@ -76,6 +76,8 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/CollectiveApplyEntry.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveApplyProgress.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveApplyReach.cs
+  - src/Whizbang.Data.Postgres/Migrations/1440_ACollectiveApplysReachIsDecidedOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1450_AFanOutFollowsTheKeyByCommitOrderAlone.sql
   - src/Whizbang.Data.Postgres/Collective/CollectiveApplyHookPlan.cs
   - src/Whizbang.Data.Dapper.Postgres/Collective/DapperCollectiveEventApplier.cs
   - src/Whizbang.Data.Postgres/Migrations/279_CollectiveApplyProgress.sql
@@ -163,6 +165,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyReachTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyPassedAgreementTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/CollectiveApplyPassedGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveFollowsStartAgreementTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyHookPlanTests.cs
   - tests/Whizbang.Generators.Tests/PerspectiveRunnerSplitSnapshotTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampingSqlTests.cs
@@ -621,9 +626,12 @@ event lands behind its cursor before the collective's commit-order cut, and the 
 
 **A removal that lowers the row's position (H07).** When a removal moves history back below the row's recorded
 position, the rewind's write lowers the recorded position to its frontier when that frontier is at or above the change
-point, so the ordering guard does not refuse the rewind. An ordinary late event's change point carries a fresh commit
-sequence, above the row's, so it never lowers it; every other write keeps the ordering guard as it is.
-{verified: DapperRowHistoryChangeGuardTests.AReplayWrite_LowersTheRecordedPosition_OnlyToAFrontierAtOrAboveARemovalsChangePoint_NeverAnOrdinaryLateEventsAsync, DapperRowHistoryChangeGuardTests.AReplayWriteOfAVersionedRow_LowersItsRecordedEventId_OnlyToOneAtOrAboveTheChangePointAsync, CollectiveStampingConvergenceTests.H07_RewriteRemovesTheAnchor_ReDecidesAtTheCommitOrderCutOfTheAnchorAsync}
+point, so the ordering guard does not refuse the rewind. For a [versioned apply target](../perspectives/versioned-apply)
+"at or above" is by stream position: the write's event at or after the change point's event in the stream, by the
+version the store holds each at, and by commit sequence only when they are not events of one stream (#3153). An
+ordinary late event's change point carries a fresh commit sequence, above the row's, so it never lowers it; every other
+write keeps the ordering guard as it is.
+{verified: DapperRowHistoryChangeGuardTests.AReplayWrite_LowersTheRecordedPosition_OnlyToAFrontierAtOrAboveARemovalsChangePoint_NeverAnOrdinaryLateEventsAsync, DapperRowHistoryChangeGuardTests.AReplayWriteOfAVersionedRow_LowersItsRecordedEvent_OnlyToOneAtOrAfterTheChangePointInTheStreamAsync, CollectiveStampingConvergenceTests.H07_RewriteRemovesTheAnchor_ReDecidesAtTheCommitOrderCutOfTheAnchorAsync}
 
 **A rebuild leaves deciding to the rewind.** A rebuild folds the recorded decisions and decides none again, so its
 cursor write keeps a rewind flag that carries a change point, whether it was set before the rebuild or while it ran;
@@ -840,10 +848,21 @@ lives on its own stream — so this is worth stating plainly: the
 interleave, not the stream set, is what makes a collective survive.
 
 The order is a guarantee, not an accident of iteration. Within a row's
-replay, the replay order places each collective among that stream's own
-events by commit sequence (by id only when it is unstamped), and collectives that share a stream through an
-ordering key are then placed in commit order among themselves — the
-order the live sink applied them in. The order in which *rows* are
+replay, the merge places each collective among that stream's own events
+by commit order alone (#3192): the collectives are put in commit order
+first (the stamped ones by commit sequence, then the unstamped ones,
+which the stamper will number after every stamped event, by stream
+version), and each is placed among the row's events by
+[the follows rule](#collective-replay-from-a-start) below. That is the order the live sink applied them in.
+An id decides nothing but a tie: two unstamped collectives of different
+streams, which no commit order relates yet, are put in the order of
+their ids' canonical text so the replay is deterministic. An id is
+never compared with a commit position: a derived id keeps its cause's
+timestamp, so a rename derived from an older cause can sort before an
+event it committed after, and placing it by id folded it before that
+event, so the replay ended on the event's value where live ended on the
+rename's.
+{verified: CollectiveReplayOrderingTests.Interleave_CollectivesOfDifferentStreams_FoldInCommitOrder_NotByIdAsync, CollectiveReplayOrderingTests.Interleave_TwoUnstampedCollectives_FoldInStreamOrder_NotByIdAsync, CollectiveReplayOrderingTests.Interleave_AnUnstampedCollective_FoldsAfterTheStampedOnesAsync, CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_AStampedCollectiveBelowTheStampedEvent_PrecedesItAndTheUnstampedOneAfterIt_WhateverTheIdsAsync, FanOutReplayIntegrationTests.Rebuild_WithTheStamperBehind_FoldsAnUnstampedRenameAfterTheStampedEventItCommittedAfter_AsLiveAsync} The order in which *rows* are
 rebuilt is unspecified and does not matter, because each row's replay
 carries the cross-stream events it needs.
 
@@ -854,11 +873,14 @@ its origin position, ahead of older events committed before it arrived.
 Placing a collective before the first stream event committed after it
 would put it ahead of such a late event and of the older events
 replaying after it, which would then overwrite the collective's change
-while the rebuild reported success. "Committed after" compares commit
-sequences when both carry one, and message ids otherwise. Rebuild a
+while the rebuild reported success. "Committed after" is decided by
+commit sequences alone, by the follows rule: a collective precedes the
+events after a point when it follows none of them, judged against the
+lowest stamped sequence among them, and an unstamped collective follows
+every event, so it folds last. Rebuild a
 perspective that has collective applies and late-arriving events to
 correct rows an earlier rebuild wrote.
-{verified: CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithALateEventReplayedAtItsOrigin_KeepsEachCollectiveAfterEveryEventItFollowedAsync, CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithAnUnsequencedLateEvent_KeepsEachCollectiveAfterEveryEventItFollowedAsync, CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WhenOnlyUnsequencedEventsFollow_PlacesASequencedCollectiveByTheirIdsAsync}
+{verified: CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithALateEventReplayedAtItsOrigin_KeepsEachCollectiveAfterEveryEventItFollowedAsync, CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithAnUnsequencedLateEvent_KeepsEachCollectiveAfterEveryEventItFollowedAsync, CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_AStampedCollectiveBelowTheStampedEvent_PrecedesItAndTheUnstampedOneAfterIt_WhateverTheIdsAsync}
 
 For an operator this is the property that makes a targeted repair safe:
 replaying a known-stale row through its perspective reproduces the
@@ -878,13 +900,37 @@ stream's events in commit order, through the same merge. Where the replay starts
 |---|---|
 | At the stream's start (no snapshot) | Every collective of the row's tenant for the model |
 | From a snapshot that records a [collectives mark](../perspectives/snapshots#collectives) H | The collectives stamped past H, and every unstamped one, whatever their position against the snapshot's event |
-| From a snapshot that records no mark (taken before migration 275) | Only the collectives committed after the snapshot's event |
+| From a snapshot that records no mark (taken before migration 275) | Only the collectives committed after the snapshot's event, by its commit sequence wherever the event now lives |
+
+**"Committed after the start" is one rule, by commit sequences alone** (#3154). The start's position is the snapshot's
+collectives mark when it records one, else the snapshot event's commit sequence, read wherever that event lives: the hot
+store, the table archive, or the object archive's position index ([version questions](../events/archive-store#version-questions)).
+Then:
+
+- **A start that names no position** (the stream's start) is followed by every event.
+- **An unstamped event follows every start**: the stamper numbers it after every event it numbered before.
+- **A stamped event follows a stamped start** only when its commit sequence is higher, and **never follows an unstamped
+  start**: it was numbered first.
+- **An unstamped collective follows an unstamped start**, so it folds; their order is not decided yet.
+
+The rule is `CollectiveReplayStart.FollowsStart` in C# and `wh_collective_follows_start` in SQL (migration 1450), held
+to one answer over every case by a test, and the [missed fan-out lookup](../perspectives/multi-stream#live-comes-out-as-replay)
+asks the same function. No id is compared: before #3154 both fell back to comparing ids when the start or the
+collective carried no commit sequence, and a derived id sorts by its cause's timestamp, not by when it committed.
+{verified: CollectiveFollowsStartAgreementTests.FollowsStart_InCSharpAndInSql_AgreeOnEveryCaseAsync, CollectiveFollowsStartAgreementTests.AStartsFollows_AndTheLookupsNaming_AgreeOnEveryCaseAsync, CollectiveReplayRunnerTests.AReplayFromTheStart_FollowsEveryCollectiveAsync, CollectiveReplayRunnerTests.AStart_IsFollowedByEveryUnstampedCollective_WhateverItsIdAsync, CollectiveReplayRunnerTests.AnUnstampedStart_IsFollowedByNoStampedCollective_WhateverItsIdAsync, CollectiveReplayRunnerTests.AnUnstampedStart_IsFollowedByAnUnstampedCollective_WhateverItsIdAsync, CollectiveReplayRunnerTests.AStartNamingOnlyACommitSequence_IsPlacedByItAsync, CollectiveReplayRebuildIntegrationTests.Rebuild_FromASnapshotWithNoMark_WhoseEventIsArchived_FoldsAStampedCollectiveCommittedAfterItAsync}
+
+:::warning
+**An unstamped start depends on the stamper.** Every Postgres store runs the [commit-order stamper](../work-coordinator/commit-sequence)
+by default, so a start and a collective stay unstamped only for the moment before the stamper reaches them. A store
+stays unstamped only under the `DisableStamper` killswitch, and there a rewind from an unstamped start folds again an
+unstamped collective the snapshot may already hold, since nothing orders the two.
+:::
 
 | Choice | Reason | Verified |
 |---|---|---|
 | A rewind folds the row's collectives, whatever the ambient processing mode. | A rewind is a replay. A row rebuilt without the collectives it received live loses every collective mutation, which is what a rewind did before #1956. | {verified: CollectiveReplayRunnerTests.ARewindWithoutASnapshot_FoldsTheCollectivesFromTheStreamsStart_WithoutMovingTheCheckpointAsync, CollectiveReplayRebuildIntegrationTests.Rewind_WithoutASnapshot_FoldsTheCollectives_AndCheckpointsOnTheRowsOwnEventAsync} |
 | A replay from a snapshot with no mark folds only the collectives committed after the snapshot's event. | Such a snapshot was taken under that rule: it holds the ones committed before it, so folding them again would apply them twice. | {verified: CollectiveReplayRunnerTests.ARewindFromASnapshot_FoldsTheCollectivesCommittedAfterTheSnapshotsEventAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshot_FoldsTheCollectivesCommittedAfterItAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshot_DoesNotFoldAgainACollectiveCommittedBeforeItAsync} |
-| "Committed after" compares commit sequences when the collective and the snapshot's event both carry one, and message ids otherwise. A replay from the stream's start folds every collective. | It is the order the merge already uses to place a collective among a stream's events, so the cut and the merge never disagree. | {verified: CollectiveReplayRunnerTests.AStart_ComparesCommitSequences_WhenBothCarryOneAsync, CollectiveReplayRunnerTests.AStart_ComparesMessageIds_WhenTheCollectiveCarriesNoCommitSequenceAsync, CollectiveReplayRunnerTests.AStart_ComparesMessageIds_WhenItCarriesNoCommitSequenceAsync, CollectiveReplayRunnerTests.AReplayFromTheStart_FollowsEveryCollectiveAsync} |
+| "Committed after" is decided by commit sequences alone (the follows rule above). A replay from the stream's start folds every collective. | It is the order the merge uses to place a collective among a stream's events, so the cut and the merge never disagree; and an id is no commit position, since a derived id keeps its cause's timestamp. | {verified: CollectiveReplayRunnerTests.AStart_ComparesCommitSequences_WhenBothCarryOneAsync, CollectiveReplayRunnerTests.AStart_IsFollowedByEveryUnstampedCollective_WhateverItsIdAsync, CollectiveReplayRunnerTests.AnUnstampedStart_IsFollowedByNoStampedCollective_WhateverItsIdAsync, CollectiveReplayRunnerTests.AReplayFromTheStart_FollowsEveryCollectiveAsync, CollectiveFollowsStartAgreementTests.FollowsStart_InCSharpAndInSql_AgreeOnEveryCaseAsync} |
 | A replay from a snapshot that records a mark folds the collectives stamped past the mark and every unstamped one, and none at or below it. | The mark, not the snapshot's event, says which collectives the live snapshot holds: the sink applies collectives on its own, so a collective committed before the snapshot's event can still have been in flight, and one committed after it already applied. A rewind and a default rebuild from the newest snapshot use the same mark. See [snapshots of a row with collectives](../perspectives/snapshots#collectives). | {verified: CollectiveReplayRunnerTests.AStart_FromASnapshotThatRecordsItsCollectives_FollowsTheStampedCollectivesAboveTheMark_OnlyAsync, CollectiveReplayRunnerTests.AStart_FromASnapshotThatRecordsItsCollectives_FollowsAnUnstampedCollective_WhateverItsIdAsync, CollectiveReplayRunnerTests.ARewindFromASnapshotThatRecordsItsCollectives_StartsFromItsMarkAsync, CollectiveReplayRunnerTests.ADefaultRebuildFromTheNewestSnapshot_StartsFromItsMarkAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshotThatRecordsItsCollectives_FoldsACollectiveCommittedBeforeItsEvent_ThatWasInFlightAsync, CollectiveReplayRebuildIntegrationTests.Rewind_FromASnapshotThatRecordsItsCollectives_DoesNotFoldAgainACollectiveCommittedAfterItsEvent_ThatItHoldsAsync} |
 | A default rebuild from the newest live snapshot folds the collectives the snapshot does not hold (past its mark, or committed after it for a snapshot with no mark), even when no stream event follows the snapshot. That first pass folds the collectives of the tenant the row is stored under. | The replay has no stream event to read the tenant from, and the collectives committed since the snapshot are still the row's news. The replay already reads the stored row for its version, which carries the tenant. | {verified: CollectiveReplayRebuildIntegrationTests.Rebuild_ByDefault_FromTheNewestLiveSnapshot_FoldsACollectiveCommittedAfterItAsync, CollectiveReplayRebuildIntegrationTests.Rebuild_ByDefault_FromASnapshotAtTheStreamsLastEvent_StillFoldsTheCollectivesCommittedAfterItAsync} |
 | A snapshot a replay takes at an event is the row at that event, before the collectives committed after it fold. This holds for the rewind's final snapshot and for a rebuild's snapshots. | A later rewind from that snapshot folds the collectives committed after its event, so a snapshot that already held them would have them folded twice. See [snapshots](../perspectives/snapshots#a-replays-snapshot-and-collectives). | {verified: CollectiveReplayRunnerTests.ARewindsSnapshot_IsTheRowAtItsLastEvent_BeforeTheCollectivesCommittedAfterItAsync, CollectiveReplayRunnerTests.ARebuildsSnapshot_IsTheRowAtItsLastEvent_BeforeTheCollectivesCommittedAfterItAsync, PerspectiveRunnerSplitSnapshotTests.Runner_TakesTheSnapshotBeforeTheWriteAtBothWritesThatSnapshotAsync} |
@@ -899,7 +945,7 @@ across the catch-up passes.
 The replay applier provides the merge through `InterleaveAfterAsync`, and `CollectiveReplayStart` names where the
 replay starts and whose collectives it folds:
 
-```csharp{title="Merging the collectives committed after a replay's start" description="ICollectiveReplayApplier.InterleaveAfterAsync and CollectiveReplayStart: a rewind or a rebuild from a snapshot merges the row's collectives committed after where it starts" framework="NET10" category="Perspectives" difficulty="ADVANCED" tags=["Collective Events", "Rewind", "Replay", "Snapshots"] tests=["CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_OutsideARebuild_MergesTheCollectivesAfterTheStart_OnlyAsync", "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithNoStreamEvents_ReturnsTheCollectivesAloneAsync", "CollectiveReplayRunnerTests.AnApplierWrittenBeforeRewindsFoldedCollectives_InterleavesNoneAfterAStartAsync", "CollectiveReplayRunnerTests.AStart_ComparesCommitSequences_WhenBothCarryOneAsync", "CollectiveReplayRunnerTests.AStart_FromASnapshotThatRecordsItsCollectives_FollowsTheStampedCollectivesAboveTheMark_OnlyAsync"]}
+```csharp{title="Merging the collectives committed after a replay's start" description="ICollectiveReplayApplier.InterleaveAfterAsync and CollectiveReplayStart: a rewind or a rebuild from a snapshot merges the row's collectives committed after where it starts" framework="NET10" category="Perspectives" difficulty="ADVANCED" tags=["Collective Events", "Rewind", "Replay", "Snapshots"] tests=["CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_OutsideARebuild_MergesTheCollectivesAfterTheStart_OnlyAsync", "CollectiveReplayApplierCoverageTests.InterleaveAfterAsync_WithNoStreamEvents_ReturnsTheCollectivesAloneAsync", "CollectiveReplayRunnerTests.AnApplierWrittenBeforeRewindsFoldedCollectives_InterleavesNoneAfterAStartAsync", "CollectiveReplayRunnerTests.AStart_ComparesCommitSequences_WhenBothCarryOneAsync", "CollectiveReplayRunnerTests.AStart_FromASnapshotThatRecordsItsCollectives_FollowsTheStampedCollectivesAboveTheMark_OnlyAsync", "CollectiveFollowsStartAgreementTests.FollowsStart_InCSharpAndInSql_AgreeOnEveryCaseAsync"]}
 namespace Whizbang.Core.Perspectives;
 
 // Where a replay of one row starts: after the snapshot's event, or at the stream's start (AfterEventId null).
@@ -907,10 +953,15 @@ public sealed record CollectiveReplayStart(string? TenantId, Guid? AfterEventId 
   // The snapshot's collectives mark (#1963), or null for a snapshot that records none.
   public long? CollectivesThroughSequence { get; init; }
 
-  // True when the replay folds this collective: always from the stream's start; past the mark when the
-  // snapshot records one (an unstamped collective is past it); otherwise by commit sequence when both
-  // carry one, else by message id.
+  // The start's commit sequence: the snapshot's mark when it records one, else its event's; null while unstamped.
+  public long? StartSequence { get; }
+
+  // True when the replay folds this collective: FollowsStart(NamesAStart, StartSequence, its commit sequence).
   public bool Follows(MessageEnvelope<IEvent> collective);
+
+  // The one rule, by commit sequences alone: every event follows a start that names no position; an unstamped
+  // event follows every start; a stamped event follows only a stamped start with a lower sequence.
+  public static bool FollowsStart(bool startNamed, long? startSequence, long? commitSequence);
 }
 
 public interface ICollectiveReplayApplier {
@@ -2052,6 +2103,26 @@ number of applies that pass while the record is away:
 | `left_event_id`, `left_commit_sequence` | The record's last folded event when it left: where the catch-up anchors |
 | `returned_mark`, `return_event_id` | Where it came back (null while it is away) |
 | `caught_up_through`, `caught_up_at` | How far the catch-up has decided, and when it finished |
+
+#### "Has the apply passed this record?" is decided once {#apply-passed-decided-once}
+
+{verified: CollectiveApplyPassedAgreementTests.ThePassedRule_InTheReachTheCatchUpAndTheDeparture_AgreesOverGeneratedRecordsAsync, CollectiveApplyPassedAgreementTests.TheRule_IsInlined_NeverCalledByTheDepartureOrTheCatchUpAsync, CollectiveApplyPassedGuardTests.TheReachTheCatchUpAndTheDeparture_EachReadTheOneImplementationAsync, CollectiveApplyPassedGuardTests.NoSqlFunction_DecidesWhetherAnApplyPassedARecordInline_OutsideTheOneImplementationAsync, CollectiveApplyPassedGuardTests.NoCSharpPath_DecidesWhetherAnApplyPassedARecord_OutsideTheOneImplementationAsync}
+
+An apply has **passed** a record when it completed, or when the record's id sorts at or below the apply's `through_id`
+in uuid order. The departure's unfinished collectives, the catch-up's pending applies and the replay's reach all ask
+that question, and it is answered in one place in each language (#3156):
+
+- **In SQL, `wh_collective_apply_passed`** (migration 1440). The departure (both of its uses) and the catch-up's pending
+  read ask it. It is an inlinable SQL function, declared `STABLE` on purpose, so the planner writes its expression into
+  each caller's plan and nothing calls it at run time: each plan is the plan it had.
+- **In C#, `CollectiveApplyReach.Passed`**, which the replay's reach (`Reaches`) asks.
+
+The two were written three times before, and agreed only because uuid order is the order of the ids' text, which the C#
+compared. Now a property test holds the reach, the catch-up, the departure and the function to one answer over 576
+generated apply and record pairs, with ids drawn so their in-memory byte order and their uuid order disagree; it fails
+when the C# compares bytes. It also counts no call of the function through the departure and the catch-up. A guard
+test fails on any SQL function or C# path that compares a record with `through_id` outside the one implementation; the
+sink's batch walk, which defines `through_id`, is the one site it allows, by its exact text.
 
 #### The departure is lock-free (Option C) {#lock-free-departure}
 

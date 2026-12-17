@@ -1,7 +1,7 @@
 {
   "2": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 443,
+    "line": 452,
     "symbol": "2",
     "docs": "data/event-store#history-conversion"
   },
@@ -289,7 +289,7 @@
   },
   "WhizbangIdType": {
     "file": "src/Whizbang.Transports.HotChocolate/Types/WhizbangIdType.cs",
-    "line": 17,
+    "line": 20,
     "symbol": "WhizbangIdType",
     "docs": "apis/graphql/setup"
   },
@@ -349,7 +349,7 @@
   },
   "UseRequirePermissionAttribute": {
     "file": "src/Whizbang.Transports.HotChocolate/Middleware/UseRequirePermissionAttribute.cs",
-    "line": 25,
+    "line": 26,
     "symbol": "UseRequirePermissionAttribute",
     "docs": "apis/graphql/authorization#require-permission"
   },
@@ -366,14 +366,20 @@
     "docs": "apis/graphql/scoping#options"
   },
   "WhizbangApplyStackQueries": {
-    "file": "src/Whizbang.Transports.HotChocolate/Extensions/HotChocolateApplyStackExtensions.cs",
-    "line": 24,
+    "file": "src/Whizbang.Transports.HotChocolate/GeneratedFields/WhizbangApplyStackQueries.cs",
+    "line": 30,
     "symbol": "WhizbangApplyStackQueries",
     "docs": "operations/observability/apply-stacks#serving-the-view"
   },
+  "WhizbangStartupQueries": {
+    "file": "src/Whizbang.Transports.HotChocolate/GeneratedFields/WhizbangStartupQueries.cs",
+    "line": 31,
+    "symbol": "WhizbangStartupQueries",
+    "docs": "operations/startup/startup-status"
+  },
   "HotChocolateApplyStackExtensions": {
     "file": "src/Whizbang.Transports.HotChocolate/Extensions/HotChocolateApplyStackExtensions.cs",
-    "line": 68,
+    "line": 13,
     "symbol": "HotChocolateApplyStackExtensions",
     "docs": "operations/observability/apply-stacks#serving-the-view"
   },
@@ -389,21 +395,15 @@
     "symbol": "WhizbangStartupStatusGraphOptions",
     "docs": "operations/startup/startup-status"
   },
-  "WhizbangStartupQueries": {
-    "file": "src/Whizbang.Transports.HotChocolate/Extensions/HotChocolateStartupStatusExtensions.cs",
-    "line": 34,
-    "symbol": "WhizbangStartupQueries",
-    "docs": "operations/startup/startup-status"
-  },
   "HotChocolateStartupStatusExtensions": {
     "file": "src/Whizbang.Transports.HotChocolate/Extensions/HotChocolateStartupStatusExtensions.cs",
-    "line": 55,
+    "line": 24,
     "symbol": "HotChocolateStartupStatusExtensions",
     "docs": "operations/startup/startup-status"
   },
   "HotChocolateWhizbangExtensions": {
     "file": "src/Whizbang.Transports.HotChocolate/Extensions/HotChocolateWhizbangExtensions.cs",
-    "line": 12,
+    "line": 13,
     "symbol": "HotChocolateWhizbangExtensions",
     "docs": "apis/graphql/setup"
   },
@@ -6901,7 +6901,7 @@
   },
   "VectorConfigurationRegistry": {
     "file": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-    "line": 2449,
+    "line": 2450,
     "symbol": "VectorConfigurationRegistry",
     "docs": "extending/features/vector-search#auto-config"
   },
@@ -6937,7 +6937,7 @@
   },
   "GetManagedSchemaObjects": {
     "file": "src/Whizbang.Data.EFCore.Postgres.Generators/Templates/DbContextSchemaExtensionTemplate.cs",
-    "line": 1677,
+    "line": 1704,
     "symbol": "GetManagedSchemaObjects",
     "docs": "fundamentals/perspectives/managed-schema-objects"
   },
@@ -6961,13 +6961,13 @@
   },
   "UpdateMetadataInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1274,
+    "line": 1278,
     "symbol": "UpdateMetadataInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
   "UpdateScopeInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1292,
+    "line": 1296,
     "symbol": "UpdateScopeInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
@@ -7231,49 +7231,49 @@
   },
   "_absentFromStagingAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 455,
+    "line": 457,
     "symbol": "_absentFromStagingAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "_absentFromStaging": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 496,
+    "line": 498,
     "symbol": "_absentFromStaging",
     "docs": "fundamentals/perspectives/write-modes#state-source"
   },
   "UpsertAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 598,
+    "line": 600,
     "symbol": "UpsertAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "unrecognized": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 613,
+    "line": 615,
     "symbol": "unrecognized",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "fix": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 702,
+    "line": 704,
     "symbol": "fix",
     "docs": "fundamentals/identity/whizbang-ids#hash-derived-ids"
   },
   "UpsertWithPhysicalFieldsAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 780,
+    "line": 782,
     "symbol": "UpsertWithPhysicalFieldsAsync",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "PerspectiveScope": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 795,
+    "line": 797,
     "symbol": "PerspectiveScope",
     "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
   },
   "FlushAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCorePostgresPerspectiveStore.cs",
-    "line": 818,
+    "line": 820,
     "symbol": "FlushAsync",
     "docs": "fundamentals/perspectives/write-modes#prepare-and-commit"
   },
@@ -7699,109 +7699,109 @@
   },
   "defaultSchema": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 374,
+    "line": 383,
     "symbol": "defaultSchema",
     "docs": "operations/infrastructure/purging-streams"
   },
   "database": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 405,
+    "line": 414,
     "symbol": "database",
     "docs": "operations/infrastructure/storage-maintenance#server-wide-admission-of-heavy-work"
   },
   "archive": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 408,
+    "line": 417,
     "symbol": "archive",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
   "queued": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 424,
+    "line": 433,
     "symbol": "queued",
     "docs": "fundamentals/events/archive-store#repairing-replicas"
   },
   "traces": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 428,
+    "line": 437,
     "symbol": "traces",
     "docs": "fundamentals/events/archive-store#restore-requests"
   },
   "open": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 450,
+    "line": 459,
     "symbol": "open",
     "docs": "fundamentals/event-store/origin-version-order#the-rule-version"
   },
   "default": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 487,
+    "line": 496,
     "symbol": "default",
     "docs": "data/event-store#packing-history"
   },
   "rule": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 508,
+    "line": 517,
     "symbol": "rule",
     "docs": "fundamentals/events/system-events#audit-body"
   },
   "types": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 513,
+    "line": 522,
     "symbol": "types",
     "docs": "fundamentals/events/superseding-events#history-stored-before-the-declaration"
   },
   "more": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 523,
+    "line": 532,
     "symbol": "more",
     "docs": "fundamentals/events/retired-event-types"
   },
   "owner": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 529,
+    "line": 538,
     "symbol": "owner",
     "docs": "fundamentals/perspectives/rewind#perspectives-no-longer-registered"
   },
   "lane": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 540,
+    "line": 549,
     "symbol": "lane",
     "docs": "resilience/stream-integrity#an-origin-that-does-not-own-the-type"
   },
   "audit": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 545,
+    "line": 554,
     "symbol": "audit",
     "docs": "resilience/stream-integrity#events-written-here-returned"
   },
   "pins": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 550,
+    "line": 559,
     "symbol": "pins",
     "docs": "resilience/stream-integrity#a-seal-nothing-audits"
   },
   "one": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 555,
+    "line": 564,
     "symbol": "one",
     "docs": "resilience/stream-integrity#a-seal-repair-gave-up-on"
   },
   "checks": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 561,
+    "line": 570,
     "symbol": "checks",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "ids": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 584,
+    "line": 593,
     "symbol": "ids",
     "docs": "resilience/integrity-exclusions"
   },
   "migration": {
     "file": "src/Whizbang.Data.EFCore.Postgres/PostgresDriverExtensions.cs",
-    "line": 636,
+    "line": 645,
     "symbol": "migration",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
@@ -8291,6 +8291,60 @@
     "symbol": "DictionaryPairsRewrite",
     "docs": "fundamentals/perspectives/dictionary-members#stored-form-rewrite"
   },
+  "DocumentKeyMismatch": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAgreement.cs",
+    "line": 33,
+    "symbol": "DocumentKeyMismatch",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyMismatchException": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAgreement.cs",
+    "line": 60,
+    "symbol": "DocumentKeyMismatchException",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyAgreement": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAgreement.cs",
+    "line": 125,
+    "symbol": "DocumentKeyAgreement",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyAlignment": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs",
+    "line": 18,
+    "symbol": "DocumentKeyAlignment",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyAlignmentModelExtensions": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs",
+    "line": 36,
+    "symbol": "DocumentKeyAlignmentModelExtensions",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyAgreementConventionSetPlugin": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs",
+    "line": 82,
+    "symbol": "DocumentKeyAgreementConventionSetPlugin",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyRewriteTable": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyRewrite.cs",
+    "line": 58,
+    "symbol": "DocumentKeyRewriteTable",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyRewrite": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyRewrite.cs",
+    "line": 92,
+    "symbol": "DocumentKeyRewrite",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
+  "DocumentKeyRewriteStep": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyRewriteStep.cs",
+    "line": 29,
+    "symbol": "DocumentKeyRewriteStep",
+    "docs": "fundamentals/perspectives/document-keys"
+  },
   "EFCorePerspectiveReplayReader": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/EFCorePerspectiveReplayReader.cs",
     "line": 35,
@@ -8339,6 +8393,12 @@
     "symbol": "ProtectedReadInterceptor",
     "docs": "fundamentals/security/subject-data-protection#reading-protected-projections"
   },
+  "RewriteConnection": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/RewriteConnection.cs",
+    "line": 12,
+    "symbol": "RewriteConnection",
+    "docs": "fundamentals/identity/whizbang-ids#stored-form"
+  },
   "ServerDatabaseNameInterceptor": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/ServerDatabaseNameInterceptor.cs",
     "line": 16,
@@ -8365,7 +8425,7 @@
   },
   "StrongIdScalarRewriteStep": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/StrongIdScalarRewriteStep.cs",
-    "line": 43,
+    "line": 40,
     "symbol": "StrongIdScalarRewriteStep",
     "docs": "fundamentals/identity/whizbang-ids#stored-form"
   },
@@ -8603,6 +8663,12 @@
     "symbol": "PerspectiveRowTable",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "SqliteSchemaInitializer": {
+    "file": "src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs",
+    "line": 14,
+    "symbol": "SqliteSchemaInitializer",
+    "docs": "data/drivers"
+  },
   "SqliteSchemaBuilder": {
     "file": "src/Whizbang.Data.Dapper.Sqlite/Schema/SqliteSchemaBuilder.cs",
     "line": 21,
@@ -8713,7 +8779,7 @@
   },
   "DapperPostgresEventStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.Statements.cs",
-    "line": 12,
+    "line": 13,
     "symbol": "DapperPostgresEventStore",
     "docs": "data/drivers"
   },
@@ -8815,7 +8881,7 @@
   },
   "_prefixAsync": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperWorkCoordinator.cs",
-    "line": 1031,
+    "line": 1032,
     "symbol": "_prefixAsync",
     "docs": "fundamentals/work-coordinator/claim-loop#the-safety-sweep"
   },
@@ -8926,6 +8992,18 @@
     "line": 12,
     "symbol": "DapperCollectiveTableRegistry",
     "docs": "fundamentals/messaging/collective-events"
+  },
+  "DbStatement": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 33,
+    "symbol": "DbStatement",
+    "docs": "extending/extensibility/custom-storage"
+  },
+  "DbStatementRow": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 165,
+    "symbol": "DbStatementRow",
+    "docs": "extending/extensibility/custom-storage"
   },
   "CommandRefused": {
     "file": "src/Whizbang.Core/CommandRefused.cs",
@@ -29464,23 +29542,5 @@
     "line": 15,
     "symbol": "AzureBlobArchiveServiceCollectionExtensions",
     "docs": "fundamentals/storage/azure-blob#migrating-from-the-earlier-packages"
-  },
-  "SqliteSchemaInitializer": {
-    "file": "src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs",
-    "line": 14,
-    "symbol": "SqliteSchemaInitializer",
-    "docs": "data/drivers"
-  },
-  "DbStatement": {
-    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
-    "line": 33,
-    "symbol": "DbStatement",
-    "docs": "extending/extensibility/custom-storage"
-  },
-  "DbStatementRow": {
-    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
-    "line": 165,
-    "symbol": "DbStatementRow",
-    "docs": "extending/extensibility/custom-storage"
   }
 }

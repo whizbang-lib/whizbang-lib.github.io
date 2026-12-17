@@ -37,8 +37,14 @@ codeReferences:
   - src/Whizbang.Data.Postgres/SchemaBootstrapException.cs
   - src/Whizbang.Data.Postgres/SchemaBootstrapPhase.cs
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
+  - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
+  - src/Whizbang.Core/Messaging/LegacyCompositeChildren.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveLivesAgreement.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/RemoteSendSecurityComponentTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
@@ -766,6 +772,23 @@ This instance stood down, so no schema initialization runs on it and nothing is 
 
 ---
 
+### Perspective tables and their model disagree on record lives {#perspective-lives-disagree}
+{verified: PerspectiveLivesAgreementTests.TheStartupStep_RefusesADisagreement_NamingTheTableAndEachSideAsync, PerspectiveLivesAgreementTests.AModelMappedBeforeTheSchemaPassRan_DisagreesWithTheCatalogAsync, PerspectiveLivesAgreementTests.AContextThatMapsNoLives_OverATableThatKeepsThem_DisagreesWithTheCatalog_InsideTheCallersTransactionAsync}
+
+```text
+Perspective tables whose catalog and Entity Framework model disagree on record lives, so a read and a write would disagree on which record is live: {one line per table};
+```
+
+**Source**: `PerspectiveLivesDisagreeException` (namespace `Whizbang.Data.EFCore.Postgres.Perspectives`, an `InvalidOperationException`), thrown by the blocking `PerspectiveLives` startup step the EF Core Postgres driver registers, after `Migrate`, and logged at Error.
+
+**Trigger**: A perspective table keeps record lives (`deleted_id`) in its catalog where its context's model maps none, or the model maps lives the table does not have. Each line names the context, the table and which side keeps them. A table the database does not hold is never named.
+
+**What happens next**: The step fails and the instance stays not ready; nothing is written. See [the full page](perspective-lives-disagree).
+
+**Fix**: A model that maps lives the table lacks: let the schema pass run, or finish the table's [key migration](../infrastructure/migrations#perspective-life-key-steps) (or roll it back with the build, as [rolling back before lives](../infrastructure/migrations#rolling-back-before-lives) describes). A table that keeps lives the model does not map: fix the context's mapping to map the row's life, as the generated configuration does.
+
+---
+
 ### Stored event bodies hold vectors this build no longer reads {#packed-vectors-no-longer-read}
 {verified: PackedVectorReaderGuardSqlTests.Startup_APackedPathThisBuildNoLongerReads_FailsNamingTheTypeAndThePropertyAsync, PackedVectorReaderGuardSqlTests.Startup_ATypeTheCatalogNamesWithNoVectorLeft_IsCheckedTooAsync, DapperPackedVectorTests.AddWhizbangPostgres_RegistersTheStoredVectorReadersStep_WhichRefusesAPackedPathThisBuildNoLongerReadsAsync}
 
@@ -1068,6 +1091,33 @@ Whizbang:StreamIntegrity:OriginPositionFill:UnknownRecheckBackoffFactor must be 
 **Trigger**: [`OriginPositionFill:UnknownRecheckBackoffFactor`](../../resilience/stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off) set to 1 or less, to `NaN`, or to infinity.
 
 **Fix**: Set a finite number greater than 1, or remove the key to take the default of 2 (the wait doubles with each unknown answer past the bound).
+
+### The integrity health report's interval is not positive {#integrity-health-log-interval-not-positive}
+{verified: IntegrityHealthLogOptionsTests.HealthLog_AnIntervalThatIsNotPositive_FailsNamingTheKeyAsync}
+
+```text
+Whizbang:StreamIntegrity:HealthLog:Interval must be positive (was 00:00:00); it is how often the integrity health report is logged in full, and an empty interval logs it on every maintenance tick (#3164).
+```
+
+**Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
+
+**Trigger**: [`HealthLog:Interval`](../../resilience/stream-integrity#health-report-configuration) set to zero or less.
+
+**Fix**: Set a positive duration, or remove the key to take the default of `01:00:00`. To stop the report, set `HealthLog:Enabled` to `false` instead.
+
+### A legacy composite child setting out of range {#legacy-composite-child-setting-out-of-range}
+{verified: LegacyCompositeChildOptionsTests.LegacyCompositeChildren_ABoundOutsideItsRange_FailsNamingTheKeyAsync, LegacyCompositeChildOptionsTests.LegacyCompositeChildren_AtTheirBounds_AreValidAsync}
+
+```text
+Whizbang:StreamIntegrity:LegacyCompositeChildren:MaxRowsRead must be at least 1 (was 0); it is the rows one identification of legacy composite children reads of each source, and a bound below one reads none (#3184).
+Whizbang:StreamIntegrity:LegacyCompositeChildren:SampleSize must be from 0 to 100 (was 101); it is the ids each group of legacy composite children names (#3184).
+```
+
+**Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
+
+**Trigger**: [`LegacyCompositeChildren:MaxRowsRead`](../../resilience/legacy-composite-children#configuration) set below 1, or `SampleSize` set below 0 or above 100.
+
+**Fix**: Set a value in range, or remove the key to take the default (10,000 and 5).
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}

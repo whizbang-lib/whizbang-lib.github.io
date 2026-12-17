@@ -16,6 +16,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/OperationalTableRegistry.cs
   - src/Whizbang.Data.Postgres/Migrations/451_OperationalRecordsRollOff.sql
   - src/Whizbang.Data.Postgres/Migrations/535_PairHaltsSurviveARestart.sql
+  - src/Whizbang.Data.Postgres/Migrations/1420_IntegrityStatesItsHealth.sql
   - src/Whizbang.Data.Postgres/CoordinatorRetentionSql.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
   - src/Whizbang.Core/Workers/MaintenanceWorker.cs
@@ -240,10 +241,10 @@ its explanation.
 
 | Bounded by | Tables |
 |---|---|
-| Lanes, epochs and seals | `wh_digest_epoch_frontiers`, `wh_digest_epoch_heal_queue` (sealed received epochs queued once on upgrade for a one-off re-check, #2572), `wh_digest_epoch_removed` (what cuts removed, per lane, tenant, type and epoch, #2363), `wh_digest_epoch_seals`, `wh_digest_epochs`, `wh_integrity_consumer_seals` (one row per consumer service that reports its seal, #2363), `wh_integrity_seals` |
+| Lanes, epochs and seals | `wh_digest_epoch_frontiers`, `wh_digest_epoch_heal_queue` (sealed received epochs queued once on upgrade for a one-off re-check, #2572), `wh_digest_epoch_removed` (what cuts removed, per lane, tenant, type and epoch, #2363), `wh_digest_epoch_seals`, `wh_digest_epochs`, `wh_integrity_consumer_seals` (one row per consumer service that reports its seal, #2363), `wh_integrity_seal_stops` (one row per origin: why the audit last found its seal cannot advance, replaced when recorded again, #3164), `wh_integrity_seals` |
 | Streams | `wh_active_streams`, `wh_apply_fold_watermarks`, `wh_archive_manifest`, `wh_archived_event_positions` (one row per event archived to an object store, removed with its object's manifest row, #2701), `wh_event_archive`, `wh_event_archive_cursors`, `wh_event_archive_rows`, `wh_perspective_cursors`, `wh_perspective_evictions` (one row per evicted stream and perspective, holding how far the evicted row had folded; a later eviction of the pair overwrites it, #2726), `wh_perspective_snapshots`, `wh_stream_digests`, `wh_stream_lifecycle`, `wh_stream_purge_markers` |
 | Event data | `wh_event_body`, `wh_event_store`, `wh_offload_claims` (offloaded bodies, expire after `PassiveExpiry`), `wh_origin_position_unknown` (received events their origin cannot place; a row leaves with its event, #2544) |
-| Types and origins | `wh_unsequenced_digest_totals` (one row per origin, tenant and type), `wh_consumed_types`, `wh_definition_lineage`, `wh_integrity_domain_claims`, `wh_integrity_known_origins`, `wh_integrity_pending_gaps`, `wh_subscription_backfills`, `wh_type_definitions`, `wh_type_history_walks` |
+| Types and origins | `wh_unsequenced_digest_totals` (one row per origin, tenant and type), `wh_consumed_types`, `wh_definition_lineage`, `wh_integrity_domain_claims`, `wh_integrity_health_facts` (one count per origin and fact name, the service's own under the empty id, replaced when recorded again; see [health facts](../../resilience/stream-integrity#health-facts), #3164), `wh_integrity_known_origins`, `wh_integrity_pending_gaps`, `wh_subscription_backfills`, `wh_type_definitions`, `wh_type_history_walks` |
 | Instances and roles | `wh_instance_capabilities`, `wh_managed_object_declarations`, `wh_notify_state`, `wh_role_assignments`, `wh_role_candidates`, `wh_service_instances` |
 | Work in flight (removed on completion) | `wh_archive_object_deletions`, `wh_doorbell_queue`, `wh_fillfactor_rewrite_requests`, `wh_inbox`, `wh_inbox_state`, `wh_index_statistics_pending`, `wh_integrity_deliveries`, `wh_outbox`, `wh_perspective_events`, `wh_role_pending_work`, `wh_row_eviction_journal`, `wh_sealed_epoch_touches` (the sealed epochs a transaction changed, removed at its commit, #2572), `wh_superseded_events`, `wh_table_rewrite_measurements`, `wh_unsequenced_digest_changes` (deleted by the fold that takes each change in) |
 | Holds and cursors | `wh_event_destruction_hold`, `wh_housekeeping_deferrals`, `wh_integrity_drill_cursors`, `wh_integrity_origin_correction`, `wh_integrity_reattribution`, `wh_origin_position_walk` (one position-fill cursor per origin, #2544), `wh_perspective_row_hold`, `wh_collective_ordering_heads` |
