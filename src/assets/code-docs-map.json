@@ -1279,13 +1279,13 @@
   },
   "SignalRServiceCollectionExtensions": {
     "file": "src/Whizbang.SignalR/DependencyInjection/SignalRServiceCollectionExtensions.cs",
-    "line": 13,
+    "line": 14,
     "symbol": "SignalRServiceCollectionExtensions",
     "docs": "apis/signalr/signalr"
   },
   "AddWhizbangSignalR": {
     "file": "src/Whizbang.SignalR/DependencyInjection/SignalRServiceCollectionExtensions.cs",
-    "line": 52,
+    "line": 54,
     "symbol": "AddWhizbangSignalR",
     "docs": "apis/signalr/signalr"
   },
@@ -5017,7 +5017,7 @@
   },
   "PostgresReceivedStreamResequencer": {
     "file": "src/Whizbang.Data.Postgres/PostgresReceivedStreamResequencer.cs",
-    "line": 26,
+    "line": 27,
     "symbol": "PostgresReceivedStreamResequencer",
     "docs": "operations/infrastructure/resequencing-received-streams"
   },
@@ -6959,21 +6959,15 @@
     "symbol": "BackfillWindowAnswerReceptor",
     "docs": "resilience/stream-integrity#paced-backfill"
   },
-  "first": {
-    "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 154,
-    "symbol": "first",
-    "docs": "fundamentals/perspectives/perspectives#concurrent-writers"
-  },
   "UpdateMetadataInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1272,
+    "line": 1278,
     "symbol": "UpdateMetadataInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
   "UpdateScopeInPlace": {
     "file": "src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs",
-    "line": 1290,
+    "line": 1296,
     "symbol": "UpdateScopeInPlace",
     "docs": "data/efcore-complex-types#in-place-updates"
   },
@@ -8101,7 +8095,7 @@
   },
   "ProtectedQueryCompiler": {
     "file": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProtectedQueryCompiler.cs",
-    "line": 25,
+    "line": 26,
     "symbol": "ProtectedQueryCompiler",
     "docs": "fundamentals/security/subject-data-protection#refused-queries"
   },
@@ -8341,7 +8335,7 @@
   },
   "DocumentKeyRewrite": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyRewrite.cs",
-    "line": 86,
+    "line": 92,
     "symbol": "DocumentKeyRewrite",
     "docs": "fundamentals/perspectives/document-keys"
   },
@@ -8669,6 +8663,12 @@
     "symbol": "PerspectiveRowTable",
     "docs": "fundamentals/messaging/collective-events"
   },
+  "SqliteSchemaInitializer": {
+    "file": "src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs",
+    "line": 14,
+    "symbol": "SqliteSchemaInitializer",
+    "docs": "data/drivers"
+  },
   "SqliteSchemaBuilder": {
     "file": "src/Whizbang.Data.Dapper.Sqlite/Schema/SqliteSchemaBuilder.cs",
     "line": 21,
@@ -8779,31 +8779,31 @@
   },
   "DapperPostgresEventStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.Statements.cs",
-    "line": 14,
+    "line": 13,
     "symbol": "DapperPostgresEventStore",
     "docs": "data/drivers"
   },
   "_prepareJsonbAsync": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 64,
+    "line": 63,
     "symbol": "_prepareJsonbAsync",
     "docs": "fundamentals/events/event-store#appending-and-concurrency"
   },
   "GetEventsBetweenSql": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 231,
+    "line": 230,
     "symbol": "GetEventsBetweenSql",
     "docs": "fundamentals/perspectives/rewind#one-order-for-a-stream"
   },
   "_getReadInStreamOrderSql": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 481,
+    "line": 480,
     "symbol": "_getReadInStreamOrderSql",
     "docs": "fundamentals/perspectives/rewind#one-order-for-a-stream"
   },
   "JsonbPersistenceModel": {
     "file": "src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs",
-    "line": 545,
+    "line": 544,
     "symbol": "JsonbPersistenceModel",
     "docs": "fundamentals/events/archive-store#read-through"
   },
@@ -8911,43 +8911,43 @@
   },
   "_addSchemaInitialization": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 576,
+    "line": 574,
     "symbol": "_addSchemaInitialization",
     "docs": "data/turnkey-initialization"
   },
   "_addUnsupportedFeatureRefusals": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 609,
+    "line": 607,
     "symbol": "_addUnsupportedFeatureRefusals",
     "docs": "data/drivers#what-dapper-refuses-at-startup"
   },
   "AddStreamPurge": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 650,
+    "line": 647,
     "symbol": "AddStreamPurge",
     "docs": "operations/infrastructure/purging-streams"
   },
   "ProbeDatabaseName": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 826,
+    "line": 823,
     "symbol": "ProbeDatabaseName",
     "docs": "operations/infrastructure/postgres-extensions#startup-report"
   },
   "_addTableStatistics": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 904,
+    "line": 901,
     "symbol": "_addTableStatistics",
     "docs": "operations/observability/metrics#table-statistics"
   },
   "_addClaimedEmissionStore": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 943,
+    "line": 940,
     "symbol": "_addClaimedEmissionStore",
     "docs": "fundamentals/dispatcher/publish-once"
   },
   "_addDeadLetterRecoveryService": {
     "file": "src/Whizbang.Data.Dapper.Postgres/ServiceCollectionExtensions.cs",
-    "line": 969,
+    "line": 966,
     "symbol": "_addDeadLetterRecoveryService",
     "docs": "operations/dead-letter-queue/recovery"
   },
@@ -8992,6 +8992,18 @@
     "line": 12,
     "symbol": "DapperCollectiveTableRegistry",
     "docs": "fundamentals/messaging/collective-events"
+  },
+  "DbStatement": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 33,
+    "symbol": "DbStatement",
+    "docs": "extending/extensibility/custom-storage"
+  },
+  "DbStatementRow": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 165,
+    "symbol": "DbStatementRow",
+    "docs": "extending/extensibility/custom-storage"
   },
   "CommandRefused": {
     "file": "src/Whizbang.Core/CommandRefused.cs",
@@ -13387,7 +13399,7 @@
   },
   "TagPayloadWriter": {
     "file": "src/Whizbang.Core/Tags/TagPayloadWriter.cs",
-    "line": 37,
+    "line": 42,
     "symbol": "TagPayloadWriter",
     "docs": "fundamentals/messages/message-tags#payload"
   },
@@ -17605,7 +17617,7 @@
   },
   "PerspectiveRowForm": {
     "file": "src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs",
-    "line": 48,
+    "line": 64,
     "symbol": "PerspectiveRowForm",
     "docs": "operations/testing/read-model-sql#seeding-through-the-store"
   },
@@ -18013,13 +18025,13 @@
   },
   "ReceivedStreamOrder": {
     "file": "src/Whizbang.Core/Perspectives/ReceivedStreamOrder.cs",
-    "line": 52,
+    "line": 48,
     "symbol": "ReceivedStreamOrder",
-    "docs": "operations/infrastructure/resequencing-received-streams#the-order"
+    "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
   "FillChangesTheOrder": {
     "file": "src/Whizbang.Core/Perspectives/ReceivedStreamOrder.cs",
-    "line": 90,
+    "line": 65,
     "symbol": "FillChangesTheOrder",
     "docs": "resilience/stream-integrity#filling-missing-origin-positions"
   },
@@ -20149,31 +20161,31 @@
   },
   "UpdateReplayOrderCatchUpRemaining": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 131,
+    "line": 140,
     "symbol": "UpdateReplayOrderCatchUpRemaining",
     "docs": "fundamentals/perspectives/rewind#metrics"
   },
   "SetCollectiveStamps": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 252,
+    "line": 274,
     "symbol": "SetCollectiveStamps",
     "docs": "fundamentals/perspectives/rewind#perspectives-no-longer-registered"
   },
   "them": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 362,
+    "line": 384,
     "symbol": "them",
     "docs": "fundamentals/messaging/collective-events#when-the-code-or-the-defaults-change"
   },
   "UpdateCollectiveLegacyUnsettled": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 384,
+    "line": 406,
     "symbol": "UpdateCollectiveLegacyUnsettled",
     "docs": "fundamentals/messaging/collective-events#settling-legacy-applies"
   },
   "SetWriteBehindSize": {
     "file": "src/Whizbang.Core/Observability/PerspectiveMetrics.cs",
-    "line": 398,
+    "line": 420,
     "symbol": "SetWriteBehindSize",
     "docs": "fundamentals/perspectives/rewind#metrics"
   },
@@ -22219,55 +22231,67 @@
   },
   "IReceivedStreamResequencer": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 28,
+    "line": 29,
     "symbol": "IReceivedStreamResequencer",
     "docs": "operations/infrastructure/resequencing-received-streams"
   },
   "ReceivedStreamResequenceRequest": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 39,
+    "line": 40,
     "symbol": "ReceivedStreamResequenceRequest",
     "docs": "operations/infrastructure/resequencing-received-streams#running-it"
   },
   "RunId": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 69,
+    "line": 70,
     "symbol": "RunId",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
   "ResequenceSkipReason": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 94,
+    "line": 110,
     "symbol": "ResequenceSkipReason",
     "docs": "operations/infrastructure/resequencing-received-streams#what-is-left-alone"
   },
   "StreamResequence": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 117,
+    "line": 142,
     "symbol": "StreamResequence",
     "docs": "operations/infrastructure/resequencing-received-streams#what-a-re-sequence-changes"
   },
+  "Repeats": {
+    "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
+    "line": 148,
+    "symbol": "Repeats",
+    "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
+  },
   "StreamLeftAlone": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 123,
+    "line": 156,
     "symbol": "StreamLeftAlone",
     "docs": "operations/infrastructure/resequencing-received-streams#what-is-left-alone"
   },
+  "NewlyHeld": {
+    "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
+    "line": 162,
+    "symbol": "NewlyHeld",
+    "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
+  },
   "ReceivedStreamResequenceReport": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 133,
+    "line": 174,
     "symbol": "ReceivedStreamResequenceReport",
     "docs": "operations/infrastructure/resequencing-received-streams#running-it"
   },
   "RewindCapReached": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 147,
+    "line": 188,
     "symbol": "RewindCapReached",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
   "Format": {
     "file": "src/Whizbang.Core/Messaging/IReceivedStreamResequencer.cs",
-    "line": 151,
+    "line": 192,
     "symbol": "Format",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
@@ -24527,15 +24551,21 @@
     "symbol": "MaxRewindsPerPass",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
+  "MaxRepeatsWithoutNewEvents": {
+    "file": "src/Whizbang.Core/Messaging/ReceivedStreamResequenceOptions.cs",
+    "line": 81,
+    "symbol": "MaxRepeatsWithoutNewEvents",
+    "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
+  },
   "ReceivedStreamResequenceMode": {
     "file": "src/Whizbang.Core/Messaging/ReceivedStreamResequenceOptions.cs",
-    "line": 84,
+    "line": 104,
     "symbol": "ReceivedStreamResequenceMode",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
   "ReceivedStreamResequenceOptionsValidator": {
     "file": "src/Whizbang.Core/Messaging/ReceivedStreamResequenceOptions.cs",
-    "line": 108,
+    "line": 128,
     "symbol": "ReceivedStreamResequenceOptionsValidator",
     "docs": "operations/infrastructure/resequencing-received-streams#on-a-schedule"
   },
@@ -27239,6 +27269,18 @@
     "symbol": "MeteredSubjectErasureCascade",
     "docs": "operations/observability/metrics#subject-data-protection"
   },
+  "ProtectedClientOutput": {
+    "file": "src/Whizbang.Core/DataProtection/ProtectedClientOutput.cs",
+    "line": 30,
+    "symbol": "ProtectedClientOutput",
+    "docs": "fundamentals/security/subject-data-protection#output-to-callers"
+  },
+  "IProtectedMemberConverter": {
+    "file": "src/Whizbang.Core/DataProtection/ProtectedClientOutput.cs",
+    "line": 63,
+    "symbol": "IProtectedMemberConverter",
+    "docs": "fundamentals/security/subject-data-protection#output-to-callers"
+  },
   "ProtectedDataException": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedDataException.cs",
     "line": 10,
@@ -27573,12 +27615,6 @@
     "file": "src/Whizbang.Core/Data/IDbConnectionFactory.cs",
     "line": 15,
     "symbol": "IDbConnectionFactory",
-    "docs": "extending/extensibility/custom-storage"
-  },
-  "IDbExecutor": {
-    "file": "src/Whizbang.Core/Data/IDbExecutor.cs",
-    "line": 20,
-    "symbol": "IDbExecutor",
     "docs": "extending/extensibility/custom-storage"
   },
   "DataJson": {
