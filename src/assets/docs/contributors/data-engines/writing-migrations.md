@@ -367,8 +367,9 @@ than a stated number of rows per key. It counts rows read by its own backend, no
 ## A rule written once is an inlinable STABLE helper {#inlinable-stable-helpers}
 
 When a rule is read by several functions, and some of them are on a hot path, write it once as a small SQL helper the
-planner inlines, and have every caller ask it (#3156 to #3158: `wh_collective_apply_passed`, `wh_unsettled_from`,
-`wh_arrived_unsettled`, `wh_epoch_of`, `wh_epoch_start`). An inlined helper costs its callers nothing: the planner
+planner inlines, and have every caller ask it (#3154, #3156 to #3158: `wh_collective_apply_passed`, `wh_unsettled_from`,
+`wh_arrived_unsettled`, `wh_epoch_of`, `wh_epoch_start`, `wh_collective_follows_start`). The last was first declared
+`IMMUTABLE` and changed to `STABLE` for the reason below. An inlined helper costs its callers nothing: the planner
 writes its expression into each caller's plan, so each plan is the plan the inline text had, and nothing calls the
 helper at run time. A helper is inlined only when it is:
 
