@@ -91,6 +91,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Perspectives/PerspectiveLifeKeyMigration.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveStampingGateStep.cs
   - src/Whizbang.Core/Messaging/HeartbeatRequest.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveLivesAgreement.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/UnusedTablesAreDroppedTests.ReceptorTable.cs
@@ -155,6 +156,8 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSchemaAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockCarrierIndexTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/GeneratedContextLivesAgreementTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/PacedBackfillIndexTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityAnswerPendingCountSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/RedefinedFunctionsCarryEveryBranchTests.cs
@@ -2222,6 +2225,32 @@ Two ways out:
    **deletes every deleted record** (in the tables and in `wh_perspective_archived_lives`), keys each perspective table
    by `id` again, turns each stream archived as an array of lives back into its live record (the form that release
    restores), and drops the gate, its latch and the two tables. Every live record is kept.
+
+### The model and the catalog agree at startup {#perspective-lives-agree-at-startup}
+
+{verified: PerspectiveLivesAgreementTests.TheStartupStep_RefusesADisagreement_NamingTheTableAndEachSideAsync, PerspectiveLivesAgreementTests.ATableMidwayThroughItsKeyMigration_AgreesWithTheModel_AndTheReadAndTheWriteNarrowAlike_AtEveryStageAsync, PerspectiveLivesAgreementTests.AModelMappedBeforeTheSchemaPassRan_DisagreesWithTheCatalogAsync, PerspectiveLivesAgreementTests.AContextThatMapsNoLives_OverATableThatKeepsThem_DisagreesWithTheCatalog_InsideTheCallersTransactionAsync, PerspectiveLivesAgreementTests.ATableTheDatabaseDoesNotHold_HasNothingToDisagreeOnAsync, GeneratedContextLivesAgreementTests.EveryPerspectiveTableOfAGeneratedContext_KeepsLivesExactlyWhereItsModelMapsThemAsync, PostgresDriverExtensionsTests.Postgres_RegistersThePerspectiveLivesStartupStep_Once_OverEveryRegisteredContextAsync}
+
+Whether a table keeps a stream's records by their life is decided twice: by the writes, from the table's catalog (its
+`deleted_id` column and key), and by the reads through Entity Framework, from the context's model (whether it maps the
+row's life). They agree whenever the schema pass has run and the model is the generated one. Where they disagree, a read
+and a write disagree on which record is live (#3159). Two shapes do:
+
+- **The model maps lives the table does not have**: a model mapped over a table the schema pass has not reached. Every
+  read through the model fails while writes go to the table as it is.
+- **The table keeps lives the model does not map**: a hand-written context that maps no lives over a table that keeps
+  them. A read through the model can take a deleted record for the live one, while a write narrows to the live record.
+
+So the EF Core Postgres driver registers the blocking **`PerspectiveLives`** [startup step](../startup/startup-pipeline#framework-steps),
+run on every instance after `Migrate`. For every perspective table of every context the driver registered, it reads
+the table's shape from the catalog and compares it with the model. When any table disagrees, it stops startup with
+[`PerspectiveLivesDisagreeException`](../diagnostics/perspective-lives-disagree), naming each context, table and side,
+and the instance does not become ready. A table the database does not hold is left out, since a context maps every
+perspective its assembly declares and a database holds only the tables of those it serves. A table midway through its
+[key migration](#perspective-life-key-steps) already has the life columns, so it agrees with a model that maps them at
+every stage, and a read and a write narrow alike throughout. The model's live filter is built by the same function the
+writes use, so the two narrow with one text.
+
+**Cost.** One catalog read per perspective table, once per start; nothing is written.
 
 ## Collective stamping {#collective-stamping}
 

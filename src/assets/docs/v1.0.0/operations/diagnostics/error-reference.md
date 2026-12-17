@@ -39,8 +39,10 @@ codeReferences:
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
   - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
   - src/Whizbang.Core/Messaging/LegacyCompositeChildren.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveLivesAgreement.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
@@ -767,6 +769,23 @@ This instance stood down, so no schema initialization runs on it and nothing is 
 **What happens next**: Nothing was applied: no bootstrap closure, no election, no stored-form rewrite, no pass. The verdict is the same one the hosted start acts on, so calling again gives the same answer until the binary is upgraded. **Why it throws rather than return**: code that called it expects the schema to be ready afterwards, and it is not, so it must not carry on as if it were.
 
 **Fix**: Deploy a binary at or above the version that applied the changes the reason names. During a rolling deployment this is expected on the older instances: the orchestrator replaces them once the newer ones are ready. If no newer release should exist, `wh_schema_versions` lists every version recorded against this database and `wh_schema_migrations.applied_version_id` says [who applied each change](../infrastructure/migrations#applied-version-id); find the deployment that ran the newer one. To keep an older build serving a schema it did not create, see [the incompatibility override](../startup/rolling-upgrades#the-incompatibility-override). In blocking initialization (`NonBlockingSchemaInit = false`) this refusal [exits](../startup/instance-exits) as `SchemaIncompatible`, exit code 5.
+
+---
+
+### Perspective tables and their model disagree on record lives {#perspective-lives-disagree}
+{verified: PerspectiveLivesAgreementTests.TheStartupStep_RefusesADisagreement_NamingTheTableAndEachSideAsync, PerspectiveLivesAgreementTests.AModelMappedBeforeTheSchemaPassRan_DisagreesWithTheCatalogAsync, PerspectiveLivesAgreementTests.AContextThatMapsNoLives_OverATableThatKeepsThem_DisagreesWithTheCatalog_InsideTheCallersTransactionAsync}
+
+```text
+Perspective tables whose catalog and Entity Framework model disagree on record lives, so a read and a write would disagree on which record is live: {one line per table};
+```
+
+**Source**: `PerspectiveLivesDisagreeException` (namespace `Whizbang.Data.EFCore.Postgres.Perspectives`, an `InvalidOperationException`), thrown by the blocking `PerspectiveLives` startup step the EF Core Postgres driver registers, after `Migrate`, and logged at Error.
+
+**Trigger**: A perspective table keeps record lives (`deleted_id`) in its catalog where its context's model maps none, or the model maps lives the table does not have. Each line names the context, the table and which side keeps them. A table the database does not hold is never named.
+
+**What happens next**: The step fails and the instance stays not ready; nothing is written. See [the full page](perspective-lives-disagree).
+
+**Fix**: A model that maps lives the table lacks: let the schema pass run, or finish the table's [key migration](../infrastructure/migrations#perspective-life-key-steps) (or roll it back with the build, as [rolling back before lives](../infrastructure/migrations#rolling-back-before-lives) describes). A table that keeps lives the model does not map: fix the context's mapping to map the row's life, as the generated configuration does.
 
 ---
 
