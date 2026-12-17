@@ -476,8 +476,9 @@ the first pass that converts nothing. A table this release has not created yet i
 
 ### The document-key rewrite's entries {#journal-document-keys}
 
-A perspective document whose two writers named a member differently is aligned by default, and the documents the fast
-write path stored under the serializer's key before are moved to the model's key (see
+A perspective document whose two writers named a member differently is aligned by default, and a key a document
+holds from before (the serializer's key of a fluently renamed member, or the C# name a tracked save wrote for a nested
+member renamed by `[JsonPropertyName]`) is moved to the key the model reads (see
 [Document Keys](document-keys.md#rewrite)). That rewrite has one row per perspective table with a key to move, with kind
 `document-key` and the name `document-key:<table>:<hash>`; the hash covers the table's moves, so a model that gains a
 rename gets a new row and its table is scanned again. It runs a batch at a time, at startup and in the maintenance

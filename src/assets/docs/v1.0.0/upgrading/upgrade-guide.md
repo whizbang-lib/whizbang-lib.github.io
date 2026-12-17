@@ -1214,15 +1214,15 @@ SELECT wh_append_event(
   `HasJsonPropertyName`, or rename a nested object or collection with `[JsonPropertyName]`. A hand-configured context
   that maps `PerspectiveScope` with `ToJson("scope")` and carries the options extension now reads the scope's
   extensions under `ex` without mapping the key itself.
-- **What happens on the first start:** a service whose model renames a document member fluently to a key the
-  serializer did not write moves the documents the fast write path stored before from the serializer's key to the
-  model's. It is a journaled stored-form rewrite (`document-key:<table>:<hash>`) that runs in batches under its own lock
-  at startup and in the maintenance cycle, never overwrites a value, and waits while an instance of an earlier release
-  is still running, so nothing writes the old key behind it. Until a table is settled, Entity Framework reads a
-  document it has not reached yet without the moved member. A nested object or collection renamed with
-  `[JsonPropertyName]` is now read and queried under the attribute's key, where the fast write path has always written
-  it; a document Entity Framework itself saved (a tracked save) under the C# name keeps that key and reads it as missing
-  until the row is written again.
+- **What happens on the first start:** a service moves the keys its stored documents hold to the keys its model now
+  reads, in two cases: a member the model renames fluently (with `HasJsonPropertyName`) that the fast write path stored
+  under the serializer's key, and a nested object or collection renamed only by `[JsonPropertyName]` that Entity
+  Framework itself stored under its C# name on a tracked save. A member the context names with `HasJsonPropertyName`
+  itself, such as the scope's extensions in the generated contexts, is not scanned. The move is a journaled stored-form
+  rewrite (`document-key:<table>:<hash>`, migration 1395) that runs in batches under its own lock at startup and in the
+  maintenance cycle, never overwrites a value (a row holding both keys keeps both), does nothing the second time, and
+  waits while an instance of an earlier release is still running, so nothing writes an old key behind it. Until a table
+  is settled, Entity Framework reads a document the rewrite has not reached yet without the moved member.
 - **What to do:** nothing for the default. To keep the old refusal instead of alignment, call
   `UseWhizbangDocumentKeyAlignment(DocumentKeyAlignment.Refuse)` in `OnModelCreating`. If startup fails with
   `DocumentKeyMismatchException`, give the listed members one name each. Deploy without a mixed fleet, or expect the

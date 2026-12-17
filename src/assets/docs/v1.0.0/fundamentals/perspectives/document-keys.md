@@ -112,7 +112,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder) {
 | `DocumentKeyAlignment` | Meaning |
 |---|---|
 | `AlignWithModel` (default, also when nothing is set) | The fast write path writes Entity Framework's keys. Documents stored before under the serializer's keys are [moved](#rewrite). |
-| `Refuse` | A model whose writers disagree fails when it is built, and the fast write path refuses to write it. Nothing is moved. |
+| `Refuse` | A model whose writers disagree fails when it is built, and the fast write path refuses to write it. Its fluent renames are not moved. |
 
 The setting is stored as a model annotation, so it is part of the model and carries into a compiled model. With `Refuse`, a model whose writers disagree fails as soon as Entity Framework finalizes it, which is
 at startup, not at the first write: Whizbang's convention builds the document options when the model is finalized.
@@ -208,16 +208,25 @@ convention, without mapping the key itself. Without the options extension, the c
 
 ## Documents stored under the old keys {#rewrite}
 
-Before alignment, the fast write path wrote a fluently renamed member under the serializer's key. Once aligned, both
-writers use the model's key, and a document written before still holds the serializer's key, which Entity Framework
-reads as missing. Whizbang moves those keys once, as a [stored-form rewrite](stored-form-migrations.md) that needs
-nothing from you.
+A document written before this release can hold a key the model no longer reads, in two ways:
 
-**What it moves.** Every member the model aligns: the key the serializer wrote (the C# name, or the
-`[JsonPropertyName]`) moves to the key the model reads. The list is derived from the model at startup, never written by
-hand. It covers members at any depth and inside every element of a collection, parents before children, so one update
-moves a renamed object and the renamed members inside it. A model that opts out with `Refuse` has nothing to move.
-{verified: DocumentKeyRewriteIntegrationTests.TheMoves_AreEveryMismatch_FromTheSerializersKeyToTheModels_ParentsFirstAsync, DocumentKeyRewriteIntegrationTests.OnlyAnAlignedModelWithAMismatch_GetsARewrite_AndAlignmentIsTheDefaultAsync, DocumentKeyRewriteIntegrationTests.ASerializerFormDocument_IsMovedToTheModelsKeys_AndReadsAndContainmentFindItAsync}
+- **A fluently renamed member the fast write path stored.** Before alignment, it wrote the serializer's key (the C#
+  name, or the `[JsonPropertyName]`); the model reads the `HasJsonPropertyName` key.
+- **A nested object or collection renamed only by `[JsonPropertyName]` that Entity Framework stored itself**, on a
+  tracked save. Entity Framework wrote the C# name; with the [convention](#nested-json-property-name) the model now
+  reads the attribute's key, where the fast write path has always written it.
+
+Entity Framework reads such a member as missing. Whizbang moves those keys once, as a
+[stored-form rewrite](stored-form-migrations.md) that needs nothing from you.
+
+**What it moves.** The keys come from the model at startup, never from a hand-written list: every member an aligned
+model aligns (from the serializer's key to the model's), and every nested member the convention renamed (from its C#
+name to the attribute's key). The second kind moves whatever the alignment setting, because the model reads the
+attribute's key either way; with `Refuse`, only those move. A member the context names with `HasJsonPropertyName`
+itself, such as the scope's extensions in the generated contexts, is not scanned: Entity Framework always wrote that
+name. The moves cover members at any depth and inside every element of a collection, parents before children, so one
+update moves a renamed object and the renamed members inside it.
+{verified: DocumentKeyRewriteIntegrationTests.TheMoves_AreEveryMismatch_FromTheSerializersKeyToTheModels_ParentsFirstAsync, DocumentKeyRewriteIntegrationTests.ASerializerFormDocument_IsMovedToTheModelsKeys_AndReadsAndContainmentFindItAsync, DocumentKeyRewriteIntegrationTests.ADocumentEntityFrameworkSavedBeforeTheConvention_IsMovedToTheAttributesKeys_AndReadsWholeAsync, DocumentKeyRewriteIntegrationTests.AnAttributeRename_IsMovedEvenWhenTheModelOptsOutOfAlignment_AndAnExplicitNameIsNotAsync}
 
 **It never overwrites a value.** Migration 1395 adds `wh_rename_json_key_at(doc, path, old, new)`, which moves one key
 at one path. An object that holds the old key and not the new one gets the value under the new key; an object that
@@ -234,7 +243,7 @@ release has not created yet is settled at once.
 {verified: DocumentKeyRewriteIntegrationTests.ATableLargerThanOneRun_SettlesAcrossRuns_ResumingFromTheRecordedKeyAsync, DocumentKeyRewriteIntegrationTests.ATableThatDoesNotExistYet_IsSettledAtOnceAsync, DocumentKeyRewriteIntegrationTests.TheMaintenanceStep_FinishesWhatStartupLeft_ThenDoesNothingAsync, DocumentKeyRewriteIntegrationTests.TheMaintenanceStep_OfAContextWithNothingToMove_IsSettledWithoutAConnectionAsync}
 
 **It waits for a mixed fleet.** Before every batch it asks whether an instance of another release is still live. While
-one is (during a rolling deploy, the instances still on the earlier release, which write the serializer's key), it
+one is (during a rolling deploy, the instances still on the earlier release, which write the old keys), it
 stops and logs why, and the next maintenance cycle asks again, so nothing writes the old key behind a settled table. A
 process that cannot say which instance and release it is holds nothing back.
 {verified: DocumentKeyRewriteIntegrationTests.TheFleetHold_WaitsWhileAnotherReleaseIsLive_AndIsAbsentWithoutAnInstanceToAskForAsync, DocumentKeyRewriteIntegrationTests.TheMaintenanceStep_WaitsWhileAnotherReleaseIsLive_ThenSettles_RecordingTheReleaseThatMovedAsync}
@@ -247,15 +256,8 @@ in the stored-form content the rollback gate compares.
 {verified: DocumentKeyRewriteIntegrationTests.TheJournalName_ChangesWithTheMoves_SoAModelThatGainsOneIsScannedAgainAsync}
 
 **Until a table settles,** Entity Framework reads a document the rewrite has not reached yet without the moved member,
-and a containment query on that member does not find it. The fast write path already writes the model's key, so a row
-written again is correct at once.
-
-### A document Entity Framework saved itself {#tracked-saves}
-
-A nested object or collection renamed only with `[JsonPropertyName]` is now read and queried under the attribute's key,
-where the fast write path has always written it. Such members are not moved: the fast write path never wrote anything
-else. A document Entity Framework saved itself (a tracked save) before this release stored the member under its C#
-name, and keeps that key; Entity Framework now reads it as missing until the row is written again.
+and a containment query on that member does not find it. Both writers already write the model's key, so a row written
+again is correct at once.
 
 ## See also
 
