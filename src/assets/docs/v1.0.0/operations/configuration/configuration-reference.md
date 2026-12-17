@@ -72,6 +72,7 @@ codeReferences:
   - src/Whizbang.Core/Versioning/UpgradeOrder.cs
   - src/Whizbang.Core/Workers/MaintenanceWorker.cs
   - src/Whizbang.Core/Messaging/ReceivedStreamResequenceOptions.cs
+  - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
 testReferences:
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobArchiveLocationTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobStorageConfigurationTests.cs
@@ -118,6 +119,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Startup/RoleAssignmentOptionsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/WorkTableVacuumOnAcquisitionTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.Guard.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
 ---
 
 This page lists **every configuration surface Whizbang exposes**: the sections the library binds from `IConfiguration` automatically, the sections you can opt into binding with a helper, and the (much larger) set of options classes that are configured in code — plus the recipe for making any of them configuration-driven. Each options class lists its properties, types, defaults, and a link to the page that covers it in depth.
@@ -2076,6 +2078,9 @@ Self-healing continuity checking; the defaults are the recommended posture. **Co
 | `Exclusions:BatchSize` | `int` | `1000` | `Whizbang__StreamIntegrity__Exclusions__BatchSize` | Events one maintenance batch marks or unmarks when it applies a queued integrity exclusion request. Must be at least 1 (checked at host start). See [integrity exclusions](/v1.0.0/resilience/integrity-exclusions#configuration) |
 | `Exclusions:InlineLimit` | `int` | `100` | `Whizbang__StreamIntegrity__Exclusions__InlineLimit` | The most event ids an exclude or unexclude call marks at once; a call naming more, and every selection, is queued for the maintenance step. `0` queues every call. Must not be negative (checked at host start) |
 | `Exclusions:LogRetention` | `TimeSpan` | `365.00:00:00` | `Whizbang__StreamIntegrity__Exclusions__LogRetention` | How long the integrity exclusion audit log and finished requests are kept before the maintenance step removes them. Must be positive (checked at host start) |
+| `HealthLog:Enabled` | `bool` | `true` | `Whizbang__StreamIntegrity__HealthLog__Enabled` | Report integrity health in the logs: the maintainer's tick logs one line per unhealthy origin pair, one for the service's own findings, or one Information line when everything is healthy. The health gauges are published either way. See [the integrity health report](/v1.0.0/resilience/stream-integrity#integrity-health-report) |
+| `HealthLog:Interval` | `TimeSpan` | `01:00:00` | `Whizbang__StreamIntegrity__HealthLog__Interval` | How often the full health report is logged; a change of state is logged at once. Must be positive (checked at host start) |
+| `HealthLog:Level` | `LogLevel` | `Warning` | `Whizbang__StreamIntegrity__HealthLog__Level` | The level of the unhealthy lines (EventIds 31640 and 31641). The healthy and recovery lines are Information; `None` silences only the unhealthy lines |
 | `PublishReportEvents` | `bool` | `false` | `Whizbang__StreamIntegrity__PublishReportEvents` | Publish divergence/gap detections as durable events. Off (the default): unpublished report events are swept from the outbox each maintenance cycle |
 | `ReattributionEnabled` | `bool` | `true` | `Whizbang__StreamIntegrity__ReattributionEnabled` | Re-attribute this store's history received before origins were recorded to the services that wrote it. Runs on the maintainer under the housekeeping idle gate, and only when owned domains are registered. Also switches the [correction of events stored under an origin that does not own their type](/v1.0.0/resilience/stream-integrity#misattributed-origin-correction), which uses the batch settings below. See [re-attribution](/v1.0.0/resilience/stream-integrity#re-attribution) |
 | `ReattributionIntervalSeconds` | `int` | `60` | `Whizbang__StreamIntegrity__ReattributionIntervalSeconds` | Seconds between re-attribution passes. Must be at least 1 (checked at host start) |

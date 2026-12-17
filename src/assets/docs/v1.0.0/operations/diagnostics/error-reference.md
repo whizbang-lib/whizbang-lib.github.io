@@ -37,8 +37,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/SchemaBootstrapException.cs
   - src/Whizbang.Data.Postgres/SchemaBootstrapPhase.cs
   - src/Whizbang.Core/Messaging/StreamIntegrityOptionsValidator.cs
+  - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CollectiveStreamRetainedExceptionTests.cs
   - tests/Whizbang.Core.Component.Tests/Dispatcher/RemoteSendSecurityComponentTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerSecurityContextRequiredTests.cs
@@ -1068,6 +1070,19 @@ Whizbang:StreamIntegrity:OriginPositionFill:UnknownRecheckBackoffFactor must be 
 **Trigger**: [`OriginPositionFill:UnknownRecheckBackoffFactor`](../../resilience/stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off) set to 1 or less, to `NaN`, or to infinity.
 
 **Fix**: Set a finite number greater than 1, or remove the key to take the default of 2 (the wait doubles with each unknown answer past the bound).
+
+### The integrity health report's interval is not positive {#integrity-health-log-interval-not-positive}
+{verified: IntegrityHealthLogOptionsTests.HealthLog_AnIntervalThatIsNotPositive_FailsNamingTheKeyAsync}
+
+```text
+Whizbang:StreamIntegrity:HealthLog:Interval must be positive (was 00:00:00); it is how often the integrity health report is logged in full, and an empty interval logs it on every maintenance tick (#3164).
+```
+
+**Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
+
+**Trigger**: [`HealthLog:Interval`](../../resilience/stream-integrity#health-report-configuration) set to zero or less.
+
+**Fix**: Set a positive duration, or remove the key to take the default of `01:00:00`. To stop the report, set `HealthLog:Enabled` to `false` instead.
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}

@@ -226,7 +226,18 @@ codeReferences:
   - src/Whizbang.Data.Postgres/RemovedRowGiveBack.cs
   - src/Whizbang.Data.Postgres/OriginNotices.cs
   - src/Whizbang.Core/Addressing/IntegrityCapability.cs
+  - src/Whizbang.Core/Observability/IntegrityHealth.cs
+  - src/Whizbang.Core/Observability/IntegrityHealthLog.cs
+  - src/Whizbang.Core/Observability/IntegrityHealthReport.cs
+  - src/Whizbang.Core/Messaging/IntegrityHealthLogOptions.cs
+  - src/Whizbang.Data.Postgres/Migrations/1420_IntegrityStatesItsHealth.sql
+  - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
 testReferences:
+  - tests/Whizbang.Core.Tests/Observability/IntegrityHealthLogTests.cs
+  - tests/Whizbang.Core.Tests/Observability/IntegrityHealthReportTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerIntegrityHealthTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityHealthReportSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochLaneDiscoverySqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DigestEpochSqlTests.cs
@@ -10314,6 +10325,21 @@ Integrity round 11 adds these, each explained where its mechanism is:
 | `removed_row_findings` | `shape` | Groups whose removed counts have no event behind them, `held-live` or `unbalanced` ([why](#a-removed-count-with-no-event-behind-it)) |
 | `removed_row_give_backs` (counter) | `outcome` | Groups the removed-row work took |
 | `ledger_backpressure_open_rows` | `origin_service_id` | Open stream rows of each origin at the ledger cap ([why](#the-ledger-is-a-bounded-work-queue)) |
+
+Integrity round 13 adds the [health report](#integrity-health-report)'s numbers the gauges above did not already
+report, so the report states no number a gauge does not. All but the first two are reported by the maintainer duty's
+holder only, and withdrawn (no series, never a zero) by an instance that loses the duty or fails the read:
+
+| Instrument (`whizbang.stream_integrity.`) | Attributes | Meaning |
+| --- | --- | --- |
+| `origin_latest_sequence` | `origin_service_id` | The highest commit sequence the origin's checkpoints announced: what `sealed_through` is measured against. No series while none was announced |
+| `unverified_sequences` | `origin_service_id` | The sequences the origin announced that are not verified yet, `latest - min(max(sealed_through - 1, 0), latest)`, from the same two numbers as `verified_percent` and reported with it |
+| `seal_pinning_buckets` | `origin_service_id`, `state` | Per audited origin, the discrepancies repair gave up on at or above the seal, which pin it: `state` `unhealable` or `exhausted`, both reported for every pair, zero when none, so a pin that clears falls to zero |
+| `seal_stopped` | `origin_service_id`, `reason` | 1 per audited origin whose seal the audit found cannot advance, by `reason` (`sealed_epoch` or `held_events`), while the seal has not passed the stop |
+| `health_facts` | `origin_service_id`, `fact` | Each [health fact](#health-facts) recorded, per origin and name; the empty `origin_service_id` is the whole service. Above zero needs attention |
+
+{verified: IntegrityHealthReportTests.Verified_StatesEachOriginsUnverifiedLag_FromTheSameFormulaAsThePercentAsync, IntegrityHealthReportTests.AnOriginWhoseLatestIsUnknown_HasNoLatestSequenceSeriesAsync, IntegrityHealthReportTests.WithoutAHealthReading_ThereIsNoReport_AndTheHealthGaugesReportNoSeriesAsync, IntegrityHealthReportTests.EveryNumberTheReportStates_IsAGaugesValue_ForTheSameOriginAsync, MaintenanceWorkerIntegrityHealthTests.WithoutTheLog_TheReadingIsStillPublishedForTheGaugesAsync}
+
 The coverage and the per-lane gauges, the generation and the carried buckets come from one read,
 `wh_integrity_seal_reading` (migrations 490 and 492): one row per lane of the epoch frontier, one pass over the seal
 record within the lookback, and bounded counts through `idx_event_store_commit_sequence`,
@@ -10340,6 +10366,208 @@ predicate an index serves, so a reading costs the same however large the backlog
 superseded reaper, end of life and the version-cap truncate have no such index, and an unbounded count on a sampling
 cadence would make the meter the heaviest statement on the database, so they are left out rather than guessed.
 `eligible_not_yet_deleted` covers the part of their lag the seal gate holds back.
+
+### Integrity health report {#integrity-health-report}
+
+{verified: IntegrityHealthLogTests.TheFirstReport_LogsOneLinePerUnhealthyPair_AtWarning_AndOneForTheServiceAsync, IntegrityHealthLogTests.EveryPairHealthy_LogsOneInformationLineForTheService_SoAQuietLogIsEvidenceOfHealthAsync, IntegrityHealthLogTests.WithinTheInterval_NothingRepeats_AndAtTheInterval_TheWholeReportIsLoggedAgainAsync, IntegrityHealthLogTests.APairThatTurnsUnhealthy_IsLoggedAtOnce_AndWhenItRecovers_SoIsThatAsync, IntegrityHealthLogTests.EveryNumberALineStates_IsAGaugesValueAsync, IntegrityHealthReportTests.EveryNumberTheReportStates_IsAGaugesValue_ForTheSameOriginAsync, MaintenanceWorkerIntegrityHealthTests.TheMaintainer_ReadsTheHealth_PublishesIt_AndLogsTheReportAsync}
+
+An operator who reads only logs could not tell whether a service's data is verified (#3164). The seal-pin warning was
+logged once per origin, a seal that could not advance was logged at Information, coverage gaps were one line per stream
+with no total, and nothing at all said that everything was fine. So the service now states its integrity health in its
+logs, on a schedule, including the healthy case: a quiet log is evidence of health, not silence.
+
+**Where it comes from.** On each maintenance tick, the instance holding the maintainer duty reads the integrity health
+findings in one query (`IWorkCoordinator.GetIntegrityHealthAsync`, over `wh_integrity_health_findings`), ahead of the
+idle gate, so a service too busy for the sweep still states its health. It publishes the reading to the
+[health gauges](#integrity-instruments) and hands `IntegrityHealthLog` the report `StreamIntegrityMetrics.HealthReport`
+builds from the readings those gauges report. The report computes nothing of its own: every number a line states is a
+value a gauge reports for the same origin, and guard tests fail when a line or the report states one no gauge does.
+
+```mermaid{caption="The maintainer's tick reads the findings, publishes them to the gauges, and logs the report built from the gauges' readings: the full report every interval, and only the changes between." tests=["MaintenanceWorkerIntegrityHealthTests.TheMaintainer_ReadsTheHealth_PublishesIt_AndLogsTheReportAsync", "IntegrityHealthLogTests.WithinTheInterval_NothingRepeats_AndAtTheInterval_TheWholeReportIsLoggedAgainAsync", "IntegrityHealthReportTests.EveryNumberTheReportStates_IsAGaugesValue_ForTheSameOriginAsync"]}
+flowchart TD
+  T[Maintenance tick] --> M{holds the<br/>maintainer duty?}
+  M -- no --> W[withdraw the health gauges;<br/>forget what was logged]
+  M -- yes --> R[read wh_integrity_health_findings]
+  R -- fails --> F[EventId 89 Warning;<br/>gauges report nothing this tick]
+  R --> G[publish to the health gauges]
+  G --> B[build the report from<br/>the gauges' readings]
+  B --> I{first report, or<br/>HealthLog:Interval passed?}
+  I -- yes --> L[full report: one line per unhealthy pair 31640,<br/>one for the service 31641,<br/>or one healthy line 31642]
+  I -- no --> C[changes only: a pair turned unhealthy 31640,<br/>recovered 31643, the service turned 31641 or 31642]
+  class R,G,B layer-observability
+  class F,L layer-event
+```
+
+#### The four lines {#health-report-lines}
+
+| EventId | Level | Logged | Says |
+| --- | --- | --- | --- |
+| `31640` | `HealthLog:Level` (Warning) | Once per unhealthy origin pair in each full report, and at once when a pair turns unhealthy between reports | Where the seal stands against the origin's last checkpoint, the unverified lag and the verified percentage, the reason the seal stops, the discrepancies repair gave up on, the events held without the origin's position (and how many await an operator), the streams the seal holds from archiving, this service's coverage-gap streams, the pair's facts, and the link to this section |
+| `31641` | `HealthLog:Level` (Warning) | In each full report while a service fact is above zero, and at once when the service turns unhealthy | The coverage-gap streams and the service's facts |
+| `31642` | Information | In each full report when every pair and the service are healthy, and at once when the last unhealthy one recovers | The verified percentage of all origins, the repair close ratio, and when the next report is due |
+| `31643` | Information | At once when an unhealthy pair is healthy again | The origin and where its seal now stands |
+
+The category is `Whizbang.Core.Observability.IntegrityHealthLog`. A full report is logged when none was logged yet and
+then every `HealthLog:Interval` (one hour by default); it is checked on the maintenance tick, so it is at most one tick
+late. Between reports only changes of state are logged. Output is bounded whatever the backlog behind it: at most one
+line per pair and one for the service per report. The 31640 line reads:
+
+```text
+Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
+```
+
+Each placeholder is a structured field, so a log query can filter or alert on the origin, the reason or any count.
+{verified: IntegrityHealthLogTests.AHeldEventsStop_IsNamedAsSuchAsync, IntegrityHealthLogTests.AServiceThatTurnsUnhealthy_IsLoggedAtOnceAsync, IntegrityHealthLogTests.AServiceThatRecovers_SaysSoAtOnce_AndAHealthyServiceRepeatsNothingWithinTheIntervalAsync, IntegrityHealthLogTests.WhileAnotherPairStaysUnhealthy_ARecoveryDoesNotClaimTheServiceHealthyAsync}
+
+**Who logs it.** Only the instance holding the maintainer duty reads the findings and logs, so a service logs its
+report once, not once per instance. An instance that loses the duty withdraws its health gauges (no series, never a
+zero) and forgets what it logged, so the instance that holds the duty next, or this one again later, logs the whole
+picture at once. A read that fails is logged (EventId 89, Warning, category `Whizbang.Core.Workers.MaintenanceWorker`),
+the gauges report nothing and no report is logged until a later tick reads it: a frozen or empty reading would read as
+healthy. A canceled read is a stopping host and stops the tick.
+{verified: MaintenanceWorkerIntegrityHealthTests.AnInstanceWithoutTheTurn_WithdrawsTheReading_AndForgetsWhatItLoggedAsync, MaintenanceWorkerIntegrityHealthTests.AFailedRead_WithdrawsTheReading_LogsWhatFailed_AndTheTickCarriesOnAsync, MaintenanceWorkerIntegrityHealthTests.ACanceledRead_StopsTheTickAsync, IntegrityHealthLogTests.AfterAReset_TheNextReportIsLoggedWholeAtOnceAsync, IntegrityHealthLogTests.AReportNotTaken_LogsNothing_AndChangesNothingAsync}
+
+#### When a pair is healthy, and what to do when it is not {#health-report-reasons}
+
+An audited origin pair is an origin this service holds a seal for and knows a request address of. It is **healthy** when
+repair gave up on nothing at or above its seal, the audit recorded no stop, no event from it awaits an operator, and no
+fact recorded for it is above zero. Otherwise the line names the **first** reason, in this order, by its code:
+
+| Reason | What it means | What to do |
+| --- | --- | --- |
+| `pinned` | Repair gave up on a discrepancy at or above the seal: a bucket marked unhealable, or one that spent its repair budget (`MaxRepairAttemptsPerBucket`). The seal cannot pass it. | Read the pin as [a seal repair gave up on](#a-seal-repair-gave-up-on) describes: which buckets, of which kind. Redeliver what the origin can still send ([operator redelivery](#operator-redelivery)); exclude what a defect made unresolvable ([`Unresolved = Unhealed`](integrity-exclusions#the-past-everything-unresolved-before-a-time)). |
+| `sealed_epoch` | The first unproven position lies inside one of the origin's sealed epochs, which no narrower window can compare, so the seal stays at the epoch's start until the whole epoch matches (#2927). | Usually a difference or held events inside that epoch: look for the same epoch in the pair's ledger rows and held events. See [a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs). |
+| `held_events` | The window above the seal matches only with events held without the origin's position that could not be placed in it (#3014). The seal stops before them until they are positioned, placed or excluded. | Let the position fill place them (`origin_positions_unfilled` falls as it does). Events the origin answers unknown are resolved on their own or escalated ([an event the origin never stored is resolved](#an-event-the-origin-never-stored-is-resolved)). If they are legacy composite children, see [legacy composite children](legacy-composite-children). |
+| `awaiting_operator` | Events held without the origin's position were escalated to an operator and are still unsettled. | Exclude them with the selection the escalation named ([events answered unknown wait for an operator](../operations/diagnostics/error-reference#unknown-answers-await-an-operator)), or repair the origin. |
+| a fact's name | A [health fact](#health-facts) recorded for the origin is above zero (the first by name, in ordinal order). | What the fact's own documentation says. |
+
+A seal that stops is recorded where the audit finds it (`wh_integrity_seal_stops`, one row per origin, the later
+replacing the earlier), as `sealed_epoch` or `held_events`, and it is stated only while the seal has not passed the
+recorded position: a seal that advanced makes the stop stale on its own, with nothing to clear.
+{verified: IntegrityHealthReportTests.EachPair_IsUnhealthyForItsFirstReason_InTheDocumentedOrderAsync, IntegrityHealthReportTests.APinOutranksAStop_WhichOutranksHeldEventsAwaitingAnOperator_WhichOutrankAFactAsync, IntegrityHealthReportSqlTests.Findings_CountTheDiscrepanciesRepairGaveUpOn_AtOrAboveTheSeal_ByState_OfEachAuditedOriginAsync, IntegrityHealthReportSqlTests.Findings_StateAStopOnlyWhileTheSealHasNotPassedIt_TheLaterReplacingTheEarlierAsync}
+
+**The service's own line (31641)** names the service's facts. The framework records one,
+`coverage_gap_streams`: the settled history a registered perspective never folded
+([phase L](#phase-l-local-perspective-coverage-audit)). Under `AutoRepairCapped` the audit's local half rebuilds a few
+gaps per audit and the count falls on its own; under `ReportOnly`, or for gaps a rebuild cannot fix, see
+[auto-repair spends its budget on gaps a rebuild can fix](#coverage-gaps-needing-an-operator). The service is healthy
+when no service fact is above zero; the whole report is healthy when the service and every pair are.
+{verified: IntegrityHealthReportTests.TheService_IsHealthyOnlyWhenEveryPairIsAndNoServiceFactIsAboveZeroAsync}
+
+**The coverage-gap number is what the audit's last walk recorded, never a walk of its own.** Each audit records the
+distinct streams of the gaps its coverage walk found, one page of at most `MaxCoverageGapReportsPerAudit` gaps, as the
+service's `coverage_gap_streams` fact. A walk that found none records zero. With more gaps than one page holds, the
+number is the page's streams, a floor rather than a total. A count that cannot be written is logged (EventId 102,
+Warning, category `Whizbang.Core.Workers.IntegrityAuditWorker`) and the audit goes on; the report states the previous
+audit's count until the next one records its own.
+{verified: IntegrityAuditWorkerTests.CoverageGaps_TheStreamsTheWalkFound_AreRecordedForTheHealthReportAsync, IntegrityAuditWorkerTests.CoverageGaps_AWalkThatFoundNone_RecordsZero_EvidenceOfHealthAsync, IntegrityAuditWorkerTests.CoverageGaps_ACountThatCannotBeRecorded_IsLogged_AndTheAuditGoesOnAsync}
+
+#### The same report in SQL {#health-report-in-sql}
+
+`wh_integrity_health_report(p_max_attempts, p_cap)` (migration 1420) answers the same report for an operator who reads
+SQL, by the rule the log uses: one row per audited origin, unhealthy pairs first, and one last row for the service's
+own facts (under the empty origin id) when it has any. `p_max_attempts` is the repair budget
+(`MaxRepairAttemptsPerBucket`, 8 by default), so a bucket that spent it reads as exhausted; `p_cap` bounds the count of
+the streams each seal holds, as the gauge's cap does (`streams_held_capped` says the count stopped there). It is
+read-only and bounded by the number of origins: it runs no coverage walk, and the coverage gaps are the count the audit's
+last walk recorded.
+
+```sql{title="Read the integrity health report" description="One row per audited origin pair, unhealthy first, then the service's facts: whether each is healthy, why not, where its seal stands and what waits on it." category="Observability" difficulty="INTERMEDIATE" tags=["stream-integrity", "health-report", "sql", "operations"] tests=["IntegrityHealthReportSqlTests.Report_StatesEachPairsSealLagAndFindings_AndWhyItIsNotHealthy_InTheReportsOwnOrderAsync", "IntegrityHealthReportSqlTests.Report_ReasonAgreesWithTheLogsRule_ForEveryPairAsync"]}
+SELECT origin_service_id, origin_service_name, healthy, reason, sealed_through, latest_commit_sequence,
+       unverified_sequences, unhealable_buckets, exhausted_buckets, stop_reason, unplaced_held_events, awaiting_operator,
+       streams_held, streams_held_capped, facts::text
+FROM wh_integrity_health_report(8, 100000);   -- MaxRepairAttemptsPerBucket, the held-streams cap
+```
+
+| Column | Meaning |
+| --- | --- |
+| `healthy`, `reason` | Whether the pair (or the service) is healthy, and the first reason it is not, by the order above |
+| `sealed_through`, `latest_commit_sequence` | The seal, and the highest commit sequence the origin's checkpoints announced |
+| `unverified_sequences` | `latest - min(max(sealed_through - 1, 0), latest)`: the `verified_percent` formula's lag |
+| `unhealable_buckets`, `exhausted_buckets` | The discrepancies repair gave up on at or above the seal, by state |
+| `stop_reason` | `sealed_epoch` or `held_events` while the seal has not passed the recorded stop |
+| `unplaced_held_events`, `awaiting_operator` | Events held without the origin's position, and of those the ones escalated to an operator |
+| `streams_held`, `streams_held_capped` | Streams the seal holds from a cut, counted up to `p_cap` |
+| `facts` | Every fact recorded for the pair (or the service), as a JSON object of name to count |
+
+The service's row leaves the seal, lag and held columns null. The findings it reads cost one row per origin from the
+seals and known origins, the ledger rows repair gave up on (the filter the seal-pin reading already makes every tick,
+over a ledger the row cap bounds), and two small tables keyed by origin; it is read once per maintenance tick, by one
+instance.
+{verified: IntegrityHealthReportSqlTests.Report_WithNothingAudited_IsEmpty_AndReadsNoCoverageWalkAsync, IntegrityHealthReportSqlTests.Findings_ThatCannotBeRead_ThrowForTheTickToReportAsync}
+
+#### Configuration {#health-report-configuration}
+
+`Whizbang:StreamIntegrity:HealthLog`, bound with its defaults and registered by `AddWhizbangWorkers` with nothing to
+call:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `Enabled` | `true` | Report integrity health in the logs. The gauges are published either way. |
+| `Interval` | `01:00:00` | How often the full report is logged. A change of state is logged at once, whatever the interval. Must be positive (checked at host start). |
+| `Level` | `Warning` | The level of the unhealthy lines (31640, 31641). The healthy line and the recovery line are Information; `None` silences only the unhealthy lines. |
+
+{verified: IntegrityHealthLogOptionsTests.HealthLog_IsOnByDefault_HourlyAtWarningAsync, IntegrityHealthLogOptionsTests.HealthLog_BindsFromItsSectionAsync, IntegrityHealthLogOptionsTests.HealthLog_AnIntervalThatIsNotPositive_FailsNamingTheKeyAsync, IntegrityHealthLogTests.Disabled_LogsNothingAsync, IntegrityHealthLogTests.TheConfiguredLevel_AppliesToTheUnhealthyLinesAsync, IntegrityHealthLogTests.ALevelOfNone_SilencesTheUnhealthyLines_ButNotTheHealthyOneAsync, IntegrityHealthLogTests.AddWhizbangWorkers_RegistersTheLog_TurnkeyAsync}
+
+```json{
+title: "Report integrity health every fifteen minutes, at Error"
+description: "Logs the full integrity health report every fifteen minutes and raises the unhealthy lines to Error; the healthy and recovery lines stay at Information."
+category: "Configuration"
+difficulty: "BEGINNER"
+tags: ["stream-integrity", "health-report", "logging", "appsettings"]
+tests: ["IntegrityHealthLogOptionsTests.HealthLog_BindsFromItsSectionAsync"]
+}
+{
+  "Whizbang": {
+    "StreamIntegrity": {
+      "HealthLog": {
+        "Interval": "00:15:00",
+        "Level": "Error"
+      }
+    }
+  }
+}
+```
+
+### Health facts {#health-facts}
+
+{verified: IntegrityHealthReportSqlTests.Findings_CarryEveryFactRecorded_PerOriginAndForTheService_TheLaterReplacingTheEarlierAsync, IntegrityHealthReportTests.APinOutranksAStop_WhichOutranksHeldEventsAwaitingAnOperator_WhichOutrankAFactAsync}
+
+A health fact is a named count of something that needs an operator's attention, recorded by whatever part of the
+framework finds it, per origin or for the whole service (the empty id). It is the report's extension point: a new
+finding records its count under a new name, and the log lines, the `health_facts` gauge and the SQL report state it with
+no change of their own. A count above zero makes its pair, or the service, unhealthy, and zero is recorded as evidence
+that nothing needs attention. Each fact is one row of `wh_integrity_health_facts`, keyed by origin and name, the later
+recording replacing the earlier, so the table holds one count per fact and needs no retention.
+
+```csharp{
+title: "Record a health fact"
+description: "Records a per-origin fact and the service's coverage-gap count through the work coordinator; the health report states every fact recorded, the later count replacing the earlier."
+framework: "NET10"
+category: "Observability"
+difficulty: "ADVANCED"
+tags: ["stream-integrity", "health-report", "health-facts", "extension-point"]
+tests: ["IntegrityHealthReportSqlTests.Findings_CarryEveryFactRecorded_PerOriginAndForTheService_TheLaterReplacingTheEarlierAsync"]
+}
+// Per origin: a count above zero makes the pair unhealthy, named by the fact.
+await coordinator.IntegrityRecordHealthFactAsync(origin, "aa_first", 1, now);
+
+// For the whole service (the empty id): the audit records its coverage-gap streams this way.
+await coordinator.IntegrityRecordHealthFactAsync(Guid.Empty, IntegrityHealthFacts.COVERAGE_GAP_STREAMS, 3, now);
+
+// A later recording replaces the earlier; zero says nothing needs attention.
+await coordinator.IntegrityRecordHealthFactAsync(Guid.Empty, IntegrityHealthFacts.COVERAGE_GAP_STREAMS, 0, now.AddHours(1));
+
+var reading = await coordinator.GetIntegrityHealthAsync(maxRepairAttempts: 8);
+```
+
+| Fact | Recorded by | For |
+| --- | --- | --- |
+| `coverage_gap_streams` | The integrity audit, after each coverage walk | The service: the distinct streams of the gaps the walk's page found (see above) |
+
+Facts come back in ordinal name order, and when several are above zero the line names the first. Name a fact in
+`snake_case`, the way the framework's own are named, and document what an operator does about it beside the code that
+records it.
 
 ### Integrity dashboard and alerts {#integrity-dashboard-and-alerts}
 
