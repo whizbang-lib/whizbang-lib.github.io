@@ -195,8 +195,8 @@ compiler can fall back to shared code; for a value type it has none, and the req
 **Does not work yet**, tracked upstream as
 [ChilliCream/graphql-platform#11410](https://github.com/ChilliCream/graphql-platform/issues/11410):
 
-- **Any value-type operand**: `int`, `decimal`, `Guid`, dates. The request fails with
-  `'HotChocolate.Data.Filters.Expressions.FilterExpressionBuilder.CreateAndConvertParameter[System.Int32](System.Object)' is missing native code`.
+- **Any value-type operand**: `int`, `decimal`, `Guid`, dates. The request fails because native code for
+  `FilterExpressionBuilder.CreateAndConvertParameter<int>` (or the operand's type) is missing.
 - **`in` and `nin` over a value type**, a `[WhizbangId]` included: the input parser creates the operand's `List<T>` by
   reflection before Whizbang's handler is reached.
 - **An enum field** in a filterable type: HotChocolate builds `EnumOperationFilterInputType<TEnum>` at run time, which
@@ -220,8 +220,8 @@ HotChocolate builds the `OrderBy` call for the sort key's type, and LINQ resolve
 type.
 
 - **Works:** sorting by a `string`, and by an `int` (the runtime ships native code for that instantiation).
-- **Does not work yet:** other value-type keys, such as `decimal`: the request fails with
-  `'System.Linq.Enumerable.OrderByDescending[...,System.Decimal](...)' is missing native code`. Tracked upstream as
+- **Does not work yet:** other value-type keys, such as `decimal`: the request fails because native code for
+  `Enumerable.OrderByDescending<TSource, decimal>` is missing. Tracked upstream as
   [ChilliCream/graphql-platform#11410](https://github.com/ChilliCream/graphql-platform/issues/11410).
 
 {verified: FilterSortAndDataLoaderTests.StringSort_OrdersTheRowsAsync, ValueTypeFilterKnownFailureTests.DecimalSort_FailsNatively_UntilHotChocolateStopsBuildingTheOrderingMethodAtRunTimeAsync}

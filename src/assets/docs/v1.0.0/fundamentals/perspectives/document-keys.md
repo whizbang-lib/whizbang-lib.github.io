@@ -114,8 +114,7 @@ protected override void OnModelCreating(ModelBuilder modelBuilder) {
 | `AlignWithModel` (default, also when nothing is set) | The fast write path writes Entity Framework's keys. Documents stored before under the serializer's keys are [moved](#rewrite). |
 | `Refuse` | A model whose writers disagree fails when it is built, and the fast write path refuses to write it. Nothing is moved. |
 
-The setting is a model annotation (`Whizbang:DocumentKeyAlignment`), so it is part of the model and carries into a
-compiled model. With `Refuse`, a model whose writers disagree fails as soon as Entity Framework finalizes it, which is
+The setting is stored as a model annotation, so it is part of the model and carries into a compiled model. With `Refuse`, a model whose writers disagree fails as soon as Entity Framework finalizes it, which is
 at startup, not at the first write: Whizbang's convention builds the document options when the model is finalized.
 The refusal is remembered, so the fast write path refuses on every attempt and writes nothing.
 {verified: DocumentKeyAlignmentTests.AModelThatOptsOut_IsRefused_NamingEveryMemberWhoseKeysDifferAsync, DocumentKeyWritePathTests.AnAtomicWrite_OfAModelThatOptsOut_AndWhoseWritersDisagree_IsRefused_AndWritesNothingAsync, DocumentKeyAlignmentTests.AContextThatOptsIntoAlignment_BuildsItsModelAsync}
