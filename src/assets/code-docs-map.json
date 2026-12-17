@@ -1279,13 +1279,13 @@
   },
   "SignalRServiceCollectionExtensions": {
     "file": "src/Whizbang.SignalR/DependencyInjection/SignalRServiceCollectionExtensions.cs",
-    "line": 13,
+    "line": 14,
     "symbol": "SignalRServiceCollectionExtensions",
     "docs": "apis/signalr/signalr"
   },
   "AddWhizbangSignalR": {
     "file": "src/Whizbang.SignalR/DependencyInjection/SignalRServiceCollectionExtensions.cs",
-    "line": 52,
+    "line": 54,
     "symbol": "AddWhizbangSignalR",
     "docs": "apis/signalr/signalr"
   },
@@ -8095,7 +8095,7 @@
   },
   "ProtectedQueryCompiler": {
     "file": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProtectedQueryCompiler.cs",
-    "line": 25,
+    "line": 26,
     "symbol": "ProtectedQueryCompiler",
     "docs": "fundamentals/security/subject-data-protection#refused-queries"
   },
@@ -8603,12 +8603,6 @@
     "symbol": "PerspectiveRowTable",
     "docs": "fundamentals/messaging/collective-events"
   },
-  "SqliteSchemaInitializer": {
-    "file": "src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs",
-    "line": 14,
-    "symbol": "SqliteSchemaInitializer",
-    "docs": "data/drivers"
-  },
   "SqliteSchemaBuilder": {
     "file": "src/Whizbang.Data.Dapper.Sqlite/Schema/SqliteSchemaBuilder.cs",
     "line": 21,
@@ -8932,18 +8926,6 @@
     "line": 12,
     "symbol": "DapperCollectiveTableRegistry",
     "docs": "fundamentals/messaging/collective-events"
-  },
-  "DbStatement": {
-    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
-    "line": 33,
-    "symbol": "DbStatement",
-    "docs": "extending/extensibility/custom-storage"
-  },
-  "DbStatementRow": {
-    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
-    "line": 165,
-    "symbol": "DbStatementRow",
-    "docs": "extending/extensibility/custom-storage"
   },
   "CommandRefused": {
     "file": "src/Whizbang.Core/CommandRefused.cs",
@@ -13339,7 +13321,7 @@
   },
   "TagPayloadWriter": {
     "file": "src/Whizbang.Core/Tags/TagPayloadWriter.cs",
-    "line": 37,
+    "line": 42,
     "symbol": "TagPayloadWriter",
     "docs": "fundamentals/messages/message-tags#payload"
   },
@@ -27209,6 +27191,18 @@
     "symbol": "MeteredSubjectErasureCascade",
     "docs": "operations/observability/metrics#subject-data-protection"
   },
+  "ProtectedClientOutput": {
+    "file": "src/Whizbang.Core/DataProtection/ProtectedClientOutput.cs",
+    "line": 30,
+    "symbol": "ProtectedClientOutput",
+    "docs": "fundamentals/security/subject-data-protection#output-to-callers"
+  },
+  "IProtectedMemberConverter": {
+    "file": "src/Whizbang.Core/DataProtection/ProtectedClientOutput.cs",
+    "line": 63,
+    "symbol": "IProtectedMemberConverter",
+    "docs": "fundamentals/security/subject-data-protection#output-to-callers"
+  },
   "ProtectedDataException": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedDataException.cs",
     "line": 10,
@@ -29470,5 +29464,23 @@
     "line": 15,
     "symbol": "AzureBlobArchiveServiceCollectionExtensions",
     "docs": "fundamentals/storage/azure-blob#migrating-from-the-earlier-packages"
+  },
+  "SqliteSchemaInitializer": {
+    "file": "src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs",
+    "line": 14,
+    "symbol": "SqliteSchemaInitializer",
+    "docs": "data/drivers"
+  },
+  "DbStatement": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 33,
+    "symbol": "DbStatement",
+    "docs": "extending/extensibility/custom-storage"
+  },
+  "DbStatementRow": {
+    "file": "src/Whizbang.Data.Dapper.Custom/DbStatement.cs",
+    "line": 165,
+    "symbol": "DbStatementRow",
+    "docs": "extending/extensibility/custom-storage"
   }
 }
