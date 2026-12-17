@@ -57,6 +57,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/906_AStrictPerspectiveHoldsItsCursorOnEveryWriteAndRebuild.sql
   - src/Whizbang.Data.Postgres/Migrations/916_AFlaggedRewindIsCarriedWithoutQueuedWork.sql
   - src/Whizbang.Data.Postgres/Migrations/917_AReadModelOutOfReplayOrderIsRewoundOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1392_AResequenceRewindsFromTheFirstEventItMoved.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.FollowsOriginOrder.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.VersionFirst.cs
@@ -114,6 +115,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FlaggedRewindCarrySqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/FlaggedRewindCarryStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReplayOrderCatchUpStepTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.Guard.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.RewindScope.cs
 ---
 
 # Perspective Rewind
@@ -641,18 +644,32 @@ all of theirs, is folded last until its position is filled, and first from then 
 
 Cross-origin events on one stream have **no defined total order** (concurrent writers, per-origin sequence spaces: the numbers collide by design), so origin sequences are only ever compared *within* one origin, and the places between origins are never reordered. Before #2257 a mixed stream fell back to local order entirely, so a single origin's reordered events in a stream that also held local events replayed in arrival order. The purge marker stays the backstop for what replay cannot reorder: see [purge stays purged](perspectives-with-actions#purge-stays-purged).
 
-### A re-sequence rewinds from the start {#a-re-sequence-rewinds-from-the-start}
+### A re-sequence rewinds from the first event it moved {#a-re-sequence-rewinds-from-the-start}
 
 The [received-stream re-sequence](../../operations/infrastructure/resequencing-received-streams.md) stores a stream that
-was stored out of its origin's order in the order a replay folds it. Afterwards every snapshot of the stream holds a fold
-in the old order, so it removes them all, and flags every cursor on the stream (the collective sink's excepted) with the
-stream's first event as the trigger, its replay frontier cleared and that trigger queued. The snapshot floor sits below
-the trigger, and nothing sits below the first event, so the rewind replays the whole stream. A completion of work
-claimed before the re-sequence cannot settle the flag: the queued trigger is below its cursor and is flagged again as a
-straggler. The scheduled re-sequence declares at most `Whizbang:ReceivedStreamResequence:MaxRewindsPerPass` of these
+was stored out of its origin's order in the order a replay folds it, and rewinds from the first event it moved, not from
+the stream's start (migration 1392, #3134). Every slot below the lowest version it moved still holds the event it held,
+so a fold below that slot is still the replay's fold, as a
+[position fill](../../resilience/stream-integrity#filling-missing-origin-positions) reasons. So the re-sequence:
+
+- removes the stream's snapshots at the first moved version or above, each a fold in the old order, and any snapshot
+  that records no version; the snapshots below it are kept;
+- flags every cursor on the stream (the collective sink's excepted) with the event now at the first moved slot as the
+  trigger, its replay frontier cleared, and queues that trigger at its new version. A cursor already flagged from a
+  lower version keeps its trigger, since its rewind replays the moved slots too;
+- removes nothing and rewinds nothing for a plan that moves no event.
+
+The snapshot floor sits below the trigger, so the rewind restores the latest kept snapshot and replays the moved tail in
+the new order. Only when the stream's first slot moved does nothing sit below the trigger, and the rewind replays the
+whole stream. A completion of work claimed before the re-sequence cannot settle the flag: the queued trigger is below
+its cursor and is flagged again as a straggler. The scheduled re-sequence declares at most `Whizbang:ReceivedStreamResequence:MaxRewindsPerPass` of these
 rewinds a pass (default 100), so a store with many streams to repair drains over several passes
 ([mode and the cap on rewinds](../../operations/infrastructure/resequencing-received-streams#on-a-schedule)).
-{verified: ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync}
+A stream that the scheduled re-sequence finds out of order again with no new received event since it last re-sequenced
+it is rewound once more at most (`Whizbang:ReceivedStreamResequence:MaxRepeatsWithoutNewEvents`, default 1); after that
+it is [held](../../operations/infrastructure/resequencing-received-streams#a-stream-that-keeps-coming-back) and its
+perspectives are not rewound again until a new received event reaches it.
+{verified: ReceivedStreamResequenceSqlTests.Resequence_ATailOnlyMove_KeepsTheSnapshotsBelowTheFirstMovedEvent_AndRewindsFromItAsync, ReceivedStreamResequenceSqlTests.Resequence_AMoveAtTheStreamsStart_StillRewindsFromTheStartAsync, ReceivedStreamResequenceSqlTests.Resequence_ACursorFlaggedBelowTheFirstMovedEvent_KeepsItsTrigger_AndOneFlaggedAboveItTakesTheNewOneAsync, ReceivedStreamResequenceSqlTests.Apply_APlanThatMovesNoEvent_RemovesNoSnapshot_AndRewindsNothingAsync, ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync, ReceivedStreamResequenceSqlTests.Guard_PastTheBound_AStreamIsHeld_NotRewoundAgain_AndReportedEveryPassAsync}
 
 ### Below the row's position: the runner rewinds too {#below-position}
 
@@ -1266,6 +1283,8 @@ Meter: **`Whizbang.Perspectives`** (defined in `PerspectiveMetrics`).
 | `whizbang.perspective.replay_order_catch_up.declared` | Counter | | Rewinds the catch-up declared |
 | `whizbang.perspective.received_stream_resequence.out_of_order` | Counter | `mode` | Received streams the scheduled [re-sequence](../../operations/infrastructure/resequencing-received-streams#on-a-schedule) found out of their origins' order: `declare` (it stored them) or `dry_run` (it only counted) |
 | `whizbang.perspective.received_stream_resequence.declared` | Counter | | Perspective rewinds the scheduled re-sequence declared |
+| `whizbang.perspective.received_stream_resequence.repeats` | Counter | `mode` | Received streams the scheduled re-sequence re-sequenced again with no new received event since their previous re-sequence ([a stream that keeps coming back](../../operations/infrastructure/resequencing-received-streams#a-stream-that-keeps-coming-back)) |
+| `whizbang.perspective.received_stream_resequence.held` | Counter | `mode` | Received streams the scheduled re-sequence held instead of re-sequencing and rewinding them again, counted on every pass that reaches them |
 | `whizbang.perspective.cursor_generation_mismatches` | Counter | `perspective_name` | Fetched work whose cursor generation differed from the cursor the worker held: a writer asked for a rewind after the worker read the cursor, so the worker read it again ([the cursor generation](#cursor-generation)). A rate close to the rate of rewinds other writers ask for is expected; one far above it names a writer that raises the generation with no rewind following |
 
 The `has_snapshot` tag on the `rewinds` counter reflects snapshot-**store** availability, not actual usage (see [Snapshot-usage caveat](#snapshot-usage-caveat)). A failed rewind also increments the shared `whizbang.perspective.errors` counter.
