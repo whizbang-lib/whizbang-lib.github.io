@@ -245,10 +245,7 @@ Between the conversion and the built-in pass, each table gets a pg_partman pass,
    lets PostgreSQL accept without scanning again. The step repeats the pass while it reports `rebounding`, at most
    three times a cycle; a step whose lock is not free is `deferred` to the next cycle. Until the table is re-bounded
    it is not given to pg_partman.
-2. **Register it, once.** `create_parent` with `p_premake` = `CreateAhead`, starting at the first interval no
-   partition covers (so pg_partman never overlaps a partition the conversion or the built-in manager made), no
-   default table of its own (the manager keeps `<table>_default`), automatic maintenance off, and, for a uuid key,
-   pg_partman's version-7 encoder and decoder. Reported as `registered`.
+2. **Split conflicting default-partition rows before registering, then register once.** On a freshly created database where rows already landed in `<table>_default` inside the intervals `create_parent` will attach, `wh_partition_partman` acquires `ACCESS EXCLUSIVE NOWAIT` on the parent and default partitions (returning `deferred` if contended), moves those overlapping rows into freshly created range partitions, and re-attaches `<table>_default` first so `create_parent` never collides with existing default-partition rows. It then calls `create_parent` with `p_premake` = `CreateAhead`, starting at the first interval no partition covers (so pg_partman never overlaps a partition the conversion or the built-in manager made), no default table of its own (the manager keeps `<table>_default`), automatic maintenance off, and, for a uuid key, pg_partman's version-7 encoder and decoder. Reported as `registered`.
 3. **Keep its settings.** Every cycle `premake` follows `CreateAhead`, partitions are made from the clock rather than
    from the newest row (`infinite_time_partitions`), and `retention` stays off. A change is reported as `configured`.
 4. **Maintain it.** `run_maintenance` for that table alone. Reported as `maintained`, at Debug.
