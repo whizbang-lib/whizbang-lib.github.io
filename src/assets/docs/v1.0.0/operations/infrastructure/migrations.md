@@ -1441,8 +1441,10 @@ driver registers. Among them:
 | `idx_outbox_lock_carriers` | `wh_outbox` | The same check over the outbox rows written since a grant, by `emission_position`; partial in the same way (#3185) |
 
 Each index that replaces another is built first and the one it replaces is dropped only once it is valid, so the queue
-keeps its index count and a read always has an index to use. The perspective claim keeps its earlier query until both
-stream-order indexes are valid ([the perspective walk](../../fundamentals/work-coordinator/claim-loop#perspective-walk-by-version)).
+keeps its index count and a read always has an index to use. The perspective claim takes each stream's work in its
+order whether or not both stream-order indexes are valid: without them it reads each stream it examines once, at about
+the cost it has with them, and reports it on `whizbang.work_coordinator.perspective_claims_unindexed`
+([the perspective walk](../../fundamentals/work-coordinator/claim-loop#perspective-walk-by-version)).
 
 The ledger is far smaller than the event store, but the drain's claims and the comparisons write to it continuously,
 so its index is kept out of the migration (371) for the same reason: a build inside the migration's transaction would
