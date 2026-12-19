@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "50495078606",
-    "sha": "8c12ba4f42c6f776436944cf0609094b4dfbf6a9",
+    "runId": "50507525699",
+    "sha": "a78f436d352ff231951647356fbbc8aa440dbd3a",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.3502",
-    "completedAt": "2026-12-19T13:59:59.244Z"
+    "libraryVersion": "0.4522.0-alpha.3544",
+    "completedAt": "2026-12-19T16:04:28.459Z"
   },
   "total": {
-    "passed": 55453,
+    "passed": 55554,
     "failed": 0,
     "skipped": 12
   },
@@ -28,12 +28,17 @@
       "skipped": 0
     },
     "integration": {
-      "passed": 671,
+      "passed": 682,
       "failed": 0,
       "skipped": 3
     },
     "native-aot-": {
       "passed": 19,
+      "failed": 0,
+      "skipped": 0
+    },
+    "native-aot-graphql-": {
+      "passed": 12,
       "failed": 0,
       "skipped": 0
     },
@@ -53,7 +58,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 16018,
+      "passed": 16070,
       "failed": 0,
       "skipped": 0
     },
@@ -73,7 +78,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 28714,
+      "passed": 28740,
       "failed": 0,
       "skipped": 8
     }
@@ -273,7 +278,7 @@
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 16012,
+      "passed": 16064,
       "failed": 0,
       "skipped": 0
     },
@@ -327,7 +332,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 4936,
+      "passed": 4948,
       "failed": 0,
       "skipped": 0
     },
@@ -382,6 +387,12 @@
     "Whizbang.Migrate.Tests": {
       "file": "Whizbang.Migrate.Tests.json",
       "passed": 369,
+      "failed": 0,
+      "skipped": 0
+    },
+    "Whizbang.NativeAot.GraphQL.Tests": {
+      "file": "Whizbang.NativeAot.GraphQL.Tests.json",
+      "passed": 12,
       "failed": 0,
       "skipped": 0
     },
@@ -543,19 +554,19 @@
     },
     "Whizbang.Transports.HotChocolate.Ids.Tests": {
       "file": "Whizbang.Transports.HotChocolate.Ids.Tests.json",
-      "passed": 72,
+      "passed": 75,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.HotChocolate.Integration.Tests": {
       "file": "Whizbang.Transports.HotChocolate.Integration.Tests.json",
-      "passed": 336,
+      "passed": 347,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.HotChocolate.Tests": {
       "file": "Whizbang.Transports.HotChocolate.Tests.json",
-      "passed": 306,
+      "passed": 317,
       "failed": 0,
       "skipped": 0
     },
