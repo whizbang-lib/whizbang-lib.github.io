@@ -55,6 +55,10 @@ export class VideosPage {
     { episode: 'Tutorial 02', title: 'Validation & Receptor Pipelines', duration: '~9 min', slug: 'learn/tutorials/02-validation-and-pipeline', status: 'Planned' },
     { episode: 'Tutorial 03', title: 'Domain Events & Perspectives', duration: '~10 min', slug: 'learn/tutorials/03-events-and-perspectives', status: 'Planned' },
     { episode: 'Tutorial 04', title: 'Durable Outbox with PostgreSQL', duration: '~12 min', slug: 'learn/tutorials/04-durable-outbox-postgres', status: 'Planned' },
+    { episode: 'Tutorial 05', title: 'Splitting Services & Cross-Service Messaging', duration: '~12 min', slug: 'learn/tutorials/05-cross-service-messaging', status: 'Planned' },
+    { episode: 'Tutorial 06', title: 'Work Queues, Per-Stream Ordering & DLQ', duration: '~11 min', slug: 'learn/tutorials/06-work-queues-and-streams', status: 'Planned' },
+    { episode: 'Tutorial 07', title: 'Real-Time UI Without Polling (BFF & SignalR)', duration: '~11 min', slug: 'learn/tutorials/07-bff-and-signalr', status: 'Planned' },
+    { episode: 'Tutorial 08', title: 'Production Readiness: Health, Resilience & OTel', duration: '~12 min', slug: 'learn/tutorials/08-production-readiness', status: 'Planned' },
   ];
 
   readonly courseModules: VideoCatalogItem[] = [

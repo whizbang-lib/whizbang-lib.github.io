@@ -80,6 +80,62 @@ const PRESETS: Record<string, DiagramPreset> = {
       { from: 'worker', to: 'broker', packet: 'Publish ACK', caption: '3. Transport publishes safely; a process crash before ACK simply retries on recovery.' },
     ],
   },
+  'cross-service-messaging': {
+    title: 'Splitting Services Across a Broker Without Rewriting Domain Logic',
+    nodes: [
+      { id: 'svcA', label: 'Orders Outbox', sublabel: 'wh_outbox', x: 30, y: 75, role: 'caller' },
+      { id: 'broker', label: 'Topic / Broker', sublabel: 'RabbitMQ / ASB', x: 240, y: 75, role: 'transport' },
+      { id: 'inbox', label: 'Shipping Inbox', sublabel: 'wh_inbox (Dedup)', x: 455, y: 75, role: 'store' },
+      { id: 'svcB', label: 'Shipping Receptor', sublabel: 'CreateShipment', x: 665, y: 75, role: 'handler' },
+    ],
+    steps: [
+      { from: 'svcA', to: 'broker', packet: 'OrderCreated', caption: '1. Orders service publishes OrderCreated to the configured topic envelope.' },
+      { from: 'broker', to: 'inbox', packet: 'At-Least-Once', caption: '2. Shipping consumer stores message headers + bytes in wh_inbox, deduplicating retries.' },
+      { from: 'inbox', to: 'svcB', packet: 'Local Dispatch', caption: '3. InboxDispatchWorker invokes Shipping IReceptor identically to local dispatch.' },
+    ],
+  },
+  'per-stream-workers': {
+    title: 'Per-Stream FIFO Affinity Across Competing Worker Pods',
+    nodes: [
+      { id: 'q', label: 'Inbound Stream', sublabel: 'Concurrent Arrivals', x: 30, y: 75, role: 'transport' },
+      { id: 'ser', label: 'PerStreamSerializer', sublabel: 'Keyed by StreamId', x: 240, y: 75, role: 'dispatcher' },
+      { id: 'lease', label: 'LeaseHandle', sublabel: 'Heartbeat + Renew', x: 455, y: 75, role: 'worker' },
+      { id: 'dlq', label: 'Done / DLQ', sublabel: 'wh_dead_letters', x: 665, y: 75, role: 'store' },
+    ],
+    steps: [
+      { from: 'q', to: 'ser', packet: 'Stream A #1, #2', caption: '1. Messages on the same StreamId route to one serial channel; unrelated streams run in parallel.' },
+      { from: 'ser', to: 'lease', packet: 'Leased Work', caption: '2. Active leases renew automatically in LeaseRenewalWorker while handlers run.' },
+      { from: 'lease', to: 'dlq', packet: 'Commit or DLQ', caption: '3. Success marks completed; repeated failures past MaxAttempts quarantine into wh_dead_letters.' },
+    ],
+  },
+  'bff-signalr': {
+    title: 'Materialized BFF Perspective + Real-Time SignalR UX',
+    nodes: [
+      { id: 'ui', label: 'Browser UI', sublabel: '202 Accepted', x: 30, y: 75, role: 'caller' },
+      { id: 'per', label: 'BFF Perspective', sublabel: 'OrderSummaryView', x: 240, y: 75, role: 'worker' },
+      { id: 'sig', label: 'SignalR Hook', sublabel: 'Tenant/Stream Group', x: 455, y: 75, role: 'transport' },
+      { id: 'lens', label: 'Lens Query / Push', sublabel: 'Zero Polling UI', x: 665, y: 75, role: 'store' },
+    ],
+    steps: [
+      { from: 'ui', to: 'per', packet: 'Async Events', caption: '1. Backend services settle events asynchronously into a materialized BFF Perspective.' },
+      { from: 'per', to: 'sig', packet: 'PerspectiveDone', caption: '2. SignalR notification hooks push targeted updates to scoped tenant/user groups.' },
+      { from: 'sig', to: 'lens', packet: 'Fresh Read Model', caption: '3. Client updates immediately via push or [RestLens] / GraphQL ILensQuery with no polling.' },
+    ],
+  },
+  'production-readiness': {
+    title: 'Startup Gates, Managed Health Probes & Circuit Breakers',
+    nodes: [
+      { id: 'boot', label: 'Startup Pipeline', sublabel: 'ISchemaReadyGate', x: 30, y: 75, role: 'worker' },
+      { id: 'probe', label: 'Health Probes', sublabel: '/alive vs /health', x: 240, y: 75, role: 'dispatcher' },
+      { id: 'cb', label: 'CircuitBreaker', sublabel: 'Cooldown / Fallback', x: 455, y: 75, role: 'handler' },
+      { id: 'otel', label: 'OpenTelemetry', sublabel: 'Traces + 6 Meters', x: 665, y: 75, role: 'store' },
+    ],
+    steps: [
+      { from: 'boot', to: 'probe', packet: 'Migrate -> Ready', caption: '1. /alive stays green during startup migrations while readiness gates defer DB traffic safely.' },
+      { from: 'probe', to: 'cb', packet: 'Protected Call', caption: '2. CircuitBreaker<T> fails fast on sustained outages and StreamRateLimiter bounds concurrency.' },
+      { from: 'cb', to: 'otel', packet: 'W3C Hops + Metrics', caption: '3. WhizbangActivitySource and WhizbangMeters export distributed hops to OTLP/Aspire.' },
+    ],
+  },
 };
 
 @Component({

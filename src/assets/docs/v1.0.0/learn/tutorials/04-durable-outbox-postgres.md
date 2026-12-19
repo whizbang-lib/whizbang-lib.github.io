@@ -13,8 +13,8 @@ tutorialStep: 4
 totalSteps: 8
 prevTutorial: learn/tutorials/03-events-and-perspectives
 prevTitle: "Tutorial 3: Domain Events & Perspectives"
-nextTutorial: learn/course/course-overview
-nextTitle: "Microservices Architecture & Patterns Course"
+nextTutorial: learn/tutorials/05-cross-service-messaging
+nextTitle: "Tutorial 5: Splitting Services & Cross-Service Messaging"
 codeReferences:
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
