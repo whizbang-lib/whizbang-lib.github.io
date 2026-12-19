@@ -13149,7 +13149,7 @@
     "file": "src/Whizbang.Core/Tracing/WhizbangTraceAttribute.cs",
     "line": 40,
     "symbol": "WhizbangTraceAttribute",
-    "docs": "operations/observability/tracing#explicit-tracing"
+    "docs": "operations/observability/tracing#explicit-tracing-with-whizbangtrace"
   },
   "CronExpression": {
     "file": "src/Whizbang.Core/Temporal/CronExpression.cs",
