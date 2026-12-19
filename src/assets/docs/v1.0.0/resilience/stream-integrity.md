@@ -492,6 +492,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.RecheckWalk.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityRecheckWindowSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.UnknownResolution.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.WalkBudget.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.StreamVersions.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/OriginPositionFillOptionsTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs
@@ -7627,7 +7628,7 @@ sequenceDiagram
 ```
 
 1. **The walk.** Each maintenance cycle (idle-gated, on the maintainer) takes up to `MaxBatchesPerCycle` batches of
-   `BatchSize` held rows. A batch is one origin's next rows after its durable cursor in
+   `BatchSize` held rows, a budget of the walk's own ([the walk keeps its own budget](#the-walk-keeps-its-own-budget)). A batch is one origin's next rows after its durable cursor in
    `idx_event_store_unsequenced_received`, the origin served least recently first, so one origin's long history never
    starves another. A walk that reaches the end pauses for `LapPause` before it starts over.
 2. **The request.** Each batch goes to its origin as `RequestOriginPositions`, directed at the address the origin's
@@ -7755,7 +7756,7 @@ A shutdown during an ask still ends the cycle and is no source failure.
 | --- | --- | --- |
 | `Enabled` | `true` | Ask and fill. On by default; the walk costs nothing when nothing is held |
 | `BatchSize` | `500` | Held rows one request names |
-| `MaxBatchesPerCycle` | `10` | Requests one maintenance cycle sends |
+| `MaxBatchesPerCycle` | `10` | Requests one maintenance cycle sends from the re-asks, and as many again from the position walk, each its own budget ([why](#the-walk-keeps-its-own-budget)); the walk's rises to the catch-up budget while catching up |
 | `LapPause` | `00:30:00` | The wait before a finished walk starts over, and before an origin of an earlier release is asked for its stream versions again |
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
 | `UnknownAnswersBeforeResolution` | `3` | Unknown answers after which an event is resolved: excluded by rule, or escalated to an operator once ([why](#an-event-the-origin-never-stored-is-resolved)). At least 1, checked at host start |
@@ -7805,13 +7806,55 @@ SELECT origin_service_id, unfilled FROM wh_origin_positions_unfilled();
 SELECT origin_service_id, count(*) AS unknown_to_origin FROM wh_origin_position_unknown GROUP BY 1;
 ```
 
+##### The walk keeps its own budget {#the-walk-keeps-its-own-budget}
+
+{verified: OriginPositionFillSqlTests.Step_UnderDefaults_TheWalkAsksItsOwnBudget_WhileMorePlacedChildrenAreDueThanACycleSendsAsync}
+
+A cycle asks two kinds of source ([#3217](https://github.com/whizbang-lib/whizbang/issues/3217)). The **re-asks** ask
+again about events already asked once: the pending exclusions, the place checks and the placed composite children. The **position walk** is the only source that gives a received
+event without an origin position its place. They shared one budget of `MaxBatchesPerCycle` batches, and the re-asks
+were asked first. On a consumer with many placed children waiting for a re-ask, the re-asks took every batch: each pass
+used all ten and filled no position, and one asked the walk about no event at all. Now each has a budget of its own:
+
+| Source | Batches a cycle | Events a request names |
+| --- | --- | --- |
+| The re-asks (pending exclusions, place checks, placed children), in that order | Up to `MaxBatchesPerCycle` (default 10), shared among them | Up to `BatchSize` (default 500) |
+| The position walk | Up to `MaxBatchesPerCycle`, rising to the [catch-up budget](#catching-up-a-large-backlog) (up to `CatchUpMaxBatchesPerCycle`) when one origin's backlog reaches `CatchUpBacklog` and the [rewind throttle](#catching-up-a-large-backlog) allows | Up to `BatchSize` |
+| The [stream-version asks](../fundamentals/event-store/origin-version-order#history-is-given-its-versions) | Up to `StreamVersionBatchesPerCycle` (default 10), unchanged | Up to `BatchSize` |
+
+Each request still names at most `BatchSize` events, so an answer's fill locks no more streams and flags no more
+rewinds than before, and the [#3008 rewind throttle](#catching-up-a-large-backlog) is unchanged. A re-ask backlog never
+spends the walk's batches, and the walk never spends the re-asks'; a cycle's requests stay bounded by the three budgets.
+
+At the defaults, the walk asks about up to 5,000 events (10 requests of 500) a maintenance pass, whatever the re-asks
+have waiting, and up to `CatchUpMaxBatchesPerCycle` requests of 500 (default 400) a pass while it is catching up. The
+re-asks add up to 5,000 more.
+
+**Reading the cycle's line.** The line counts the batches and events of both the re-asks and the walk:
+
+```text{title="The fill's line for one cycle" description="One Information line per maintenance cycle: the events asked about, the batches taken, and the rows passed" category="Diagnostics" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Origin position fill", "Logging"] tests=["OriginPositionFillSqlTests.Step_UnderDefaults_TheWalkAsksItsOwnBudget_WhileMorePlacedChildrenAreDueThanACycleSendsAsync"]}
+Origin position fill budget: asked about 10000 received event(s) in 20 batch(es); passed 0 already answered unknown (asked again after the recheck interval, which grows past the resolution bound) and 0 that no integrity comparison reads (never asked) (#2862)
+```
+
+- The word after `Origin position fill` is `budget` when either budget ran out with work still waiting, and
+  `caught-up` when every source ran out of work first.
+- The re-asks take at most `MaxBatchesPerCycle` batches. So **more batches than `MaxBatchesPerCycle`** (more than 10 at
+  the defaults), or more events than `MaxBatchesPerCycle` x `BatchSize`, means the walk was asking. The line above is a
+  cycle whose re-asks and walk each spent their full ten.
+- **`MaxBatchesPerCycle` batches or fewer** does not say which source took them. The walk is asking when the
+  `whizbang.stream_integrity.origin_positions_unfilled` gauge falls and `origin_positions_filled` rises. A run of
+  cycles at `budget` while the gauge stands still is the starvation this change removes: look for a walk that fails
+  (`whizbang.stream_integrity.origin_position_fill_source_failures` with `source` = `walk`) or an origin it cannot
+  reach ([an origin the fill cannot reach is not counted](#filling-missing-origin-positions)).
+
 ##### Catching up a large backlog {#catching-up-a-large-backlog}
 
 {verified: OriginPositionFillSqlTests.Step_AnOriginsBacklogAtTheCatchUpMark_TakesTheCatchUpBudget_AndNeverLessThanTheBaseAsync, OriginPositionFillSqlTests.Step_ACatchingUpCycle_SendsWhatDrainsTheBacklogWithinTheTarget_BetweenTheBaseAndTheCapAsync, OriginPositionFillSqlTests.Step_RunInTheMaintenanceCycle_SizesItsBudgetAtThatCyclesIntervalAsync, OriginPositionFillOptionsTests.OriginPositionFill_IsOnByDefault_WithTheDocumentedBoundsAsync, OriginPositionFillOptionsTests.OriginPositionFill_BindsFromItsSectionAsync, OriginPositionFillOptionsTests.OriginPositionFill_BoundsBelowTheirFloor_FailNamingTheKeyAsync}
 
-The fill shares one budget per maintenance cycle across every origin this service audits: `MaxBatchesPerCycle` requests
-(default 10) of `BatchSize` events (default 500), served to the origin asked least recently. That is enough when an
-origin publishes nearly every event with its position. It is not enough for a service that consumes a large share of a
+The position walk shares one budget per maintenance cycle across every origin this service audits: `MaxBatchesPerCycle`
+requests (default 10) of `BatchSize` events (default 500), served to the origin asked least recently. The re-asks have
+a budget of their own and never spend it ([the walk keeps its own budget](#the-walk-keeps-its-own-budget)). That is
+enough when an origin publishes nearly every event with its position. It is not enough for a service that consumes a large share of a
 busy origin's events while that origin publishes many of them before its commit-order stamper reaches them, for example
 under a bulk load whose stamp lags the bounded hold (`Whizbang:Core:SequenceHoldTime`, default 1 second). The origin
 then gets one request per cycle, and the backlog grows faster than the cycles drain it
