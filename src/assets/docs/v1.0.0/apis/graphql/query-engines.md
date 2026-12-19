@@ -148,6 +148,10 @@ the lens's [default filter](lens-integration.md#default-filter) and pass the len
 An implementation the build cannot read (in another assembly, or registered in place of the one the build read) is
 checked when the schema is built, and kept on its own query the same way, with a logged warning.
 
+The same holds for the lens query a model is read through: a host that registers its own `ILensQuery<TModel>` in place
+of the one Whizbang registers keeps every lens over that model on its own path, on every engine, with the same logged
+warning, since a lens that passes its query through reads through the host's.
+
 ## Behavior differences {#behavior-differences}
 
 Each difference is a case the EF Core engine answers wrongly; the SQL engine answers it correctly, and the EF Core
