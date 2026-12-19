@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "50206556776",
-    "sha": "dd8e66e1f92a713b0660a2c68a25b73537ae8a95",
+    "runId": "50440720323",
+    "sha": "4cc6c7bc6d7dae032acd747623c74bf7b56c5eca",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.3473",
-    "completedAt": "2026-12-18T02:18:29.347Z"
+    "libraryVersion": "0.4522.0-alpha.3497",
+    "completedAt": "2026-12-19T04:13:17.280Z"
   },
   "total": {
-    "passed": 55322,
+    "passed": 55444,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7085,
+      "passed": 7099,
       "failed": 0,
       "skipped": 0
     },
@@ -43,7 +43,7 @@
       "skipped": 0
     },
     "postgres-dapper": {
-      "passed": 2368,
+      "passed": 2374,
       "failed": 0,
       "skipped": 0
     },
@@ -53,7 +53,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 15976,
+      "passed": 16018,
       "failed": 0,
       "skipped": 0
     },
@@ -73,7 +73,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 28652,
+      "passed": 28712,
       "failed": 0,
       "skipped": 8
     }
@@ -213,7 +213,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5546,
+      "passed": 5559,
       "failed": 0,
       "skipped": 0
     },
@@ -225,7 +225,7 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4789,
+      "passed": 4814,
       "failed": 0,
       "skipped": 0
     },
@@ -243,7 +243,7 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 4305,
+      "passed": 4309,
       "failed": 0,
       "skipped": 0
     },
@@ -255,13 +255,13 @@
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 3927,
+      "passed": 3943,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 2368,
+      "passed": 2374,
       "failed": 0,
       "skipped": 0
     },
@@ -273,7 +273,7 @@
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 15970,
+      "passed": 16012,
       "failed": 0,
       "skipped": 0
     },
@@ -339,7 +339,7 @@
     },
     "Whizbang.Hosting.AspNet.Tests": {
       "file": "Whizbang.Hosting.AspNet.Tests.json",
-      "passed": 95,
+      "passed": 96,
       "failed": 0,
       "skipped": 0
     },
@@ -441,7 +441,7 @@
     },
     "Whizbang.Sagas.Tests": {
       "file": "Whizbang.Sagas.Tests.json",
-      "passed": 650,
+      "passed": 663,
       "failed": 0,
       "skipped": 0
     },
@@ -507,7 +507,7 @@
     },
     "Whizbang.Transports.AzureServiceBus.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Tests.json",
-      "passed": 710,
+      "passed": 711,
       "failed": 0,
       "skipped": 0
     },
@@ -561,7 +561,7 @@
     },
     "Whizbang.Transports.RabbitMQ.Component.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Component.Tests.json",
-      "passed": 252,
+      "passed": 253,
       "failed": 0,
       "skipped": 0
     },
