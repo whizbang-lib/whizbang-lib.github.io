@@ -81,6 +81,26 @@
               "slug": "v1.0.0/learn/tutorials/04-durable-outbox-postgres",
               "title": "Tutorial 4: Durable Events & Outbox with PostgreSQL",
               "order": 4
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/05-cross-service-messaging",
+              "title": "Tutorial 5: Splitting Services & Cross-Service Messaging",
+              "order": 5
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/06-work-queues-and-streams",
+              "title": "Tutorial 6: Work Queues, Ordering & Dead-Lettering",
+              "order": 6
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/07-bff-and-signalr",
+              "title": "Tutorial 7: Real-Time UI Without Polling (BFF & SignalR)",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/08-production-readiness",
+              "title": "Tutorial 8: Production Readiness: Health, Resilience & OTel",
+              "order": 8
             }
           ],
           "children": []
@@ -94,6 +114,96 @@
               "slug": "v1.0.0/learn/course/course-overview",
               "title": "Microservices Architecture & Patterns Course",
               "order": 1
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-01-why-microservices",
+              "title": "Module 01: Why Microservices (and When NOT to Use Them)",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-02-domain-boundaries-event-storming",
+              "title": "Module 02: Domain Boundaries & Event Storming",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-03-communication-outbox-sagas",
+              "title": "Module 03: Communication Styles, Outbox, Inbox & Sagas",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-04-async-rest-semantics",
+              "title": "Module 04: Async Messaging & REST API Semantics",
+              "order": 5
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-05-service-composition-anti-patterns",
+              "title": "Module 05: Service Composition & Data Join Anti-Patterns",
+              "order": 6
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-06-async-event-driven-workflows",
+              "title": "Module 06: Building Asynchronous Event-Driven Workflows",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-07-edge-gateways-bff-realtime",
+              "title": "Module 07: Edge Gateways, BFF & Real-Time Push UX",
+              "order": 8
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-08-data-ownership-cdc",
+              "title": "Module 08: Data Ownership, Storage Reclamation & CDC",
+              "order": 9
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-09-fault-tolerance-backpressure",
+              "title": "Module 09: Fault Tolerance, Backpressure & Bulkheads",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-10-contracts-type-identity-evolution",
+              "title": "Module 10: Contracts, Type Identity & Schema Evolution",
+              "order": 11
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-11-testing-microservices-pyramid",
+              "title": "Module 11: Testing Microservices at Every Pyramid Layer",
+              "order": 12
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-12-distributed-observability-tracing",
+              "title": "Module 12: Distributed Observability, Tracing & Alerting",
+              "order": 13
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-13-analytics-caching-lakehouse",
+              "title": "Module 13: Analytical Reporting, Caching & Lakehouse ELT",
+              "order": 14
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-14-repo-strategy-cicd-gitops",
+              "title": "Module 14: Repository Strategy, CI/CD & GitOps",
+              "order": 15
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-15-zero-downtime-blue-green-canary",
+              "title": "Module 15: Blue-Green, Canary & Zero-Downtime Upgrades",
+              "order": 16
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-16-containers-aspire-12factor-config",
+              "title": "Module 16: Containers, Aspire Orchestration & 12-Factor Config",
+              "order": 17
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-17-kubernetes-probes-autoscaling-partitions",
+              "title": "Module 17: Kubernetes Probes, Autoscaling & Partitions",
+              "order": 18
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-18-slis-slos-metrics-governance",
+              "title": "Module 18: SLIs, SLOs, Metrics & Engineering Governance",
+              "order": 19
             }
           ],
           "children": []
