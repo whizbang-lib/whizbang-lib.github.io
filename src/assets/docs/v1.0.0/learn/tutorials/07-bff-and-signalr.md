@@ -16,7 +16,7 @@ prevTitle: "Tutorial 6: Work Queues, Ordering & Dead-Lettering"
 nextTutorial: learn/tutorials/08-production-readiness
 nextTitle: "Tutorial 8: Production Readiness: Health, Resilience & OTel"
 codeReferences:
-  - src/Whizbang.SignalR/NotificationHooks/SignalRNotificationExtensions.cs
+  - src/Whizbang.SignalR/Hooks/SignalRNotificationHook.cs
   - src/Whizbang.Transports.Mutations/Attributes/CommandEndpointAttribute.cs
 testReferences:
   - tests/Whizbang.SignalR.Tests/SignalRNotificationHookTests.cs

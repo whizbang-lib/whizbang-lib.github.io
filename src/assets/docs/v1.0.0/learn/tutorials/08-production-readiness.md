@@ -16,7 +16,7 @@ prevTitle: "Tutorial 7: Real-Time UI Without Polling (BFF & SignalR)"
 nextTutorial: learn/course/course-overview
 nextTitle: "Continue to Full 18-Module Microservices Course"
 codeReferences:
-  - src/Whizbang.Hosting.AspNet/HealthChecks/WhizbangManagedHealthCheck.cs
+  - src/Whizbang.Hosting.AspNet/WhizbangManagedHealthCheck.cs
   - src/Whizbang.Core/Resilience/CircuitBreaker.cs
   - src/Whizbang.Core/Tracing/WhizbangTraceAttribute.cs
 testReferences:
@@ -42,7 +42,7 @@ flowchart LR
 
 ## Step 1: Separate Liveness (`/alive`) from Readiness (`/health`)
 
-Never wire database or downstream HTTP checks onto a liveness probe — transient outages would trigger cascading pod restarts across your entire cluster. Whizbang's managed health checks isolate both probes out of the box {verified: WhizbangManagedHealthCheckTests.Liveness_Faulted_StaysHealthyAsync, WhizbangManagedHealthCheckTests.Readiness_Faulted_IsUnhealthyAsync}.
+Never wire database or downstream HTTP checks onto a liveness probe: transient outages would trigger cascading pod restarts across your entire cluster. Whizbang's managed health checks isolate both probes out of the box {verified: WhizbangManagedHealthCheckTests.Liveness_Faulted_StaysHealthyAsync, WhizbangManagedHealthCheckTests.Readiness_Faulted_IsUnhealthyAsync}.
 
 ```csharp{title="Register separated liveness and readiness health probes" description="Configures AddWhizbangManagedHealthChecks so liveness avoids dependency crash loops while readiness gates traffic safely." framework="NET10" category="Getting Started" difficulty="INTERMEDIATE" tags=["health-checks", "kubernetes", "operations"] tests=["WhizbangManagedHealthCheckExtensionsTests.AddWhizbangManagedHealthChecks_RegistersLivenessAndReadinessAsync"]}
 builder.Services.AddHealthChecks()

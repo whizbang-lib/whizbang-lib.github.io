@@ -62,6 +62,24 @@ export class VideosPage {
   ];
 
   readonly courseModules: VideoCatalogItem[] = [
-    { episode: 'Course Map', title: '18-Module Microservices Course', duration: 'Series Overview', slug: 'learn/course/course-overview', status: 'Planned' },
+    { episode: 'Course Map', title: '18-Module Microservices Course Overview', duration: 'Overview', slug: 'learn/course/course-overview', status: 'Planned' },
+    { episode: 'Module 01', title: 'Why Microservices (and When NOT to Use Them)', duration: '~14 min', slug: 'learn/course/module-01-why-microservices', status: 'Planned' },
+    { episode: 'Module 02', title: 'Domain Boundaries & Event Storming', duration: '~16 min', slug: 'learn/course/module-02-domain-boundaries-event-storming', status: 'Planned' },
+    { episode: 'Module 03', title: 'Communication Styles, Outbox, Inbox & Sagas', duration: '~18 min', slug: 'learn/course/module-03-communication-outbox-sagas', status: 'Planned' },
+    { episode: 'Module 04', title: 'Async Messaging & REST API Semantics', duration: '~15 min', slug: 'learn/course/module-04-async-rest-semantics', status: 'Planned' },
+    { episode: 'Module 05', title: 'Service Composition & Data Join Anti-Patterns', duration: '~16 min', slug: 'learn/course/module-05-service-composition-anti-patterns', status: 'Planned' },
+    { episode: 'Module 06', title: 'Building Asynchronous Event-Driven Workflows', duration: '~17 min', slug: 'learn/course/module-06-async-event-driven-workflows', status: 'Planned' },
+    { episode: 'Module 07', title: 'Edge Gateways, BFF & Real-Time Push UX', duration: '~15 min', slug: 'learn/course/module-07-edge-gateways-bff-realtime', status: 'Planned' },
+    { episode: 'Module 08', title: 'Data Ownership, Storage Reclamation & CDC', duration: '~17 min', slug: 'learn/course/module-08-data-ownership-cdc', status: 'Planned' },
+    { episode: 'Module 09', title: 'Fault Tolerance, Backpressure & Bulkheads', duration: '~17 min', slug: 'learn/course/module-09-fault-tolerance-backpressure', status: 'Planned' },
+    { episode: 'Module 10', title: 'Contracts, Type Identity & Schema Evolution', duration: '~16 min', slug: 'learn/course/module-10-contracts-type-identity-evolution', status: 'Planned' },
+    { episode: 'Module 11', title: 'Testing Microservices at Every Pyramid Layer', duration: '~17 min', slug: 'learn/course/module-11-testing-microservices-pyramid', status: 'Planned' },
+    { episode: 'Module 12', title: 'Distributed Observability, Tracing & Alerting', duration: '~16 min', slug: 'learn/course/module-12-distributed-observability-tracing', status: 'Planned' },
+    { episode: 'Module 13', title: 'Analytical Reporting, Caching & Lakehouse ELT', duration: '~15 min', slug: 'learn/course/module-13-analytics-caching-lakehouse', status: 'Planned' },
+    { episode: 'Module 14', title: 'Repository Strategy, CI/CD & GitOps', duration: '~15 min', slug: 'learn/course/module-14-repo-strategy-cicd-gitops', status: 'Planned' },
+    { episode: 'Module 15', title: 'Blue-Green, Canary & Zero-Downtime Upgrades', duration: '~16 min', slug: 'learn/course/module-15-zero-downtime-blue-green-canary', status: 'Planned' },
+    { episode: 'Module 16', title: 'Containers, Aspire Orchestration & 12-Factor Config', duration: '~16 min', slug: 'learn/course/module-16-containers-aspire-12factor-config', status: 'Planned' },
+    { episode: 'Module 17', title: 'Kubernetes Probes, Autoscaling & Partitions', duration: '~16 min', slug: 'learn/course/module-17-kubernetes-probes-autoscaling-partitions', status: 'Planned' },
+    { episode: 'Module 18', title: 'SLIs, SLOs, Metrics & Engineering Governance', duration: '~15 min', slug: 'learn/course/module-18-slis-slos-metrics-governance', status: 'Planned' },
   ];
 }

@@ -18,7 +18,7 @@ nextTitle: "Tutorial 3: Domain Events & Perspectives"
 codeReferences:
   - src/Whizbang.Core/Dispatcher.cs
   - src/Whizbang.Core/IReceptor.cs
-  - src/Whizbang.Core/Attributes/ReceptorPriorityAttribute.cs
+  - src/Whizbang.Core/Messaging/ReceptorPriorityAttribute.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Examples/GettingStartedTutorialTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherCommandRefusalTests.cs
