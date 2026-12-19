@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "50440720323",
-    "sha": "4cc6c7bc6d7dae032acd747623c74bf7b56c5eca",
+    "runId": "50495078606",
+    "sha": "8c12ba4f42c6f776436944cf0609094b4dfbf6a9",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.3497",
-    "completedAt": "2026-12-19T04:13:17.280Z"
+    "libraryVersion": "0.4522.0-alpha.3502",
+    "completedAt": "2026-12-19T13:59:59.244Z"
   },
   "total": {
-    "passed": 55444,
+    "passed": 55453,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7099,
+      "passed": 7104,
       "failed": 0,
       "skipped": 0
     },
@@ -33,7 +33,7 @@
       "skipped": 3
     },
     "native-aot-": {
-      "passed": 17,
+      "passed": 19,
       "failed": 0,
       "skipped": 0
     },
@@ -73,7 +73,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 28712,
+      "passed": 28714,
       "failed": 0,
       "skipped": 8
     }
@@ -387,7 +387,7 @@
     },
     "Whizbang.NativeAot.Integration.Tests": {
       "file": "Whizbang.NativeAot.Integration.Tests.json",
-      "passed": 17,
+      "passed": 19,
       "failed": 0,
       "skipped": 0
     },
@@ -406,6 +406,12 @@
     "Whizbang.Offloads.InMemory.Tests": {
       "file": "Whizbang.Offloads.InMemory.Tests.json",
       "passed": 15,
+      "failed": 0,
+      "skipped": 0
+    },
+    "Whizbang.Packages.Component.Tests": {
+      "file": "Whizbang.Packages.Component.Tests.json",
+      "passed": 5,
       "failed": 0,
       "skipped": 0
     },
@@ -441,7 +447,7 @@
     },
     "Whizbang.Sagas.Tests": {
       "file": "Whizbang.Sagas.Tests.json",
-      "passed": 663,
+      "passed": 665,
       "failed": 0,
       "skipped": 0
     },
