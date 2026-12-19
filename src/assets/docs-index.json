@@ -3265,6 +3265,19 @@
     "wordCount": 1113
   },
   {
+    "slug": "v1.0.0/learn/course/course-overview",
+    "title": "Microservices Architecture & Patterns Course",
+    "category": "Microservices Patterns Course",
+    "order": 1,
+    "description": "An 18-module architecture and implementation curriculum teaching modern distributed systems, Domain-Driven Design, resilience, observability, and cloud-native .NET 10 with Whizbang.",
+    "tags": "course, microservices, architecture, ddd, event-driven, cqrs, whizbang, videos",
+    "version": "v1.0.0",
+    "pageType": "overview",
+    "readingTime": 4,
+    "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/course-overview.md",
+    "wordCount": 698
+  },
+  {
     "slug": "v1.0.0/learn/examples/event-sourcing-cqrs",
     "title": "Event Sourcing & CQRS",
     "category": "Customization Examples",
@@ -3445,6 +3458,58 @@
     "readingTime": 8,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorial/tutorial-overview.md",
     "wordCount": 1451
+  },
+  {
+    "slug": "v1.0.0/learn/tutorials/01-in-process-mediator",
+    "title": "Tutorial 1: The In-Process Mediator",
+    "category": "Getting Started Tutorials",
+    "order": 1,
+    "description": "Start using Whizbang inside a single process with no database outbox or message broker. Decouple controllers and services using IDispatcher and IReceptor.",
+    "tags": "tutorial, mediator, in-process, dispatcher, receptors, monolith, getting-started",
+    "version": "v1.0.0",
+    "pageType": "tutorial",
+    "readingTime": 3,
+    "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/01-in-process-mediator.md",
+    "wordCount": 526
+  },
+  {
+    "slug": "v1.0.0/learn/tutorials/02-validation-and-pipeline",
+    "title": "Tutorial 2: Validation & Receptor Pipelines",
+    "category": "Getting Started Tutorials",
+    "order": 2,
+    "description": "Enforce command invariants cleanly, refuse invalid operations early, and return tuples to auto-cascade domain events inside your process.",
+    "tags": "tutorial, validation, command-refusal, cascade, tuples, events, getting-started",
+    "version": "v1.0.0",
+    "pageType": "tutorial",
+    "readingTime": 3,
+    "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/02-validation-and-pipeline.md",
+    "wordCount": 562
+  },
+  {
+    "slug": "v1.0.0/learn/tutorials/03-events-and-perspectives",
+    "title": "Tutorial 3: Domain Events & Perspectives",
+    "category": "Getting Started Tutorials",
+    "order": 3,
+    "description": "Separate write decisions from query shapes inside one application by folding domain events into Perspectives and querying them with ILensQuery.",
+    "tags": "tutorial, perspectives, events, cqrs, read-models, must-exist, lenses, getting-started",
+    "version": "v1.0.0",
+    "pageType": "tutorial",
+    "readingTime": 3,
+    "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/03-events-and-perspectives.md",
+    "wordCount": 585
+  },
+  {
+    "slug": "v1.0.0/learn/tutorials/04-durable-outbox-postgres",
+    "title": "Tutorial 4: Durable Events & Outbox with PostgreSQL",
+    "category": "Getting Started Tutorials",
+    "order": 4,
+    "description": "Eliminate dual-write bugs by persisting state and outbound events in a single PostgreSQL transaction using wh_event_store and wh_outbox, drained in order by background workers.",
+    "tags": "tutorial, outbox, postgres, durability, dual-writes, workers, getting-started",
+    "version": "v1.0.0",
+    "pageType": "tutorial",
+    "readingTime": 3,
+    "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/04-durable-outbox-postgres.md",
+    "wordCount": 583
   },
   {
     "slug": "v1.0.0/messaging/addressed-delivery",

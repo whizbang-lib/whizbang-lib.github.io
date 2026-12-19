@@ -1,6 +1,6 @@
 ---
-title: Tutorial
-order: 1
+title: Reference App (ECommerce)
+order: 3
 ---
 
-# Tutorial
+# Reference App (ECommerce)

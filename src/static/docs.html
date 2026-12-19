@@ -129,7 +129,7 @@ npm install && npm run build</code></pre>
 # MCP Tools: search-docs, find-examples, get-code-location, get-related-docs, get-tests-for-code</code></pre>
     </div>
 
-    <p class="stats">Generated: 2026-12-19T16:31:33.739Z | Total documents: 698</p>
+    <p class="stats">Generated: 2026-12-19T17:53:57.517Z | Total documents: 703</p>
   </header>
 
   <nav>
@@ -568,6 +568,12 @@ npm install && npm run build</code></pre>
     <strong>Learn</strong>
     <ul>
       <li>
+        <strong>Course</strong>
+        <ul>
+          <li><a href="#v1-0-0-learn-course-course-overview">Microservices Architecture &amp; Patterns Course</a></li>
+        </ul>
+      </li>
+      <li>
         <strong>Examples</strong>
         <ul>
           <li><a href="#v1-0-0-learn-examples-event-sourcing-cqrs">Event Sourcing &amp; CQRS</a></li>
@@ -589,6 +595,15 @@ npm install && npm run build</code></pre>
           <li><a href="#v1-0-0-learn-tutorial-shipping-service">Shipping Service</a></li>
           <li><a href="#v1-0-0-learn-tutorial-testing-strategy">Testing Strategy</a></li>
           <li><a href="#v1-0-0-learn-tutorial-tutorial-overview">ECommerce Tutorial Overview</a></li>
+        </ul>
+      </li>
+      <li>
+        <strong>Tutorials</strong>
+        <ul>
+          <li><a href="#v1-0-0-learn-tutorials-01-in-process-mediator">Tutorial 1: The In-Process Mediator</a></li>
+          <li><a href="#v1-0-0-learn-tutorials-02-validation-and-pipeline">Tutorial 2: Validation &amp; Receptor Pipelines</a></li>
+          <li><a href="#v1-0-0-learn-tutorials-03-events-and-perspectives">Tutorial 3: Domain Events &amp; Perspectives</a></li>
+          <li><a href="#v1-0-0-learn-tutorials-04-durable-outbox-postgres">Tutorial 4: Durable Events &amp; Outbox with PostgreSQL</a></li>
         </ul>
       </li>
     </ul>
@@ -13652,7 +13667,7 @@ npm install && npm run build</code></pre>
 <p>category: "Attributes"</p>
 <p>difficulty: "INTERMEDIATE"</p>
 <p>tags: ["must-exist", "perspectives", "apply", "order-lifecycle"]</p>
-<p>tests: ["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync", "MustExistRuntimeTests.MustExist_NullCurrentModel_ThrowsDescriptiveInvalidOperationExceptionAsync"]</p>
+<p>tests: ["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync", "MustExistRuntimeTests.MustExist_NoExistingRow_RunnerInitializesEmptyModelBeforeApplyAsync"]</p>
 <p>}</p>
 <p>public class OrderPerspective :</p>
 <p>    IPerspectiveFor<OrderView, OrderCreated>,</p>
@@ -107362,6 +107377,68 @@ npm install && npm run build</code></pre>
 <section class="doc-category">
   <h2 class="category-header">Learn</h2>
 <section class="doc-category">
+  <h3 class="category-header">Course</h3>
+<article id="v1-0-0-learn-course-course-overview" class="doc-section">
+  <h4>Microservices Architecture &amp; Patterns Course</h4>
+  <p class="doc-path"><code>v1.0.0/learn/course/course-overview</code></p>
+  <p class="doc-description"><em>An 18-module architecture and implementation curriculum teaching modern distributed systems, Domain-Driven Design, resilience, observability, and cloud-native .NET 10 with Whizbang.</em></p>
+  <div class="doc-content">
+
+<h1>Microservices Architecture & Patterns Course</h1>
+
+<wb-video id="planned:course-overview" track="Microservices Course" duration="Overview" title="Course Introduction: Modern Microservices Architecture with Whizbang"></wb-video>
+
+<p>This 18-module curriculum teaches microservices from first principles (knowing when to stay in-process, how to find bounded contexts with Event Storming, and how to evolve cleanly to durable event-driven distributed services in .NET 10 and .NET Aspire).</p>
+
+<p>Every module pairs conceptual visuals with runnable code and highlights explicit feature placeholders tracked in the Whizbang Release 1.0 roadmap where library ergonomics continue to expand.</p>
+
+<h2>Phase I: Foundations & Domain Boundaries (Modules 1-3)</h2>
+
+<p>| Module | Title | Key Patterns & Modern Corrections | Linked Issue / Placeholder |</p>
+<p>|---|---|---|---|</p>
+<p>| <strong>01</strong> | Why Microservices (and When NOT to Use Them) | Monolith complexity vs distributed tax, Modular Monolith first via <code>LocalInvokeAsync</code> & <code>InProcessTransport</code> | <code>whizbang-lib/whizbang#3232</code> |</p>
+<p>| <strong>02</strong> | Domain Boundaries & Event Storming | Events, commands, policies (Receptors), read models (Perspectives), <code>[StreamId]</code>, context mapping | - |</p>
+<p>| <strong>03</strong> | Communication Styles, Outbox, Inbox & Sagas | Atomic <code>wh_outbox</code> + <code>wh_inbox</code>, Sagas trade Isolation (not Atomicity), Choreography vs Orchestration | <code>whizbang-lib/whizbang#3226</code> |</p>
+
+<h2>Phase II: APIs, Edge Gateways & Async Flows (Modules 4-7)</h2>
+
+<p>| Module | Title | Key Patterns & Modern Corrections | Linked Issue / Placeholder |</p>
+<p>|---|---|---|---|</p>
+<p>| <strong>04</strong> | Async Messaging & REST API Semantics | <code>202 Accepted</code> long-running commands, idempotent <code>PUT</code>, RFC 9457 <code>ProblemDetails</code>, envelope hops | - |</p>
+<p>| <strong>05</strong> | Service Composition & Data Join Anti-Patterns | Eliminating HTTP fan-out storms with local Perspectives (<code>IPerspectiveFor</code>), gRPC & composition fallbacks | <code>whizbang-lib/whizbang#3228</code> |</p>
+<p>| <strong>06</strong> | Building Asynchronous Event-Driven Workflows | Durable <code>ClaimWorker</code>, FIFO per-stream drain, <code>PerspectiveRewind</code>, temporal schedules & deadlines | <code>whizbang-lib/whizbang#3226</code> |</p>
+<p>| <strong>07</strong> | Edge Gateways, BFF & Real-Time Push UX | YARP Gateway + OIDC BFF + materialized BFF Perspectives + SignalR push over eventual consistency | <code>whizbang-lib/whizbang#3228</code> |</p>
+
+<h2>Phase III: Data, Resilience & Contracts (Modules 8-13)</h2>
+
+<p>| Module | Title | Key Patterns & Modern Corrections | Linked Issue / Placeholder |</p>
+<p>|---|---|---|---|</p>
+<p>| <strong>08</strong> | Data Ownership, Storage Reclamation & CDC | Database/schema isolation, hybrid JSONB + <code>[PhysicalField]</code>, compaction, Outbox vs CDC, GDPR G1 | <code>whizbang-lib/whizbang#1493</code>–<code>1499</code> |</p>
+<p>| <strong>09</strong> | Fault Tolerance, Backpressure & Bulkheads | Exponential backoff + jitter, <code>CircuitBreaker<TResult></code>, <code>StreamRateLimiter</code>, <code>DatabaseAvailabilityMiddleware</code>, push DLQ | <code>whizbang-lib/whizbang#3231</code> |</p>
+<p>| <strong>10</strong> | Contracts, Type Identity & Schema Evolution | <code>[PinnedId]</code>, <code>PinnedTypeLedger</code>, <code>IEventUpcaster</code>, Tolerant Reader, AsyncAPI 3.0 & CDCT testing | <code>whizbang-lib/whizbang#3229</code>, <code>#3230</code> |</p>
+<p>| <strong>11</strong> | Testing Microservices at Every Pyramid Layer | TUnit unit tests, <code>MultiServiceHarness</code>, <code>WireFaultInjection</code>, <code>ChaosInjector</code>, Aspire Testcontainers | <code>whizbang-lib/whizbang#3230</code> |</p>
+<p>| <strong>12</strong> | Distributed Observability, Tracing & Alerting | 12-Factor JSON stdout + OTel (<code>WhizbangActivitySource</code>, <code>[WhizbangTrace]</code>, <code>WhizbangMeters</code>), Aspire & Grafana | - |</p>
+<p>| <strong>13</strong> | Analytical Reporting, Caching & Lakehouse ELT | Dedicated Analytics Perspectives, <code>ICacheService</code> + Redis invalidation, Parquet/Iceberg Lakehouse ELT | <code>whizbang-lib/whizbang#3227</code>, <code>#3233</code> |</p>
+
+<h2>Phase IV: Delivery, Ops & Scale (Modules 14-18)</h2>
+
+<p>| Module | Title | Key Patterns & Modern Corrections | Linked Issue / Placeholder |</p>
+<p>|---|---|---|---|</p>
+<p>| <strong>14</strong> | Repository Strategy, CI/CD & GitOps | Trunk-based dev, immutable OCI containers, CI coverage & Sonar gates, Flux/ArgoCD GitOps | - |</p>
+<p>| <strong>15</strong> | Blue-Green, Canary & Zero-Downtime Upgrades | Expand-and-Contract DB migrations, <code>[StoredForm]</code>, rolling upgrade rule negotiation, standby handshake | - |</p>
+<p>| <strong>16</strong> | Containers, Aspire Orchestration & 12-Factor Config | Externalized configuration (never baked into container images), Key Vault, <code>ConfigurationManifest</code>, Aspire | - |</p>
+<p>| <strong>17</strong> | Kubernetes Probes, Autoscaling & Partitions | <code>/alive</code> vs <code>/health</code> (<code>WhizbangManagedHealthCheck</code>), KEDA queue scaling, stream partition rebalancing | - |</p>
+<p>| <strong>18</strong> | SLIs, SLOs, Metrics & Engineering Governance | Golden signals percentiles (<code>p50</code>/<code>p95</code>/<code>p99</code>), error budgets, outbox lag SLIs, ADRs & service catalogs | - |</p>
+
+<blockquote>[!TIP]</blockquote>
+<blockquote>New to Whizbang or distributed systems? Start with <a href="../tutorials/01-in-process-mediator.md">Tutorial 01: The In-Process Mediator</a> first and work sequentially toward microservices!</blockquote>
+  </div>
+  <p><a href="#top">[Back to top]</a></p>
+</article>
+
+</section>
+
+<section class="doc-category">
   <h3 class="category-header">Examples</h3>
 <article id="v1-0-0-learn-examples-event-sourcing-cqrs" class="doc-section">
   <h4>Event Sourcing &amp; CQRS</h4>
@@ -115145,6 +115222,338 @@ npm install && npm run build</code></pre>
 <hr>
 
 <em>Version 1.0.0 - Foundation Release | Last Updated: 2024-12-12</em>
+  </div>
+  <p><a href="#top">[Back to top]</a></p>
+</article>
+
+</section>
+
+<section class="doc-category">
+  <h3 class="category-header">Tutorials</h3>
+<article id="v1-0-0-learn-tutorials-01-in-process-mediator" class="doc-section">
+  <h4>Tutorial 1: The In-Process Mediator</h4>
+  <p class="doc-path"><code>v1.0.0/learn/tutorials/01-in-process-mediator</code></p>
+  <p class="doc-description"><em>Start using Whizbang inside a single process with no database outbox or message broker. Decouple controllers and services using IDispatcher and IReceptor.</em></p>
+  <div class="doc-content">
+
+<h1>Tutorial 1: The In-Process Mediator</h1>
+
+<wb-video id="planned:tutorial-01" track="Getting Started" duration="~8 min" title="Clean Handlers Without Microservices: The Mediator Pattern in .NET"></wb-video>
+
+<p>You do not need microservices, Docker containers, PostgreSQL, or a message broker to start using Whizbang. Every multi-service system begins cleanly inside <strong>one process</strong> with well-separated requests and handlers.</p>
+
+<p>In this first tutorial, you will decouple your API endpoints and application services using the <strong>Mediator pattern</strong> via <code>IDispatcher</code> and <code>IReceptor<TMessage, TResult></code>.</p>
+
+<blockquote>[!NOTE]</blockquote>
+<blockquote>Roadmap item <code>whizbang-lib/whizbang#3232</code> tracks an even slimmer <code>AddWhizbangMediator()</code> preset and downloadable <code>samples/GettingStarted</code> starter repository for zero-infrastructure apps. Today's DI setup already runs in memory with just <code>AddReceptors()</code> and <code>AddWhizbangDispatcher()</code>.</blockquote>
+
+<h2>How the Request Flows</h2>
+
+<wb-animated-diagram preset="mediator-in-process"></wb-animated-diagram>
+
+<p>``<code>mermaid{caption="In-process Mediator path: caller invokes IDispatcher.LocalInvokeAsync, which dispatches directly to the source-generated CalculateQuoteReceptor without serialization or transport hops." tests=["GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync"]}</p>
+<p>flowchart LR</p>
+<p>    Endpoint["Controller / Service"] --> Dispatcher["IDispatcher.LocalInvokeAsync"]</p>
+<p>    Dispatcher --> Receptor["CalculateQuoteReceptor"]</p>
+<p>    Receptor --> Receipt["QuoteCalculated"]</p>
+<pre><code class="language-">
+<h2>Step 1: Define the Message and Response</h2>
+
+<p>Model the request (</code>CalculateQuote<code>) and its response (</code>QuoteCalculated<code>) as immutable C# records. No marker interface is required just to invoke an in-process receptor.</p>
+
+<p></code></pre>csharp{title="Define request and response records" description="Plain immutable C# records represent the incoming request and returned calculation result." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["mediator", "commands", "records"] tests=["GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync"]}</p>
+<p>public sealed record CalculateQuote(Guid CustomerId, decimal Subtotal, string PromoCode);</p>
+
+<p>public sealed record QuoteCalculated(</p>
+<p>  Guid CustomerId,</p>
+<p>  decimal Subtotal,</p>
+<p>  decimal Discount,</p>
+<p>  decimal Total);</p>
+<pre><code class="language-">
+<h2>Step 2: Implement a Single-Responsibility Receptor</h2>
+
+<p>Create one class implementing </code>IReceptor<CalculateQuote, QuoteCalculated><code>. Whizbang's source generator discovers it at compile time with zero runtime reflection.</p>
+
+<p></code></pre>csharp{title="Implement an in-process receptor" description="Handles CalculateQuote synchronously in memory and returns a typed QuoteCalculated result." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["mediator", "receptor", "in-process"] tests=["GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync"]}</p>
+<p>public sealed class CalculateQuoteReceptor : IReceptor<CalculateQuote, QuoteCalculated> {</p>
+<p>  public ValueTask<QuoteCalculated> HandleAsync(</p>
+<p>      CalculateQuote message,</p>
+<p>      CancellationToken cancellationToken = default) {</p>
+<p>    var discount = string.Equals(message.PromoCode, "WELCOME10", StringComparison.OrdinalIgnoreCase)</p>
+<p>      ? message.Subtotal * 0.10m</p>
+<p>      : 0m;</p>
+
+<p>    return ValueTask.FromResult(new QuoteCalculated(</p>
+<p>      message.CustomerId,</p>
+<p>      message.Subtotal,</p>
+<p>      discount,</p>
+<p>      message.Subtotal - discount));</p>
+<p>  }</p>
+<p>}</p>
+<pre><code class="language-">
+<h2>Step 3: Register and Invoke Through </code>IDispatcher<code></h2>
+
+<p>Wire the generated receptor catalog and dispatcher in DI, then call </code>LocalInvokeAsync<TResult><code> wherever a caller needs an immediate in-process response {verified: GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync}.</p>
+
+<p></code></pre>csharp{title="Wire DI and call LocalInvokeAsync" description="Registers generated receptors and invokes CalculateQuoteReceptor through IDispatcher with zero broker infrastructure." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["mediator", "dependency-injection", "dispatcher"] tests=["GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync"]}</p>
+<p>services.AddSingleton<IServiceInstanceProvider>(</p>
+<p>  new ServiceInstanceProvider(configuration: new ConfigurationBuilder().Build()));</p>
+<p>services.AddReceptors();</p>
+<p>services.AddWhizbangDispatcher();</p>
+
+<p>var dispatcher = provider.GetRequiredService<IDispatcher>();</p>
+<p>var quote = await dispatcher.LocalInvokeAsync<QuoteCalculated>(</p>
+<p>  new CalculateQuote(customerId, 100m, "WELCOME10"));</p>
+<p>// quote.Discount == 10m, quote.Total == 90m</p>
+<p></code>`<code></p>
+
+<h2>What You Learned</h2>
+
+<ul><li>Endpoints no longer inject business services directly; every use case has one focused </code>IReceptor<code>.</li>
+<li></code>LocalInvokeAsync<TResult>` runs in memory with zero reflection, zero JSON serialization, and no external dependencies.</li>
+<li>Next, you will add business invariant validation and let valid commands automatically cascade local events to downstream listeners.</li>
+</ul>  </div>
+  <p><a href="#top">[Back to top]</a></p>
+</article>
+
+<article id="v1-0-0-learn-tutorials-02-validation-and-pipeline" class="doc-section">
+  <h4>Tutorial 2: Validation &amp; Receptor Pipelines</h4>
+  <p class="doc-path"><code>v1.0.0/learn/tutorials/02-validation-and-pipeline</code></p>
+  <p class="doc-description"><em>Enforce command invariants cleanly, refuse invalid operations early, and return tuples to auto-cascade domain events inside your process.</em></p>
+  <div class="doc-content">
+
+<h1>Tutorial 2: Validation & Receptor Pipelines</h1>
+
+<wb-video id="planned:tutorial-02" track="Getting Started" duration="~9 min" title="Zero-Boilerplate Validation, Command Refusal & Event Cascades"></wb-video>
+
+<p>Now that commands flow through <code>IDispatcher</code>, two requirements appear quickly in any growing codebase:</p>
+
+<ul><li><strong>Reject invalid commands before side effects happen</strong> (<a href="../../fundamentals/receptors/command-refusal.md">Command Refusal</a>).</li>
+<li><strong>Notify other modules when an action succeeds</strong> without coupling the command handler directly to email senders, analytics loggers, or billing helpers.</li>
+</ul>
+<h2>Priority Guards and Auto-Cascading Results</h2>
+
+<wb-animated-diagram preset="validation-pipeline"></wb-animated-diagram>
+
+<p>``<code>mermaid{caption="Invalid commands throw before publishing any cascaded event; accepted commands return a tuple whose IEvent members auto-dispatch to local listeners." tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}</p>
+<p>flowchart LR</p>
+<p>    Call["LocalInvokeAsync(SubmitCartCommand)"] --> Check{"ItemCount > 0?"}</p>
+<p>    Check -->|No| Refuse["Throw & Publish Nothing"]</p>
+<p>    Check -->|Yes| Tuple["Return (CartAcceptedReceipt, CartSubmittedEvent)"]</p>
+<p>    Tuple --> Auto["Cascade CartSubmittedEvent"]</p>
+<p>    Auto --> Observer["CartSubmittedObserverReceptor"]</p>
+<pre><code class="language-">
+<h2>Step 1: Model an Event That Cascades Locally</h2>
+
+<p>For an in-process application, annotate the event with </code>[DefaultRouting(DispatchModes.Local)]<code> and </code>[StreamId]<code> so Whizbang routes it directly to local handlers on return. Later, in Tutorial 4 and Tutorial 5, removing that local override lets the exact same event flow durably through Postgres and a message broker.</p>
+
+<p></code></pre>csharp{title="Declare command, receipt, and cascaded event" description="Pairs a command with its immediate receipt record and a locally routed domain event." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["commands", "events", "routing"] tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}</p>
+<p>public sealed record SubmitCartCommand(Guid CartId, int ItemCount, decimal Total);</p>
+<p>public sealed record CartAcceptedReceipt(Guid CartId, DateTimeOffset AcceptedAt);</p>
+
+<p>[DefaultRouting(DispatchModes.Local)]</p>
+<p>public sealed record CartSubmittedEvent(</p>
+<p>  [property: StreamId] Guid CartId,</p>
+<p>  int ItemCount,</p>
+<p>  decimal Total) : IEvent;</p>
+<pre><code class="language-">
+<h2>Step 2: Refuse Invalid Requests and Return a Tuple on Success</h2>
+
+<p>When </code>SubmitCartReceptor<code> throws on invalid input, the dispatcher aborts immediately and cascades nothing. When valid, returning </code>(accepted, evt)<code> delivers </code>accepted<code> to the caller while automatically invoking any receptors subscribed to </code>CartSubmittedEvent<code> {verified: GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync}.</p>
+
+<p></code></pre>csharp{title="Validate invariants and auto-cascade an event" description="Refuses empty carts with an exception and cascades CartSubmittedEvent on valid submissions via tuple return." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["validation", "refusal", "cascade"] tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}</p>
+<p>public sealed class SubmitCartReceptor :</p>
+<p>    IReceptor<SubmitCartCommand, (CartAcceptedReceipt, CartSubmittedEvent)> {</p>
+<p>  public ValueTask<(CartAcceptedReceipt, CartSubmittedEvent)> HandleAsync(</p>
+<p>      SubmitCartCommand message,</p>
+<p>      CancellationToken cancellationToken = default) {</p>
+<p>    if (message.ItemCount <= 0) {</p>
+<p>      throw new InvalidOperationException("Cannot submit an empty cart.");</p>
+<p>    }</p>
+
+<p>    var accepted = new CartAcceptedReceipt(message.CartId, DateTimeOffset.UtcNow);</p>
+<p>    var evt = new CartSubmittedEvent(message.CartId, message.ItemCount, message.Total);</p>
+<p>    return ValueTask.FromResult((accepted, evt));</p>
+<p>  }</p>
+<p>}</p>
+
+<p>public sealed class CartSubmittedObserverReceptor : IReceptor<CartSubmittedEvent> {</p>
+<p>  public ValueTask HandleAsync(CartSubmittedEvent message, CancellationToken cancellationToken = default) {</p>
+<p>    // Runs automatically whenever SubmitCartReceptor succeeds</p>
+<p>    return ValueTask.CompletedTask;</p>
+<p>  }</p>
+<p>}</p>
+<p></code>`<code></p>
+
+<h2>Ordering Cross-Cutting Receptors</h2>
+
+<p>If you also want validation or auditing to run across <em>separate</em> receptor classes for the same message, order them deterministically with </code>[ReceptorPriority]<code> (lower values execute first) instead of nesting reflection middleware chains. See <a href="../../fundamentals/receptors/receptor-priority.md">Receptor Priority</a>.</p>
+
+<h2>What You Learned</h2>
+
+<ul><li>Throwing inside a receptor acts as an atomic command refusal: no cascaded events fire.</li>
+<li>Returning </code>(Result, Event)` decouples side effects cleanly without adding an explicit publish dependency inside business logic.</li>
+<li>Next, you will learn how <strong>Perspectives</strong> project domain events into dedicated query-ready read models.</li>
+</ul>  </div>
+  <p><a href="#top">[Back to top]</a></p>
+</article>
+
+<article id="v1-0-0-learn-tutorials-03-events-and-perspectives" class="doc-section">
+  <h4>Tutorial 3: Domain Events &amp; Perspectives</h4>
+  <p class="doc-path"><code>v1.0.0/learn/tutorials/03-events-and-perspectives</code></p>
+  <p class="doc-description"><em>Separate write decisions from query shapes inside one application by folding domain events into Perspectives and querying them with ILensQuery.</em></p>
+  <div class="doc-content">
+
+<h1>Tutorial 3: Domain Events & Perspectives</h1>
+
+<wb-video id="planned:tutorial-03" track="Getting Started" duration="~10 min" title="Separating Writes from Reads: Events & Perspectives in One App"></wb-video>
+
+<p>You still do not need a message broker to enjoy <strong>CQRS</strong>. Even inside a single application, separating <strong>how writes decide</strong> (Receptors producing events) from <strong>how screens query</strong> (Perspectives folding read models) eliminates bloated ORM entity graphs and accidental locking between reads and writes.</p>
+
+<wb-animated-diagram preset="events-and-perspectives"></wb-animated-diagram>
+
+<p>``<code>mermaid{caption="Events fold cleanly into an isolated read model view through generated IPerspectiveFor runners, supporting both creation and [MustExist] updates." tests=["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync", "ExplicitApplyRunnerTests.APerspectiveThatImplementsApplyOnlyExplicitly_IsRunThroughItsInterfacesAsync"]}</p>
+<p>flowchart LR</p>
+<p>    Created["OrderCreated"] --> Perspective["MustExistOrderPerspective"]</p>
+<p>    Shipped["OrderShipped"] --> Perspective</p>
+<p>    Perspective --> Row["OrderView Read Model"]</p>
+<pre><code class="language-">
+<h2>Step 1: Define Events Carrying a </code>[StreamId]<code></h2>
+
+<p>Every event belonging to the same entity lifecycle shares a </code>[StreamId]<code> property (such as </code>OrderId<code>). Whizbang uses that identity to group events in order per entity.</p>
+
+<p></code></pre>csharp{title="Events sharing a StreamId" description="Creation and update events declare a StreamId property so perspectives group them onto the same order view." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["events", "stream-id", "perspectives"] tests=["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync"]}</p>
+<p>public sealed record MustExistOrderCreated : IEvent {</p>
+<p>  [StreamId]</p>
+<p>  public Guid OrderId { get; init; }</p>
+<p>  public string Customer { get; init; } = "";</p>
+<p>}</p>
+
+<p>public sealed record MustExistOrderShipped : IEvent {</p>
+<p>  [StreamId]</p>
+<p>  public Guid OrderId { get; init; }</p>
+<p>  public DateTimeOffset ShippedAt { get; init; }</p>
+<p>}</p>
+<pre><code class="language-">
+<h2>Step 2: Fold Events Inside a Pure </code>IPerspectiveFor<code></h2>
+
+<p>A Perspective implements </code>IPerspectiveFor<TModel, TEvent><code> for each event it cares about. Notice how pure each </code>Apply<code> method is: no I/O, no external HTTP calls, just </code>(currentModel, @event) => nextModel<code> {verified: MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync}.</p>
+
+<ul><li>Creation events take a nullable </code>current<code> parameter (</code>TModel?<code>).</li>
+<li>Update events can carry </code>[MustExist]<code> to express cleanly that the record should already exist before transitioning state.</li>
+</ul>
+<p></code></pre>csharp{title="Fold order events into a read model view" description="Applies creation and update events into an immutable OrderView record without coupling reads to write logic." framework="NET10" category="Getting Started" difficulty="INTERMEDIATE" tags=["perspectives", "cqrs", "must-exist"] tests=["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync"]}</p>
+<p>public sealed record MustExistOrderView {</p>
+<p>  [StreamId]</p>
+<p>  public Guid OrderId { get; init; }</p>
+<p>  public string Customer { get; init; } = "";</p>
+<p>  public string Status { get; init; } = "";</p>
+<p>  public DateTimeOffset? ShippedAt { get; init; }</p>
+<p>}</p>
+
+<p>public sealed class MustExistOrderPerspective :</p>
+<p>    IPerspectiveFor<MustExistOrderView, MustExistOrderCreated>,</p>
+<p>    IPerspectiveFor<MustExistOrderView, MustExistOrderShipped> {</p>
+<p>  public MustExistOrderView Apply(MustExistOrderView? current, MustExistOrderCreated @event) =></p>
+<p>    new() {</p>
+<p>      OrderId = @event.OrderId,</p>
+<p>      Customer = @event.Customer,</p>
+<p>      Status = "Created",</p>
+<p>    };</p>
+
+<p>  [MustExist]</p>
+<p>  public MustExistOrderView Apply(MustExistOrderView current, MustExistOrderShipped @event) =></p>
+<p>    current with {</p>
+<p>      Status = "Shipped",</p>
+<p>      ShippedAt = @event.ShippedAt,</p>
+<p>    };</p>
+<p>}</p>
+<p></code>`<code></p>
+
+<h2>Step 3: Query Read Models Without Coupling</h2>
+
+<p>Once stored and folded, read endpoints inject </code>ILensQuery<OrderView><code> (or expose REST/GraphQL endpoints automatically with </code>[RestLens]<code> and </code>[GraphQLLens]<code>). You can evolve, rebuild, or reshape views independently of write-side receptors.</p>
+
+<p>See <a href="../../fundamentals/perspectives/perspectives.md">Perspectives</a> and <a href="../../fundamentals/lenses/lenses.md">Lenses</a> for querying details.</p>
+
+<h2>What You Learned</h2>
+
+<ul><li>Perspectives decouple query models from command logic even before you leave a single codebase.</li>
+<li>Pure </code>Apply` methods make read-model behavior trivial to test deterministically with zero external databases.</li>
+<li>Next, you will add <strong>PostgreSQL durability</strong> so crashing halfway through never drops an event.</li>
+</ul>  </div>
+  <p><a href="#top">[Back to top]</a></p>
+</article>
+
+<article id="v1-0-0-learn-tutorials-04-durable-outbox-postgres" class="doc-section">
+  <h4>Tutorial 4: Durable Events &amp; Outbox with PostgreSQL</h4>
+  <p class="doc-path"><code>v1.0.0/learn/tutorials/04-durable-outbox-postgres</code></p>
+  <p class="doc-description"><em>Eliminate dual-write bugs by persisting state and outbound events in a single PostgreSQL transaction using wh_event_store and wh_outbox, drained in order by background workers.</em></p>
+  <div class="doc-content">
+
+<h1>Tutorial 4: Durable Events & Outbox with PostgreSQL</h1>
+
+<wb-video id="planned:tutorial-04" track="Getting Started" duration="~12 min" title="Stop Losing Events on Crash: The Transactional Outbox Explained"></wb-video>
+
+<p>In-process memory disappears the moment a process restarts or crashes. Even worse, writing to your database <em>and then</em> publishing to a broker in two separate operations creates a classic <strong>Dual-Write Bug</strong>: if the network blips or the pod restarts between the two calls, your database changes are committed while the rest of the system never hears about them.</p>
+
+<p>Whizbang solves this automatically with the <strong>Transactional Outbox</strong> (<code>wh_outbox</code>) and <strong>Event Store</strong> (<code>wh_event_store</code>).</p>
+
+<wb-animated-diagram preset="durable-outbox"></wb-animated-diagram>
+
+<p>``<code>mermaid{caption="ClaimWorker leases pending outbox streams, OutboxDrainWorker fetches batches in FIFO order and publishes them, and failed publishes automatically enter retry tracking instead of getting lost." tests=["OutboxDrainWorkerTests.OutboxDrainWorker_OnStreamId_FetchesBatch_PublishesEach_EnqueuesCompletionAsync", "OutboxDrainWorkerTests.OutboxDrainWorker_PublishThrows_RoutesToFailureChannelAsync"]}</p>
+<p>sequenceDiagram</p>
+<p>    participant App as Receptor + EF Core Tx</p>
+<p>    participant PG as PostgreSQL (wh_outbox)</p>
+<p>    participant CW as ClaimWorker</p>
+<p>    participant ODW as OutboxDrainWorker</p>
+<p>    participant T as Transport / Broker</p>
+<p>    App->>PG: Commit domain data + wh_outbox row together</p>
+<p>    CW->>PG: Lease eligible stream IDs</p>
+<p>    ODW->>PG: Fetch per-stream rows in FIFO order</p>
+<p>    ODW->>T: Publish message</p>
+<p>    alt Publish succeeds</p>
+<p>        T-->>ODW: ACK</p>
+<p>        ODW->>PG: Mark outbox row completed</p>
+<p>    else Transient failure</p>
+<p>        T-->>ODW: Exception / timeout</p>
+<p>        ODW->>PG: Route to FailureChannel (backoff retry)</p>
+<p>    end</p>
+<pre><code class="language-">
+<h2>Step 1: Turn On Postgres Persistence and Outbox Workers</h2>
+
+<p>With EF Core + PostgreSQL configured, switching an event from local-only in-memory dispatch to durable outbox delivery only requires registering Postgres storage and workers (removing </code>[DefaultRouting(DispatchModes.Local)]<code> returns routing to the durable default):</p>
+
+<p></code></pre>csharp{title="Configure Whizbang with EF Core PostgreSQL and Outbox Workers" description="Registers PostgreSQL event store, outbox coordinator, and background drain workers alongside EF Core." framework="NET10" category="Getting Started" difficulty="INTERMEDIATE" tags=["postgres", "outbox", "workers"] unverified="application Program.cs composition root wiring verified by integration hosts"}</p>
+<p>builder.Services.AddDbContext<OrdersDbContext>(options =></p>
+<p>  options.UseNpgsql(builder.Configuration.GetConnectionString("OrdersDb")));</p>
+
+<p>builder.Services</p>
+<p>  .AddWhizbang(options => {</p>
+<p>    options.ServiceName = "Orders";</p>
+<p>  })</p>
+<p>  .WithEFCore<OrdersDbContext>()</p>
+<p>  .WithDriver.Postgres</p>
+<p>  .AddWhizbangWorkers();</p>
+<p></code>`<code></p>
+
+<h2>Step 2: How Failure & Crash Recovery Work Automatically</h2>
+
+<ul><li><strong>Before commit crashes</strong>: If PostgreSQL rolls back, neither your table update nor the </code>wh_outbox<code> row exists. Nothing leaks.</li>
+<li><strong>After commit crashes</strong>: When the pod restarts (or a sibling pod takes over stale leases), </code>ClaimWorker<code> picks up the uncommitted outbox stream and </code>OutboxDrainWorker<code> publishes it cleanly in per-stream FIFO order {verified: OutboxDrainWorkerTests.OutboxDrainWorker_OnStreamId_FetchesBatch_PublishesEach_EnqueuesCompletionAsync}.</li>
+<li><strong>Broker outage</strong>: If the downstream broker throws during publish, </code>OutboxDrainWorker<code> routes the row to </code>IFailureChannel<code>, where it schedules exponential retry and dead-letters to </code>wh_dead_letters<code> only after </code>MaxOutboxAttempts<code> {verified: OutboxDrainWorkerTests.OutboxDrainWorker_PublishThrows_RoutesToFailureChannelAsync}.</li>
+</ul>
+<p>See <a href="../../messaging/outbox-pattern.md">The Outbox Pattern</a> and <a href="../../fundamentals/work-coordinator/per-stream-drain.md">Per-Stream Drain</a> for deep tuning and lease recovery details.</p>
+
+<h2>Where To Go From Here</h2>
+
+<p>Tutorials 5 through 8 (tracked as part of the learning series expansion) continue across:</p>
+<ul><li><strong>Tutorial 5</strong>: Splitting a service onto RabbitMQ / Azure Service Bus without rewriting business handlers</li>
+<li><strong>Tutorial 6</strong>: Work queues, competing consumers, per-stream FIFO ordering, and DLQ handling</li>
+<li><strong>Tutorial 7</strong>: Materialized BFF perspectives and real-time SignalR push UI updates</li>
+<li><strong>Tutorial 8</strong>: Production readiness (startup gates, </code>/alive<code> vs </code>/health`, circuit breakers, OpenTelemetry)</li>
+</ul>
+<p>You can also explore the complete <a href="../course/course-overview.md">Microservices Architecture & Patterns Course</a> or the <a href="../tutorial/tutorial-overview.md">ECommerce Reference Architecture</a>.</p>
   </div>
   <p><a href="#top">[Back to top]</a></p>
 </article>

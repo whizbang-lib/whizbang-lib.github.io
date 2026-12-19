@@ -4,6 +4,8 @@ import { FragmentLanding, landOnFragment } from '../../shared/scroll-to-fragment
 import { MarkdownModule } from 'ngx-markdown';
 import { HttpClient } from '@angular/common/http';
 import { WbVideoComponent } from '../../components/wb-video.component';
+import { WbAnimatedDiagramComponent } from '../../components/wb-animated-diagram.component';
+import { WbTutorialNavComponent } from '../../components/wb-tutorial-nav.component';
 import { WbExampleComponent } from '../../components/wb-example.component';
 import { CommonModule } from '@angular/common';
 import { EnhancedCodeBlockV2Component } from '../../components/enhanced-code-block-v2.component';
@@ -27,7 +29,7 @@ import { VerifiedModalComponent } from '../../components/verified-modal.componen
 
 @Component({
   standalone: true,
-  imports: [MarkdownModule, WbVideoComponent, WbExampleComponent, CommonModule, BreadcrumbComponent, ToastModule, VerifiedSummaryComponent, VerifiedModalComponent],
+  imports: [MarkdownModule, WbVideoComponent, WbTutorialNavComponent, WbExampleComponent, CommonModule, BreadcrumbComponent, ToastModule, VerifiedSummaryComponent, VerifiedModalComponent],
   providers: [MessageService],
   template: `
     <div>
@@ -58,6 +60,16 @@ import { VerifiedModalComponent } from '../../components/verified-modal.componen
         <div *ngFor="let example of examples()" class="my-4">
           <wb-example [id]="example"></wb-example>
         </div>
+
+        <wb-tutorial-nav
+          *ngIf="tutorialNav() as nav"
+          [version]="nav.version"
+          [prevSlug]="nav.prevSlug"
+          [prevTitle]="nav.prevTitle"
+          [nextSlug]="nav.nextSlug"
+          [nextTitle]="nav.nextTitle"
+          [stepLabel]="nav.stepLabel">
+        </wb-tutorial-nav>
       </div>
       
       <!-- Focused modal opened by inline verified-by-tests badges -->
@@ -298,6 +310,7 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
   videos = signal<string[]>([]);
   examples = signal<string[]>([]);
   testReferences = signal<string[]>([]);
+  tutorialNav = signal<{version: string, prevSlug: string, prevTitle: string, nextSlug: string, nextTitle: string, stepLabel: string} | null>(null);
   breadcrumbs = signal<BreadcrumbItem[]>([]);
   headers = signal<HeaderInfo[]>([]);
   callouts = signal<CalloutInfo[]>([]);
@@ -307,6 +320,9 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
   private codeComponentRefs: ComponentRef<EnhancedCodeBlockV2Component>[] = [];
   private verifiedMarkers: VerifiedMarker[] = [];
   private verifiedComponentRefs: ComponentRef<VerifiedBadgeComponent>[] = [];
+  private inlineWidgetRefs: ComponentRef<any>[] = [];
+  private videoBlocks: {placeholder: string, id: string, title: string, duration: string, track: string}[] = [];
+  private animatedDiagramBlocks: {placeholder: string, preset: string}[] = [];
   private intersectionObserver?: IntersectionObserver;
   private currentActiveHeader?: string;
   private fragmentLanding?: FragmentLanding;
@@ -513,6 +529,8 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     this.codeComponentRefs = [];
     this.verifiedComponentRefs.forEach(ref => ref.destroy());
     this.verifiedComponentRefs = [];
+    this.inlineWidgetRefs.forEach(ref => ref.destroy());
+    this.inlineWidgetRefs = [];
 
     // Create new components for ALL blocks
     this.allCodeBlocks.forEach(codeBlock => {
@@ -576,6 +594,9 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
 
       // Mount inline verified-by-tests badges from {verified: ...} tokens.
       this.mountVerifiedMarkers(markdownElement);
+
+      // Mount inline <wb-video> and <wb-animated-diagram> components where placed.
+      this.mountInlineWidgets();
 
       // All placeholders have been processed, render Mermaid diagrams
       setTimeout(async () => {
@@ -660,8 +681,9 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
   private loadMarkdownContent(path: string) {
     this.http.get(path, { responseType: 'text' }).subscribe({
       next: (content) => {
-        // Extract testReferences from frontmatter for the living-docs panel
+        // Extract testReferences and tutorial navigation from frontmatter
         this.testReferences.set(this.extractFrontmatterList(content, 'testReferences'));
+        this.updateTutorialNavFromFrontmatter(content);
 
         // Parse ALL code blocks (both enhanced and regular)
         const { processedContent, codeBlocks } = this.codeBlockParser.parseAllCodeBlocks(content);
@@ -693,9 +715,8 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
         // Generate and add structured data for this page
         this.generateStructuredData(content, finalContent, path);
         
-        // Create code block components (and mount verified-badge markers) after
-        // content is processed.
-        if (this.allCodeBlocks.length > 0 || this.verifiedMarkers.length > 0) {
+        // Create code block components (and mount verified-badge / video / diagram markers)
+        if (this.allCodeBlocks.length > 0 || this.verifiedMarkers.length > 0 || this.mermaidBlocks.length > 0 || this.videoBlocks.length > 0 || this.animatedDiagramBlocks.length > 0) {
           setTimeout(() => this.createAllCodeBlocks(), 0);
         } else {
           // No code blocks to process, content is ready immediately
@@ -869,17 +890,33 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
       processedContent = processedContent.replace(match[0], placeholder);
     });
     
-    // Extract video IDs
-    const videoMatches = processedContent.match(/<wb-video\s+id="([^"]+)"><\/wb-video>/g);
-    if (videoMatches) {
-      videoMatches.forEach(match => {
-        const idMatch = match.match(/id="([^"]+)"/);
-        if (idMatch) {
-          videos.push(idMatch[1]);
-        }
-      });
-    }
-    
+    // Extract inline <wb-video ...></wb-video> tags preserving exact document position
+    this.videoBlocks = [];
+    const videoRegex = /<wb-video([^>]*)><\/wb-video>/g;
+    processedContent = processedContent.replace(videoRegex, (_m, attrs, idx) => {
+      const getAttr = (name: string) => attrs.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? '';
+      const id = getAttr('id');
+      const title = getAttr('title');
+      const duration = getAttr('duration');
+      const track = getAttr('track');
+      const placeholder = `<!--VIDEO_PLACEHOLDER_${this.videoBlocks.length}-->`;
+      this.videoBlocks.push({ placeholder, id, title, duration, track });
+      if (id && id !== 'placeholder' && !id.startsWith('planned:')) {
+        videos.push(id);
+      }
+      return placeholder;
+    });
+
+    // Extract inline <wb-animated-diagram ...></wb-animated-diagram> tags preserving exact position
+    this.animatedDiagramBlocks = [];
+    const diagramRegex = /<wb-animated-diagram([^>]*)><\/wb-animated-diagram>/g;
+    processedContent = processedContent.replace(diagramRegex, (_m, attrs) => {
+      const preset = attrs.match(/preset="([^"]*)"/)?.[1] ?? 'mediator-in-process';
+      const placeholder = `<!--ANIM_DIAGRAM_PLACEHOLDER_${this.animatedDiagramBlocks.length}-->`;
+      this.animatedDiagramBlocks.push({ placeholder, preset });
+      return placeholder;
+    });
+
     // Extract example IDs
     const exampleMatches = processedContent.match(/<wb-example\s+id="([^"]+)"><\/wb-example>/g);
     if (exampleMatches) {
@@ -890,13 +927,78 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
         }
       });
     }
-    
-    // Remove custom components from content
+
+    // Clear fallback bottom list since videos mount inline
+    videos.length = 0;
+
+    // Remove remaining <wb-example> tags from content
     processedContent = processedContent
-      .replace(/<wb-video[^>]*><\/wb-video>/g, '')
       .replace(/<wb-example[^>]*><\/wb-example>/g, '');
-    
+
     return { processedContent, videos, examples };
+  }
+
+  private mountInlineWidgets() {
+    const mountByComment = (placeholder: string, createFn: () => ComponentRef<any>) => {
+      const targetText = placeholder.replace('<!--', '').replace('-->', '');
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_COMMENT, null);
+      let commentNode: Node | null;
+      while ((commentNode = walker.nextNode())) {
+        if (commentNode.textContent === targetText && commentNode.parentNode) {
+          const ref = createFn();
+          ref.changeDetectorRef.detectChanges();
+          this.inlineWidgetRefs.push(ref);
+          commentNode.parentNode.replaceChild(ref.location.nativeElement, commentNode);
+          break;
+        }
+      }
+    };
+
+    for (const v of this.videoBlocks) {
+      mountByComment(v.placeholder, () => {
+        const ref = createComponent(WbVideoComponent, { environmentInjector: this.injector });
+        ref.instance.id = v.id;
+        ref.instance.title = v.title;
+        ref.instance.duration = v.duration;
+        ref.instance.track = v.track;
+        return ref;
+      });
+    }
+
+    for (const d of this.animatedDiagramBlocks) {
+      mountByComment(d.placeholder, () => {
+        const ref = createComponent(WbAnimatedDiagramComponent, { environmentInjector: this.injector });
+        ref.instance.preset = d.preset;
+        return ref;
+      });
+    }
+  }
+
+  private updateTutorialNavFromFrontmatter(content: string) {
+    if (!content.startsWith('---')) {
+      this.tutorialNav.set(null);
+      return;
+    }
+    const frontmatterEnd = content.indexOf('---', 3);
+    if (frontmatterEnd === -1) {
+      this.tutorialNav.set(null);
+      return;
+    }
+    const fm = this.parseFrontmatter(content.substring(3, frontmatterEnd));
+    if (!fm.prevTutorial && !fm.nextTutorial) {
+      this.tutorialNav.set(null);
+      return;
+    }
+    this.tutorialNav.set({
+      version: fm.version || this.versionService.currentVersion() || 'v1.0.0',
+      prevSlug: fm.prevTutorial || '',
+      prevTitle: fm.prevTitle || '',
+      nextSlug: fm.nextTutorial || '',
+      nextTitle: fm.nextTitle || '',
+      stepLabel: fm.tutorialStep && fm.totalSteps
+        ? `${fm.tutorialTrack || 'Tutorial'} · Step ${fm.tutorialStep} of ${fm.totalSteps}`
+        : (fm.tutorialTrack || ''),
+    });
   }
 
   private async setSeoMetadata(originalContent: string, processedContent: string) {
@@ -1212,6 +1314,8 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     this.codeComponentRefs = [];
     this.verifiedComponentRefs.forEach(ref => ref.destroy());
     this.verifiedComponentRefs = [];
+    this.inlineWidgetRefs.forEach(ref => ref.destroy());
+    this.inlineWidgetRefs = [];
 
     // Clean up SEO metadata when component is destroyed
     this.seoService.clearPageMetadata();

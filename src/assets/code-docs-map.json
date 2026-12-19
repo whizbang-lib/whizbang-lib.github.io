@@ -561,7 +561,7 @@
     "file": "src/Whizbang.Transports.AzureServiceBus/AsbMessageHeaderReader.cs",
     "line": 28,
     "symbol": "AsbMessageHeaderReader",
-    "docs": "messaging/transports/message-headers#asb-header-reader"
+    "docs": "fundamentals/transport/asb-receive"
   },
   "AsbOpsRateHealthSource": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AsbOpsRateHealthSource.cs",
@@ -597,13 +597,13 @@
     "file": "src/Whizbang.Transports.AzureServiceBus/AsbSessionKey.cs",
     "line": 50,
     "symbol": "AsbSessionKey",
-    "docs": "messaging/transports/azure-service-bus"
+    "docs": "transports/azure-service-bus"
   },
   "AsbThrottleBackoffPolicy": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AsbThrottleBackoffPolicy.cs",
     "line": 21,
     "symbol": "AsbThrottleBackoffPolicy",
-    "docs": "messaging/transports/azure-service-bus"
+    "docs": "transports/azure-service-bus"
   },
   "AsbTrafficClassOpsRateSource": {
     "file": "src/Whizbang.Transports.AzureServiceBus/AsbTrafficClassOpsRateSource.cs",
@@ -945,7 +945,7 @@
     "file": "src/Whizbang.Transports.AzureServiceBus/SessionOccupancyGovernor.cs",
     "line": 25,
     "symbol": "SessionOccupancyGovernor",
-    "docs": "messaging/transports/azure-service-bus"
+    "docs": "transports/azure-service-bus"
   },
   "AzureServiceBusBindingMarker": {
     "file": "src/Whizbang.Transports.AzureServiceBus/OperatingMode/AzureServiceBusBindingMarker.cs",
@@ -963,7 +963,7 @@
     "file": "src/Whizbang.Testing/QueryPlan.cs",
     "line": 32,
     "symbol": "QueryPlan",
-    "docs": "operations/testing/query-plans"
+    "docs": "fundamentals/testing/query-plans"
   },
   "StreamGroupRegistryTestSeam": {
     "file": "src/Whizbang.Testing/StreamGroupRegistryTestSeam.cs",
@@ -975,7 +975,7 @@
     "file": "src/Whizbang.Testing/Workers/DrainingOutboxTestHost.cs",
     "line": 22,
     "symbol": "DrainingOutboxTestHost",
-    "docs": "operations/testing/multi-service-harness"
+    "docs": "testing/multi-service-harness"
   },
   "HostedWorkers": {
     "file": "src/Whizbang.Testing/Workers/HostedWorkers.cs",
@@ -987,7 +987,7 @@
     "file": "src/Whizbang.Testing/Workers/PermissiveReceptorRegistryQuery.cs",
     "line": 14,
     "symbol": "PermissiveReceptorRegistryQuery",
-    "docs": "operations/testing/multi-service-harness"
+    "docs": "testing/multi-service-harness"
   },
   "PerspectiveWorkerTestHarness": {
     "file": "src/Whizbang.Testing/Workers/PerspectiveWorkerTestHarness.cs",
@@ -1053,25 +1053,25 @@
     "file": "src/Whizbang.Testing/MultiService/CapturingWorkCoordinator.cs",
     "line": 19,
     "symbol": "CapturingWorkCoordinator",
-    "docs": "operations/testing/multi-service-harness"
+    "docs": "testing/multi-service-harness"
   },
   "InMemoryWireTransport": {
     "file": "src/Whizbang.Testing/MultiService/InMemoryWireTransport.cs",
     "line": 27,
     "symbol": "InMemoryWireTransport",
-    "docs": "operations/testing/multi-service-harness"
+    "docs": "testing/multi-service-harness"
   },
   "MultiServiceHarness": {
     "file": "src/Whizbang.Testing/MultiService/MultiServiceHarness.cs",
     "line": 39,
     "symbol": "MultiServiceHarness",
-    "docs": "operations/testing/multi-service-harness"
+    "docs": "testing/multi-service-harness"
   },
   "WireFaultInjector": {
     "file": "src/Whizbang.Testing/MultiService/WireFaultInjection.cs",
     "line": 23,
     "symbol": "WireFaultInjector",
-    "docs": "operations/testing/multi-service-harness"
+    "docs": "testing/multi-service-harness"
   },
   "RecordingInstanceExit": {
     "file": "src/Whizbang.Testing/Lifecycle/RecordingInstanceExit.cs",
@@ -3837,7 +3837,7 @@
     "file": "src/Whizbang.Data.Schema/Schemas/LifecycleCompletionsSchema.cs",
     "line": 14,
     "symbol": "LifecycleCompletionsSchema",
-    "docs": "fundamentals/lifecycle/lifecycle-coordinator#lifecycle-reconciliation"
+    "docs": "fundamentals/lifecycle/lifecycle-reconciliation"
   },
   "MessageAssociationsSchema": {
     "file": "src/Whizbang.Data.Schema/Schemas/MessageAssociationsSchema.cs",
@@ -7419,7 +7419,7 @@
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
     "line": 8467,
     "symbol": "_instanceId",
-    "docs": "fundamentals/lifecycle/lifecycle-coordinator#lifecycle-reconciliation"
+    "docs": "fundamentals/events/event-store-serialization"
   },
   "here": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs",
@@ -9501,7 +9501,7 @@
     "file": "src/Whizbang.Core/IMessageTypeCatalog.cs",
     "line": 97,
     "symbol": "IsCompacted",
-    "docs": "fundamentals/events/ephemeral-events"
+    "docs": "fundamentals/events/carry-forward-tier2"
   },
   "IsTerminal": {
     "file": "src/Whizbang.Core/IMessageTypeCatalog.cs",
@@ -10077,13 +10077,13 @@
     "file": "src/Whizbang.Core/Workers/ClaimCycleReport.cs",
     "line": 33,
     "symbol": "ClaimCycleReport",
-    "docs": "fundamentals/work-coordinator/claim-loop"
+    "docs": "operations/workers/claim-worker"
   },
   "ClaimRepeatDetails": {
     "file": "src/Whizbang.Core/Workers/ClaimCycleReport.cs",
     "line": 197,
     "symbol": "ClaimRepeatDetails",
-    "docs": "fundamentals/work-coordinator/claim-loop"
+    "docs": "operations/workers/claim-worker"
   },
   "ClaimWorker": {
     "file": "src/Whizbang.Core/Workers/ClaimWorker.cs",
@@ -10569,13 +10569,13 @@
     "file": "src/Whizbang.Core/Workers/IdleActivityTouchHookBinder.cs",
     "line": 29,
     "symbol": "IdleActivityTouchHookBinder",
-    "docs": "fundamentals/work-coordinator/backup-tick-coordinator#idle-activity-tracking"
+    "docs": "fundamentals/work-coordinator/idle-activity-tracking"
   },
   "IdleActivityTracker": {
     "file": "src/Whizbang.Core/Workers/IdleActivityTracker.cs",
     "line": 15,
     "symbol": "IdleActivityTracker",
-    "docs": "fundamentals/work-coordinator/backup-tick-coordinator#idle-activity-tracking"
+    "docs": "fundamentals/work-coordinator/idle-activity-tracking"
   },
   "IdlePollBackoff": {
     "file": "src/Whizbang.Core/Workers/IdlePollBackoff.cs",
@@ -10845,25 +10845,25 @@
     "file": "src/Whizbang.Core/Workers/LeaseDispatchExecutor.cs",
     "line": 30,
     "symbol": "LeaseDispatchExecutor",
-    "docs": "fundamentals/work-coordinator/inbox-dispatch#lease-keeper"
+    "docs": "fundamentals/work-coordinator/lease-cancellation"
   },
   "LeaseHandle": {
     "file": "src/Whizbang.Core/Workers/LeaseHandle.cs",
     "line": 36,
     "symbol": "LeaseHandle",
-    "docs": "fundamentals/work-coordinator/inbox-dispatch#lease-keeper"
+    "docs": "fundamentals/work-coordinator/lease-cancellation"
   },
   "LeaseHandleOptions": {
     "file": "src/Whizbang.Core/Workers/LeaseHandleOptions.cs",
     "line": 9,
     "symbol": "LeaseHandleOptions",
-    "docs": "fundamentals/work-coordinator/inbox-dispatch#lease-keeper"
+    "docs": "fundamentals/work-coordinator/lease-cancellation"
   },
   "LeaseRegistry": {
     "file": "src/Whizbang.Core/Workers/LeaseRegistry.cs",
     "line": 26,
     "symbol": "LeaseRegistry",
-    "docs": "fundamentals/work-coordinator/inbox-dispatch#lease-keeper"
+    "docs": "fundamentals/work-coordinator/lease-cancellation"
   },
   "LeaseRenewalWorker": {
     "file": "src/Whizbang.Core/Workers/LeaseRenewalWorker.cs",
@@ -11361,7 +11361,7 @@
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
     "line": 116,
     "symbol": "CreateDefaultGovernor",
-    "docs": "fundamentals/work-coordinator/per-stream-drain"
+    "docs": "operations/workers/publisher-worker"
   },
   "_drainStreamBatchAsync": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
@@ -11421,13 +11421,13 @@
     "file": "src/Whizbang.Core/Workers/OutboxPublishWorker.cs",
     "line": 32,
     "symbol": "OutboxPublishWorker",
-    "docs": "messaging/outbox-pattern#publish-pipeline"
+    "docs": "fundamentals/work-coordinator/outbox-publish"
   },
   "_maybeFireIdle": {
     "file": "src/Whizbang.Core/Workers/OutboxPublishWorker.cs",
     "line": 103,
     "symbol": "_maybeFireIdle",
-    "docs": "messaging/outbox-pattern#processing-hooks"
+    "docs": "operations/workers/outbox-publish-worker#processing-hooks"
   },
   "OutboxPublishWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/OutboxPublishWorker.cs",
@@ -11607,13 +11607,13 @@
     "file": "src/Whizbang.Core/Workers/PerStreamSerializer.cs",
     "line": 40,
     "symbol": "PerStreamSerializer",
-    "docs": "extending/internals/stream-affinity"
+    "docs": "internals/stream-affinity"
   },
   "PerStreamSerializerOptions": {
     "file": "src/Whizbang.Core/Workers/PerStreamSerializerOptions.cs",
     "line": 9,
     "symbol": "PerStreamSerializerOptions",
-    "docs": "extending/internals/stream-affinity"
+    "docs": "internals/stream-affinity"
   },
   "PerspectiveApplyBatch": {
     "file": "src/Whizbang.Core/Workers/PerspectiveApplyBatch.cs",
@@ -12363,7 +12363,7 @@
     "file": "src/Whizbang.Core/Workers/TransportBatchFailureClassifier.cs",
     "line": 39,
     "symbol": "TransportBatchFailureClassifier",
-    "docs": "messaging/transports/transport-consumer"
+    "docs": "operations/workers/transport-consumer"
   },
   "TransportBatchGuard": {
     "file": "src/Whizbang.Core/Workers/TransportBatchGuard.cs",
@@ -12465,7 +12465,7 @@
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
     "line": 99,
     "symbol": "WaitForSubscriptionsReadyAsync",
-    "docs": "messaging/transports/transport-consumer#subscriptions-ready"
+    "docs": "messaging/transports/transport-consumer-readiness"
   },
   "_raiseSubscriptionStatusChanged": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
@@ -12489,7 +12489,7 @@
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
     "line": 1150,
     "symbol": "O",
-    "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
+    "docs": "docs/transport-routing-architecture.md#transport-echo-suppression"
   },
   "_filterInboxMessagesByKnownEventTypes": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
@@ -12507,13 +12507,13 @@
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
     "line": 1700,
     "symbol": "LogOwnedEventEchoDiscarded",
-    "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
+    "docs": "docs/transport-routing-architecture.md#transport-echo-suppression"
   },
   "LogSelfEchoDiscarded": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
     "line": 1709,
     "symbol": "LogSelfEchoDiscarded",
-    "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
+    "docs": "docs/transport-routing-architecture.md#transport-echo-suppression"
   },
   "refused": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
@@ -12525,7 +12525,7 @@
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
     "line": 1820,
     "symbol": "_isKnownEventType",
-    "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
+    "docs": "docs/transport-routing-architecture.md#transport-echo-suppression"
   },
   "TransportDeadLetterDrainWorker": {
     "file": "src/Whizbang.Core/Workers/TransportDeadLetterDrainWorker.cs",
@@ -12579,25 +12579,25 @@
     "file": "src/Whizbang.Core/Workers/WorkerEvents.cs",
     "line": 10,
     "symbol": "WorkProcessingStartedHandler",
-    "docs": "operations/workers/perspective-worker#processing-hooks"
+    "docs": "operations/workers/processing-hooks"
   },
   "WorkProcessingIdleHandler": {
     "file": "src/Whizbang.Core/Workers/WorkerEvents.cs",
     "line": 18,
     "symbol": "WorkProcessingIdleHandler",
-    "docs": "operations/workers/perspective-worker#processing-hooks"
+    "docs": "operations/workers/processing-hooks"
   },
   "OutboxMessagePublishedHandler": {
     "file": "src/Whizbang.Core/Workers/WorkerEvents.cs",
     "line": 25,
     "symbol": "OutboxMessagePublishedHandler",
-    "docs": "messaging/outbox-pattern#processing-hooks"
+    "docs": "operations/workers/outbox-publish-worker#processing-hooks"
   },
   "OutboxMessagePublishedEvent": {
     "file": "src/Whizbang.Core/Workers/WorkerEvents.cs",
     "line": 32,
     "symbol": "OutboxMessagePublishedEvent",
-    "docs": "messaging/outbox-pattern#processing-hooks"
+    "docs": "operations/workers/outbox-publish-worker#processing-hooks"
   },
   "OutboxPublishHeldHandler": {
     "file": "src/Whizbang.Core/Workers/WorkerEvents.cs",
@@ -13149,7 +13149,7 @@
     "file": "src/Whizbang.Core/Tracing/WhizbangTraceAttribute.cs",
     "line": 40,
     "symbol": "WhizbangTraceAttribute",
-    "docs": "operations/observability/tracing#explicit-tracing"
+    "docs": "operations/observability/tracing-attributes"
   },
   "CronExpression": {
     "file": "src/Whizbang.Core/Temporal/CronExpression.cs",
@@ -14709,19 +14709,19 @@
     "file": "src/Whizbang.Core/Serialization/JsonContextRegistry.cs",
     "line": 940,
     "symbol": "typeinfos",
-    "docs": "extending/internals/json-serialization-customizations"
+    "docs": "fundamentals/messages/json-serialization"
   },
   "QuarantinedDerivedType": {
     "file": "src/Whizbang.Core/Serialization/JsonContextRegistry.cs",
     "line": 1082,
     "symbol": "QuarantinedDerivedType",
-    "docs": "extending/internals/json-serialization-customizations"
+    "docs": "fundamentals/messages/json-serialization"
   },
   "_survivesTrialConfigure": {
     "file": "src/Whizbang.Core/Serialization/JsonContextRegistry.cs",
     "line": 1122,
     "symbol": "_survivesTrialConfigure",
-    "docs": "extending/internals/json-serialization-customizations"
+    "docs": "fundamentals/messages/json-serialization"
   },
   "LenientDateTimeOffsetConverter": {
     "file": "src/Whizbang.Core/Serialization/LenientDateTimeOffsetConverter.cs",
@@ -15537,7 +15537,7 @@
     "file": "src/Whizbang.Core/Routing/MessageDiscardReason.cs",
     "line": 14,
     "symbol": "MessageDiscardReason",
-    "docs": "extending/internals/message-discard-policy"
+    "docs": "internals/message-discard-policy"
   },
   "MessageKind": {
     "file": "src/Whizbang.Core/Routing/MessageKind.cs",
@@ -20859,7 +20859,7 @@
     "file": "src/Whizbang.Core/Observability/WhizbangMeters.cs",
     "line": 36,
     "symbol": "WhizbangMeters",
-    "docs": "operations/observability/metrics"
+    "docs": "fundamentals/observability"
   },
   "WhizbangMetrics": {
     "file": "src/Whizbang.Core/Observability/WhizbangMetrics.cs",
@@ -20871,7 +20871,7 @@
     "file": "src/Whizbang.Core/Observability/WhizbangStartupLog.cs",
     "line": 19,
     "symbol": "WhizbangStartupLogger",
-    "docs": "operations/observability/logging-categories#startup"
+    "docs": "operations/observability/logging#startup"
   },
   "WorkCoordinatorMetrics": {
     "file": "src/Whizbang.Core/Observability/WorkCoordinatorMetrics.cs",
@@ -22581,7 +22581,7 @@
     "file": "src/Whizbang.Core/Messaging/IWorkChannelWriter.cs",
     "line": 74,
     "symbol": "SignalNewWorkAvailable",
-    "docs": "fundamentals/work-coordinator/per-stream-drain#immediate-poll"
+    "docs": "operations/workers/publisher-worker#immediate-poll"
   },
   "SignalNewPerspectiveWorkAvailable": {
     "file": "src/Whizbang.Core/Messaging/IWorkChannelWriter.cs",
@@ -22671,7 +22671,7 @@
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
     "line": 1152,
     "symbol": "RecordDefinitionLineageAsync",
-    "docs": "fundamentals/lifecycle/lifecycle-coordinator#lifecycle-reconciliation"
+    "docs": "fundamentals/lifecycle/lifecycle-reconciliation"
   },
   "SyncMixedStreamAllowancesAsync": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
@@ -22977,7 +22977,7 @@
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
     "line": 5630,
     "symbol": "MaintenanceResult",
-    "docs": "operations/infrastructure/maintenance"
+    "docs": "operations/maintenance"
   },
   "RewindCursorInfo": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
@@ -22989,7 +22989,7 @@
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
     "line": 5662,
     "symbol": "OrphanedLifecycleEvent",
-    "docs": "fundamentals/lifecycle/lifecycle-coordinator#lifecycle-reconciliation"
+    "docs": "fundamentals/lifecycle/lifecycle-reconciliation"
   },
   "EphemeralReclassificationResult": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
@@ -23013,7 +23013,7 @@
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
     "line": 5709,
     "symbol": "OffloadClaimRecord",
-    "docs": "fundamentals/offloads/message-body-store"
+    "docs": "fundamentals/messaging/body-offload"
   },
   "PerspectiveRetentionAdoption": {
     "file": "src/Whizbang.Core/Messaging/IWorkCoordinator.cs",
@@ -23343,7 +23343,7 @@
     "file": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
     "line": 18,
     "symbol": "InboxChannelWriter",
-    "docs": "fundamentals/work-coordinator/inbox-dispatch"
+    "docs": "messaging/inbox-channel"
   },
   "InboxFlushFailureCause": {
     "file": "src/Whizbang.Core/Messaging/InboxFlushFailure.cs",
@@ -24459,7 +24459,7 @@
     "file": "src/Whizbang.Core/Messaging/MessageHeaders.cs",
     "line": 33,
     "symbol": "MessageHeaders",
-    "docs": "messaging/transports/message-headers"
+    "docs": "fundamentals/transport/message-headers"
   },
   "MessagePayloadLimits": {
     "file": "src/Whizbang.Core/Messaging/MessagePayloadLimits.cs",

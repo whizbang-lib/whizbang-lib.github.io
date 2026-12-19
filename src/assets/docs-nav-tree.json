@@ -58,9 +58,78 @@
       "pages": [],
       "children": [
         {
-          "name": "tutorial",
-          "title": "Tutorial",
+          "name": "tutorials",
+          "title": "Getting Started Tutorials",
           "order": 1,
+          "pages": [
+            {
+              "slug": "v1.0.0/learn/tutorials/01-in-process-mediator",
+              "title": "Tutorial 1: The In-Process Mediator",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/02-validation-and-pipeline",
+              "title": "Tutorial 2: Validation & Receptor Pipelines",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/03-events-and-perspectives",
+              "title": "Tutorial 3: Domain Events & Perspectives",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/04-durable-outbox-postgres",
+              "title": "Tutorial 4: Durable Events & Outbox with PostgreSQL",
+              "order": 4
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "course",
+          "title": "Microservices Patterns Course",
+          "order": 2,
+          "pages": [
+            {
+              "slug": "v1.0.0/learn/course/course-overview",
+              "title": "Microservices Architecture & Patterns Course",
+              "order": 1
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "examples",
+          "title": "Examples",
+          "order": 2,
+          "pages": [
+            {
+              "slug": "v1.0.0/learn/examples/multi-tenant-saas",
+              "title": "Multi-Tenant SaaS",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/learn/examples/event-sourcing-cqrs",
+              "title": "Event Sourcing & CQRS",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/learn/examples/microservices-orchestration",
+              "title": "Microservices Orchestration",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/learn/examples/real-time-analytics",
+              "title": "Real-Time Analytics",
+              "order": 4
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "tutorial",
+          "title": "Reference App (ECommerce)",
+          "order": 3,
           "pages": [
             {
               "slug": "v1.0.0/learn/tutorial/tutorial-overview",
@@ -111,34 +180,6 @@
               "slug": "v1.0.0/learn/tutorial/deployment",
               "title": "Deployment",
               "order": 10
-            }
-          ],
-          "children": []
-        },
-        {
-          "name": "examples",
-          "title": "Examples",
-          "order": 2,
-          "pages": [
-            {
-              "slug": "v1.0.0/learn/examples/multi-tenant-saas",
-              "title": "Multi-Tenant SaaS",
-              "order": 1
-            },
-            {
-              "slug": "v1.0.0/learn/examples/event-sourcing-cqrs",
-              "title": "Event Sourcing & CQRS",
-              "order": 2
-            },
-            {
-              "slug": "v1.0.0/learn/examples/microservices-orchestration",
-              "title": "Microservices Orchestration",
-              "order": 3
-            },
-            {
-              "slug": "v1.0.0/learn/examples/real-time-analytics",
-              "title": "Real-Time Analytics",
-              "order": 4
             }
           ],
           "children": []
