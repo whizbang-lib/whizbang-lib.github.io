@@ -577,6 +577,18 @@ The coordinator is a **singleton** registered in DI. It uses `ConcurrentDictiona
 
 ---
 
+## Lifecycle reconciliation {#lifecycle-reconciliation}
+
+When a process crashes after perspectives advance past an event but before `PostLifecycle` fires, the event can stall without its post-lifecycle side effects. Whizbang records completion markers in `wh_lifecycle_completions` (`LifecycleCompletionsSchema`) and reconciles orphaned events through `IWorkCoordinator`:
+
+- `RecordLifecycleCompletionAsync`: idempotently persists the durable marker when `PostLifecycle` completes for an event.
+- `GetOrphanedLifecycleEventsAsync`: scans a bounded lookback window (capped by `maxOrphans`) for events whose registered perspectives have all advanced past the event without a completion marker, returning `OrphanedLifecycleEvent` envelopes for replay (falling back to `JsonElement` if typed envelope deserialization is unavailable).
+- `CleanupLifecycleCompletionsAsync`: prunes old completion markers past the retention period.
+
+{verified: EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_NoJsonElementTypeInfo_FallsBackToRawEnvelopeAsync, EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_CompletionsTableMissing_LogsAndYieldsEmptyAsync}
+
+---
+
 ## Registration
 
 The coordinator is automatically registered when calling `AddWhizbang()`:

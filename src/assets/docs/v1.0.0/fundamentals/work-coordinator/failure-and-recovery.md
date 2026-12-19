@@ -151,6 +151,12 @@ and its lease renewal.
 **Recovery:** automatic. Nothing is lost in any of these paths; the worst case is the latency of one
 claim poll for the streams in the failed batch.
 
+## Scheduled retries {#scheduled-retries}
+
+Failed outbox and inbox rows receive an exponential backoff timestamp (`scheduled_for`) before becoming eligible again. When the system is idle and no active claim poll is firing, `DefaultBackupTickRegistrar` invokes `IWorkCoordinator.NotifyScheduledRetryDueAsync` inside `BackupTickCoordinator` to wake per-instance `NOTIFY` channels for streams whose `scheduled_for` deadline has elapsed. This bounds retry latency without continuous polling.
+
+{verified: DefaultBackupTickRegistrarTests.RegisteredTick_OnceReady_WakesTheStreamsWhoseRetriesAreDueAsync, DefaultBackupTickRegistrarTests.RegisteredTick_WhenNothingWasDue_StillCompletesQuietlyAsync}
+
 ## Pinned-connection drops (NOT applicable in current design)
 
 Whizbang's production design uses **only one** bypass-pool connection per pod (the LISTEN listener). Workers all use the pooled connection. So there's no "worker pinned connection" failure mode — workers ride the Npgsql pool's reconnect path.

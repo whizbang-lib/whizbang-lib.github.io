@@ -69,7 +69,7 @@ Earlier designs used a polling `IDatabaseReadinessCheck` interface that each wor
 
 ## ISchemaReadyGate Interface
 
-```csharp{title="ISchemaReadyGate Interface" description="Signal-based gate that opens once the schema is provisioned" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "ISchemaReadyGate", "Interface"]}
+```csharp{title="ISchemaReadyGate Interface" description="Signal-based gate that opens once the schema is provisioned" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "ISchemaReadyGate", "Interface"] unverified="interface definition — behavior verified by DatabaseAvailabilityMiddlewareTests and WhizbangDatabaseInitializerServiceTests"}
 /// <summary>
 /// Signal-based gate that opens once the schema is provisioned. The schema initializer
 /// (WhizbangDatabaseInitializerService, which both Postgres drivers share) calls MarkReady
@@ -227,7 +227,7 @@ Clients receive a JSON body with `"reason": "schema_initializing"` and a `Retry-
 
 `ISchemaReadyGate.IsReady` composes naturally with ASP.NET Core health checks for Kubernetes readiness probes:
 
-```csharp{title="Health Checks Integration" description="Expose schema readiness as an ASP.NET Core health check" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "Health", "Checks"]}
+```csharp{title="Health Checks Integration" description="Expose schema readiness as an ASP.NET Core health check" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "Health", "Checks"] unverified="ASP.NET Core IHealthCheck adapter example reading ISchemaReadyGate.IsReady"}
 public class SchemaReadyHealthCheck : IHealthCheck {
   private readonly ISchemaReadyGate _gate;
 
@@ -335,7 +335,7 @@ The schema gate answers one question — is the database migrated. **`IStartupRe
 
 Programmatic consumers wait on it the same way workers wait on the gate:
 
-```csharp{title="Waiting on the composite" description="IStartupReadySignal completes when the instance is fully up" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "Readiness", "Startup"]}
+```csharp{title="Waiting on the composite" description="IStartupReadySignal completes when the instance is fully up" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "Readiness", "Startup"] tests=["StartupPipelineWiringTests.AddWhizbangWorkers_RegistersTheReadyCompositeOnTheLifecycleSeamAsync"]}
 public sealed class AfterStartupWork(IStartupReadySignal ready) : BackgroundService {
   protected override async Task ExecuteAsync(CancellationToken stoppingToken) {
     await ready.WaitForReadyAsync(stoppingToken);
@@ -408,7 +408,7 @@ The two seams project onto the lifecycle ladder as a phase of their own: `Lifecy
 
 The question people ask during a slow boot is *"what is it doing right now?"* — and the pipeline can answer it over the host's own API surface. [The Startup Status Surface](../startup/startup-status) is the full reference; in short, the surface is **opt-in** (publishing internal state is the host's decision, not a package reference's) and one call mounts it:
 
-```csharp{title="Mounting the status endpoint" description="Opt-in, overridable route, host auth chains" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "Startup", "Status"]}
+```csharp{title="Mounting the status endpoint" description="Opt-in, overridable route, host auth chains" category="Implementation" difficulty="INTERMEDIATE" tags=["Operations", "Workers", "Startup", "Status"] tests=["StartupStatusEndpointsTests.SelfExemption_TheAvailabilityGateNever503sTheStatusRouteAsync", "StartupStatusEndpointsTests.Started_ProjectsTheOrderedStepsWithLiveStatusAsync"]}
 app.MapWhizbangStartupStatus();                              // GET /whizbang/startup
 app.MapWhizbangStartupStatus("/ops/boot")                    // or wherever the host prefers
    .RequireAuthorization("ops");                             // inherits host auth — the framework adds none

@@ -228,6 +228,10 @@ unstored and undispatched, with the attempt its claim charged given back. That *
 | The refund happens on the transition into waiting, not on every pass. | It is the one moment a charge is known to exist; every later pass would refund a charge nobody made. | {verified: DrainHeldBackSqlTests.AnEventAlreadyWaiting_IsNotRefundedAgain_HoweverOftenTheDrainFetchesItsStreamAsync} |
 | The marker the claim reads is the waiting state itself. | The same statement writes it and the stamp clears it, so a claim can never charge a row that is only waiting. | {verified: ClaimDrainStoresSqlTests.AHeldBackRow_AcquiredAgain_IsNotChargedAndKeepsItsMarkerAsync} |
 
+## Immediate wake on new work {#immediate-poll}
+
+When a flush strategy writes new outbox or perspective rows, `IWorkChannelWriter.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
+
 ## Log events {#log-events}
 
 Category `Whizbang.Core.Workers.InboxDrainWorker`.

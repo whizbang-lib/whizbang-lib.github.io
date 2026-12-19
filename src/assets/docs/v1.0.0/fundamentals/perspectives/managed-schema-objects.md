@@ -132,7 +132,7 @@ A **pin** tells Whizbang to leave an object alone: a pinned object is never drop
 
 ### Setting a code pin
 
-```csharp{title="Pin an index from the model" description="Keep an index Whizbang would otherwise retire" category="Configuration" difficulty="BEGINNER" tags=["perspectives", "schema", "pin"] }
+```csharp{title="Pin an index from the model" description="Keep an index Whizbang would otherwise retire" category="Configuration" difficulty="BEGINNER" tags=["perspectives", "schema", "pin"] tests=["ManagedSchemaManifestGenerationTests.EachKeepSchemaObject_IsACodePin_WithItsReasonOrNoneAsync"]}
 [KeepSchemaObject("idx_job_legacy_code", Reason = "The reporting job reads it")]
 public record JobModel {
   // ...

@@ -369,6 +369,7 @@ difficulty: "BEGINNER"
 tags: ["addressed-delivery", "endpoints", "operations"]
 filename: "Program.cs"
 usingStatements: ["Whizbang.Hosting.AspNet"]
+tests: ["AddressedDeliveryEndpointsTests.Report_NamesWhoWouldReceiveEachType_AndEveryEntryAsync"]
 }
 app.MapWhizbangAddressedDeliveryEndpoints()
    .RequireAuthorization("operators");

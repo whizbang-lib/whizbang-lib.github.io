@@ -574,7 +574,7 @@ The complete ECommerce sample demonstrates:
 - **Angular UI** with NgRx state management
 - **Integration testing** with TUnit
 
-See [ECommerce Tutorial](../../drafts/metrics/overview.md) for complete walkthrough.
+See [ECommerce Tutorial](../learn/tutorial/tutorial-overview.md) for complete walkthrough.
 
 ## Common Patterns
 

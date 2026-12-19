@@ -129,7 +129,10 @@ public interface ITransport {
 Two members ship as **default interface implementations**, so custom transports keep compiling without them:
 
 - `CheckConnectivityAsync` — a health probe consumed by the managed-resource health model (`ConnectivityHealthSource`). The default returns `IsInitialized`; RabbitMQ and Azure Service Bus override it to detect connections that dropped *after* initialization.
-- `SubscribeToDeadLetterAsync` — a push subscription on the broker's dead-letter queue/subqueue, intended to eliminate the polling latency of the `TransportDeadLetterDrainWorker`. The default throws `NotSupportedException`, which keeps the worker on its polling fallback (`TransportDeadLetterDrainWorkerOptions.IntervalMinutes`). No shipped transport overrides it yet — today all three rely on the polling drain worker.
+
+### Push dead-letter subscription {#dlq-push-subscription}
+
+`SubscribeToDeadLetterAsync` opens a push subscription on the broker's dead-letter queue or subqueue, eliminating the polling latency of `TransportDeadLetterDrainWorker`. The default throws `NotSupportedException`, which keeps the worker on its polling fallback (`TransportDeadLetterDrainWorkerOptions.IntervalMinutes`). No shipped transport overrides it yet, so all three rely on the polling drain worker.
 
 ### TransportMessage {#transport-message}
 

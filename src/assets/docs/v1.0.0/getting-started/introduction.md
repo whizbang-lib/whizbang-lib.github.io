@@ -284,7 +284,7 @@ Whizbang includes a complete **12-project production sample** demonstrating:
 - `ECommerce.NotificationWorker` - Cross-cutting notifications
 - `ECommerce.UI` - Angular application
 
-See [ECommerce Tutorial](../../drafts/metrics/overview.md) for complete walkthrough.
+See [ECommerce Tutorial](../learn/tutorial/tutorial-overview.md) for complete walkthrough.
 
 ## When to Use Whizbang
 
@@ -330,14 +330,14 @@ See [ECommerce Tutorial](../../drafts/metrics/overview.md) for complete walkthro
 7. [Lenses](../fundamentals/lenses/lenses.md) - Query optimization
 8. [Outbox Pattern](../messaging/outbox-pattern.md) - Reliable messaging
 9. [Inbox Pattern](../messaging/inbox-pattern.md) - Exactly-once processing
-10. [ECommerce Sample](../../drafts/metrics/overview.md) - Production patterns
+10. [ECommerce Sample](../learn/tutorial/tutorial-overview.md) - Production patterns
 
 ### Advanced
 
 11. [Source Generators](../extending/source-generators/receptor-discovery.md) - Understand code generation
-12. [Extensibility](../../drafts/metrics/overview.md) - Custom implementations
-13. Performance Tuning - Optimize for scale
-14. Deployment - Production deployment
+12. [Extensibility](../extending/extensibility/replaceable-services.md) - Custom implementations
+13. [Performance Tuning](../operations/deployment/performance-tuning.md) - Optimize for scale
+14. [Deployment](../operations/deployment/deployment-strategies.md) - Production deployment
 
 ## Next Steps
 
@@ -347,7 +347,7 @@ Ready to get started?
 
 → **[Quick Start Tutorial](quick-start.md)** - Build a working app in 10 minutes
 
-→ **[ECommerce Sample](../../drafts/metrics/overview.md)** - Explore a production-ready example
+→ **[ECommerce Sample](../learn/tutorial/tutorial-overview.md)** - Explore a production-ready example
 
 ## Community & Support
 

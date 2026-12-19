@@ -26,6 +26,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityExclusionSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/IntegrityExclusionEndpointsTests.cs
 ---
 
 # Integrity exclusions
@@ -105,7 +106,7 @@ excluded event; the next comparison records a divergence only if one remains aft
 
 `IIntegrityExclusions` is registered by both Postgres drivers.
 
-```csharp{title="Exclude, reverse and summarize" description="A dry run of everything unresolved before a time, reversing one request, and the summary" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Exclusions", "Operations"]}
+```csharp{title="Exclude, reverse and summarize" description="A dry run of everything unresolved before a time, reversing one request, and the summary" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Exclusions", "Operations"] tests=["IntegrityExclusionSqlTests.DryRun_CountsWhatWouldBeMarkedAndRefused_AndMarksNothingAsync", "IntegrityExclusionSqlTests.AnUnexcludeRequest_ForAnEarlierRequest_UnmarksEveryMarkItMadeAsync", "IntegrityExclusionSqlTests.Summary_CountsEachOriginsMarksByState_AndAnOriginWithNoneHasNoRowAsync"]}
 var result = await exclusions.ExcludeAsync(new IntegrityExclusionRequest {
   Reason = "pre-1.0 history recorded under older rules",
   RequestedBy = "operator-a",
@@ -178,7 +179,7 @@ Opt-in, beside the [dead-letter](/v1.0.0/operations/dead-letter-queue/operator-a
 [redelivery](/v1.0.0/resilience/stream-integrity#operator-redelivery) endpoints, and like them unauthenticated until the
 host requires authorization on the returned group:
 
-```csharp{title="Mapping the operator endpoints" description="The opt-in exclusion endpoints, behind the host's authorization" category="Operations" difficulty="BEGINNER" tags=["Stream Integrity", "Exclusions", "ASP.NET Core"]}
+```csharp{title="Mapping the operator endpoints" description="The opt-in exclusion endpoints, behind the host's authorization" category="Operations" difficulty="BEGINNER" tags=["Stream Integrity", "Exclusions", "ASP.NET Core"] tests=["IntegrityExclusionEndpointsTests.Get_AnswersTheSummary_ForEveryOriginOrOne_AndRefusesAnOriginThatIsNotAnIdAsync"]}
 app.MapWhizbangIntegrityExclusionEndpoints()          // "/whizbang/integrity/exclusions"
    .RequireAuthorization("operators");
 ```

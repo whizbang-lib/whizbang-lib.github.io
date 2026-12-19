@@ -925,8 +925,9 @@ repeatedly does not leave a channel or processor behind for each drop. A dispose
 naming the destination, and the reconnect still runs. Connection recovery and shutdown take the subscription out of
 the state the same way, so whichever of the three gets a subscription disposes it, and none disposes it twice.
 
-`SubscriptionsReady` marks the end of the initial subscription pass, once; this event reports every later change
-per destination.
+### Initial subscription readiness {#subscriptions-ready}
+
+`SubscriptionsReady` completes once the worker finishes its initial subscription pass against every configured destination, regardless of per-destination success or failure. `WaitForSubscriptionsReadyAsync` awaits the same signal with cancellation support, while `SubscriptionStatusChanged` reports every subsequent state transition per destination.
 
 ### Observability
 

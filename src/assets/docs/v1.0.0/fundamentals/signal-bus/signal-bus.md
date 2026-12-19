@@ -94,7 +94,7 @@ Signals reach subscribers through pluggable **signal sources**, and **polling is
 
 Both feed the **same multicast dispatch**, so subscribers are identical and **transport-agnostic**. Because signals are **doorbell-not-data**, it doesn't matter whether a signal was pushed or discovered by a poll — the subscriber fetches current state from the DB either way, and a duplicate signal is harmless (idempotent). This unifies what used to be two mechanisms (NOTIFY plus ad-hoc per-worker reconciliation loops) into one design: **the pull source for a signal type *is* its reconciliation.**
 
-```csharp{title="ISignalSource — push and pull transports feed one bus" description="Both NOTIFY-push and polling-pull raise the same typed signals into the same multicast dispatch" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Transport","Polling"] framework="NET10"}
+```csharp{title="ISignalSource — push and pull transports feed one bus" description="Both NOTIFY-push and polling-pull raise the same typed signals into the same multicast dispatch" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Transport","Polling"] framework="NET10" unverified="interface contract — implemented by Postgres and in-memory signal transports tested via SignalBusCoverageTests"}
 // A source raises signals INTO the bus. NOTIFY and polling are both sources.
 public interface ISignalSource {
     // Begin producing signals (LISTEN, or start the poll loop). Raised signals
@@ -173,7 +173,7 @@ stateDiagram-v2
 
 Most signals are **best-effort** (doorbell + reconciliation). A small set — e.g. *instance-died* triggering orphan takeover — are **must-not-miss** and additionally write to a **durable signal log** (`wh_signals`) that instances tail with a cursor. Each signal type declares its delivery class:
 
-```csharp{title="Signal delivery class" description="Per-signal-type reliability selection: best-effort doorbell vs durable log" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Reliability","Control-Plane"] framework="NET10"}
+```csharp{title="Signal delivery class" description="Per-signal-type reliability selection: best-effort doorbell vs durable log" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Reliability","Control-Plane"] framework="NET10" tests=["InstanceLifecycleSignalsTests.InstanceDied_IsDurableAndBroadcastAsync"]}
 public enum SignalDeliveryClass {
     // Fire over NOTIFY; correctness comes from the per-type reconciliation backstop.
     BestEffort = 0,
@@ -197,7 +197,7 @@ Under the covers, `SignalTarget.Streams(...)` calls `notify_instance_owners_with
 
 The two forms exist because the doorbell debounce keys its state on a **kind** while the wire carries a **payload**. For a doorbell the two coincide by definition (`outbox`, `inbox`, `perspective`, `schedule`), and the doorbell form accepts only that vocabulary. A signal carries its wire name (by default the fully qualified type name) as both its key and its payload, so it needs the general form; a signal's debounce row is never armed by `claim_work`, so a signal is never suppressed. {verified: NotifyKindAndPayloadSqlTests.NotifyInstanceOwners_SignalWireNameLongerThanTwentyCharacters_FiresAsync, NotifyKindAndPayloadSqlTests.NotifyInstanceOwners_DoorbellForm_AcceptsOnlyTheDoorbellVocabularyAsync, PostgresSignalTransportIntegrationTests.StreamsTargetedSignal_WithAFullyQualifiedWireName_RoutesToTheOwningInstanceAsync}
 
-```csharp{title="SignalTarget — per-publish target selector" description="Structured target for a publish call: broadcast (default), streams (owner resolved via notify_instance_owners), or instance (direct)" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Targeting","Control-Plane"] framework="NET10"}
+```csharp{title="SignalTarget — per-publish target selector" description="Structured target for a publish call: broadcast (default), streams (owner resolved via notify_instance_owners), or instance (direct)" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Targeting","Control-Plane"] framework="NET10" tests=["SignalTargetTests.Broadcast_HasBroadcastKindAsync", "SignalTargetTests.Streams_CarriesStreamIdsAsync", "SignalTargetTests.Instance_CarriesInstanceIdAsync"]}
 /// <docs>fundamentals/signal-bus/signal-bus</docs>
 public readonly struct SignalTarget {
     // No target — every instance's broadcast channel. Default value.
@@ -225,7 +225,7 @@ A publish call must supply a target whose `Kind` matches the signal type's stati
 
 ## The `ISignalBus` abstraction
 
-```csharp{title="ISignalBus" description="Typed, multicast publish/subscribe over the notification transport with a polling fallback" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Pub-Sub","Control-Plane"] framework="NET10"}
+```csharp{title="ISignalBus" description="Typed, multicast publish/subscribe over the notification transport with a polling fallback" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Pub-Sub","Control-Plane"] framework="NET10" tests=["SignalBusCoverageTests.ReceiveAsync_NoSubscriberRegistered_CompletesAsNoOpAsync"]}
 /// <docs>fundamentals/signal-bus/signal-bus</docs>
 public interface ISignalBus {
     // Publish a control-plane signal. Doorbell semantics: no authoritative payload.
@@ -306,7 +306,7 @@ routes them exactly like built-in signals — broadcast over `wh_signal_broadcas
 default wire-name (the fully-qualified type name) when you need to match a fixed external format — this is
 how the three `Work…AvailableSignal` types map onto the legacy `outbox`/`inbox`/`perspective` payloads.
 
-```csharp{title="Custom developer signal" description="Applications define their own typed control-plane signals; the generator collects them and the bus routes them like built-in signals" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Extensibility"] framework="NET10"}
+```csharp{title="Custom developer signal" description="Applications define their own typed control-plane signals; the generator collects them and the bus routes them like built-in signals" category="Architecture" difficulty="INTERMEDIATE" tags=["Signal-Bus","Extensibility"] framework="NET10" tests=["SignalTypeRegistryGeneratorTests.Generator_ConcreteSignal_GeneratesCompilableCodeAsync", "SignalTypeRegistryGeneratorTests.Generator_WireNameAttribute_GeneratesCompilableCodeAsync"]}
 [WireName("cache-invalidated")]   // optional — defaults to the fully-qualified type name
 public readonly record struct CacheInvalidated : ISignal {
     public static SignalDeliveryClass DeliveryClass => SignalDeliveryClass.BestEffort;
