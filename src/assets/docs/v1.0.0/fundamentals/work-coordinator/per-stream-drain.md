@@ -4,7 +4,8 @@ pageType: concept
 order: 6
 version: 1.0.0
 description: >-
-  How the drain workers turn claimed stream ids into ordered work, how stream signals are batched,
+  How the drain workers turn claimed stream ids into ordered work, how long a stream whose drain is in flight stays
+  out of the claim's re-offer, how stream signals are batched,
   how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the
   received events it fetches, why an event waiting for its predecessor is refunded once and never charged, and how
   the outbox continuation locks a stream's rows in stream order.
@@ -26,7 +27,14 @@ codeReferences:
   - src/Whizbang.Data.Postgres/InboxDrainStoreSql.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
+  - src/Whizbang.Core/Messaging/InFlightDrainMarkers.cs
+  - src/Whizbang.Core/Workers/ClaimWorkerOptionsValidator.cs
+  - src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InFlightDrainMarkersTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InFlightDrainMaxAgeBindingTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ClaimWorkerOptionsValidatorTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperDrainChannelMaxAgeTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainWorkerGapTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterHeldRowsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxPayloadTests.cs
@@ -103,9 +111,48 @@ The outbox drain reads the same shape from `Whizbang:Workers:OutboxDrain:Batcher
 [SlidingWindowBatcherOptions](../../operations/configuration/configuration-reference.md#sliding-window-options)
 for the full option list.
 
+## A stream in flight is held out of the re-offer {#in-flight-markers}
+{verified: InFlightDrainMarkersTests.AMarkerLapses_AtItsMaximumAge_AndNotBeforeAsync, InFlightDrainMarkersTests.AMarkerRefreshedAfterItWasReadAsLapsed_IsNotEvictedAsync, InFlightDrainMarkersTests.AMarkerStillAsRead_IsEvicted_AndReportedAsync, InFlightDrainMarkersTests.AMarkerAlreadyCleared_IsNotEvictedAgain_NorReportedAsync, InFlightDrainMaxAgeBindingTests.TheDefault_IsTwoMinutesAsync, InFlightDrainMaxAgeBindingTests.AChannelBuiltWithoutAnAge_LapsesItsMarkersAtTheDefaultAsync, InFlightDrainMaxAgeBindingTests.TheWorkerPipeline_BindsTheAge_IntoEveryDrainChannelAsync, DapperDrainChannelMaxAgeTests.TheTurnkeyPerspectiveDrainChannel_LapsesItsMarkersAtTheClaimsAgeAsync, ClaimWorkerOptionsValidatorTests.Validate_AnInFlightDrainMaxAgeBelowOneSecond_FailsNamingTheKeyAsync, ClaimWorkerOptionsValidatorTests.Validate_AnInFlightDrainMaxAgeOfOneSecond_SucceedsAsync}
+
+Each drain channel (outbox, inbox and perspective) keeps a marker for every stream its drain is working on. A drain
+marks its stream when it starts, refreshes the marker each time it fetches again, and clears it when it ends. The claim
+names the marked streams to `claim_work`, which does not re-offer them
+([the claim loop](claim-loop.md#releasing-unstarted-work)), so a stream is not handed to the drain again while its
+drain is still running. An inbox stream also counts as in flight while one of its rows is
+[held for dispatch](inbox-dispatch.md#held-rows); that hold follows its own rules, not the marker age below.
+
+A marker that its drain neither refreshes nor clears **lapses** after
+`Whizbang:Workers:Claim:InFlightDrainMaxAgeSeconds` (default **120**), and the next claim offers its stream again. That
+is what keeps a drain that hangs, a drain task that dies before clearing its marker, or a canceled drain from holding
+its stream out of the re-offer for good: the stream waits at most that long. Before
+[#3218](https://github.com/whizbang-lib/whizbang/issues/3218) the age was a fixed 600 seconds.
+
+- **Allowed values.** At least 1 second, with no upper bound. A value below 1 fails host start with a message that
+  names the key. A channel built without an age (a hand-built channel, for example) uses the default.
+- **Too short** costs little: a drain that runs past the age has its stream re-offered on every poll, as every held
+  stream was before streams in flight were held back, and the drain's own checks skip the rows it already holds.
+- **Too long** stalls a stream behind a hung drain for the whole age. The default sits far above a healthy drain pass,
+  which takes seconds, and well inside the claim's 300-second lease.
+- **An eviction never throws away a fresh marker.** Lapsed markers are evicted when the set is read or marked, never
+  on a timer. An eviction removes a marker only if it still holds the time it was read with: a drain that refreshed it
+  in between keeps it, so its stream is not offered again while it drains.
+
+```json{title="Shorten how long a hung drain holds its stream" description="Lets a stream whose drain neither refreshes nor clears its in-flight marker be offered again after 30 seconds instead of the default 120" category="Configuration" difficulty="INTERMEDIATE" tags=["Drain", "Claim", "Configuration", "In-flight"] tests=["InFlightDrainMaxAgeBindingTests.TheWorkerPipeline_BindsTheAge_IntoEveryDrainChannelAsync"]}
+{
+  "Whizbang": {
+    "Workers": {
+      "Claim": {
+        "InFlightDrainMaxAgeSeconds": 30
+      }
+    }
+  }
+}
+```
+
 ## Rows this process already holds
 
-The claim re-offers every stream whose rows this instance holds on every poll, and the inbox fetch
+The claim re-offers every stream whose rows this instance holds and whose drain is not
+[in flight](#in-flight-markers) on every poll, and the inbox fetch
 returns every leased, unprocessed row of the stream. Without a check, a row already waiting in a
 dispatch queue would be copied into it again on each poll. The inbox drain skips any row this process
 already [holds](inbox-dispatch.md#held-rows), so a row is queued once however often its stream is

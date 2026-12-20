@@ -269,6 +269,26 @@ healthy case, so a log with no Warning here is evidence of health.
 are always logged.
 {verified: IntegrityHealthLogTests.TheFirstReport_LogsOneLinePerUnhealthyPair_AtWarning_AndOneForTheServiceAsync, IntegrityHealthLogTests.EveryPairHealthy_LogsOneInformationLineForTheService_SoAQuietLogIsEvidenceOfHealthAsync, IntegrityHealthLogTests.APairThatTurnsUnhealthy_IsLoggedAtOnce_AndWhenItRecovers_SoIsThatAsync, MaintenanceWorkerIntegrityHealthTests.AFailedRead_WithdrawsTheReading_LogsWhatFailed_AndTheTickCarriesOnAsync, IntegrityAuditWorkerTests.CoverageGaps_ACountThatCannotBeRecorded_IsLogged_AndTheAuditGoesOnAsync}
 
+## Stream Integrity Events {#stream-integrity-events}
+
+Events of the stream-integrity loop's own work that say what it did, or why something was not sent. Each links the
+section that explains it.
+
+| Category | EventId | Level | When |
+|---|---|---|---|
+| `Whizbang.Core.Messaging.IntegrityWire` | 32150 | Warning | A part of a directed integrity message serializes over the transport's limit less `ControlMessageHeadroomBytes` and cannot be split further, so it was not sent. Names the kind, the addressee, the size and both limits; the `oversized_integrity_messages` [health fact](../../resilience/stream-integrity#health-facts) counts it. Once per send. See [integrity messages fit the transport](../../resilience/stream-integrity#integrity-messages-fit-the-transport). |
+| `Whizbang.Core.Messaging.IntegrityWire` | 32151 | Warning | The `oversized_integrity_messages` health fact could not be recorded; the next integrity send records it again. Carries the exception. |
+| `Whizbang.Core.Workers.MaintenanceWorker` | 90 | Warning | Draining the sealed-epoch refold queue failed: the queued epochs keep their stale folds, and a cut into them waits, until a later tick drains it. Carries the exception. See [a refold a busy epoch defers is queued](../../resilience/stream-integrity#a-refold-a-busy-epoch-defers-is-queued). |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 5 | Information | One maintenance pass of the origin position fill: what the walk asked and what the re-asks asked, apart, and the rows passed. See [the walk keeps its own budget](../../resilience/stream-integrity#the-walk-keeps-its-own-budget). |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 15 | Information | One maintenance tick of the position walk asked: the events and batches, and the walk requests waiting for their answers, of at most `MaxOutstandingWalkAsks`. See [the walk asks on every tick](../../resilience/stream-integrity#the-walk-asks-on-every-tick). |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 16 | Information | A tick asked nothing because `MaxOutstandingWalkAsks` walk requests still wait for their answers to be filled; it asks again as the integrity drain fills them. |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 17 | Debug | A tick of the position walk found nothing to ask. |
+| `Whizbang.Data.EFCore.Postgres.DoubledDigestBucketRepairMaintenanceStep` | 1 | Information | The doubled-bucket walk's pass over the index of rolled-off buckets: streams visited, buckets marked, and rolled-off buckets left to visit. See [the walk visits only rolled-off buckets](../../resilience/stream-integrity#the-walk-visits-only-rolled-off-buckets). |
+| `Whizbang.Data.EFCore.Postgres.DoubledDigestBucketRepairMaintenanceStep` | 4 | Information | The same pass before the framework has built that index: the walk reads every stream in turn. |
+| `Whizbang.Core.Workers.OutboxDrainWorker` | 62 | Warning | The positions of an ordinary composite's children could not be read: it is sent without them, and each receiver places the children itself. Carries the exception. See [each child carries its origin position](../../fundamentals/messaging/composite-events#each-child-carries-its-origin-position). |
+
+{verified: IntegrityWireTests.APartThatCannotFit_IsNotSent_IsLogged_AndCountedInTheHealthFactAsync, IntegrityWireTests.AFailedRecord_IsLogged_AndRecordedAgainOnTheNextSendAsync, MaintenanceWorkerSealedEpochRefoldDrainTests.AFailedDrain_IsLoggedByWhatFailed_WithdrawsTheReading_AndTheTickGoesOnAsync, OriginPositionFillSqlTests.Pass_LogsTheWalksAsksApartFromTheReasks_AndTagsTheRequestedCounterBySourceAsync, OriginPositionFillSqlTests.Tick_LogsWhatTheWalkAsked_AndWhenTheBoundHoldsItAsync, CutsCarryTheirDigestSqlTests.TheStep_ReportsHowFarTheWalkHasGot_AndGaugesWhatIsLeft_UntilItReachesTheDoubledBucketAsync, CutsCarryTheirDigestSqlTests.TheStep_BeforeTheIndexIsBuilt_SaysItReadsEveryStream_AndPublishesNoUnwalkedReadingAsync, OutboxDrainWorkerCoverageTests.ALookupThatFails_IsLogged_AndTheCompositeGoesOutWithoutPositionsAsync}
+
 ## Dead-Lettered Messages {#dead-lettered-messages}
 
 A message is dead-lettered when it will not be processed unless it is recovered: its attempts ran out, it
