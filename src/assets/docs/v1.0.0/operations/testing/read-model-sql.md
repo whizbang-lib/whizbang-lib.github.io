@@ -1,6 +1,6 @@
 ---
 title: Testing SQL Against Read Models
-pageType: how-to
+pageType: guide
 version: 1.0.0
 category: Testing
 order: 4

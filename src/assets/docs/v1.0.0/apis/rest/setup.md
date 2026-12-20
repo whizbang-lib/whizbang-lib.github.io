@@ -20,6 +20,8 @@ testReferences:
   - tests/Whizbang.Transports.FastEndpoints.Tests/Unit/ServiceRegistrationTests.cs
   - tests/Whizbang.Transports.FastEndpoints.Tests/Unit/LensEndpointBaseTests.cs
   - tests/Whizbang.Transports.FastEndpoints.Tests/Unit/RestMutationEndpointBaseTests.cs
+  - tests/Whizbang.Generators.Tests/RestLensEndpointGeneratorTests.cs
+  - tests/Whizbang.Generators.Tests/RestMutationEndpointGeneratorTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -105,7 +107,7 @@ builder.Services.AddFastEndpoints()
 
 Use the `[RestLens]` attribute to mark lens interfaces for REST endpoint generation:
 
-```csharp{title="Defining REST Lenses" description="Use the [RestLens] attribute to mark lens interfaces for REST endpoint generation:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "C#", "Defining", "REST"]}
+```csharp{title="Defining REST Lenses" description="Use the [RestLens] attribute to mark lens interfaces for REST endpoint generation:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "C#", "Defining", "REST"] tests=["RestLensEndpointGeneratorTests.Generator_LensWithTheAttribute_EmitsAnEndpointAsync"]}
 [RestLens(Route = "/api/orders")]
 public interface IOrderLens : ILensQuery<OrderReadModel> { }
 ```
@@ -116,7 +118,7 @@ See [REST Filtering](filtering.md) for query parameter usage.
 
 Use the `[CommandEndpoint]` attribute **on the command class** to generate mutation endpoints:
 
-```csharp{title="Defining REST Mutations" description="Use the [CommandEndpoint] attribute to generate mutation endpoints:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "C#", "Defining", "REST"]}
+```csharp{title="Defining REST Mutations" description="Use the [CommandEndpoint] attribute to generate mutation endpoints:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "C#", "Defining", "REST"] tests=["RestMutationEndpointGeneratorTests.Generator_CommandWithARestRoute_EmitsAnEndpointAsync"]}
 [CommandEndpoint<CreateOrderCommand, OrderResult>(RestRoute = "/api/orders")]
 public class CreateOrderCommand : ICommand {
     public required Guid CustomerId { get; init; }
@@ -131,7 +133,7 @@ See [REST Mutations](mutations.md) for details.
 
 For a lens like:
 
-```csharp{title="Lens Endpoint" description="For a lens like:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "Lens", "Endpoint"]}
+```csharp{title="Lens Endpoint" description="For a lens like:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "Lens", "Endpoint"] tests=["RestLensEndpointGeneratorTests.Generator_CarriesThePagingBoundsIntoTheEndpointAsync"]}
 [RestLens(Route = "/api/orders", DefaultPageSize = 25, MaxPageSize = 100)]
 public interface IOrderLens : ILensQuery<OrderReadModel> { }
 ```
@@ -177,7 +179,7 @@ public partial class OrderLensEndpoint : Endpoint<LensRequest, LensResponse<Orde
 
 For a command like:
 
-```csharp{title="Mutation Endpoint" description="For a command like:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "Mutation", "Endpoint"]}
+```csharp{title="Mutation Endpoint" description="For a command like:" category="API" difficulty="BEGINNER" tags=["Apis", "Rest", "Mutation", "Endpoint"] tests=["RestMutationEndpointGeneratorTests.Generator_CommandWithARestRoute_EmitsAnEndpointAsync"]}
 [CommandEndpoint<CreateOrderCommand, OrderResult>(RestRoute = "/api/orders")]
 public class CreateOrderCommand : ICommand {
     public required Guid CustomerId { get; init; }

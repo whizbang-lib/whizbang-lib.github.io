@@ -872,8 +872,8 @@ public async Task HandleAsync_ValidOrder_ReturnsOrderCancelledAsync() {
 - [Work Coordination](../messaging/work-coordinator.md)
 
 **Examples**:
-- [ECommerce Sample Overview](../../drafts/metrics/overview.md)
-- BFF Pattern
+- [ECommerce Sample Overview](../learn/tutorial/tutorial-overview.md)
+- [BFF Pattern](../learn/tutorial/customer-service.md)
 
 ---
 
