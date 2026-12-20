@@ -20,3 +20,10 @@ Whizbang:Database:PartitionAssigner:Enabled             # configuration-referenc
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
+Whizbang:StreamIntegrity:ControlMessageHeadroomBytes                  # temporary: read by whizbang#3224 (#3215); drop once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:WalkBatchesPerTick        # temporary: read by whizbang#3224 (#3217); drop once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:MaxOutstandingWalkAsks    # temporary: read by whizbang#3224 (#3217); drop once it merges
+Whizbang:StreamIntegrity:OriginPositionFill:OutstandingWalkAskExpiry  # temporary: read by whizbang#3224 (#3217); drop once it merges
+Whizbang:Workers:Claim:InFlightDrainMaxAgeSeconds                     # temporary: read by whizbang#3224 (#3218); drop once it merges
+Whizbang:Workers:Maintenance:SealedEpochRefoldsPerTick                # temporary: read by whizbang#3224 (#3219); drop once it merges
+Whizbang:DeadLetterRecovery:ReplayMissingRegistrationsAfterDeploy     # temporary: read by whizbang#3224 (#3220); drop once it merges

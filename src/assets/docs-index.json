@@ -398,9 +398,9 @@
     "tags": "turnkey-initialization, database-setup, startup, ef-core, postgresql, schema-creation",
     "version": "v1.0.0",
     "pageType": "guide",
-    "readingTime": 22,
+    "readingTime": 23,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/data/turnkey-initialization.md",
-    "wordCount": 4291
+    "wordCount": 4413
   },
   {
     "slug": "v1.0.0/data/work-coordinator-strategies",
@@ -1104,9 +1104,9 @@
     "status": "current",
     "pageType": "concept",
     "audience": "consumer",
-    "readingTime": 40,
+    "readingTime": 43,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/event-store/origin-version-order.md",
-    "wordCount": 7903
+    "wordCount": 8540
   },
   {
     "slug": "v1.0.0/fundamentals/event-store/version-ordering",
@@ -1811,9 +1811,9 @@
     "tags": "composite-events, fan-out, bulk, inner-events, no-rebroadcast, dispatch-seam",
     "version": "v1.0.0",
     "pageType": "concept",
-    "readingTime": 41,
+    "readingTime": 44,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/messaging/composite-events.md",
-    "wordCount": 8003
+    "wordCount": 8669
   },
   {
     "slug": "v1.0.0/fundamentals/messaging/directed-messages",
@@ -2828,9 +2828,9 @@
     "tags": "signal-bus, notifications, listen-notify, control-plane, rebalance, instance-lifecycle, reliability",
     "version": "v1.0.0",
     "pageType": "concept",
-    "readingTime": 28,
+    "readingTime": 29,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/signal-bus/signal-bus.md",
-    "wordCount": 5570
+    "wordCount": 5745
   },
   {
     "slug": "v1.0.0/fundamentals/storage/azure-blob",
@@ -2945,9 +2945,9 @@
     "tags": "work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane",
     "version": "v1.0.0",
     "pageType": "concept",
-    "readingTime": 112,
+    "readingTime": 113,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/claim-loop.md",
-    "wordCount": 22213
+    "wordCount": 22573
   },
   {
     "slug": "v1.0.0/fundamentals/work-coordinator/commit-sequence",
@@ -3058,13 +3058,13 @@
     "title": "Per-stream drain",
     "category": "Fundamentals",
     "order": 6,
-    "description": "How the drain workers turn claimed stream ids into ordered work, how stream signals are batched, how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the received events it fetches, why an event waiting for its predecessor is refunded once and never charged, and how the outbox continuation locks a stream's rows in stream order.",
+    "description": "How the drain workers turn claimed stream ids into ordered work, how long a stream whose drain is in flight stays out of the claim's re-offer, how stream signals are batched, how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the received events it fetches, why an event waiting for its predecessor is refunded once and never charged, and how the outbox continuation locks a stream's rows in stream order.",
     "tags": "work-coordinator, drain, inbox, outbox, streams, ordering, memory, working-set, backpressure",
     "version": "v1.0.0",
     "pageType": "concept",
-    "readingTime": 12,
+    "readingTime": 15,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/per-stream-drain.md",
-    "wordCount": 2369
+    "wordCount": 2823
   },
   {
     "slug": "v1.0.0/fundamentals/work-coordinator/performance-tuning",
@@ -3127,9 +3127,9 @@
     "tags": "workers, maintenance, housekeeping, settledness, extension, reindex, run context, triggers",
     "version": "v1.0.0",
     "pageType": "concept",
-    "readingTime": 20,
+    "readingTime": 23,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/workers/maintenance-steps.md",
-    "wordCount": 3874
+    "wordCount": 4419
   },
   {
     "slug": "v1.0.0/fundamentals/workers/perspective-worker-notify",
@@ -3494,9 +3494,9 @@
     "tags": "failure-handling, retry, exponential-backoff, poison-messages, error-recovery, stream-cascade, resilience",
     "version": "v1.0.0",
     "pageType": "concept",
-    "readingTime": 18,
+    "readingTime": 19,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/failure-handling.md",
-    "wordCount": 3523
+    "wordCount": 3658
   },
   {
     "slug": "v1.0.0/messaging/idempotency-patterns",
@@ -3652,7 +3652,7 @@
     "pageType": "concept",
     "readingTime": 40,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/transports/transport-consumer.md",
-    "wordCount": 7825
+    "wordCount": 7875
   },
   {
     "slug": "v1.0.0/messaging/transports/transport-options",
@@ -3870,9 +3870,9 @@
     "tags": "configuration, options, environment variables, appsettings, reference, binding",
     "version": "v1.0.0",
     "pageType": "reference",
-    "readingTime": 216,
+    "readingTime": 218,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/configuration/configuration-reference.md",
-    "wordCount": 43195
+    "wordCount": 43587
   },
   {
     "slug": "v1.0.0/operations/configuration/connection-tuning",
@@ -4052,9 +4052,9 @@
     "tags": "dead-letter-queue, recovery, IDeadLetterRecoveryPolicy, RecoveryPolicy, MessageFailureReason, generation-replay",
     "version": "v1.0.0",
     "pageType": "reference",
-    "readingTime": 24,
+    "readingTime": 28,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/dead-letter-queue/recovery.md",
-    "wordCount": 4711
+    "wordCount": 5500
   },
   {
     "slug": "v1.0.0/operations/dead-letter-queue/transport-recovery",
@@ -8367,9 +8367,9 @@
     "tags": "migrations, schema, hash-tracking, blue-green, rollback, preview, database, ddl, perspective-tracking, data-migration, wh-settings",
     "version": "v1.0.0",
     "pageType": "concept",
-    "readingTime": 133,
+    "readingTime": 134,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/migrations.md",
-    "wordCount": 26578
+    "wordCount": 26743
   },
   {
     "slug": "v1.0.0/operations/infrastructure/operational-retention",
@@ -8393,9 +8393,9 @@
     "tags": "operations, partitioning, partitions, retention, wh_log, wh_signals, wh_lifecycle_completions, uuidv7, maintenance, postgres, storage, vacuum, maintainer duty, pg_partman, create_parent, run_maintenance",
     "version": "v1.0.0",
     "pageType": "guide",
-    "readingTime": 22,
+    "readingTime": 24,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/partitioned-ledgers.md",
-    "wordCount": 4233
+    "wordCount": 4674
   },
   {
     "slug": "v1.0.0/operations/infrastructure/policies",
@@ -8566,9 +8566,9 @@
     "tags": "logging, log levels, categories, appsettings, observability, configuration, ILogger",
     "version": "v1.0.0",
     "pageType": "reference",
-    "readingTime": 31,
+    "readingTime": 33,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/observability/logging-categories.md",
-    "wordCount": 6072
+    "wordCount": 6477
   },
   {
     "slug": "v1.0.0/operations/observability/metrics",
@@ -8633,7 +8633,7 @@
     "pageType": "concept",
     "readingTime": 11,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/observability/tracing.md",
-    "wordCount": 2181
+    "wordCount": 2180
   },
   {
     "slug": "v1.0.0/operations/observability/verbosity-levels",
@@ -9185,9 +9185,9 @@
     "tags": "stream-integrity, convergence, harness, snapshot, era-matrix, liveness, testing, contributors",
     "version": "v1.0.0",
     "pageType": "guide",
-    "readingTime": 58,
+    "readingTime": 60,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/integrity-convergence-harness.md",
-    "wordCount": 11562
+    "wordCount": 11861
   },
   {
     "slug": "v1.0.0/resilience/integrity-exclusions",
@@ -9250,9 +9250,9 @@
     "tags": "stream-integrity, anti-entropy, re-delivery, backfill, digest, manifest, continuity, checkpoint, repair, cross-service, bootstrap",
     "version": "v1.0.0",
     "pageType": "guide",
-    "readingTime": 639,
+    "readingTime": 660,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/stream-integrity.md",
-    "wordCount": 127794
+    "wordCount": 131969
   },
   {
     "slug": "v1.0.0/resilience/stream-rate-limiter",
@@ -9329,8 +9329,8 @@
     "audience": [
       "consumer"
     ],
-    "readingTime": 52,
+    "readingTime": 53,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/upgrading/upgrade-guide.md",
-    "wordCount": 10327
+    "wordCount": 10498
   }
 ]

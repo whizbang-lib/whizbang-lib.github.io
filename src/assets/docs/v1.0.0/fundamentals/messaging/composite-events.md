@@ -40,6 +40,8 @@ codeReferences:
   - src/Whizbang.Core/Messaging/UnresolvedMessage.cs
   - src/Whizbang.Core/Serialization/JsonContextRegistry.cs
   - src/Whizbang.Core/Routing/MessageDiscardPolicy.cs
+  - src/Whizbang.Core/Messaging/ICompositeChildPositions.cs
+  - src/Whizbang.Data.Postgres/PostgresCompositeChildPositions.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CompositeEventContractTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CompositeEventBaseTests.cs
@@ -67,6 +69,10 @@ testReferences:
   - tests/Whizbang.Core.Tests/Minting/EventMintTests.cs
   - tests/Whizbang.Generators.Tests/Analyzers/MintedCompositeConstructionAnalyzerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerBranchCoverageTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerCoverageTests.CompositeChildPositions.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CompositeInboxFanoutInnerPositionsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CompositeChildPositionsSqlTests.cs
+  - tests/Whizbang.Core.Tests/Observability/EnvelopeInnerSourcePositionsWireTests.cs
 lastMaintainedCommit: '62abd3a45'
 ---
 
@@ -579,6 +585,64 @@ carries no list at all, such as a composite from a producer that predates the fi
 it skips the member and expands the bundle as before.
 
 {verified: CoalescedChildOriginSequenceTests.TryExpand_CoalescedComposite_EachChildCarriesItsOwnSinglesSequenceAsync, CoalescedChildOriginSequenceTests.OlderProducersComposite_ReadsWithNoSequences_AndChildrenCarryTheCompositesAsync, CoalescedChildOriginSequenceTests.OlderReceiver_SkipsAMemberItsCompositeTypeDoesNotHaveAsync, CoalescedChildOriginSequenceTests.AuditComposite_CarriesNoSequencesAsync}
+
+### Each child carries its origin position {#each-child-carries-its-origin-position}
+{verified: OutboxDrainWorkerCoverageTests.AnOrdinaryComposite_GoesOutWithEachStoredChildsPosition_ByOrdinalAsync, OutboxDrainWorkerCoverageTests.AnOrdinaryCompositeWithNoStoredChild_GoesOutUnchangedAsync, OutboxDrainWorkerCoverageTests.ALookupThatFails_IsLogged_AndTheCompositeGoesOutWithoutPositionsAsync, CompositeChildPositionsSqlTests.PositionsOf_AnswersEachEventThisServiceWrote_AndNothingElseAsync, CompositeInboxFanoutInnerPositionsTests.TypedExpansion_StoresEachChildAtThePositionTheCompositeCarriesForItsOrdinalAsync, CompositeInboxFanoutInnerPositionsTests.AnIdentityPreservingBundle_KeepsItsOwnPositions_AndIgnoresTheEnvelopesListsAsync, CompositeInboxFanoutInnerPositionsTests.AnOlderProducersComposite_CarriesNone_AndItsChildrenAreExpandedAsBeforeAsync, CompositeInboxFanoutInnerPositionsTests.AShortList_PositionsTheChildrenItCovers_AndLeavesTheRestUnpositionedAsync, EnvelopeInnerSourcePositionsWireTests.AComposite_CarriesItsChildrensPositions_ThroughEveryShapeAsync, EnvelopeInnerSourcePositionsWireTests.AReaderThatDoesNotKnowAMember_SkipsIt_InEveryShapeAsync}
+
+An **ordinary** composite, one that carries neither ids nor positions for its children, has no row in its producer's
+event store, so it used to go out with no origin position, and a receiver stored its children without one. They could
+then be placed only by their derived ids, which sort at random against the stream's creating event
+([composite children](../event-store/origin-version-order#composite-children)). Since
+[#3216](https://github.com/whizbang-lib/whizbang/issues/3216) (migration 1510) the producer sends each child's own
+position, extending the [#1628 decision](#coalesced-child-origin-sequence) from identity-preserving bundles to ordinary
+composites:
+
+1. **The producer holds each child.** The publishing service's own fan-out stores every child of a composite it owns,
+   under the id every receiver derives ([deterministic child ids](#deterministic-child-ids)), with a stream version
+   from its append and a commit sequence from the stamper.
+2. **The drain reads them back.** Before it sends an ordinary composite, the outbox drain asks the store for those ids
+   (`ICompositeChildPositions`, `wh_composite_child_positions`, one primary-key probe per child) and stamps two lists on
+   the composite's envelope, by ordinal: each child's commit sequence at the origin and the version it was appended at
+   in its stream. Zero stands for none: a null inner, a child the stamper has not reached yet, or one the producer does
+   not hold. The stream version is known from the append, so it places a child the origin had not stamped yet.
+3. **The receiver stores each child at its origin's position.** The expansion gives the child at each ordinal the
+   commit sequence and stream version the composite carries for it, exactly as it stores a directly delivered event. A
+   replay, a rewind and a rebuild then place it by position, whatever its id. A list shorter than the composite's
+   children positions the children it covers and leaves the rest without one.
+
+| Envelope member | Wire name | Holds |
+| --- | --- | --- |
+| `InnerSourceCommitSequences` | `iseq` | Each child's commit sequence at the origin, by ordinal; 0 for none |
+| `InnerSourceStreamVersions` | `iver` | Each child's stream version at the origin, by ordinal; 0 for none |
+
+```mermaid{caption="The producer's fan-out stores each child under the id every receiver derives; the drain reads their positions back and sends them on the composite; the receiver stores each child at its origin's position." tests=["OutboxDrainWorkerCoverageTests.AnOrdinaryComposite_GoesOutWithEachStoredChildsPosition_ByOrdinalAsync","CompositeInboxFanoutInnerPositionsTests.TypedExpansion_StoresEachChildAtThePositionTheCompositeCarriesForItsOrdinalAsync"]}
+sequenceDiagram
+  participant F as Producer's fan-out
+  participant S as Producer's event store
+  participant D as Producer's outbox drain
+  participant R as Receiver's expansion
+  F->>S: store each child under its derived id (version, then commit sequence)
+  D->>S: wh_composite_child_positions(derived ids)
+  S-->>D: commit sequence and stream version per child it holds
+  D->>R: composite envelope with iseq and iver, by ordinal
+  R->>R: store each child at its origin's position
+```
+
+**What stays the same.**
+
+- **The lists are never a condition of sending.** No child held, no lookup registered, or a message that is not an
+  ordinary composite: the composite goes out as before, with no lists. A lookup that fails is logged (a Warning, event
+  62 of the outbox drain) and the composite goes out without positions; each receiver then places the children itself.
+- **They are small and optional on the wire.** At most two numbers per child, omitted when null, so an envelope without
+  them serializes exactly as before. A receiver of an earlier release skips the members it does not know, and a
+  composite from a producer of an earlier release reaches a receiver of this release with no lists and is placed as
+  before ([composite children](../event-store/origin-version-order#composite-children)).
+- **An identity-preserving composite keeps its own.** A coalesced or re-delivery bundle carries its children's ids and
+  `InnerCommitSequences` itself ([above](#coalesced-child-origin-sequence)), so the drain never looks it up and the
+  expansion ignores the envelope's lists for it.
+
+A child that still arrives without a position (from a producer of an earlier release, or stored before this release)
+takes [the top of its composite's place](../event-store/origin-version-order#composite-children-the-rule).
 
 ### Deterministic child ids {#deterministic-child-ids}
 
