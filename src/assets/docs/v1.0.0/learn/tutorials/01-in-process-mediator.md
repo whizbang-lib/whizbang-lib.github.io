@@ -17,8 +17,12 @@ codeReferences:
   - src/Whizbang.Core/IDispatcher.cs
   - src/Whizbang.Core/Dispatcher.cs
   - src/Whizbang.Core/IReceptor.cs
+  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api/Program.cs
+  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api/Contracts/QuoteMessages.cs
+  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api/Quotes/CalculateQuoteReceptor.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Examples/GettingStartedTutorialTests.cs
+  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api.Tests/QuoteTests.cs
 ---
 
 # Tutorial 1: The In-Process Mediator
@@ -27,10 +31,10 @@ testReferences:
 
 You do not need microservices, Docker containers, PostgreSQL, or a message broker to start using Whizbang. Every multi-service system begins cleanly inside **one process** with well-separated requests and handlers.
 
-In this first tutorial, you will decouple your API endpoints and application services using the **Mediator pattern** via `IDispatcher` and `IReceptor<TMessage, TResult>`.
+In this first tutorial, you will decouple an e-commerce storefront quote endpoint (`Storefront.Api`) from pricing business logic using the **Mediator pattern** via `IDispatcher` and `IReceptor<TMessage, TResult>`.
 
 > [!NOTE]
-> Roadmap item `whizbang-lib/whizbang#3232` tracks an even slimmer `AddWhizbangMediator()` preset and downloadable `samples/GettingStarted` starter repository for zero-infrastructure apps. Today's DI setup already runs in memory with just `AddReceptors()` and `AddWhizbangDispatcher()`.
+> You can run the complete working E-Commerce sample solution (`Storefront.Api` + TUnit suite `Storefront.Api.Tests`) from `samples/GettingStarted/Tutorial01.InProcessMediator/` in the Whizbang repository. Roadmap item `whizbang-lib/whizbang#3232` also tracks an even slimmer `AddWhizbangMediator()` preset. Today's DI setup already runs in memory with just `AddReceptors()` and `AddWhizbangDispatcher()`.
 
 ## How the Request Flows
 
@@ -81,7 +85,7 @@ public sealed class CalculateQuoteReceptor : IReceptor<CalculateQuote, QuoteCalc
 
 ## Step 3: Register and Invoke Through `IDispatcher`
 
-Wire the generated receptor catalog and dispatcher in DI, then call `LocalInvokeAsync<TResult>` wherever a caller needs an immediate in-process response {verified: GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync}.
+Wire the generated receptor catalog and dispatcher in DI, then call `LocalInvokeAsync<CalculateQuote, QuoteCalculated>` wherever an endpoint or service needs an immediate in-process response {verified: GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync}.
 
 ```csharp{title="Wire DI and call LocalInvokeAsync" description="Registers generated receptors and invokes CalculateQuoteReceptor through IDispatcher with zero broker infrastructure." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["mediator", "dependency-injection", "dispatcher"] tests=["GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync"]}
 services.AddSingleton<IServiceInstanceProvider>(
@@ -90,8 +94,8 @@ services.AddReceptors();
 services.AddWhizbangDispatcher();
 
 var dispatcher = provider.GetRequiredService<IDispatcher>();
-var quote = await dispatcher.LocalInvokeAsync<QuoteCalculated>(
-  new CalculateQuote(customerId, 100m, "WELCOME10"));
+var quote = await dispatcher.LocalInvokeAsync<CalculateQuote, QuoteCalculated>(
+  new CalculateQuote(customerId, Subtotal: 100m, PromoCode: "WELCOME10"));
 // quote.Discount == 10m, quote.Total == 90m
 ```
 
