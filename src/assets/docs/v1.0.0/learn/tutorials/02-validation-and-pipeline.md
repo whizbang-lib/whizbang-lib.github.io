@@ -48,12 +48,13 @@ flowchart LR
 
 ## Step 1: Model an Event That Cascades Locally
 
-For an in-process application, annotate the event with `[DefaultRouting(DispatchModes.Local)]` and `[StreamId]` so Whizbang routes it directly to local handlers on return. Later, in Tutorial 4 and Tutorial 5, removing that local override lets the exact same event flow durably through Postgres and a message broker.
+For an in-process application, mark the event with `: IEvent`, assign a stable `[PinnedId("...")]` identity (so renaming or moving classes never breaks stored history), add `[StreamId]` to group cart events together, and add `[DefaultRouting(DispatchModes.Local)]` so Whizbang routes it directly to local listeners on return. Later, in Tutorial 4 and Tutorial 5, removing that local override lets the exact same event flow durably through Postgres and a message broker.
 
-```csharp{title="Declare command, receipt, and cascaded event" description="Pairs a command with its immediate receipt record and a locally routed domain event." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["commands", "events", "routing"] tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}
+```csharp{title="Declare command, receipt, and cascaded event" description="Pairs a command with its immediate receipt record and a pinned, locally routed domain event." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["commands", "events", "routing"] tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}
 public sealed record SubmitCartCommand(Guid CartId, int ItemCount, decimal Total);
 public sealed record CartAcceptedReceipt(Guid CartId, DateTimeOffset AcceptedAt);
 
+[PinnedId("e8c4b110-9c2d-4f1a-8e33-4a9b61c2d002")]
 [DefaultRouting(DispatchModes.Local)]
 public sealed record CartSubmittedEvent(
   [property: StreamId] Guid CartId,
@@ -61,18 +62,18 @@ public sealed record CartSubmittedEvent(
   decimal Total) : IEvent;
 ```
 
-## Step 2: Refuse Invalid Requests and Return a Tuple on Success
+## Step 2: Refuse Invalid Requests with `CommandRefusedException` and Return a Tuple
 
-When `SubmitCartReceptor` throws on invalid input, the dispatcher aborts immediately and cascades nothing. When valid, returning `(accepted, evt)` delivers `accepted` to the caller while automatically invoking any receptors subscribed to `CartSubmittedEvent` {verified: GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync}.
+Throwing `CommandRefusedException` tells Whizbang this is an intentional business rule refusal rather than a crash (no retries, no dead letters, and zero cascaded events). When valid, returning `(accepted, evt)` delivers `accepted` to the caller while automatically invoking any receptors subscribed to `CartSubmittedEvent` {verified: GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync}.
 
-```csharp{title="Validate invariants and auto-cascade an event" description="Refuses empty carts with an exception and cascades CartSubmittedEvent on valid submissions via tuple return." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["validation", "refusal", "cascade"] tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}
+```csharp{title="Refuse invalid carts and auto-cascade an event" description="Throws CommandRefusedException on empty carts and cascades CartSubmittedEvent on valid submissions via tuple return." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["validation", "refusal", "cascade"] tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}
 public sealed class SubmitCartReceptor :
     IReceptor<SubmitCartCommand, (CartAcceptedReceipt, CartSubmittedEvent)> {
   public ValueTask<(CartAcceptedReceipt, CartSubmittedEvent)> HandleAsync(
       SubmitCartCommand message,
       CancellationToken cancellationToken = default) {
     if (message.ItemCount <= 0) {
-      throw new InvalidOperationException("Cannot submit an empty cart.");
+      throw new CommandRefusedException("empty-cart", "Cannot submit an empty cart.");
     }
 
     var accepted = new CartAcceptedReceipt(message.CartId, DateTimeOffset.UtcNow);
@@ -89,12 +90,23 @@ public sealed class CartSubmittedObserverReceptor : IReceptor<CartSubmittedEvent
 }
 ```
 
-## Ordering Cross-Cutting Receptors
+## Ordering Multiple Event Observers
 
-If you also want validation or auditing to run across *separate* receptor classes for the same message, order them deterministically with `[ReceptorPriority]` (lower values execute first) instead of nesting reflection middleware chains. See [Receptor Priority](../../fundamentals/receptors/receptor-priority.md).
+When several observer receptors listen to `CartSubmittedEvent` (for example, inventory reservation before analytics or auditing), order them deterministically with `[ReceptorPriority]` (lower values execute first; `LAST` is `1000`) instead of chaining reflection middleware. Note that Whizbang intentionally enforces one owning receptor per command type (`WHIZ151`), while events allow as many ordered subscribers as you need. See [Receptor Priority](../../fundamentals/receptors/receptor-priority.md).
+
+```csharp{title="Order downstream observers deterministically" description="Audit receptor runs after default-priority listeners on the cascaded CartSubmittedEvent." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["priority", "events", "observers"] tests=["GettingStartedTutorialTests.Tutorial02_ValidCommand_CascadesLocalEventAndEmptyCartRefusesAsync"]}
+[ReceptorPriority(ReceptorPriority.LAST)]
+public sealed class CheckoutAuditReceptor : IReceptor<CartSubmittedEvent> {
+  public ValueTask HandleAsync(CartSubmittedEvent message, CancellationToken cancellationToken = default) {
+    // Guaranteed to execute after default-priority CartSubmittedEvent observers
+    return ValueTask.CompletedTask;
+  }
+}
+```
 
 ## What You Learned
 
-- Throwing inside a receptor acts as an atomic command refusal: no cascaded events fire.
-- Returning `(Result, Event)` decouples side effects cleanly without adding an explicit publish dependency inside business logic.
+- Throwing `CommandRefusedException` inside a receptor acts as an atomic business refusal: no retries and no cascaded events fire.
+- Returning `(Result, Event)` decouples downstream side effects cleanly without adding an explicit publish dependency inside business logic.
+- `[ReceptorPriority]` orders multiple event observers deterministically at compile time.
 - Next, you will learn how **Perspectives** project domain events into dedicated query-ready read models.
