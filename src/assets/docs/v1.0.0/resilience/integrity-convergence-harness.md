@@ -64,6 +64,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceMessageSecurityTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceHeldSealTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceReceivedDerivedIdTailTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginArchivedHeldHistoryTests.cs
 lastMaintainedCommit: '4bbbfc6f1'
 ---
 
@@ -469,6 +470,21 @@ exactly when it is stored out of the origin's commit order; the tail's id alone 
 pair converges, the window marks no stream, so a second re-sequence pass moves nothing, and the consumer holds the
 stream in the origin's commit order with the derived tail last, whatever its id: the window and the plan ask the same
 order, and an id never decides it.
+
+### A seal pinned at 0 by a doubled restore {#a-seal-pinned-by-a-doubled-restore}
+
+{verified: ConvergenceOriginArchivedHeldHistoryTests.AnOriginArchivesATenantsTypeTheConsumerHoldsWhole_ThePairSealsPastItAsync, ConvergenceOriginArchivedHeldHistoryTests.DoubledBucketsPastAWalkTheUpgradeLeftUnfinished_AreRepaired_AndTheSealPassesThemAsync}
+
+A shared deployment showed a consumer whose seal against one origin stayed at 0 while the repair ladder gave up on a
+deficit of one type in one tenant, although it held every event of that type its origin had
+([#3223](https://github.com/whizbang-lib/whizbang/issues/3223)). The origin had archived the type's whole history to
+its object store, and the first reading blamed how the origin counts archived history. Two pairs run the engine to its
+end, one for that reading and one for the cause:
+
+| Pair | Shape | Verdict |
+| --- | --- | --- |
+| `a-tenants-type-the-origin-archived-to-objects-that-the-consumer-holds` | The origin archives to its object store every stream it holds of one type in one tenant, history the consumer holds whole, and the carried detail of half of them rolls off | **Sealed** at the origin's head: both sides hold the same events and answer the same window. A guard: the origin's archive was never the cause |
+| `doubled-buckets-past-a-walk-the-upgrade-left-unfinished` | Thirty ordinary streams, then three of one type in one tenant. The consumer archives the three, their carried detail rolls off, a release before 1255 restores them (era "restored after roll-off under the legacy uncarry"), and it is upgraded with the [doubled-bucket walk](stream-integrity#the-walk-visits-only-rolled-off-buckets) left at the start of the store at one stream a pass, the framework's indexes built, and the type row repair gave up on before the restore still in the ledger | **Sealed** at the origin's head with no operator step: the walk reaches the doubled buckets in a few passes, whatever the store's size; they are repaired, their removal given back and the epochs refolded; the windows agree; and the stale type row is [decided again](stream-integrity#a-deficit-row-its-own-window-no-longer-finds-short-is-decided-again) and healed |
 
 ### Withdrawn: events received under a sibling id {#withdrawn-sibling-id}
 

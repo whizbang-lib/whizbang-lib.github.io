@@ -32,6 +32,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/346_MisattributedOriginCorrection.sql
   - src/Whizbang.Data.Postgres/UnregisteredPerspectiveCleanupStep.cs
   - src/Whizbang.Data.Postgres/Migrations/602_ARewindStartsOnlyFromAnEventThePerspectiveReads.sql
+  - src/Whizbang.Core/Workers/IMaintenanceTickStep.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampPruneTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerStepTests.cs
@@ -50,6 +51,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MisattributedOriginCorrectionSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperMisattributedOriginCorrectionTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/UnregisteredPerspectiveCleanupStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerTickStepTests.cs
 ---
 
 # Maintenance steps {#maintenance-steps}
@@ -117,6 +119,79 @@ the cycle that runs every step, so nothing else is wired.
 
 The framework's own steps are registered by the packages that own them; an application adds its own with this call
 rather than registering `IMaintenanceStep` by hand.
+
+A step that has to keep moving while the service is busy is a [tick step](#tick-steps) instead, added with
+`services.AddMaintenanceTickStep<TStep>()`, which registers it the same way: scoped, once however often it is called,
+and returning the collection.
+
+## Tick steps {#tick-steps}
+
+{verified: MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync, MaintenanceWorkerTickStepTests.ATickStep_DoesNotRunOnAnInstanceThatDoesNotHoldTheMaintainerDutyAsync, MaintenanceWorkerTickStepTests.WithNoTickStepRegistered_TheTickRunsThePassAsBeforeAsync, MaintenanceWorkerTickStepTests.ATickStepThatThrows_IsLoggedByName_AndTheNextTickStepAndThePassStillRunAsync, MaintenanceWorkerTickStepTests.ATickStepThatCannotBeConstructed_FailsTheTickStepsByName_AndThePassStillRunsAsync, MaintenanceWorkerTickStepTests.ShutdownDuringATickStep_StopsTheTickAsync, MaintenanceWorkerTickStepTests.AddMaintenanceTickStep_RegistersTheStepScoped_AndOnceHoweverOftenItIsCalledAsync}
+
+A maintenance step runs in a pass, and the housekeeping idle gate defers the pass while the service is busy; on a
+service that is never idle a pass is forced only about once per `Whizbang:Housekeeping:MaxDeferral` (an hour by
+default). Work that must keep moving on such a service, but is light and bounded, is an `IMaintenanceTickStep`
+([#3217](https://github.com/whizbang-lib/whizbang/issues/3217)). A tick step runs on **every tick**
+(`Whizbang:Workers:Maintenance:IntervalMinutes`, 10 minutes by default), on the instance holding the
+[maintainer duty](../../operations/startup/capabilities-and-duties), **ahead of the idle gate**:
+
+```mermaid{caption="Each maintenance tick: the work every instance does, the maintainer's ungated work including the tick steps, and only then the idle gate and the pass's steps." tests=["MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync","MaintenanceWorkerTickStepTests.ATickStep_DoesNotRunOnAnInstanceThatDoesNotHoldTheMaintainerDutyAsync"]}
+flowchart TD
+  T[Maintenance tick] --> E[Every instance: integrity gauges,<br/>sealed-epoch refold drain]
+  E --> M{This instance's turn<br/>as maintainer?}
+  M -- no --> Z[Tick ends]
+  M -- yes --> U[Ungated maintainer work:<br/>health report, policies, lease sweep]
+  U --> K[Tick steps, in registration order]
+  K --> G{Idle gate admits the pass?}
+  G -- no --> Z
+  G -- yes --> P[Pass: every IMaintenanceStep]
+```
+
+```csharp{
+title: "A tick step"
+description: "Bounded work that runs on every maintenance tick, on the maintainer, ahead of the idle gate."
+framework: "NET10"
+category: "Workers"
+difficulty: "ADVANCED"
+tags: ["maintenance", "tick-step", "workers", "extension-point"]
+tests: ["MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync", "MaintenanceWorkerTickStepTests.AddMaintenanceTickStep_RegistersTheStepScoped_AndOnceHoweverOftenItIsCalledAsync"]
+}
+using Whizbang.Core.Workers;
+
+namespace MyApp.Maintenance;
+
+// IAskQueue is the application's own service; the step only bounds and sends.
+public sealed class OutboundAskStep(IAskQueue queue) : IMaintenanceTickStep {
+  public string Name => "outbound-asks";
+
+  public async Task RunTickAsync(MaintenanceTickContext context) {
+    // Bound the work: a tick step runs every tick, whether or not the service is busy.
+    await queue.SendNextAsync(maxBatches: 10, context.CancellationToken);
+  }
+}
+
+// Registration
+services.AddMaintenanceTickStep<OutboundAskStep>();
+```
+
+| `MaintenanceTickContext` property | What it says |
+|---|---|
+| `Services` | The tick's scoped service provider |
+| `StartedAt` | When the tick started, on the host's `TimeProvider` |
+| `Interval` | The configured wait between ticks (`Whizbang:Workers:Maintenance:IntervalMinutes`) |
+| `CancellationToken` | Set at shutdown |
+
+- **It must bound its own work.** Nothing gates it, so it runs whatever the service's load. Ask, enqueue or send in
+  bounded batches; leave anything heavy (writes over many rows, rewinds, locks on shared tables) to a pass step, which
+  the idle gate paces. The framework's own tick step, the
+  [position walk's asks](../../resilience/stream-integrity#the-walk-asks-on-every-tick) (`origin-position-walk`), asks
+  on the tick and leaves applying the answers to the gated drain, holding itself back with a bound on outstanding asks.
+- **Isolated by name.** The tick steps run in registration order. One that throws is logged under its `Name` and
+  counted as a failed task, and the next tick step and the pass still run. A step that cannot be constructed fails the
+  tick steps as one task, `maintenance_tick_steps`, and the pass still runs. A shutdown stops the tick.
+- **No pass context.** A tick step is not part of a pass, so it has no `Trigger`, `Admission`, `Pass` or `Role`; it runs
+  only where the maintainer runs.
+- **With none registered** the tick runs exactly as before.
 
 ## The run context {#the-run-context}
 

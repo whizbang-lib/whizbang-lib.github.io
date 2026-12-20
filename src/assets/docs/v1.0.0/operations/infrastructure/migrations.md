@@ -72,6 +72,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/CatalogCheckedDdl.cs
   - src/Whizbang.Data.Postgres/MigrationDeadlockRetry.cs
   - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
+  - src/Whizbang.Data.Postgres/Migrations/1520_TheDoubledBucketWalkVisitsOnlyRolledOffBuckets.sql
   - src/Whizbang.Data.Postgres/Migrations/371_RepairAnswersAreCapped.sql
   - src/Whizbang.Data.EFCore.Postgres/FrameworkIndexBuildMaintenanceStep.cs
   - src/Whizbang.Data.Postgres/Migrations/334_PacedSubscriptionBackfill.sql
@@ -155,6 +156,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/MigrationAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSchemaAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.DoubledBucketWalk.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockCarrierIndexTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/GeneratedContextLivesAgreementTests.cs
@@ -1439,6 +1441,7 @@ driver registers. Among them:
 | `idx_perspective_event_urgency_versioned` | `wh_perspective_events` | The claim's window of the most urgent work, covering each row's stream version so the window stays index-only; replaces `idx_perspective_event_urgency` |
 | `idx_inbox_lock_carriers` | `wh_inbox` | The named-lock reaper's [carried check](../../fundamentals/locks/named-locks#how-carrying-work-is-found), walking the inbox rows that arrived since a grant, by `arrival_position`. Partial: only rows whose metadata carries a named-lock grant are entries, so any other write evaluates the predicate and adds nothing (#3185) |
 | `idx_outbox_lock_carriers` | `wh_outbox` | The same check over the outbox rows written since a grant, by `emission_position`; partial in the same way (#3185) |
+| `idx_stream_digests_rolled_off` | `wh_stream_digests` | The walk that finds the [digest buckets a restore before migration 1255 counted twice](../../resilience/stream-integrity#a-bucket-an-older-restore-counted-twice), by `stream_id`. Partial: only buckets whose cut's carried detail rolled off (`carried_at` set, `carried_lo` null) are entries, and a doubled bucket is always one of them, so the walk visits only the streams that hold one (#3223, migration 1520) |
 
 Each index that replaces another is built first and the one it replaces is dropped only once it is valid, so the queue
 keeps its index count and a read always has an index to use. The perspective claim takes each stream's work in its
@@ -1455,6 +1458,13 @@ Until the two lock-carrier indexes are valid, the carried check reads the inbox 
 before, so nothing waits for the build; once they are, it finds a row by the position the database gave it, whatever
 clock its host kept.
 {verified: PgNamedLockCarrierIndexTests.TheCarrierIndexes_HoldOnlyRowsThatCarryAGrant_SoAnOrdinaryWriteAddsNoEntryAsync, PgNamedLockCarrierIndexTests.WithoutTheCarrierIndexes_OrForAHoldingGrantedBeforeThePositions_TheProbeKeepsItsTimeBoundAsync}
+
+Until `idx_stream_digests_rolled_off` is valid, the doubled-bucket walk reads every stream of the store in turn, as it
+did before migration 1520, 2,000 streams per maintenance pass, and its count of rolled-off buckets left to visit is
+unknown (no `unwalked` reading), since counting them would read the whole store. Once it is valid, a pass reads the
+next streams after its cursor that hold a rolled-off bucket, so a pass is set by how many buckets rolled off, not by
+the size of the store. A walk the upgrade started goes on from its cursor either way.
+{verified: CutsCarryTheirDigestSqlTests.TheDetection_VisitsOnlyRolledOffBuckets_SoADoubledBucketPastAnyNumberOfOrdinaryStreamsIsReachedAsync, CutsCarryTheirDigestSqlTests.TheDetection_BeforeTheIndexIsBuilt_WalksEveryStreamAsBeforeAsync, CutsCarryTheirDigestSqlTests.TheCounts_SayHowManyRolledOffBucketsTheWalkHasLeft_OnceTheIndexIsBuiltAsync, CutsCarryTheirDigestSqlTests.TheStep_BeforeTheIndexIsBuilt_SaysItReadsEveryStream_AndPublishesNoUnwalkedReadingAsync}
 
 | What the step finds | What it does |
 | --- | --- |
@@ -1501,7 +1511,8 @@ WHERE c.relname IN ('idx_event_store_type_commit_sequence', 'idx_integrity_ledge
                     'idx_inbox_state_held_lanes_covering', 'idx_inbox_state_lease_order',
                     'idx_perspective_stream_order', 'idx_perspective_stream_probe',
                     'idx_perspective_event_urgency_versioned',
-                    'idx_inbox_lock_carriers', 'idx_outbox_lock_carriers');
+                    'idx_inbox_lock_carriers', 'idx_outbox_lock_carriers',
+                    'idx_stream_digests_rolled_off');
 ```
 
 ### The inbox held-lanes index covers the walk {#the-inbox-held-lanes-index-covers-the-walk}
