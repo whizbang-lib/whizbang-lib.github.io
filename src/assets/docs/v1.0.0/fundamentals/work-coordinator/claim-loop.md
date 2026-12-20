@@ -75,6 +75,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
+  - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
+  - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveClaimIndexNoticesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
@@ -95,6 +97,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HeldBackEventsDoNotCrowdTheReOfferTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimReofferPlanShapeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimReofferWalkCostSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimReofferInFlightWalkCostSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimInFlightReofferSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWalkSeedSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimFixedCostSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkQueueBacklogCostSqlTests.cs
@@ -698,6 +702,33 @@ start, so every step read every live lease. At 1,000 held streams one perspectiv
 written `(lease_expiry > now) IS TRUE`, which no index can serve, so it stays a filter on the
 held-lanes entry the walk already reads, and that entry carries the lease. Results, order and lock
 order are unchanged.
+
+### A stream in flight is passed over in one probe {#a-stream-in-flight-is-passed-over-in-one-probe}
+{verified: ClaimReofferInFlightWalkCostSqlTests.PerspectiveReOffer_PassingOverDeepStreamsInFlight_ReadsOneProbePerStream_NotEveryHeldRowAsync, ClaimReofferInFlightWalkCostSqlTests.InboxReOffer_PassingOverDeepStreamsInFlight_ReadsOneProbePerStream_NotEveryHeldRowAsync, ClaimInFlightReofferSqlTests.LeasedPerspectiveStreamInFlight_IsSkippedOnReoffer_WhileIdleHeldStreamIsReturnedAsync, ClaimInFlightReofferSqlTests.LeasedInboxStreamInFlight_IsSkippedOnReoffer_WhileIdleHeldStreamIsReturnedAsync, ClaimInFlightReofferSqlTests.OmittedInFlightArrays_StillReofferAllHeldStreamsAsync}
+
+A claim does not re-offer a stream whose drain, rewind or dispatch is
+[in flight](per-stream-drain.md#in-flight-markers) on its instance (migration 1486). Migration 1486 tested the
+in-flight list inside the inbox and perspective walks' per-step probe, where it is no index condition: the probe is an
+ordered scan of the held-lanes index from the current stream, so a step that met a stream in flight read that stream's
+held rows one by one until it reached the next stream. Under a bulk import the streams in flight are the deep ones,
+since a stream's drain is running because it holds a backlog, so each claim read in proportion to that backlog, the
+cost migration 158 had removed.
+
+Since migration 1500 ([#3218](https://github.com/whizbang-lib/whizbang/issues/3218)) each walk's probe is again the one
+above, one index probe per stream. A stream in flight is stepped over without costing a step of the batch, and dropped
+where the walk's results are selected. The outbox re-offer is unchanged: it already reads the caller's leased rows
+whole, and the in-flight list is a filter there. `claim_work` keeps 1486's signature, so a caller that passes the
+in-flight lists, or leaves them out and is offered every held stream, works the same.
+
+Measured on a claim over 100 idle streams and 25 in-flight streams:
+
+| Rows held per in-flight stream | Held-lanes index entries read, migration 1486 | Held-lanes index entries read, migration 1500 |
+|---|---|---|
+| 40 | 1,101 | 126 |
+| 160 | 4,101 | 126 |
+
+The test measures both walks under a forced custom plan and a forced generic plan, at one depth and four times it,
+and fails if the deeper fill reads more than one extra row per in-flight stream, or more than six rows per held stream.
 
 ### Where each walk starts {#the-re-offer-walk-start}
 {verified: ClaimWalkSeedSqlTests.TheWalkStart_Unseeded_IsDrawnAtRandomOnEveryCallAsync, ClaimWalkSeedSqlTests.TheWalkStart_Seeded_IsTheSeedAsync, ClaimWalkSeedSqlTests.TheWalkStart_SeedReset_IsDrawnAtRandomAgainAsync, ClaimWalkSeedSqlTests.ClaimWork_AsInstalled_DrawsEveryWalkStartThroughTheSeedableStartAsync, ClaimWalkSeedSqlTests.ClaimWork_Seeded_ReOffersTheHeldStreamsThatFollowTheSeed_InStreamOrderAsync}
@@ -1462,7 +1493,7 @@ The budget's headroom is also what becomes `MaxAcquireRows` while the budget gov
 Siblings cannot take work from a heartbeating instance; that is what [liveness](/v1.0.0/fundamentals/workers/instance-liveness) protects. The other side of that rule is a livelock: an instance whose consumers are stuck holds leased rows that nothing drains, and from outside it is indistinguishable from an idle service (modest CPU, no errors, no restarts) while the backlog it holds cannot move. The instance itself has to let go of what it is not working on.
 
 `ClaimCycleReport` tracks **re-offers**: a claim that returns exactly the previous claim's work set is not progress.
-To avoid re-reading streams already draining on this instance, `ClaimWorker` passes the streams currently in flight (outbox, inbox, and perspective, bounded by a time-aged marker ceiling) so `claim_work` excludes them from re-offer while still claiming idle leased work. When a genuinely stalled streak repeats anyway, `ClaimCycleReport` emits EventId 94 naming sample repeating stream ids per store, oldest repeat age, and active perspectives.
+To avoid re-reading streams already draining on this instance, `ClaimWorker` passes the streams currently in flight (outbox, inbox, and perspective) so `claim_work` excludes them from re-offer while still claiming idle leased work. A drain's in-flight marker lapses once the drain has neither refreshed nor cleared it for `Whizbang:Workers:Claim:InFlightDrainMaxAgeSeconds` (default 120), so a hung drain holds its stream out of the re-offer at most that long ([in-flight markers](per-stream-drain.md#in-flight-markers)), and the walk passes over a stream in flight [in one probe](#a-stream-in-flight-is-passed-over-in-one-probe). When a genuinely stalled streak repeats anyway, `ClaimCycleReport` emits EventId 94 naming sample repeating stream ids per store, oldest repeat age, and active perspectives.
 {verified: ClaimWorkerInFlightReofferTests.LongRunningPerspectiveDrain_PassesInFlightPerspectiveStream_AndPreventsRepeatCyclesAsync, ClaimInFlightReofferSqlTests.LeasedPerspectiveStreamInFlight_IsSkippedOnReoffer_WhileIdleHeldStreamIsReturnedAsync, ClaimCycleReportTests.ARepeatStreakWithDetails_NamesRepeatingStreamsKindsOldestAgeAndPerspectiveAsync}
 The release waits for what a livelock looks like: the claim keeps re-offering the same set **while the consumers of a
 kind sit idle**, for **30 seconds** (`ReleaseUnstartedAfterIdle`). Inbox consumers are idle while no inbox stream is

@@ -71,6 +71,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CompositeChildOfSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.CompositeChildren.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRewindLoopTests.CompositeChildren.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.CompositePlace.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayOrderCatchUpTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReplayOrderCatchUpStepTests.cs
 ---
 
 # Origin version order
@@ -278,15 +281,21 @@ an earlier release are judged this way.
 {verified: ReplayEventOrderCompositeChildTests.Order_ACompositeChildWhoseIdSortsBelowTheCreatingEvent_IsFoldedAfterItAsync, ReplayEventOrderCompositeChildTests.Order_CompositeChildren_TakeTheCompositesPlaceAmongItsSiblings_InTheirOrdinalOrderAsync, PerspectiveRewindLoopTests.CompositeChildrenWhoseFirstIdSortsBelowCreation_AreKept_LiveThroughARewindAndThroughARebuildAsync}
 
 Wherever the rules above place an event that carries no origin position, they place it by its id. For the children of
-an ordinary composite the id is the wrong place, so a child without a position takes its composite's place instead
-([#3216](https://github.com/whizbang-lib/whizbang/issues/3216), migrations 1490 and 1491).
+an ordinary composite the id is the wrong place, so a child without a position takes the top of its composite's place
+instead ([#3216](https://github.com/whizbang-lib/whizbang/issues/3216), migrations 1490, 1491 and 1511 to 1513). A
+producer of this release sends each child its own origin position
+([each child carries its origin position](../messaging/composite-events#each-child-carries-its-origin-position),
+migration 1510), so the rule here is for the children that still arrive without one: from a producer of an earlier
+release, or stored before this release.
 
 ### Why a child arrives without a position {#why-a-child-arrives-without-a-position}
 
 An ordinary [composite](../messaging/composite-events), one that carries neither ids nor positions for its children
 (as a [coalesced or re-delivery bundle does](../messaging/composite-events#coalesced-child-origin-sequence)), is never
-stored as an event at its origin. It goes out with no origin commit sequence and no origin stream version, and the receiver's
-expansion copies that to every child. So every child is received and stored with neither.
+stored as an event at its origin. Before migration 1510 it went out with no origin commit sequence and no origin stream
+version, and the receiver's expansion copied that to every child, so every child was received and stored with neither.
+A producer of this release [sends each child's position](../messaging/composite-events#each-child-carries-its-origin-position);
+a producer of an earlier release still sends none.
 
 Each child's id is derived from the composite's
 ([deterministic child ids](../messaging/composite-events#deterministic-child-ids)):
@@ -315,7 +324,10 @@ dropped it, and the receive chain's straggler test declared a rewind for it on e
 A receiver holds the composite's id for every child, live or stored: the child's first hop names the composite as its
 cause, and the stored form keeps that hop. An event is a composite's child when its id is exactly
 `ForChild(first-hop cause, ordinal, type)`, with the ordinal read back from the event's own id and the type the
-event is stored as.
+event is stored as. The id's ordinal field holds 12 bits, so a child at ordinal 4095 or above carries the saturated value
+and its hash cannot be recomputed without the true ordinal: such an id is the composite's child when it carries the
+composite's first 80 bits (migration 1511).
+{verified: CompositeChildIdentityTests.IsDerivedChild_PastTheSaturatedOrdinal_IsRecognizedByItsCompositesPrefixAsync, CompositeChildIdentityTests.IsDerivedChild_AChildDerivedBefore2266_IsNotRecognized_AndNothingStoredCanTellItFromAnEmissionAsync}
 One check does it in each language:
 
 | Language | Check |
@@ -330,11 +342,23 @@ that carries a position is placed by that position.
 ### The rule {#composite-children-the-rule}
 {verified: ReplayEventOrderCompositeChildTests.Order_CompositeChildren_TakeTheCompositesPlaceAmongItsSiblings_InTheirOrdinalOrderAsync, ReplayEventOrderCompositeChildTests.Order_AnEmissionWithoutAPosition_AndAPositionedChild_KeepTheirOwnPlacesAsync}
 
-A composite's child that carries neither an origin commit sequence nor an origin stream version is placed by its
-**composite's id** wherever the order would place an event by its id. The composite's id carries the composite's own
-emission ordinal, so its children land where the composite was emitted: after the creating event, before whatever the
-handling emitted next. Siblings share that place, and their own ids, which sort by their ordinal, break the tie among
-them. The [rule in force](#the-rule) decides everything else as before.
+A composite's child that carries neither an origin commit sequence nor an origin stream version is placed at the
+**top of its composite's place** wherever the order would place an event by its id: the composite's first 92 bits (its
+80-bit prefix and its ordinal field), with every hash bit set (`CompositeChildIdentity.PlaceOf` in C#,
+`_wh_composite_place` in SQL, migration 1511). Every event that shares the composite's prefix and ordinal sorts at or
+below that place, and the next ordinal sorts above it. So the children land where the composite was emitted, after the
+creating event and after anything else emitted under the same prefix and ordinal, and before whatever the handling
+emitted next. Siblings share that place, and their own ids, which sort by their ordinal, break the tie among them. The
+[rule in force](#the-rule) decides everything else as before.
+
+**Why the top, not the composite's id (migration 1511).** Migration 1490 placed such a child by its composite's id.
+When a receptor of the stream's creating event emits the composite (a nested cascade), the composite's id is derived
+from the creating event's and shares its prefix and its ordinal (both 0 under the root), so only their hashes ordered
+them and a child could still be folded before creation. At the top of the composite's place it never can. The cost of
+this deterministic answer: an event that a handler of a child emitted under the same ordinal is folded before the
+children, which changes an order and loses nothing; the case that loses data, a child folded before the event that
+created its stream, cannot happen.
+{verified: ReplayEventOrderCompositeChildTests.Order_ANestedCompositesChildren_AreFoldedAfterTheCreatingEvent_WhateverTheCompositesIdAsync, ReplayEventOrderCompositeChildTests.Order_AChildPastOrdinal4095_TakesItsCompositesPlace_BeforeTheNextEmissionAsync, CompositeChildIdentityTests.PlaceOf_IsTheCompositesPrefixAndOrdinal_WithEveryHashBitSetAsync, CompositeChildOfSqlTests.CompositePlace_IsTheCompositesIdAtTheTopOfItsOrdinal_AsInCSharpAsync, PerspectiveRewindLoopTests.NestedCompositeChildren_FromAnOlderProducer_AreKept_LiveThroughARewindAndThroughARebuildAsync, PerspectiveRewindLoopTests.NestedCompositeChildren_SentWithTheirOriginPositions_AreKept_LiveThroughARewindAndThroughARebuildAsync}
 
 ```mermaid{caption="One handling emits a stream's creating event, an ordinary composite and a later event. The children arrive without a position; placed by their own ids the first could sort before creation, placed by their composite's id they take the composite's place, in ordinal order." tests=["ReplayEventOrderCompositeChildTests.Order_ACompositeChildWhoseIdSortsBelowTheCreatingEvent_IsFoldedAfterItAsync", "ReplayEventOrderCompositeChildTests.Order_CompositeChildren_TakeTheCompositesPlaceAmongItsSiblings_InTheirOrdinalOrderAsync"]}
 flowchart LR
@@ -348,8 +372,8 @@ flowchart LR
     subgraph O["The order a receiver folds"]
         O1["Creating event"] --> O2["Child, ordinal 0"] --> O3["Child, ordinal 1"] --> O4["Next event"]
     end
-    X0 -->|"placed by the composite's id"| O2
-    X1 -->|"placed by the composite's id"| O3
+    X0 -->|"top of the composite's place"| O2
+    X1 -->|"top of the composite's place"| O3
 
     style C fill:#fff3cd,stroke:#ffc107
     style N fill:#fff3cd,stroke:#ffc107
@@ -361,10 +385,12 @@ The same rule holds in every place that decides a position for such a child:
 
 | Place | Code | What changes | Verified |
 |---|---|---|---|
-| The replay: a rewind, a rebuild, and a fan-out replay | `ReplayEventOrder.Order` | Reads each event's composite from its first hop (`ReplayEventOrder.CompositeOf`) and places a child without a position by it | {verified: ReplayEventOrderCompositeChildTests.Order_ACompositeChildWhoseIdSortsBelowTheCreatingEvent_IsFoldedAfterItAsync, PerspectiveRewindLoopTests.CompositeChildrenWhoseFirstIdSortsBelowCreation_AreKept_LiveThroughARewindAndThroughARebuildAsync} |
-| The one order of a received stream, and so the re-sequence's window and plan and the straggler confirmation | `wh_received_stream_order`, migration 1490; its C# twin `ReceivedStreamOrder`, given each event's composite as `StoredStreamEvent.CompositeId` | Places a child without a position by its composite's id, its own id breaking the tie among siblings | {verified: CursorOriginMarksSqlTests.TheOneOrder_PlacesCompositeChildrenWhereTheCompositeWasEmitted_InTheirOrdinalOrderAsync, ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync} |
-| The receive chain's stored order | `_wh_emit_received_events`, migration 1491 | Each candidate carries the id it is placed by: its composite's for such a child, its own otherwise | {verified: CursorOriginMarksSqlTests.CompositeChildrenReceivedTogetherWithTheCreatingEvent_AreStoredAfterIt_WhateverTheirIdsAsync} |
-| The receive chain's straggler test | `_wh_emit_received_events`, migration 1491 | The filter compares an applied id with the lower of the newcomer's own id and its composite's, so it flags whatever either would; the confirmation by the one order decides | {verified: CursorOriginMarksSqlTests.CompositeChildrenReceivedAfterTheAppliedCreatingEvent_AreNoStragglers_WhateverTheirIdsAsync, CursorOriginMarksSqlTests.ACompositeChildWhoseCompositeSortsBelowAnAppliedEvent_IsDeclared_ThoughItsOwnIdSortsAboveAsync} |
+| The replay: a rewind, a rebuild, and a fan-out replay | `ReplayEventOrder.Order` | Reads each event's composite from its first hop (`ReplayEventOrder.CompositeOf`) and places a child without a position at the top of its place (`CompositeChildIdentity.PlaceOf`) | {verified: ReplayEventOrderCompositeChildTests.Order_ACompositeChildWhoseIdSortsBelowTheCreatingEvent_IsFoldedAfterItAsync, PerspectiveRewindLoopTests.CompositeChildrenWhoseFirstIdSortsBelowCreation_AreKept_LiveThroughARewindAndThroughARebuildAsync} |
+| The one order of a received stream, and so the re-sequence's window and plan and the straggler confirmation | `wh_received_stream_order`, migrations 1490 and 1511; its C# twin `ReceivedStreamOrder`, given each event's composite as `StoredStreamEvent.CompositeId` | Places a child without a position at the top of its composite's place (`_wh_composite_place`), its own id breaking the tie among siblings | {verified: CursorOriginMarksSqlTests.TheOneOrder_PlacesCompositeChildrenWhereTheCompositeWasEmitted_InTheirOrdinalOrderAsync, ReceivedStreamResequenceSqlTests.TheOrder_InSqlAndInCSharp_AgreeOverGeneratedStreams_UnderBothRulesAsync} |
+| The receive chain's stored order | `_wh_emit_received_events`, migrations 1491 and 1512 | Each candidate carries the id it is placed by: the top of its composite's place for such a child, its own otherwise | {verified: CursorOriginMarksSqlTests.CompositeChildrenReceivedTogetherWithTheCreatingEvent_AreStoredAfterIt_WhateverTheirIdsAsync} |
+| The receive chain's straggler test | `_wh_emit_received_events`, migrations 1491 and 1512 | The filter compares an applied event without a position as the whole of its 80-bit prefix (`_wh_prefix_floor`): every id derived beside it, its composite's and so its place, shares that prefix, so it flags whatever the place would, including a positioned newcomer that an applied child is placed after though the child's own id sorts below it. It flags more only within one prefix, and the confirmation by the one order decides | {verified: CursorOriginMarksSqlTests.CompositeChildrenReceivedAfterTheAppliedCreatingEvent_AreNoStragglers_WhateverTheirIdsAsync, CursorOriginMarksSqlTests.ACompositeChildWhoseCompositeSortsBelowAnAppliedEvent_IsDeclared_ThoughItsOwnIdSortsAboveAsync} |
+| The origin position fill's plan | `wh_origin_position_fill_plan`, migration 1513 | Returns each unpositioned event's composite, so the fill's C# order places such a child by the same rule and no longer declares a rewind for filling a child's position | {verified: PerspectiveRewindLoopTests.CompositeChildrenGivenTheirPositionsByTheFill_DeclareNoRewindAsync} |
+| The replay-order catch-up | `wh_replay_order_catch_up_events`, migration 1513 | Returns each unpositioned event's composite, so a stream stored in the replay's order is no longer found out of place | {verified: ReplayOrderCatchUpTests.ACompositesChildWithoutAPosition_IsPlacedByItsComposite_NotByItsOwnIdAsync, ReplayOrderCatchUpStepTests.ACompositesChildren_StoredWhereTheirCompositeWasEmitted_AreInTheReplaysOrder_WhateverTheirIdsAsync} |
 
 The property test that holds the SQL and C# orders together generates composite children, their stored first hops
 included, so [one implementation per language](#every-place-that-decides-a-position) still holds for them.
@@ -376,8 +402,16 @@ nothing is rewritten. The scheduled [re-sequence](#the-repair-is-throttled) read
 stream the rule now moves, stores it in that order and rewinds its perspectives from the first event it moved, capped
 per pass. No action is needed.
 
-**No signature changes.** An instance of an earlier release still replays such a child by its own id until a newer
-instance's re-sequence moves the stream and rewinds it. Events that carry a position are untouched.
+**No signature changes.** An instance of an earlier release still replays such a child by its own id (or, from 1490 to
+1510, by its composite's id) until a newer instance's re-sequence moves the stream and rewinds it. Events that carry a
+position are untouched. The fill plan and the catch-up append their `composite_id` column, so an instance of an earlier
+release, which names the columns it reads, reads what it read before.
+
+**The straggler filter flags a little more, never less.** It compares an applied event without a position as its whole
+80-bit prefix, so it can flag a newcomer that shares the prefix (one handling's cascade) with an applied child; each flag
+is confirmed by the one order. No read, write or mark is added: after migration 1510 such an applied child is one from a
+producer of an earlier release or stored before this release.
+{verified: CursorOriginMarksSqlTests.APositionedNewcomer_BelowAnAppliedChildsPlace_IsDeclared_ThoughTheChildsOwnIdSortsBelowItAsync, CursorOriginMarksSqlTests.ANestedCompositesChildrenReceivedAfterTheAppliedCreatingEvent_AreNoStragglers_WhateverTheCompositesIdAsync}
 
 **What it costs.** An event that carries an origin position reads and writes exactly what it did. In the one order, an
 event without one reads its body row by its key (one probe of the `wh_event_body` primary key) and hashes once. In the
@@ -386,18 +420,25 @@ already joins, and a newcomer without one reads its body row once for the stragg
 
 ### Known limits {#composite-children-known-limits}
 
-- **A nested cascade.** When the composite is emitted not by the handling that emitted the creating event but by a
-  receptor of the creating event, the composite's id is derived in another handling, whose emission ordinals count
-  from zero again. It then sorts against the creating event by its hash, so its children, placed by it, can still sort
-  before creation. Only one handling's own emissions sort by their ordinal.
-- **Children derived before #2266** hashed a type name that is no longer derived, so the check does not recognize them
-  and they still sort by their own ids. They are handled apart, by
-  [the handling of composite children derived before #2266](../../resilience/stream-integrity#composite-children-derived-before-2266)
+- **Children derived before #2266 cannot be recognized.** Their hash covered a type rendering the store does not keep
+  (the assembly version), and without it such a child carries nothing an ordinary emission does not, so it still sorts
+  by its own id. The [origin position fill](../../resilience/stream-integrity#filling-missing-origin-positions) places
+  them by correspondence with the origin's copies; see
+  [composite children derived before #2266](../../resilience/stream-integrity#composite-children-derived-before-2266)
   and [legacy composite children](../../resilience/legacy-composite-children#which-kind-needs-what).
-- **A child past ordinal 4095.** The id's ordinal field holds 12 bits, so a child at ordinal 4095 or above is
-  recognized only at 4095.
-- **The transitional [replay-order catch-up](../perspectives/rewind#replay-order-catch-up)** reads no first hop, so it
-  still places a composite's child by its own id.
+- **An event a child's own handler emitted under the same ordinal** is folded before the children, since the children
+  take the top of the place. That changes an order and loses nothing.
+
+Two limits of the first form of this rule (migrations 1490 and 1491) are gone since migration 1511:
+
+- **A nested cascade.** A composite emitted by a receptor of the stream's creating event shares the creating event's
+  prefix and ordinal, so placed by the composite's id its children could still sort before creation. At the top of the
+  composite's place they follow every event that shares the prefix and ordinal, the creating event included.
+- **A child past ordinal 4095** is recognized by its composite's 80-bit prefix and placed with its siblings, before the
+  next emission, instead of sorting by its own id at the end of the prefix.
+
+The transitional [replay-order catch-up](../perspectives/rewind#replay-order-catch-up) and the origin position fill now
+read each child's composite too (migration 1513), so they place it by the same rule.
 
 ## The rule version and the rolling deploy {#the-rule-version}
 {verified: StreamOrderGateSqlTests.Gate_AFreshService_OpensOnlyOnceThisInstanceHasRegisteredWithItsMarkerAsync, StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync, StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync, StreamOrderGateSqlTests.Rule_IsOneUntilTheGateOpens_AndTwoAfterAsync, StreamOrderGateSqlTests.TheRuleSource_ReadsRuleOneUntilTheGateOpens_ThenRuleTwo_AndStopsAskingAsync, HeartbeatRequestStoredFormLevelTests.StreamOrderLevel_IsOne_TheLevelThatOrdersByOriginStreamVersionAsync}

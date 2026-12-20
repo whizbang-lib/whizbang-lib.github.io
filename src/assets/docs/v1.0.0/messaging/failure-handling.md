@@ -104,6 +104,7 @@ public enum MessageFailureReason {
     StreamVersionConflict = 33,                // Another writer appended between the handling's read and its commit; delivered again
     DerivedIdCollision = 34,                   // A derived id already held by a different emission; held for review
     SecurityContextRequired = 35,              // The receiver's policy requires a security context the message lacks; held, never retried
+    SerializerRegistrationMissing = 36,        // The build has no serializer registration for the message's type; a later build replays it once
     Unknown = 99                               // Default (not classified)
 }
 ```
@@ -119,6 +120,14 @@ refusal, before any receptor runs, and recovery holds it for review without retr
 is refused the same way every time. Reason 10 is a context lookup that timed out, which is transient and retried. See
 [the receiver holds a message with no context](../fundamentals/security/message-security#missing-context-dead-letter).
 {verified: InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync}
+
+`SerializerRegistrationMissing` (36) and `SerializationError` (3) are different failures too. Reason 36 is a payload the
+build that received it cannot read because it has no serializer registration for the message's type: the stored type
+name resolves to no registered type, or a type it needs has no JSON metadata in any registered context. The gap is in
+the build, so recovery holds it on that build and the first start of a later build replays it once, with no operator
+action. Reason 3 is a payload the serializer refuses as malformed JSON, which no build changes, so it stays held for
+review. See [a missing registration is replayed after a deploy](../operations/dead-letter-queue/recovery.md#a-missing-registration-is-replayed-after-a-deploy).
+{verified: InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SerializerRegistrationMissing_HoldsOnTheBuildThatFailedAsync}
 
 **Purpose**:
 - Enable typed filtering (e.g., "retry only TransportUnavailable failures")

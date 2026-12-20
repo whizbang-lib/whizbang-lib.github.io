@@ -29,6 +29,7 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
+  - tests/Whizbang.Generators.Tests/GeneratedSqlUtf8LiteralTests.cs
 lastMaintainedCommit: '078dc17d1'
 ---
 
@@ -1256,3 +1257,21 @@ SELECT wh_append_event(
 
   See [Moving to HotChocolate 16](../apis/graphql/setup.md#hotchocolate-16) and
   [GraphQL and native AOT](../apis/graphql/native-aot.md).
+
+### `PerspectiveSchemas.Sql` is `static readonly`, not `const` {#perspective-schemas-sql-static-readonly}
+
+*[#3238](https://github.com/whizbang-lib/whizbang/issues/3238)*
+
+- **What changed:** the generated `Whizbang.Generated.PerspectiveSchemas.Sql` is now `static readonly` instead of
+  `const`. The perspective DDL the generators emit (in `PerspectiveSchemas` and in every context's generated schema
+  extensions) grew with every perspective and every context that maps it, and as ordinary string literals it filled the
+  assembly's user-string heap (16,777,215 bytes), so a project with many perspectives failed to compile with CS8103 (the
+  error pointed at a migration's file name, the literal emitted when the heap filled). Both generators now emit that DDL
+  as UTF-8 literals, which the compiler keeps in the data section, decoded once to exactly the text they carried before,
+  so every recorded perspective hash is unchanged.
+- **Who is affected:** code that used `PerspectiveSchemas.Sql` where a constant is required: an attribute argument, a
+  `case` label, or another `const`.
+- **What to do:** read it at run time instead. Passing it, or `PerspectiveSchemas.Entries`, to a registration method
+  ([the Dapper driver's schema initialization](../data/drivers.md#dapper-named-schema)) is unchanged.
+
+{verified: GeneratedSqlUtf8LiteralTests.PerspectiveSchemas_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync, GeneratedSqlUtf8LiteralTests.TheSchemaExtensions_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync}
