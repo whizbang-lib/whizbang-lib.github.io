@@ -1003,7 +1003,7 @@
   },
   "InMemoryStorageChangeSource": {
     "file": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-    "line": 21,
+    "line": 20,
     "symbol": "InMemoryStorageChangeSource",
     "docs": "fundamentals/storage/storage-change-events#testing-with-the-in-memory-source"
   },
@@ -1285,7 +1285,7 @@
   },
   "AzureBlobChangeSubjects": {
     "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
-    "line": 69,
+    "line": 72,
     "symbol": "AzureBlobChangeSubjects",
     "docs": "fundamentals/storage/azure-blob-change-events#the-events-each-source-reports"
   },
@@ -5857,7 +5857,7 @@
   },
   "PgStorageChangeLedger": {
     "file": "src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs",
-    "line": 22,
+    "line": 21,
     "symbol": "PgStorageChangeLedger",
     "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
   },
@@ -14119,13 +14119,13 @@
   },
   "StorageChangeReaderLock": {
     "file": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-    "line": 18,
+    "line": 17,
     "symbol": "StorageChangeReaderLock",
     "docs": "fundamentals/storage/storage-change-events#one-reader-per-source"
   },
   "StorageChangeWorker": {
     "file": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-    "line": 43,
+    "line": 42,
     "symbol": "StorageChangeWorker",
     "docs": "fundamentals/storage/storage-change-events#one-reader-per-source"
   },

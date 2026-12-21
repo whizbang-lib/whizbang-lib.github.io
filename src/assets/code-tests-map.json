@@ -18867,6 +18867,11 @@
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs",
+        "testMethod": "ARecordWithNoETagOrContentType_ReportsNeitherAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs",
         "testMethod": "APageWithNoContinuationToken_KeepsThePositionItWasReadAtAsync",
         "linkSource": "XmlTag"
       },
@@ -18932,6 +18937,11 @@
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs",
         "testMethod": "ACreateThatNamesNoPreviousVersion_IsANewBlobAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs",
+        "testMethod": "ARecordWithNoETagOrContentType_ReportsNeitherAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -19031,6 +19041,11 @@
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs",
         "testMethod": "ACreateThatNamesNoPreviousVersion_IsANewBlobAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs",
+        "testMethod": "ARecordWithNoETagOrContentType_ReportsNeitherAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -318933,28 +318948,28 @@
       {
         "testFile": "tests/Whizbang.Core.Tests/StorageChanges/StorageChangeEventsTests.cs",
         "testMethod": "Capability_IsTheFlagOfTheKindAsync",
-        "testLine": 144,
+        "testLine": 149,
         "testClass": "StorageChangeEventsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Tests/StorageChanges/StorageChangeEventsTests.cs",
         "testMethod": "Location_ReadsAsAnAddress_AndKnowsAContainerAsync",
-        "testLine": 150,
+        "testLine": 155,
         "testClass": "StorageChangeEventsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Tests/StorageChanges/StorageChangeEventsTests.cs",
         "testMethod": "Streams_AreOnePerObject_TheSameForTheSameLocationAsync",
-        "testLine": 158,
+        "testLine": 163,
         "testClass": "StorageChangeEventsTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Tests/StorageChanges/StorageChangeEventsTests.cs",
         "testMethod": "EveryEvent_RoundTripsThroughTheGeneratedContextsAsync",
-        "testLine": 167,
+        "testLine": 172,
         "testClass": "StorageChangeEventsTests",
         "linkSource": "Convention"
       }
@@ -341208,7 +341223,7 @@
     "InMemoryStorageChangeSourceTests.Record_GivesEachChangeAnIdAPositionAndTheTimeAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-        "sourceLine": 22,
+        "sourceLine": 21,
         "sourceSymbol": "InMemoryStorageChangeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -341217,7 +341232,7 @@
     "InMemoryStorageChangeSourceTests.Record_AndAppend_RefuseAKindTheSourceDoesNotDeclareAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-        "sourceLine": 22,
+        "sourceLine": 21,
         "sourceSymbol": "InMemoryStorageChangeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -341226,7 +341241,7 @@
     "InMemoryStorageChangeSourceTests.Constructor_RefusesABlankNameOrAccountAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-        "sourceLine": 22,
+        "sourceLine": 21,
         "sourceSymbol": "InMemoryStorageChangeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -341235,7 +341250,7 @@
     "InMemoryStorageChangeSourceTests.AQueue_RedeliversWhatWasNotAcknowledged_AndAnAppendedRedeliveryAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-        "sourceLine": 22,
+        "sourceLine": 21,
         "sourceSymbol": "InMemoryStorageChangeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -341244,7 +341259,7 @@
     "InMemoryStorageChangeSourceTests.AReplayableSource_ReadsFromAPosition_AndIgnoresAcknowledgementsAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-        "sourceLine": 22,
+        "sourceLine": 21,
         "sourceSymbol": "InMemoryStorageChangeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -341253,7 +341268,7 @@
     "InMemoryStorageChangeSourceTests.FailNextRead_FailsOneReadAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-        "sourceLine": 22,
+        "sourceLine": 21,
         "sourceSymbol": "InMemoryStorageChangeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -341262,7 +341277,7 @@
     "InMemoryStorageChangeSourceTests.APushRead_WaitsForTheNextChange_OrItsCancellationAsync": [
       {
         "sourceFile": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
-        "sourceLine": 22,
+        "sourceLine": 21,
         "sourceSymbol": "InMemoryStorageChangeSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -345353,6 +345368,29 @@
         "linkSource": "XmlTag"
       }
     ],
+    "AzureBlobChangeFeedSourceTests.ARecordWithNoETagOrContentType_ReportsNeitherAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
+        "sourceLine": 15,
+        "sourceSymbol": "AzureBlobChangeFeedMapping",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 17,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
+        "sourceLine": 30,
+        "sourceSymbol": "AzureBlobChangeFeedStart",
+        "sourceType": "Enum",
+        "linkSource": "XmlTag"
+      }
+    ],
     "AzureBlobChangeFeedSourceTests.APageWithNoContinuationToken_KeepsThePositionItWasReadAtAsync": [
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
@@ -345425,7 +345463,7 @@
     "AzureBlobChangeSubjectsTests.Parse_ReadsTheContainerAndThePath_WhateverItsSlashesAsync": [
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
-        "sourceLine": 70,
+        "sourceLine": 73,
         "sourceSymbol": "AzureBlobChangeSubjects",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -345434,7 +345472,7 @@
     "AzureBlobChangeSubjectsTests.Parse_ASubjectThatNamesNoBlob_IsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
-        "sourceLine": 70,
+        "sourceLine": 73,
         "sourceSymbol": "AzureBlobChangeSubjects",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -345443,7 +345481,7 @@
     "AzureBlobChangeSubjectsTests.FromUrl_ReadsTheContainerAndTheDecodedPathAsync": [
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
-        "sourceLine": 70,
+        "sourceLine": 73,
         "sourceSymbol": "AzureBlobChangeSubjects",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -345452,7 +345490,7 @@
     "AzureBlobChangeSubjectsTests.FromUrl_AUrlThatNamesNoBlob_IsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
-        "sourceLine": 70,
+        "sourceLine": 73,
         "sourceSymbol": "AzureBlobChangeSubjects",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -435794,7 +435832,7 @@
     "StorageChangeLedgerSqlTests.Cursor_IsSavedPerSource_AndReplacedAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs",
-        "sourceLine": 23,
+        "sourceLine": 22,
         "sourceSymbol": "PgStorageChangeLedger",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -435803,7 +435841,7 @@
     "StorageChangeLedgerSqlTests.Dispatched_IsFoundPerSource_AndForgottenBeforeTheCutoffAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs",
-        "sourceLine": 23,
+        "sourceLine": 22,
         "sourceSymbol": "PgStorageChangeLedger",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -435812,7 +435850,7 @@
     "StorageChangeLedgerSqlTests.TheLedger_WithNoConnection_SaysSoAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs",
-        "sourceLine": 23,
+        "sourceLine": 22,
         "sourceSymbol": "PgStorageChangeLedger",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -435821,7 +435859,7 @@
     "DapperStorageChangeLedgerTests.TheLedger_KeepsPositionsAndDispatchedIds_OnTheDapperSchemaAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs",
-        "sourceLine": 24,
+        "sourceLine": 23,
         "sourceSymbol": "PgStorageChangeLedger",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565111,14 +565149,14 @@
     "StorageChangeWorkerTests.TheWorker_DispatchesWhatIsThere_ThenWaitsThePollIntervalBeforeReadingAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565127,14 +565165,14 @@
     "StorageChangeWorkerTests.AnotherInstance_WaitsWhileTheLockIsHeld_AndTakesOverWhenTheReaderStopsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565143,14 +565181,14 @@
     "StorageChangeWorkerTests.AReaderThatLosesItsLock_StopsReading_AndAsksForItAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565159,14 +565197,14 @@
     "StorageChangeWorkerTests.AFailedRead_IsReported_AndReadAgainAfterTheIntervalAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565175,14 +565213,14 @@
     "StorageChangeWorkerTests.APushSource_IsReadAgainAtOnce_WithoutWaitingTheIntervalAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565191,14 +565229,14 @@
     "StorageChangeWorkerTests.WithNoWatch_TheWorkerEndsAtOnce_AndReadsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565207,14 +565245,14 @@
     "StorageChangeWorkerTests.StoppingWhileAnotherInstanceHoldsTheLock_EndsTheWorkerQuietlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565223,14 +565261,14 @@
     "StorageChangeWorkerTests.ALockStoreThatCannotBeReached_IsReported_AndTheLockIsAskedForAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -565239,14 +565277,14 @@
     "StorageChangeWorkerTests.Constructor_RefusesAMissingPartAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 19,
+        "sourceLine": 18,
         "sourceSymbol": "StorageChangeReaderLock",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
-        "sourceLine": 44,
+        "sourceLine": 43,
         "sourceSymbol": "StorageChangeWorker",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -792554,12 +792592,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-21T06:31:41.043Z",
+    "generated": "2026-12-21T12:46:24.978Z",
     "sourceFiles": 3147,
     "testFiles": 5823,
-    "totalLinks": 35258,
+    "totalLinks": 35259,
     "codeSymbols": 5430,
-    "testMethods": 29828,
+    "testMethods": 29829,
     "linkHealthFindings": 157
   }
 }
