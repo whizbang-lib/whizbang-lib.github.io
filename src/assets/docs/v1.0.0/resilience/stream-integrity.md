@@ -8900,8 +8900,11 @@ held events: about 2 ms for one or two missing, 1.4 s for four, which is past th
 turned off inside the search, so a generic plan, which cannot see the held set's size, never joins pairs to pairs row by
 row.
 
-**Rolling deploys.** The bound has a database default, so an earlier release's call reaches the search with the default
-bound; it reads the columns it names and ignores the two added, and writes no deficit.
+**Rolling deploys.** This release calls `wh_verified_placement_place_subset_within` with its own bound. The
+thirteen-argument `wh_verified_placement_place_subset` an earlier release calls keeps its signature and its four
+columns and now runs the same search at the default bound, so that release gains it too. The search is a new name
+rather than a fourteenth argument because an earlier migration redefines the thirteen-argument function without
+clearing overloads, and a second arity would leave a replay with two functions and every call ambiguous.
 
 #### Events this service authored {#pre-stamp-history-first-hop}
 
