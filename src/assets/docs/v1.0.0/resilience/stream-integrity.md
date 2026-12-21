@@ -8169,6 +8169,23 @@ safe at its default pace; lowering `CatchUpMaxBatchesPerCycle` is no longer the 
 |---|---|---|
 | `CatchUpMaxPendingRewinds` | `1000` | The perspective rewinds that may wait before a catching-up cycle keeps to the base budget. At least 1, checked at host start. |
 
+##### A fill that makes no progress {#a-fill-that-makes-no-progress}
+
+Each fill cycle reads, per origin, how many received events still hold no position
+(`whizbang.stream_integrity.origin_positions_unfilled`). An origin whose count reads the same for three cycles in a row
+is reported as making no progress: the cycle counts it in `whizbang.stream_integrity.origin_position_fill.no_progress`
+(tagged `origin`), every cycle while it stays, and names it in one Warning the cycle it is first judged stalled, with the
+count and the cycle that first read it. A count that moves starts over. The usual reasons are on the cycle's own line:
+events passed as answered unknown within the recheck interval, and events no integrity comparison reads.
+
+The stream-version asks (#2994) do not move this count: they name events that already hold a position, so their answers
+fill no position and give versions instead. Each answer's line says both, for example "Filled 0 of 500 origin position(s)
+... 500 given their origin stream version", beside the "Gave 500 received event(s) the origin stream version" line, so a
+version answer no longer reads as a fill that did nothing. Each version given can re-sequence a stream; the rewinds that
+causes are counted per perspective by the
+[re-sequence](../operations/infrastructure/resequencing-received-streams#what-it-costs).
+{verified: OriginPositionFillSqlTests.Step_ACountThatDoesNotMove_IsReportedAsNoProgress_WarnedOnce_AndCountedEveryCycleAsync, OriginPositionFillProgressTests}
+
 ##### An origin that answers unknown for nearly everything {#an-origin-that-answers-unknown-for-nearly-everything}
 
 {verified: OriginPositionFillSqlTests.CatchUp_AnOriginThatAnswersUnknownForNearlyEverything_DropsToTheOrdinaryRateAndIsReportedAsync, OriginPositionFillSqlTests.CatchUp_OfAnotherOrigin_SendsTheUnanswerableOriginNoMoreThanTheOrdinaryBudgetAsync, OriginPositionFillSqlTests.UnknownShare_IsJudgedOnlyPastTheMinimum_AndOverARecentSampleAsync, OriginPositionUnknownSqlTests.Resolution_IsBoundedPerCycleAsync, OriginPositionFillOptionsTests.OriginPositionFill_JudgesAnUnanswerableOrigin_AtNinetyPercentOverAThousandAnswers_AndBindsBothAsync, OriginPositionFillOptionsTests.OriginPositionFill_AnUnknownShareOutsideZeroToOne_AndASampleBelowOne_FailNamingTheKeysAsync}

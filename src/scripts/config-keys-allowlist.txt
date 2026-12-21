@@ -22,3 +22,4 @@ Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
 Whizbang:StreamIntegrity:OriginPositionFill:HeldSubsetMaxPairs        # temporary: read by whizbang#3251 (#3243); drop once it merges
 Whizbang:Core:QueryEngine                     # temporary: read by whizbang#3255 (#3166); drop once it merges
+Whizbang:Perspectives:Rewind:MaxConcurrentRepairRewinds   # temporary: read by whizbang#TBD (#3256); drop once it merges

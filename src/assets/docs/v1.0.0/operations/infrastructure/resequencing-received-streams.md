@@ -406,6 +406,31 @@ The record lives on the ledger row, so it goes with the stream: a purge removes 
 carries it. A rolling deploy is safe: a version before 1395 neither reads nor writes the columns, re-sequences as it
 did, and holds nothing.
 
+### What it costs {#what-it-costs}
+
+Every stream a declaring pass stores rewinds each perspective that reads it, from the first event it moved. When the
+[origin-version fill](../../fundamentals/event-store/origin-version-order#history-is-given-its-versions) gives a stream's
+creating event its version 1, that event moves to the stream's first slot: nothing sits below the trigger, no snapshot
+can be restored, and the rewind replays the whole stream. A replay from the stream's start also folds every
+[collective](../../fundamentals/messaging/collective-events.md) of the row's tenant again, each counted among the events
+it replays, so a stream of a few dozen events in a tenant with thousands of collectives replays thousands. Which tenant
+the walk reaches decides the cost, not the traffic.
+
+Three things keep that cost visible and away from live work:
+
+- **Per perspective.** `whizbang.perspective.received_stream_resequence.declared` is tagged with the perspective each
+  rewind flagged (`perspective_name`), and each declaring pass logs one line: "Received stream re-sequence declared N
+  perspective rewind(s) this pass, by perspective: ...". `StreamResequence.RewoundPerspectives` names them in the report.
+- **Behind live work.** These rewinds are [repair rewinds](../../fundamentals/perspectives/rewind#repair-rewinds-yield-to-live-work):
+  an instance runs at most `Whizbang:Perspectives:Rewind:MaxConcurrentRepairRewinds` of them at a time (default 1), and
+  leaves the rest pending, so a sweep never holds every consumer loop.
+- **The fill's progress.** The position fill reports an origin whose count of events without a position has not moved
+  as [making no progress](../../resilience/stream-integrity#a-fill-that-makes-no-progress), and its answer line says how
+  many events each answer gave their version.
+
+`MaxRewindsPerPass` still caps the rewinds a pass declares; `Mode = DryRun` counts the sweep without running it.
+{verified: ReceivedStreamResequenceStepTests.ADeclaringPass_CountsItsRewindsPerPerspective_AndLogsThemByPerspectiveAsync, ReceivedStreamResequenceSqlTests.AReSequencedStream_NamesThePerspectivesItRewinds_ButNotTheCollectiveSinkAsync, CollectiveReplayRunnerTests.ARewindWithoutASnapshot_CountsEveryCollectiveOfTheTenantItFoldsAgain_AmongTheEventsReplayedAsync}
+
 ## Running it {#running-it}
 
 Resolve `IReceivedStreamResequencer` from a service's container and run a dry run first. A dry run takes no lock and
