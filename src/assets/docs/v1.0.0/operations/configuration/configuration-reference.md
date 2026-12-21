@@ -257,6 +257,8 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:Storage:AzureBlob` | `AzureBlobStorageOptions` (the account) | With `Whizbang.Storage.AzureBlob` referenced; see [Azure Blob Storage](#azure-blob-storage) |
 | `Whizbang:Storage:AzureBlob:Offloads` | `AzureBlobOffloadOptions` | With `Whizbang.Storage.AzureBlob` referenced |
 | `Whizbang:Storage:AzureBlob:Archive` | `AzureBlobArchiveOptions` | With `Whizbang.Storage.AzureBlob` referenced |
+| `Whizbang:Storage:AzureBlob:Changes` | `AzureBlobChangeOptions` | With `Whizbang.Storage.AzureBlob` referenced; see [Azure Blob change sources](#azure-blob-changes) |
+| `Whizbang:StorageChanges` | `StorageChangeOptions` (the watches) | Automatic (`AddWhizbang()`); see [Storage change events](#storage-change-events) |
 | `Whizbang:Offloads:AzureBlob:<name>` | `AzureBlobOffloadOptions` | Read for compatibility, with a startup warning; the new keys win |
 | `Whizbang:Archive:AzureBlob` | `AzureBlobArchiveOptions` | Read for compatibility, with a startup warning; the new keys win |
 | `Whizbang:Archive` (`ReadThrough`) | `ArchiveOptions` | Automatic (worker pipeline, event store decoration); see [Archive and stream lifecycle](#archive-and-stream-lifecycle-options) |
@@ -874,6 +876,27 @@ The delegates (`CompositeFactory`, `PriorityFor`) are code-only. Setting `SlideS
 - **`ServiceBusInfrastructureOptions`** is not read by the framework, so it has no section.
 - **`TransportConsumerOptions.SubscriberName`** is not read by the consumer; only `Destinations` binds.
 
+## Storage change events {#storage-change-events}
+
+`AddWhizbang()` reads `Whizbang:StorageChanges`: the watches, and how the reader reads. With no watch nothing is read. When
+the host starts, every watch is checked against its source; a watch that asks for what its source cannot report, names a
+source that is not registered, or names none among several stops the start
+([error](../diagnostics/error-reference#storage-change-watch-refused)). Code given to `AddWhizbangStorageChanges(options => ...)`
+runs after configuration is bound, and wins. **Details:** [Storage change events](../../fundamentals/storage/storage-change-events).
+{verified: StorageChangeOptionsTests.Bind_ReadsEveryKey_OverWhatCodeSetAsync, StorageChangeOptionsTests.Bind_RefusesAValueItCannotRead_NamingTheKeyAsync, StorageChangeRegistrationTests.AConfiguredWatch_IsBound_AndRefusedAtStartWhenNoSourceCanServeItAsync}
+
+### Whizbang:StorageChanges → StorageChangeOptions
+
+| Key | Type | Default | Environment variable | Purpose |
+|-----|------|---------|----------------------|---------|
+| `Watches:<name>:Source` | `string?` | the only registered source | `Whizbang__StorageChanges__Watches__<name>__Source` | The source's name; required when several sources are registered |
+| `Watches:<name>:Containers:*` | `string` | every container | `Whizbang__StorageChanges__Watches__<name>__Containers__0` | The containers watched |
+| `Watches:<name>:PathPrefix` | `string?` | every object | `Whizbang__StorageChanges__Watches__<name>__PathPrefix` | Only objects whose path starts with this (exact, case included) |
+| `Watches:<name>:Kinds` | capability names | every kind the source reports | `Whizbang__StorageChanges__Watches__<name>__Kinds` | Comma-separated kinds (`ObjectCreated, ObjectDeleted`), and any of `Ordered`, `Replayable`, `Push` the watch requires |
+| `BatchSize` | `int` | `100` | `Whizbang__StorageChanges__BatchSize` | The most changes one read takes; positive |
+| `PollInterval` | `TimeSpan` | `00:00:10` | `Whizbang__StorageChanges__PollInterval` | The wait after a read that found nothing, and between asks for a source's lock held by another instance; positive |
+| `DeduplicationWindow` | `TimeSpan` | `7.00:00:00` | `Whizbang__StorageChanges__DeduplicationWindow` | How long a dispatched change's provider id is remembered; positive, and longer than a provider redelivers |
+
 ## Azure Blob Storage {#azure-blob-storage}
 
 With `Whizbang.Storage.AzureBlob` referenced, `AddWhizbang()` reads `Whizbang:Storage:AzureBlob`: one account, and a
@@ -973,6 +996,24 @@ replacement ([upgrading](../../fundamentals/events/archive-store#upgrading-from-
 | `MaxEventsPerChunk` | `int` | `10000` | `Whizbang__Storage__AzureBlob__Archive__MaxEventsPerChunk` | Most events one archive object holds; 1 or more |
 | `AccessTier` | `AccessTier?` | `null` (the account's default) | `Whizbang__Storage__AzureBlob__Archive__AccessTier` | Tier every archive object is written at: `Hot`, `Cool` or `Cold`; `Archive` is refused at startup ([why](../../fundamentals/events/archive-store#access-tier)) |
 | `DeleteAfter` | `TimeSpan?` | `null` (deletions run at once) | `Whizbang__Storage__AzureBlob__Archive__DeleteAfter` | How long a queued archive object deletion waits before the object is deleted, for storage without soft delete; above zero when set, and at least the database's restore window. Also turns on the daily orphan sweep ([deletion delay](../deployment/restoring-an-environment-with-an-archive#a-deletion-delay)) {verified: AzureBlobArchiveRegistrationTests.Configuration_DeleteAfter_IsOffByDefault_AndBindsATimeSpanAsync} |
+
+
+### Whizbang:Storage:AzureBlob:Changes → AzureBlobChangeOptions {#azure-blob-changes}
+
+Naming a `Source`, with an account named for it, makes the account report [storage change events](../../fundamentals/storage/storage-change-events).
+Unset, the account reports none, and the refusal of a watch with no source says so. **Details:** [Azure Blob change events](../../fundamentals/storage/azure-blob-change-events).
+{verified: AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnTheSharedAccountAsync, AzureBlobChangeConfigurationTests.AValueThatCannotBeRead_IsRefused_NamingTheKeyAsync, AzureBlobChangeConfigurationTests.AnEventGridSourceWithNoQueue_OrAWaitThatIsNotPositive_IsRefusedAtStartAsync}
+
+| Key | Type | Default | Environment variable | Purpose |
+|-----|------|---------|----------------------|---------|
+| `Source` | `ChangeFeed` or `EventGrid` | none (no changes) | `Whizbang__Storage__AzureBlob__Changes__Source` | The source: the change feed (ordered, replayable) or Event Grid through a Service Bus queue (pushed) |
+| `ServiceUri` | `Uri?` | the shared account | `Whizbang__Storage__AzureBlob__Changes__ServiceUri` | The feature's own endpoint |
+| `ConnectionString` | [`SensitiveString?`](sensitive-settings.md) | the shared account | `Whizbang__Storage__AzureBlob__Changes__ConnectionString` | The feature's own connection string |
+| `BlobVersioning` | `bool` | `false` | `Whizbang__Storage__AzureBlob__Changes__BlobVersioning` | Blob versioning is enabled, so the change feed tells a create from an overwrite and reports both |
+| `HierarchicalNamespace` | `bool` | `false` | `Whizbang__Storage__AzureBlob__Changes__HierarchicalNamespace` | The account has the hierarchical namespace, so Event Grid reports renames |
+| `StartFrom` | `Now` or `Beginning` | `Now` | `Whizbang__Storage__AzureBlob__Changes__StartFrom` | Where the change feed source starts when no position is saved |
+| `QueueName` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__QueueName` | The Service Bus queue the Event Grid subscription delivers to; required for `EventGrid` |
+| `ReceiveWaitTime` | `TimeSpan` | `00:00:30` | `Whizbang__Storage__AzureBlob__Changes__ReceiveWaitTime` | How long one read of the queue waits for a delivery; positive |
 
 ### Whizbang:Archive:AzureBlob (read for compatibility)
 
