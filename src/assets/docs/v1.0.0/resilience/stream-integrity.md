@@ -8762,7 +8762,7 @@ seals a held-only window as before; the origin is not changed.
 
 ##### A held subset the digest difference names is placed {#a-held-subset-the-digest-difference-names-is-placed}
 
-{verified: VerifiedPlacementSqlTests.Subset_TheOneHeldEventTheDifferenceNames_IsPlacedInTheEpoch_AndTheOthersStayHeldAsync, VerifiedPlacementSqlTests.Subset_AllButOneHeldEvent_IsPlacedByTheOneItLeavesOutAsync, VerifiedPlacementSqlTests.Subset_NoSubsetTheDifferenceNames_PlacesNothing_AndRecordsWhyAsync, VerifiedPlacementSqlTests.Subset_ADigestMatchOfAnotherSize_IsRejected_AndPlacesNothingAsync, VerifiedPlacementSqlTests.Subset_MoreCandidatesThanTheCap_PlacesNothing_AndRecordsWhyAsync, VerifiedPlacementSqlTests.Subset_AWindowWiderThanOneEpoch_PlacesNothingAsync, VerifiedPlacementSqlTests.Match_TwoSubsetsOfTheSizeWithTheDigest_IsAmbiguous_AndPicksNoneAsync, VerifiedPlacementSqlTests.Match_ASubsetLargerThanThreeEitherWay_IsOverTheCap_AndPicksNoneAsync, VerifiedPlacementSqlTests.Match_MoreCombinationsThanTheCap_PicksNoneAsync, IntegrityManifestReceptorTests.WindowedType_AHeldSubsetTheDifferenceNames_IsPlacedInTheEpoch_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_AHeldSubsetNothingPlaces_IsAMismatch_AndItsOutcomeIsCountedAsync, TwoServiceVerifiedPlacementTests.AStreamTheOriginPurgedBeforeItKeptPositions_AuditedFirst_IsPlacedByTheHeldSubsetSearchAsync}
+{verified: VerifiedPlacementSqlTests.Subset_TheOneHeldEventTheDifferenceNames_IsPlacedInTheEpoch_AndTheOthersStayHeldAsync, VerifiedPlacementSqlTests.Subset_AllButOneHeldEvent_IsPlacedByTheOneItLeavesOutAsync, VerifiedPlacementSqlTests.Subset_NoSubsetTheDifferenceNames_PlacesNothing_AndRecordsWhyAsync, VerifiedPlacementSqlTests.Subset_ADigestMatchOfAnotherSize_IsRejected_AndPlacesNothingAsync, VerifiedPlacementSqlTests.Subset_MoreCandidatesThanTheCap_PlacesNothing_AndRecordsWhyAsync, VerifiedPlacementSqlTests.Subset_MoreCandidatesThanTheCap_IsSearchedByDigest_AndPlacesTheOneTheDifferenceNamesAsync, VerifiedPlacementSqlTests.Subset_AWindowWiderThanOneEpoch_PlacesNothingAsync, VerifiedPlacementSqlTests.Match_TwoSubsetsOfTheSizeWithTheDigest_IsAmbiguous_AndPicksNoneAsync, VerifiedPlacementSqlTests.Match_ASubsetLargerThanThreeEitherWay_IsOverTheCap_AndPicksNoneAsync, VerifiedPlacementSqlTests.Match_MoreCombinationsThanTheCap_PicksNoneAsync, IntegrityManifestReceptorTests.WindowedType_AHeldSubsetTheDifferenceNames_IsPlacedInTheEpoch_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_AHeldSubsetNothingPlaces_IsAMismatch_AndItsOutcomeIsCountedAsync, TwoServiceVerifiedPlacementTests.AStreamTheOriginPurgedBeforeItKeptPositions_AuditedFirst_IsPlacedByTheHeldSubsetSearchAsync}
 
 The all-or-nothing rule above places a bucket's held events in an epoch only when every one of them belongs there. Two
 shapes found on a shared dev deployment never settle that way, and each held a seal for good:
@@ -8784,9 +8784,11 @@ bucket by bucket:
    difference: the count is part of the proof, so a digest match of another size is rejected.
 2. **The candidates.** Only the bucket's held events the origin answered unknown at least
    `UnknownAnswersBeforeResolution` times, and none with a superseding key; the position fill can still position the
-   others. More than `HeldSubsetMaxCandidates` (default 24) places nothing.
-3. **The search.** Only a subset of three or fewer events, or one that leaves out three or fewer, is searched, within
-   `HeldSubsetMaxCombinations` digest comparisons (default 4,096), all in memory.
+   others. A bucket holding more than `HeldSubsetMaxCandidates` (default 24) is searched by digest instead
+   ([below](#a-held-subset-is-found-by-its-digest-past-the-caps)).
+3. **The search.** Only a subset of three or fewer events, or one that leaves out three or fewer, is tried in
+   combinations, within `HeldSubsetMaxCombinations` digest comparisons (default 4,096), all in memory. Past either cap
+   the bucket's whole held set is searched by digest.
 4. **One match, or nothing.** Exactly one matching subset is placed, through the same proof as above: the epoch's fold
    here with the subset placed equals the origin's digest of the epoch, lanes and count. No match, or more than one, places
    nothing, and the seal holds.
@@ -8799,9 +8801,14 @@ events leave the held totals, and the sealed epoch refolds at commit.
 flowchart TD
   A[One-epoch window, bucket does not match] --> B[deficit = origin count - epoch count<br/>difference = origin fold XOR epoch fold]
   B --> C{candidates: held, answered unknown to the bound,<br/>not superseding; at most HeldSubsetMaxCandidates?}
-  C -- no --> X[place nothing, record why]
+  C -- no --> H[search the whole held set by digest:<br/>four or fewer in or out,<br/>within HeldSubsetMaxPairs]
   C -- yes --> D[search subsets of size = deficit<br/>three or fewer in or out,<br/>within HeldSubsetMaxCombinations]
+  D -- past a cap --> H
   D --> E{exactly one subset<br/>with digest = difference?}
+  H --> E
+  H -- larger than four, or past the bound --> O[O-N checks: all held events,<br/>one stream, oldest or newest]
+  O -- one proven --> F
+  O -- none --> X[place nothing, record why]
   E -- none or several --> X
   E -- one --> F[verify: epoch fold with it placed = origin's]
   F --> G[place in the epoch; the seal can advance]
@@ -8815,16 +8822,18 @@ and counts it in `whizbang.stream_integrity.held_subset_searches{outcome}`:
 | `placed` | One subset matched and was placed |
 | `no-match` | No subset of the deficit's size has the difference's digest |
 | `ambiguous` | More than one subset matches; none is placed |
-| `candidates-over-cap` | More held candidates than `HeldSubsetMaxCandidates` |
-| `subset-size-over-cap` | The subset, and the set it leaves out, are both larger than three |
-| `combinations-over-cap` | More combinations than `HeldSubsetMaxCombinations` |
+| `candidates-over-cap` | More held candidates than `HeldSubsetMaxCandidates`, the subset and the set it leaves out are both larger than four, so the search by digest cannot decide, and no O(N) check placed |
+| `subset-size-over-cap` | The subset and the set it leaves out are both larger than four (three for the search by combinations, four for the search by digest), and no O(N) check placed |
+| `combinations-over-cap` | More combinations than `HeldSubsetMaxCombinations`, the subset larger than four either way, and no O(N) check placed |
+| `search-over-bound` | The search by digest would read more pairs than `HeldSubsetMaxPairs`, and no O(N) check placed (#3243) |
 | `not-one-epoch` | The window is wider than one epoch |
 | `no-deficit` | The epoch is not short, so no subset can explain it |
 
 | Setting (`Whizbang:StreamIntegrity:OriginPositionFill:`) | Default | Meaning |
 | --- | --- | --- |
-| `HeldSubsetMaxCandidates` | `24` | The most held events of a (tenant, type) bucket the search considers; more places nothing. At least 1, checked at host start |
-| `HeldSubsetMaxCombinations` | `4096` | The most combinations the search evaluates for one bucket. At least 1, checked at host start |
+| `HeldSubsetMaxCandidates` | `24` | The most held events of a (tenant, type) bucket tried in combinations; more is searched by digest. At least 1, checked at host start |
+| `HeldSubsetMaxCombinations` | `4096` | The most combinations tried for one bucket; more is searched by digest. At least 1, checked at host start |
+| `HeldSubsetMaxPairs` | `100000` | The most pairs of held events one search by digest reads for a bucket (three or four missing; one or two read none): about 450 held events. Past it, `search-over-bound`. At least 1, checked at host start (#3243) |
 
 **Placed exactly as proven (migration 1530, #3220).** Past a cap, the search falls back to checking all the bucket's held
 events together, or the one stream whose held events match. That fallback checked a digest in one statement and read
@@ -8836,8 +8845,63 @@ to five times (about a quarter of the buffer reads on a held set of 20,000).
 {verified: VerifiedPlacementSqlTests.Subset_OverCap_AnEventResolvedWhileAllHeldEventsAreProven_IsNotPlacedWithoutProofAsync, VerifiedPlacementSqlTests.Subset_OverCap_AnEventResolvedWhileTheUniqueStreamIsProven_IsNotPlacedWithoutProofAsync, VerifiedPlacementSqlTests.Subset_OverCap_TheOldestPrefixOfAHeldSet_IsPlacedFromTheOneReadAsync}
 
 **Cost.** Nothing on the emit, claim, inbox or apply path. The candidates are read through
-`idx_event_store_unsequenced_received`, at most `HeldSubsetMaxCandidates` a bucket, and the comparisons are over digest
-lanes in memory. **Rolling deploys.** One definition serves every instance; an earlier release never calls it.
+`idx_event_store_unsequenced_received` once per bucket, and the comparisons are over digest lanes in memory.
+**Rolling deploys.** One definition serves every instance; an earlier release never calls it.
+
+###### A held subset is found by its digest past the caps {#a-held-subset-is-found-by-its-digest-past-the-caps}
+
+{verified: VerifiedPlacementSqlTests.Subset_OverTheCap_TheFewHeldEventsTheDifferenceNames_AreFoundByDigest_AndPlacedAsync, VerifiedPlacementSqlTests.Subset_OverTheCap_NoSubsetOfTheDeficitsSize_PlacesNothing_AndRecordsNoMatchAsync, VerifiedPlacementSqlTests.Subset_OverTheCap_PastTheWorkBound_PlacesNothing_RecordsWhy_AndStatesItAsAHealthFactAsync, VerifiedPlacementSqlTests.Subset_OverTheCap_PastTheWorkBound_TheOldestPrefixThatIsTheDifference_IsStillPlacedAsync, VerifiedPlacementSqlTests.Subset_OverTheCap_ASubsetLargerThanFourEitherWay_IsStillPlacedByTheChronologicalPrefixAsync, VerifiedPlacementSqlTests.Subset_TheThirteenArgumentCallOfThePreviousRelease_SearchesByDigestWithTheDefaultBoundAsync, VerifiedPlacementSqlTests.DigestMatch_FindsTheOneSubsetOfEachSizeUpToFour_EitherWay_ByHashingAsync, VerifiedPlacementSqlTests.DigestMatch_TwoSubsetsOfTheSizeWithTheDigest_AreAmbiguous_AndPickNoneAsync, VerifiedPlacementSqlTests.DigestMatch_NoSubset_LargerThanFourEitherWay_OrPastTheBound_PicksNoneAndSaysWhyAsync, IntegrityManifestReceptorTests.WindowedType_AHeldSubsetSearchPastItsBound_IsAMismatch_AndIsWarnedNamingTheBucketAndTheBoundAsync, ConvergenceHeldSealTests.ASealHeldInsideASealedEpoch_ShortByAFewOfManyHeldEventsOnePerStream_PlacesEachEpochsByDigest_AndReachesTheHeadAsync}
+
+A consumer can hold many events of one type without the origin's position, one per stream, spread over many epochs:
+streams the origin purged before it kept positions ([#3243](https://github.com/whizbang-lib/whizbang/issues/3243)).
+Each sealed epoch then lacks only the few of them that belong there. On a shared deployment one epoch was short by one
+event among 48 held candidates on 48 streams, and later epochs by one to four. The search above skipped a bucket over
+its candidate cap, and the O(N) checks take the held set whole, by stream or by arrival, so none found those few and
+the seal stood at the first such epoch.
+
+Since migration 1560, past either cap the bucket's whole held set (the same single read) is searched by digest for the
+one subset of the deficit's size whose digest is the difference, or for the set it leaves out when that is smaller:
+
+| Missing (or left out) | How it is found | Work |
+| --- | --- | --- |
+| 0 | the difference is zero | none |
+| 1 | one pass over the held events | n |
+| 2 | a hash join of the held events with themselves | n |
+| 3 | a hash join of every pair with the held events | n(n - 1) / 2 pairs |
+| 4 | a hash join of every pair with every pair (meet in the middle) | n(n - 1) / 2 pairs |
+| 5 or more either way | not searched by digest; the O(N) checks above | n |
+
+Only a unique match is placed, through the same proof as every placement here: its size is the deficit and its
+128-bit digest is the difference, so the epoch's fold with it placed equals the origin's. No match records `no-match`
+and more than one records `ambiguous`; neither falls back to the O(N) checks, which could only find a subset the search
+already ruled on. A subset larger than four either way, or a search past `HeldSubsetMaxPairs`, goes on to them.
+
+The audit compares epochs from the seal upward, so a type's epochs are resolved in seal order, and each placement leaves
+the held set the next epoch's search reads. Each search records the epoch's deficit and the candidates it searched in
+`wh_verified_placement_subset_outcomes` (a `deficit` column since 1560).
+
+**At the bound.** A search that would read more pairs than `HeldSubsetMaxPairs` places nothing, records
+`search-over-bound` with the deficit and the candidates, logs a Warning naming the origin, the type, the tenant, the
+epoch, the deficit, the candidates and the setting, and keeps the origin's `held_subset_search_over_bound`
+[health fact](#health-facts): the epochs its seal has not passed whose search stopped at the bound. The pair is unhealthy
+until a wider bound, a position or an exclusion settles them. To find them:
+
+```sql
+SELECT scope_tenant, event_type, epoch_id, deficit, candidates, recorded_at
+FROM wh_verified_placement_subset_outcomes
+WHERE outcome = 'search-over-bound'
+ORDER BY epoch_id;
+```
+
+**Cost (measured, PostgreSQL 17).** Nothing on the emit, claim, inbox or apply path; the search runs in the audit, per
+bucket of a one-epoch window that does not match. 48 held events, any deficit up to four: under 4 ms. 448 held events
+(100,000 pairs, the default bound): 36 ms for three missing and 73 ms for four (163 ms when the plan is generic). 1,000
+held events: about 2 ms for one or two missing, 1.4 s for four, which is past the default bound. Nested loops are
+turned off inside the search, so a generic plan, which cannot see the held set's size, never joins pairs to pairs row by
+row.
+
+**Rolling deploys.** The bound has a database default, so an earlier release's call reaches the search with the default
+bound; it reads the columns it names and ignores the two added, and writes no deficit.
 
 #### Events this service authored {#pre-stamp-history-first-hop}
 
@@ -10778,6 +10842,15 @@ idle gate, so a service too busy for the sweep still states its health. It publi
 builds from the readings those gauges report. The report computes nothing of its own: every number a line states is a
 value a gauge reports for the same origin, and guard tests fail when a line or the report states one no gauge does.
 
+**The held counts are read with the findings (#3245).** The events held without the origin's position, and those of them
+awaiting an operator, are read on the same tick from the functions the gauges and the SQL report use
+(`wh_origin_positions_unfilled`, `wh_origin_positions_awaiting_operator`), and published to the
+`origin_positions_unfilled` and `origin_positions_awaiting_operator` gauges. Before this, only the origin-position fill
+updated those gauges, at the start of its own cycle, so the instance that had just taken the maintainer duty reported
+"0 held, 0 awaiting" until its first fill, and a pair with events awaiting an operator read as healthy. A count an
+instance has not read at all is stated as not read (null in the line), never as 0.
+{verified: IntegrityHealthReportSqlTests.AHealthReportOnANewMaintainer_BeforeItsFirstFillCycle_StatesTheHeldCountsTheDatabaseHoldsAsync, IntegrityHealthReportTests.AReadingThatReadTheHeldCounts_StatesThemBeforeAnyFill_AndPublishesThemToTheirGaugesAsync, IntegrityHealthReportTests.AnInstanceThatHasReadNoHeldCount_StatesThemAsNotRead_NeverAsZeroAsync, IntegrityHealthLogTests.AHeldCountNotReadYet_IsStatedAsNull_NeverAsZeroAsync}
+
 ```mermaid{caption="The maintainer's tick reads the findings, publishes them to the gauges, and logs the report built from the gauges' readings: the full report every interval, and only the changes between." tests=["MaintenanceWorkerIntegrityHealthTests.TheMaintainer_ReadsTheHealth_PublishesIt_AndLogsTheReportAsync", "IntegrityHealthLogTests.WithinTheInterval_NothingRepeats_AndAtTheInterval_TheWholeReportIsLoggedAgainAsync", "IntegrityHealthReportTests.EveryNumberTheReportStates_IsAGaugesValue_ForTheSameOriginAsync"]}
 flowchart TD
   T[Maintenance tick] --> M{holds the<br/>maintainer duty?}
@@ -10808,7 +10881,7 @@ late. Between reports only changes of state are logged. Output is bounded whatev
 line per pair and one for the service per report. The 31640 line reads:
 
 ```text
-Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
+Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator; a count not read yet is null, never 0); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
 ```
 
 Each placeholder is a structured field, so a log query can filter or alert on the origin, the reason or any count.
@@ -10971,6 +11044,7 @@ var reading = await coordinator.GetIntegrityHealthAsync(maxRepairAttempts: 8);
 | `coverage_gap_streams` | The integrity audit, after each coverage walk | The service: the distinct streams of the gaps the walk's page found (see above) |
 | `legacy_child_eligible_duplicates` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#in-the-integrity-health-report) whose stream holds the origin's copy, duplicates an operator can [clear now](legacy-composite-children#clearing-the-duplicates). The 31640 line links there |
 | `oversized_integrity_messages` | The sending instance, through `IntegrityWire`, when the count changes (and once at start) | The service: the addressees whose last integrity message of a kind had a part that could not be made to fit the transport and was not sent. Clears once a later message of that kind to the same addressee fits. See [integrity messages fit the transport](#integrity-messages-fit-the-transport) |
+| `held_subset_search_over_bound` | Every held-subset search of a one-epoch window for the origin | Each origin: its sealed epochs the seal has not passed whose search by digest stopped at `OriginPositionFill:HeldSubsetMaxPairs`; each is in `wh_verified_placement_subset_outcomes` with its deficit and candidates. Back to zero once a wider bound, a position or an exclusion settles them. See [a held subset is found by its digest past the caps](#a-held-subset-is-found-by-its-digest-past-the-caps) |
 | `sealed_epoch_refolds_undrained` | Every drain of the sealed-epoch refold queue, on every maintenance tick | The service: sealed epochs whose deferred refold has waited longer than two maintenance intervals, so their folds may be stale. Back to zero once they drain. See [a refold a busy epoch defers is queued](#a-refold-a-busy-epoch-defers-is-queued) |
 
 Facts come back in ordinal name order, and when several are above zero the line names the first. Name a fact in
