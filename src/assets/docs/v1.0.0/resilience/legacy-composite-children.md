@@ -97,7 +97,7 @@ count.
 
 ## Which events are legacy children {#which-events-are-legacy-children}
 
-{verified: LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync, LegacyCompositeChildSqlTests.Select_LegacyDuplicates_PicksExactlyTheEligibleDuplicates_InBoundedBatchesAsync, LegacyCompositeChildSqlTests.Identify_CountsOnlyCompositeChildrenTheEpochFoldCounts_AndItsBoundCountsOnlyThemAsync, OriginCopyPredicateGuardTests.TheLegacyChildrenReport_CountsByTheEpochFoldsOwnRuleAsync}
+{verified: LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync, LegacyCompositeChildSqlTests.Select_LegacyDuplicates_PicksExactlyTheEligibleDuplicates_InBoundedBatchesAsync, LegacyCompositeChildSqlTests.Identify_CountsOnlyWhatTheEpochFoldCounts_AndItsBoundCountsOnlyThatAsync, OriginCopyPredicateGuardTests.TheLegacyChildrenReport_CountsByTheEpochFoldsOwnRuleAsync}
 
 A legacy child is recognized from its id, without reading a body. Every id involved is a version 7 UUID, whose first 48
 bits are the millisecond it was made. Each store records the instant it first ran the release that places legacy
@@ -107,10 +107,9 @@ instant is a legacy id. An event counts as a legacy child when:
 - it was received from another service (its origin is neither empty nor this service), and
 - its id embeds a time before the boundary (`_wh_legacy_child_id`, migration 1400), and
 - it is placed (recorded in `wh_placed_child_origin_ids`), excluded (a mark in `wh_integrity_exclusions`), or held
-  without the origin's position; a held one counts only when it is a composite child (stamped `NoRebroadcast`, as
-  composite fan-out stamps every child) that the epoch fold counts (migration 1551, #3244). An audit event, an event
-  delivered at most once and an ephemeral event are none, whatever their id: integrity never compares them, and the
-  origin is never asked about them. A guard test fails if the report's rule differs from the epoch fold's.
+  without the origin's position; a held one counts only when the epoch fold counts it (migration 1551, #3244). An audit
+  event, an event delivered at most once and an ephemeral event are none, whatever their id: integrity never compares
+  them, and the origin is never asked about them. A guard test fails if the report's rule differs from the epoch fold's.
 
 A child of either kind that is excluded counts once, as `Excluded`. An event this service wrote itself, or received
 after the boundary, is never one.
@@ -217,8 +216,8 @@ exclusion marks by their origin index, and the events held without a position by
 held legacy child costs two more probes, one by primary key and one by the stream index, to decide between
 `EligibleDuplicate` and the other held states, plus one primary-key probe of its unknown-answer row to tell
 `AwaitingOperator` from `Waiting`. It never reads the store whole, however large it is. The held read keeps only the
-composite children the epoch fold counts, so its bound counts children; it reads past held events no fold compares to
-fill it.
+events the epoch fold counts, so its bound counts only events integrity compares; it reads past held events no fold
+compares to fill it.
 
 **When a waiting group is asked again.** A `Waiting` group's `NextAskAt` is the earliest next ask of a child the origin
 answered unknown, by the position fill's own backoff (`OriginPositionFill:UnknownRecheckAfter`,
