@@ -1170,6 +1170,20 @@ SELECT wh_append_event(
   [Dapper base stores](../extending/extensibility/custom-storage.md#dapper-base-stores) and
   [Native AOT](../operations/deployment/native-aot.md#dapper).
 
+### `Whizbang.Sagas` registers its messages from generated code {#sagas-generated-registration}
+
+*[#3248](https://github.com/whizbang-lib/whizbang/issues/3248)*
+
+- **What changed:** `Whizbang.Sagas` kept its message registration by hand (`SagasJsonContext` and a hand-written
+  catalog). It is now built with the same message generators a consumer's assembly uses, so every message it declares
+  is registered by its generated module initializer: its wire name, its envelope, its former names and its polymorphic
+  routes. `SagasJsonContext` is removed. The former name of `SagaCompletionStalledEvent` is kept in the package's
+  pinned-type ledger, so messages stored under it still resolve.
+- **Who is affected:** code that named `SagasJsonContext` directly. Hosts resolve saga messages through the combined
+  JSON options and are not affected.
+- **What to do:** replace any direct use of `SagasJsonContext` with the combined options
+  (`JsonContextRegistry.CreateCombinedOptions()`), which include every saga message.
+
 ### The SQLite stores apply their own schema, with the `wh_` table names {#sqlite-schema-initializer}
 
 *[#3181](https://github.com/whizbang-lib/whizbang/issues/3181), [#3247](https://github.com/whizbang-lib/whizbang/issues/3247)*
