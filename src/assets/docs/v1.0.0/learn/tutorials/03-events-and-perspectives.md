@@ -20,72 +20,90 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/MustExistAttribute.cs
   - src/Whizbang.Core/Lenses/ILensQuery.cs
 testReferences:
-  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/MustExistRuntimeTests.cs
+  - tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ExplicitApplyRunnerTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OrderPerspectiveTests.cs
 ---
 
 # Tutorial 3: Domain Events & Perspectives
 
-<wb-video id="planned:tutorial-03" track="Getting Started" duration="~10 min" title="Separating Writes from Reads: Events & Perspectives in One App"></wb-video>
+<wb-video id="planned:tutorial-03" track="Getting Started" duration="~8 min" title="Separating Writes from Reads: Events & Perspectives in One App"></wb-video>
 
-You still do not need a message broker to enjoy **CQRS**. Even inside a single application, separating **how writes decide** (Receptors producing events) from **how screens query** (Perspectives folding read models) eliminates bloated ORM entity graphs and accidental locking between reads and writes.
+You do not need separate microservices to apply **CQRS** cleanly. Inside a single storefront modular monolith, write handlers only decide what happened and emit immutable facts (`IEvent`), while **Perspectives** fold those events into dedicated query-ready read models (`ILensQuery<TModel>`).
 
-<wb-animated-diagram preset="events-and-perspectives"></wb-animated-diagram>
+> **Runnable Sample**: This tutorial maps directly to the runnable E-Commerce Storefront solution in [`samples/GettingStarted/Tutorial03.EventsAndPerspectives`](https://github.com/whizbang-lib/whizbang/tree/main/samples/GettingStarted/Tutorial03.EventsAndPerspectives) (`Storefront.Api` + `Storefront.Api.Tests`).
 
-```mermaid{caption="Events fold cleanly into an isolated read model view through generated IPerspectiveFor runners, supporting both creation and [MustExist] updates." tests=["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync", "ExplicitApplyRunnerTests.APerspectiveThatImplementsApplyOnlyExplicitly_IsRunThroughItsInterfacesAsync"]}
+```mermaid{caption="Events fold cleanly into an isolated read model view through generated IPerspectiveFor runners without coupling reads to write receptors." tests=["ExplicitApplyRunnerTests.APerspectiveThatImplementsApplyOnlyExplicitly_IsRunThroughItsInterfacesAsync", "OrderPerspectiveTests.OrderPerspective_Update_WithOrderCreatedEvent_SavesOrderModelAsync"]}
 flowchart LR
-    Created["OrderCreated"] --> Perspective["MustExistOrderPerspective"]
-    Shipped["OrderShipped"] --> Perspective
-    Perspective --> Row["OrderView Read Model"]
+  C[PlaceOrderCommand] --> R[PlaceOrderReceptor]
+  R -->|emits| E["OrderPlacedEvent / OrderShippedEvent"]
+  E --> PR["Generated OrderSummaryPerspectiveRunner"]
+  PR -->|Apply| P["OrderSummaryPerspective"]
+  P -->|upserts| DB[(OrderSummaryView Store)]
+  Q["GET /orders/{orderId}"] --> L["ILensQuery&lt;OrderSummaryView&gt;"]
+  L -->|reads| DB
 ```
 
-## Step 1: Define Events Carrying a `[StreamId]`
+## Step 1: Identify Events and Streams
 
-Every event belonging to the same entity lifecycle shares a `[StreamId]` property (such as `OrderId`). Whizbang uses that identity to group events in order per entity.
+Events mark their stream identity using `[StreamId]`, so all events affecting the same order correlate onto one projection row. Add `[PinnedId]` with a fixed GUID so compiled AOT contracts stay rename-safe.
 
-```csharp{title="Events sharing a StreamId" description="Creation and update events declare a StreamId property so perspectives group them onto the same order view." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["events", "stream-id", "perspectives"] tests=["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync"]}
-public sealed record MustExistOrderCreated : IEvent {
+```csharp{title="Events sharing a StreamId" description="Order creation and shipment events declare a [StreamId] property so perspectives fold them onto the same order view." framework="NET11" category="Getting Started" difficulty="BEGINNER" tags=["events", "stream-id", "perspectives"] tests=["OrderPerspectiveTests.OrderPerspective_Update_WithOrderCreatedEvent_SavesOrderModelAsync"]}
+using Whizbang.Core;
+using Whizbang.Core.Attributes;
+
+namespace Storefront.Api.Contracts;
+
+[PinnedId("7f1e3c4a-9b28-4d6e-8c12-1a4b5d6e7f01")]
+public sealed record OrderPlacedEvent(
+    [property: StreamId] Guid OrderId,
+    string Customer,
+    decimal Total) : IEvent;
+
+[PinnedId("9b2d4e6f-1a38-4c7d-9e23-2b5c6e7f8a02")]
+public sealed record OrderShippedEvent(
+    [property: StreamId] Guid OrderId,
+    DateTimeOffset ShippedAt) : IEvent;
+```
+
+## Step 2: Fold Events in a Perspective
+
+A Perspective implements `IPerspectiveFor<TModel, TEvent>` for each event it cares about. Notice how pure each `Apply` method is: no database calls, no HTTP requests, no clocks, just `(currentData, @event) => nextModel` {verified: OrderPerspectiveTests.OrderPerspective_Update_WithOrderCreatedEvent_SavesOrderModelAsync}.
+
+Annotating an update-only handler such as `OrderShippedEvent` with `[MustExist]` marks that the model must already exist when applying that event, instructing the source generator (`PerspectiveRunnerGenerator`) to emit a `currentModel == null` `InvalidOperationException` guard in the generated runner {verified: PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_GeneratesNullCheckAsync}.
+
+```csharp{title="Fold order events into a read model view" description="Applies creation and shipment events into an immutable OrderSummaryView record without coupling reads to write logic." framework="NET11" category="Getting Started" difficulty="INTERMEDIATE" tags=["perspectives", "cqrs", "must-exist"] tests=["OrderPerspectiveTests.OrderPerspective_Update_MultipleEvents_IncrementsVersionAsync", "PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_GeneratesNullCheckAsync"]}
+using Storefront.Api.Contracts;
+using Whizbang.Core;
+using Whizbang.Core.Attributes;
+using Whizbang.Core.Perspectives;
+
+namespace Storefront.Api.Perspectives;
+
+public sealed record OrderSummaryView {
   [StreamId]
   public Guid OrderId { get; init; }
   public string Customer { get; init; } = "";
-}
-
-public sealed record MustExistOrderShipped : IEvent {
-  [StreamId]
-  public Guid OrderId { get; init; }
-  public DateTimeOffset ShippedAt { get; init; }
-}
-```
-
-## Step 2: Fold Events Inside a Pure `IPerspectiveFor`
-
-A Perspective implements `IPerspectiveFor<TModel, TEvent>` for each event it cares about. Notice how pure each `Apply` method is: no I/O, no external HTTP calls, just `(currentModel, @event) => nextModel` {verified: MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync}.
-
-- Creation events take a nullable `current` parameter (`TModel?`).
-- Update events can carry `[MustExist]` to express cleanly that the record should already exist before transitioning state.
-
-```csharp{title="Fold order events into a read model view" description="Applies creation and update events into an immutable OrderView record without coupling reads to write logic." framework="NET10" category="Getting Started" difficulty="INTERMEDIATE" tags=["perspectives", "cqrs", "must-exist"] tests=["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync"]}
-public sealed record MustExistOrderView {
-  [StreamId]
-  public Guid OrderId { get; init; }
-  public string Customer { get; init; } = "";
+  public decimal Total { get; init; }
   public string Status { get; init; } = "";
   public DateTimeOffset? ShippedAt { get; init; }
 }
 
-public sealed class MustExistOrderPerspective :
-    IPerspectiveFor<MustExistOrderView, MustExistOrderCreated>,
-    IPerspectiveFor<MustExistOrderView, MustExistOrderShipped> {
-  public MustExistOrderView Apply(MustExistOrderView? current, MustExistOrderCreated @event) =>
-    new() {
+[PinnedId("4a6c8e01-2b3d-4f5a-9c7e-3d8f1a2b4c03")]
+public sealed class OrderSummaryPerspective :
+    IPerspectiveFor<OrderSummaryView, OrderPlacedEvent>,
+    IPerspectiveFor<OrderSummaryView, OrderShippedEvent> {
+  public OrderSummaryView Apply(OrderSummaryView currentData, OrderPlacedEvent @event) =>
+    currentData with {
       OrderId = @event.OrderId,
       Customer = @event.Customer,
-      Status = "Created",
+      Total = @event.Total,
+      Status = "Placed",
     };
 
   [MustExist]
-  public MustExistOrderView Apply(MustExistOrderView current, MustExistOrderShipped @event) =>
-    current with {
+  public OrderSummaryView Apply(OrderSummaryView currentData, OrderShippedEvent @event) =>
+    currentData with {
       Status = "Shipped",
       ShippedAt = @event.ShippedAt,
     };
@@ -94,12 +112,34 @@ public sealed class MustExistOrderPerspective :
 
 ## Step 3: Query Read Models Without Coupling
 
-Once stored and folded, read endpoints inject `ILensQuery<OrderView>` (or expose REST/GraphQL endpoints automatically with `[RestLens]` and `[GraphQLLens]`). You can evolve, rebuild, or reshape views independently of write-side receptors.
+Register your EF Core context with `[WhizbangDbContext]` and wire it in `Program.cs` using `.AddWhizbang().WithEFCore<StorefrontDbContext>().WithDriver.InMemory` (adding `InMemoryEventStore` for pure local runs without PostgreSQL). Once stored and folded, read endpoints inject `ILensQuery<OrderSummaryView>` and call `query.DefaultScope.GetByIdAsync(orderId)` (or expose REST/GraphQL endpoints automatically with `[RestLens]` and `[GraphQLLens]`).
+
+```csharp{title="Query the read model from Minimal API" description="Read endpoints query OrderSummaryView through ILensQuery without touching write receptors." framework="NET11" category="Getting Started" difficulty="BEGINNER" tags=["lenses", "query", "cqrs"] tests=["ExplicitApplyRunnerTests.APerspectiveThatImplementsApplyOnlyExplicitly_IsRunThroughItsInterfacesAsync"]}
+app.MapGet("/orders/{orderId:guid}", async (HttpContext http) => {
+  if (!Guid.TryParse(http.Request.RouteValues["orderId"]?.ToString(), out var orderId)) {
+    http.Response.StatusCode = 400;
+    return;
+  }
+
+  var query = http.RequestServices.GetRequiredService<ILensQuery<OrderSummaryView>>();
+  var view = await query.DefaultScope.GetByIdAsync(orderId, http.RequestAborted);
+  if (view is null) {
+    http.Response.StatusCode = 404;
+    return;
+  }
+
+  await http.Response.WriteAsJsonAsync(
+    view,
+    StorefrontJsonContext.Default.OrderSummaryView,
+    cancellationToken: http.RequestAborted);
+});
+```
 
 See [Perspectives](../../fundamentals/perspectives/perspectives.md) and [Lenses](../../fundamentals/lenses/lenses.md) for querying details.
 
 ## What You Learned
 
-- Perspectives decouple query models from command logic even before you leave a single codebase.
-- Pure `Apply` methods make read-model behavior trivial to test deterministically with zero external databases.
+- **Domain Events (`IEvent` + `[StreamId]`)**: Immutable facts describing what happened in the storefront domain.
+- **Perspectives (`IPerspectiveFor<TModel, TEvent>`)**: Pure, side-effect-free projections that fold events into dedicated read models (`Apply(currentData, @event)`).
+- **Lenses (`ILensQuery<TModel>`)**: Read-only queries served directly from pre-folded `OrderSummaryView` rows without joins across write tables.
 - Next, you will add **PostgreSQL durability** so crashing halfway through never drops an event.
