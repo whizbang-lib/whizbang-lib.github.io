@@ -383,7 +383,7 @@ Existing SQLite databases keep their tables and data.
 :::
 
 `SqliteSchemaInitializer` applies the embedded schema: exactly the tables and indexes the stores read and write
-(`whizbang_event_store`, `whizbang_request_response` and `whizbang_sequences`). Every statement in it is idempotent, so
+(`wh_event_store`, `wh_request_response` and `wh_sequences`, the names every driver uses). Every statement in it is idempotent, so
 a host calls `InitializeSchemaAsync()` on every start, before the stores are used:
 
 ```csharp{title="Apply the SQLite schema, then use the stores" description="SqliteSchemaInitializer creates the tables the SQLite stores use; it is safe to run on every start" framework="NET10" category="Configuration" difficulty="BEGINNER" tags=["Data", "SQLite", "Dapper", "Schema"] tests=["SqliteSchemaInitializerTests.InitializeSchema_CreatesTheTablesTheStoresUse_AndOnlyThoseAsync", "SqliteSchemaInitializerTests.InitializeSchema_RunTwice_LeavesTheSchemaAsItWasAsync", "SqliteStoreTests.Events_AreAppended_AndReadBackBySequenceAndByEventIdAsync"]}

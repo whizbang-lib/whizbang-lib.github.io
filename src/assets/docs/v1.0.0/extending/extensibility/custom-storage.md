@@ -267,7 +267,7 @@ Code that ran its own SQL through `IDbExecutor` runs it the same way:
 ```csharp{title="Run a statement as a DbStatement" description="A plain ADO.NET command, bound by name and read by column name, that runs under native AOT" framework="NET10" category="Extensibility" difficulty="INTERMEDIATE" tags=["Extending", "Extensibility", "Dapper", "DbStatement", "AOT-Compatible"] tests=["DbStatementTests.Bind_EachType_RoundTripsAsync", "DbStatementTests.Bind_AValueTheStatementDoesNotName_IsNotBoundAsync", "DbStatementTests.Row_AColumnTheStatementDoesNotSelect_LeavesTheMemberAsItWasAsync"]}
 await using var statement = DbStatement.On(connection, """
   SELECT sequence_key, current_value
-  FROM whizbang_sequences
+  FROM wh_sequences
   WHERE sequence_key = @SequenceKey
   """)
   .Bind("SequenceKey", "orders");
@@ -295,24 +295,24 @@ override does not call Dapper's runtime mapper.
 public sealed class MySequenceProvider(IDbConnectionFactory connectionFactory)
     : DapperSequenceProviderBase(connectionFactory) {
   protected override string GetUpdateSequenceSql() => """
-    UPDATE whizbang_sequences SET current_value = current_value + 1, last_updated_at = @Now
+    UPDATE wh_sequences SET current_value = current_value + 1, last_updated_at = @Now
     WHERE sequence_key = @SequenceKey
     RETURNING current_value
     """;
 
   protected override string GetInsertOrUpdateSequenceSql() => """
-    INSERT INTO whizbang_sequences (sequence_key, current_value, last_updated_at)
+    INSERT INTO wh_sequences (sequence_key, current_value, last_updated_at)
     VALUES (@SequenceKey, 0, @Now)
     ON CONFLICT (sequence_key) DO UPDATE
-    SET current_value = whizbang_sequences.current_value + 1, last_updated_at = @Now
+    SET current_value = wh_sequences.current_value + 1, last_updated_at = @Now
     RETURNING current_value
     """;
 
   protected override string GetCurrentSequenceSql() =>
-    "SELECT current_value FROM whizbang_sequences WHERE sequence_key = @SequenceKey";
+    "SELECT current_value FROM wh_sequences WHERE sequence_key = @SequenceKey";
 
   protected override string GetResetSequenceSql() => """
-    INSERT INTO whizbang_sequences (sequence_key, current_value, last_updated_at)
+    INSERT INTO wh_sequences (sequence_key, current_value, last_updated_at)
     VALUES (@SequenceKey, @NewValue - 1, @Now)
     ON CONFLICT (sequence_key) DO UPDATE SET current_value = @NewValue - 1, last_updated_at = @Now
     """;
