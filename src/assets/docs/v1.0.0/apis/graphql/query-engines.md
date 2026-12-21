@@ -168,6 +168,18 @@ row, and both answer `eq` and `in` on an indexed one through its lookup hash.
 A member missing from a stored document reads as its declared default on both engines, so a document written before a
 member was added answers as if it held the default.
 
+### Requests both engines refuse {#refused-requests}
+
+Some filters have no meaning, and both engines answer them with a GraphQL error rather than an empty result:
+
+| Request | Why it is refused |
+|---------|-------------------|
+| An ordering compared with `null` (`gt: null`, `gte: null`, `lt: null`, `lte: null` and their negations) | nothing orders against a missing value; use `eq: null` or `neq: null` to test for one |
+| `any: null` on a list | `any: true` and `any: false` ask whether the list has elements; `null` asks nothing |
+| `any` on the elements of a list whose elements are themselves lists | the inner list has no member to test; filter the inner list's elements with `some`, `all` or `none` |
+
+Before, the SQL engine answered the first two with no rows, where the EF Core engine already refused them.
+
 ## Native AOT {#native-aot}
 
 | Engine | Native AOT |
