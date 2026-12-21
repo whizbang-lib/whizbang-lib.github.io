@@ -1170,17 +1170,20 @@ SELECT wh_append_event(
   [Dapper base stores](../extending/extensibility/custom-storage.md#dapper-base-stores) and
   [Native AOT](../operations/deployment/native-aot.md#dapper).
 
-### The SQLite stores apply their own schema {#sqlite-schema-initializer}
+### The SQLite stores apply their own schema, with the `wh_` table names {#sqlite-schema-initializer}
 
-*[#3181](https://github.com/whizbang-lib/whizbang/issues/3181)*
+*[#3181](https://github.com/whizbang-lib/whizbang/issues/3181), [#3247](https://github.com/whizbang-lib/whizbang/issues/3247)*
 
-- **What changed:** the schema file embedded in `Whizbang.Data.Dapper.Sqlite` created `wh_*` tables its stores never
-  used, and nothing applied it. It now creates exactly the tables and indexes the stores use (`whizbang_event_store`,
-  `whizbang_request_response` and `whizbang_sequences`), and the new `SqliteSchemaInitializer` applies it. Every
-  statement in it is idempotent. Existing SQLite databases keep their tables and data.
+- **What changed:** the schema file embedded in `Whizbang.Data.Dapper.Sqlite` created tables its stores never used,
+  and nothing applied it. It now creates exactly the tables and indexes the stores use, and the new
+  `SqliteSchemaInitializer` applies it. Every statement in it is idempotent. The SQLite tables also take the names every
+  other driver uses: `wh_event_store`, `wh_request_response` and `wh_sequences`, in place of `whizbang_event_store`,
+  `whizbang_request_response` and `whizbang_sequences`.
 - **Who is affected:** hosts on the SQLite stores, which wrote their own DDL for those tables.
 - **What to do:** call `await new SqliteSchemaInitializer(connectionFactory).InitializeSchemaAsync()` on every start,
-  before the stores are used, in place of your own DDL. There is no registration call for SQLite. See
+  before the stores are used, in place of your own DDL. There is no upgrade step for the rename: a SQLite database
+  created by an earlier release keeps its `whizbang_*` tables, which the stores no longer read, so create a new
+  database or rename those tables yourself. There is no registration call for SQLite. See
   [The SQLite stores](../data/drivers.md#sqlite-driver).
 
 ### A perspective row written through the store fills its promoted columns {#store-writes-fill-promoted-columns}
