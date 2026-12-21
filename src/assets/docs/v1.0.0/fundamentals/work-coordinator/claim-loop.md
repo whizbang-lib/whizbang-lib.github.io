@@ -29,6 +29,8 @@ description: >-
   claimers settle each stream by a token and move on.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
+  - src/Whizbang.Data.Postgres/Migrations/1430_APerspectiveClaimKeepsTheStreamOrderWithoutItsIndexes.sql
+  - src/Whizbang.Data.Postgres/PerspectiveClaimIndexNotices.cs
   - src/Whizbang.Core/Workers/ClaimWorker.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperWorkCoordinator.cs
   - src/Whizbang.Core/Workers/AdaptiveClaimWindow.cs
@@ -73,7 +75,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
+  - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
+  - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveClaimIndexNoticesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoalesceFoldCoordinatorSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MultiStream/MultiStreamCommandStoreSqlTests.cs
@@ -92,6 +97,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HeldBackEventsDoNotCrowdTheReOfferTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimReofferPlanShapeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimReofferWalkCostSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimReofferInFlightWalkCostSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimInFlightReofferSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWalkSeedSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimFixedCostSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkQueueBacklogCostSqlTests.cs
@@ -475,7 +482,7 @@ from `pg_stat_user_tables` how many tuples each table gave up for that one call.
 a few batches; one bounded by the backlog reads all of it.
 
 ### The perspective walk follows the stream's versions {#perspective-walk-by-version}
-{verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.OnceTheIndexesAreBuilt_TheWalkAndItsProbesReadTheStreamOrderIndexesAsync, PerspectiveClaimStreamOrderSqlTests.BeforeTheIndexesAreBuilt_TheClaimKeepsItsEarlierShape_ReadingWhatItLeasesAsync, PerspectiveClaimStreamOrderSqlTests.ASecondClaimOnTheSameSession_DoesNotReadTheCatalogAgainAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexDroppedAfterTheSessionSawItValid_TheClaimFallsBack_AndDoesNotFail_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexRebuiltUnderItsName_IsCheckedAgain_AndUsedOnceValid_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexPresentButNotYetValid_KeepsTheEarlierQuery_AndIsNotRemembered_LockInAsync}
+{verified: PerspectiveClaimStreamOrderSqlTests.TheClaim_TakesAStreamsWorkInItsVersionOrder_WhateverTheIdsAsync, PerspectiveClaimStreamOrderSqlTests.OnceTheIndexesAreBuilt_TheWalkAndItsProbesReadTheStreamOrderIndexesAsync, PerspectiveClaimStreamOrderSqlTests.BeforeTheIndexesAreBuilt_TheClaimTakesTheStreamInItsOrder_AndSaysTheIndexesAreMissingAsync, PerspectiveClaimStreamOrderSqlTests.ASecondClaimOnTheSameSession_DoesNotReadTheCatalogAgainAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexDroppedAfterTheSessionSawItValid_TheClaimKeepsItsOrder_AndDoesNotFail_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexRebuiltUnderItsName_IsCheckedAgain_AndUsedOnceValid_LockInAsync, PerspectiveClaimStreamOrderSqlTests.AnIndexPresentButNotYetValid_KeepsTheOrder_AndIsNotRemembered_LockInAsync}
 
 The perspective acquisition walks a chosen stream in its version order, not by event id
 ([claiming a stream's perspective work](../event-store/version-ordering#claiming-perspective-work), migration 923). The
@@ -485,11 +492,35 @@ version, id). The window it chooses streams from reads each row's version from `
 without a heap fetch.
 
 The three indexes are [built concurrently after the migrations](../../operations/infrastructure/migrations#indexes-built-after-the-migrations).
-Until the two stream-order indexes are valid, the claim keeps the query it ran before this release, which takes a
-stream's work by event id: without them the stream-order query would read every stream it selects whole, and a deep
-queue during a bulk load is exactly when the maintenance that builds them may wait. Whether they are valid is read from
-the catalog once per database session and then kept, by the indexes' ids, so a dropped or rebuilt index is noticed and
-an index present but not yet valid is not remembered.
+Whether the two stream-order indexes are valid is read from the catalog once per database session and then kept, by the
+indexes' ids, so a dropped or rebuilt index is noticed and an index present but not yet valid is not remembered.
+
+**Both branches keep the stream order** (migration 1430, #3155). With the indexes valid the claim runs its stream-order
+query unchanged; without them it runs the same query, which is slower, never differently ordered. Until 1430 the claim
+fell back, without them, to an older query that took a stream's work by event id alone, so a concurrent build that
+failed reverted claims to id order without a word, and an event whose derived id sorts below an earlier version's was
+claimed ahead of it, even while that earlier version was leased elsewhere. Without the indexes (since 1461), the claim
+decides each window pair's blocker once (the earliest pending event of that stream and perspective, in the stream's
+order, under a live lease or scheduled later), reads each selected stream's pending rows once and walks them in memory
+against those blockers. Its cost is linear in the depth of the streams it examines, never another stream's backlog,
+and about what the indexed claim costs: a test declares a ceiling of 2,000 blocks a call plus 20 for each row of depth,
+and measures 854 to 1,256 blocks a call at depths 12 to 200, against 1,197 to 1,606 with the indexes. Between 1430 and
+1461 the claim probed once for every row it walked, so a deep stream cost its depth times the rows walked, up to about
+20,000 blocks a call at depth 200. With the indexes, a test measures the rows one claim reads under the earlier
+definition and under 1461's, equal.
+{verified: ClaimPollPerCallCostScenarioTests.ClaimPollPerCallCost_WithoutTheStreamOrderIndexes_FollowsDepthLinearlyAsync, ClaimPollPerCallCostScenarioTests.ClaimPollPerCallCost_DoesNotFollowStreamDepth_ReportAsync}
+
+**A missing index is reported.** A claim that runs without the indexes raises the notice
+`whizbang.perspective_claim_unindexed=true`, which both drivers' coordinators count on
+`whizbang.work_coordinator.perspective_claims_unindexed` and log at Warning the first time in a process:
+
+```text
+The perspective claim runs without its stream-order indexes (idx_perspective_stream_order, idx_perspective_stream_probe missing or not valid): it still takes each stream's work in the stream's order, reading each selected stream's pending rows to do so. ...
+```
+
+A counter that keeps climbing means the `framework-index-build` maintenance step has not built them; a build that keeps
+failing is logged there.
+{verified: PerspectiveClaimStreamOrderSqlTests.WithoutTheProbeIndex_AnEventBehindALeasedEarlierVersion_IsNotClaimed_ThoughItsIdSortsFirstAsync, PerspectiveClaimStreamOrderSqlTests.WithoutTheIndexes_TheClaimReadsTheSelectedStreams_NeverTheOthersBacklogAsync, PerspectiveClaimStreamOrderSqlTests.WithTheIndexesBuilt_TheClaimReadsWhat1231Read_AndRaisesNoNoticeAsync, PerspectiveClaimStreamOrderSqlTests.TheQueryTheIndexedClaimRuns_Is1231sStreamOrderQuery_TokenForTokenAsync, PerspectiveClaimIndexNoticesTests.AClaimWithoutTheIndexes_IsCountedEachTime_AndWarnedOnceAsync, PerspectiveClaimIndexNoticesTests.WithTheIndexesBuilt_AClaimIsNeitherCountedNorWarnedAsync, PerspectiveClaimIndexNoticesTests.TheScope_CountsOnlyTheUnindexedNotice_AndReportsOncePerCallAsync}
 
 ### The stream walk stops at its bound at every depth {#the-stream-walk-stops-at-every-depth}
 {verified: ClaimPollPerCallCostScenarioTests.ClaimPollPerCallCost_DoesNotFollowStreamDepth_ReportAsync}
@@ -671,6 +702,33 @@ start, so every step read every live lease. At 1,000 held streams one perspectiv
 written `(lease_expiry > now) IS TRUE`, which no index can serve, so it stays a filter on the
 held-lanes entry the walk already reads, and that entry carries the lease. Results, order and lock
 order are unchanged.
+
+### A stream in flight is passed over in one probe {#a-stream-in-flight-is-passed-over-in-one-probe}
+{verified: ClaimReofferInFlightWalkCostSqlTests.PerspectiveReOffer_PassingOverDeepStreamsInFlight_ReadsOneProbePerStream_NotEveryHeldRowAsync, ClaimReofferInFlightWalkCostSqlTests.InboxReOffer_PassingOverDeepStreamsInFlight_ReadsOneProbePerStream_NotEveryHeldRowAsync, ClaimInFlightReofferSqlTests.LeasedPerspectiveStreamInFlight_IsSkippedOnReoffer_WhileIdleHeldStreamIsReturnedAsync, ClaimInFlightReofferSqlTests.LeasedInboxStreamInFlight_IsSkippedOnReoffer_WhileIdleHeldStreamIsReturnedAsync, ClaimInFlightReofferSqlTests.OmittedInFlightArrays_StillReofferAllHeldStreamsAsync}
+
+A claim does not re-offer a stream whose drain, rewind or dispatch is
+[in flight](per-stream-drain.md#in-flight-markers) on its instance (migration 1486). Migration 1486 tested the
+in-flight list inside the inbox and perspective walks' per-step probe, where it is no index condition: the probe is an
+ordered scan of the held-lanes index from the current stream, so a step that met a stream in flight read that stream's
+held rows one by one until it reached the next stream. Under a bulk import the streams in flight are the deep ones,
+since a stream's drain is running because it holds a backlog, so each claim read in proportion to that backlog, the
+cost migration 158 had removed.
+
+Since migration 1500 ([#3218](https://github.com/whizbang-lib/whizbang/issues/3218)) each walk's probe is again the one
+above, one index probe per stream. A stream in flight is stepped over without costing a step of the batch, and dropped
+where the walk's results are selected. The outbox re-offer is unchanged: it already reads the caller's leased rows
+whole, and the in-flight list is a filter there. `claim_work` keeps 1486's signature, so a caller that passes the
+in-flight lists, or leaves them out and is offered every held stream, works the same.
+
+Measured on a claim over 100 idle streams and 25 in-flight streams:
+
+| Rows held per in-flight stream | Held-lanes index entries read, migration 1486 | Held-lanes index entries read, migration 1500 |
+|---|---|---|
+| 40 | 1,101 | 126 |
+| 160 | 4,101 | 126 |
+
+The test measures both walks under a forced custom plan and a forced generic plan, at one depth and four times it,
+and fails if the deeper fill reads more than one extra row per in-flight stream, or more than six rows per held stream.
 
 ### Where each walk starts {#the-re-offer-walk-start}
 {verified: ClaimWalkSeedSqlTests.TheWalkStart_Unseeded_IsDrawnAtRandomOnEveryCallAsync, ClaimWalkSeedSqlTests.TheWalkStart_Seeded_IsTheSeedAsync, ClaimWalkSeedSqlTests.TheWalkStart_SeedReset_IsDrawnAtRandomAgainAsync, ClaimWalkSeedSqlTests.ClaimWork_AsInstalled_DrawsEveryWalkStartThroughTheSeedableStartAsync, ClaimWalkSeedSqlTests.ClaimWork_Seeded_ReOffersTheHeldStreamsThatFollowTheSeed_InStreamOrderAsync}
@@ -1435,6 +1493,8 @@ The budget's headroom is also what becomes `MaxAcquireRows` while the budget gov
 Siblings cannot take work from a heartbeating instance; that is what [liveness](/v1.0.0/fundamentals/workers/instance-liveness) protects. The other side of that rule is a livelock: an instance whose consumers are stuck holds leased rows that nothing drains, and from outside it is indistinguishable from an idle service (modest CPU, no errors, no restarts) while the backlog it holds cannot move. The instance itself has to let go of what it is not working on.
 
 `ClaimCycleReport` tracks **re-offers**: a claim that returns exactly the previous claim's work set is not progress.
+To avoid re-reading streams already draining on this instance, `ClaimWorker` passes the streams currently in flight (outbox, inbox, and perspective) so `claim_work` excludes them from re-offer while still claiming idle leased work. A drain's in-flight marker lapses once the drain has neither refreshed nor cleared it for `Whizbang:Workers:Claim:InFlightDrainMaxAgeSeconds` (default 120), so a hung drain holds its stream out of the re-offer at most that long ([in-flight markers](per-stream-drain.md#in-flight-markers)), and the walk passes over a stream in flight [in one probe](#a-stream-in-flight-is-passed-over-in-one-probe). When a genuinely stalled streak repeats anyway, `ClaimCycleReport` emits EventId 94 naming sample repeating stream ids per store, oldest repeat age, and active perspectives.
+{verified: ClaimWorkerInFlightReofferTests.LongRunningPerspectiveDrain_PassesInFlightPerspectiveStream_AndPreventsRepeatCyclesAsync, ClaimInFlightReofferSqlTests.LeasedPerspectiveStreamInFlight_IsSkippedOnReoffer_WhileIdleHeldStreamIsReturnedAsync, ClaimCycleReportTests.ARepeatStreakWithDetails_NamesRepeatingStreamsKindsOldestAgeAndPerspectiveAsync}
 The release waits for what a livelock looks like: the claim keeps re-offering the same set **while the consumers of a
 kind sit idle**, for **30 seconds** (`ReleaseUnstartedAfterIdle`). Inbox consumers are idle while no inbox stream is
 draining and the inbox working set holds no row; perspective consumers while no perspective stream is draining. Then

@@ -74,7 +74,7 @@ received stream's order by its origins:
 
 | Language | The one implementation | What reads it |
 |---|---|---|
-| SQL | `wh_received_stream_order(p_stream_id, p_version_first, p_event_types DEFAULT NULL)`, migration 1391 | The re-sequence's [window](#finding-the-streams) and its plan; the collective sink's [late-apply check](../../fundamentals/perspectives/multi-stream#fan-out-choice-received-order) |
+| SQL | `wh_received_stream_order(p_stream_id, p_version_first, p_event_types DEFAULT NULL)`, migration 1391 | The re-sequence's [window](#finding-the-streams) and its plan; the collective sink's [late-apply check](../../fundamentals/perspectives/multi-stream#fan-out-choice-received-order); the receive chain's confirmation of a [flagged straggler](../../fundamentals/perspectives/rewind#origin-marks) (migration 1431) |
 | C# | `ReplayEventOrder.InOriginOrderWithinTheirSlots` | Every replay: a rewind, a rebuild and a fan-out replay |
 
 `wh_received_stream_order` returns each received event of the stream with the version it is stored at
@@ -105,8 +105,9 @@ do, so a new one is covered without being listed. A site that predates the one i
 else (a page boundary, a lookup, a merge across streams), or places one arriving event on the receive path where
 reading its whole stream is not affordable, is allowed only by its exact text and its reason, and an allowance that no
 longer matches anything fails too, so the list cannot go stale. The guard also checks that the window and the plan both
-call `wh_received_stream_order`.
-{verified: StreamOrderOneImplementationGuardTests.NoSqlFunction_DecidesAReceivedStreamsOrderInline_OutsideTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.NoCSharpPath_OrdersAStreamByItsOrigins_OutsideTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.TheWindowAndThePlan_BothReadTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.TheGuard_FlagsEachWayOfDecidingTheOrderInline_AndPassesTheOneImplementationAsync}
+call `wh_received_stream_order`. The receive chain's straggler test is allowed its inline comparisons only as a screen:
+the guard fails if the chain stops confirming each flagged event through the one order (#3165).
+{verified: StreamOrderOneImplementationGuardTests.NoSqlFunction_DecidesAReceivedStreamsOrderInline_OutsideTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.NoCSharpPath_OrdersAStreamByItsOrigins_OutsideTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.TheWindowAndThePlan_BothReadTheOneImplementationAsync, StreamOrderOneImplementationGuardTests.TheReceiveChain_ConfirmsEveryFlaggedStraggler_ThroughTheOneOrderAsync, StreamOrderOneImplementationGuardTests.TheGuard_FlagsEachWayOfDecidingTheOrderInline_AndPassesTheOneImplementationAsync}
 
 Within one origin the rule has a version, and the re-sequence plans by the
 [stream order rule in force](../../fundamentals/event-store/origin-version-order#the-rule-version), read from the store

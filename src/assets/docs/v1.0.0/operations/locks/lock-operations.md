@@ -22,11 +22,14 @@ codeReferences:
   - src/Whizbang.Hosting.AspNet/LockEndpoints.cs
   - src/Whizbang.Data.Postgres/OperatingMode/PgOperatingStateStore.NamedLocks.cs
   - src/Whizbang.Data.Postgres/Migrations/882_NamedLocksAreAcquiredWaitedForAndReaped.sql
+  - src/Whizbang.Data.Postgres/Migrations/1414_AHoldingIsJudgedByOneRule.sql
+  - src/Whizbang.Data.Postgres/Migrations/1415_APendingRowIsFoundByItsPositionNotItsHostsClock.sql
 testReferences:
   - tests/Whizbang.Core.Tests/Locks/LockSupportTests.cs
   - tests/Whizbang.Core.Tests/Locks/NamedLocksTests.cs
   - src/Whizbang.Testing/Contracts/LockStoreContractTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockCarrierIndexTests.cs
   - tests/Whizbang.Hosting.AspNet.Component.Tests/LockEndpointsTests.cs
 ---
 
@@ -93,16 +96,29 @@ The maintenance step `named-locks` runs on the maintainer's cycle (one instance 
 one failing never stops the others.
 
 1. **Failover check** (see [failover](#failover)).
-2. **Reap**, each part bounded by `ReapBatch`: holdings whose lease ran out (first checking for live work that still
-   carries their grant, which renews them instead: [passive renewal](../../fundamentals/locks/named-locks#leases-and-passive-renewal)),
-   session holdings whose instance died, hand-offs never picked up, and waits past their deadline (a parked command is
-   dropped and refused). Each freed key is handed to its waiters, and local waiters everywhere are woken.
+2. **Reap**, each part bounded by `ReapBatch`: holdings whose lease ran out, session holdings whose instance died,
+   hand-offs never picked up, and waits past their deadline (a parked command is dropped and refused). Each freed key
+   is handed to its waiters, and local waiters everywhere are woken. The reaper picks its candidates by their lease and
+   their instance, which only selects; it then judges each candidate by the
+   [one standing rule](../../fundamentals/locks/named-locks#one-standing-rule) the fence and the renewals also ask. A
+   holding the rule calls `carried` (its lease ran out, but live work still carries its grant) is renewed and reported
+   as `renewed`; one it calls `expired` or `holder_dead` is vacated with that reason. So the reaper never vacates a
+   holding the fence would pass, and the fence never refuses one the reaper would renew
+   ([passive renewal](../../fundamentals/locks/named-locks#leases-and-passive-renewal)).
 3. **Deadlock scan**: up to `DeadlockScanLimit` cycles found and broken (see
    [deadlock](../../fundamentals/locks/waiting#deadlock)).
 4. **Purge**: history rows older than `HistoryRetention`, and key rows nothing holds or waits on. Tokens come from a
    sequence, so a purge never lets one repeat.
 
 The reaper never waits on a key another transaction holds: it skips it for the next sweep.
+
+**The carried check depends on two indexes.** It finds pending inbox and outbox rows that carry a grant through
+`idx_inbox_lock_carriers` and `idx_outbox_lock_carriers`, which the `framework-index-build` maintenance step builds
+concurrently after the migrations ([indexes built after the migrations](../infrastructure/migrations#indexes-built-after-the-migrations)).
+Until both are valid, and for a holding granted before migration 1415, the check keeps its earlier time bound, which can
+miss a row written by a host whose clock runs behind the database's. After an upgrade, check that both indexes are
+built and valid.
+{verified: PgNamedLockSqlTests.TheFenceAndTheReaper_JudgeAnExpiredButCarriedHoldingAlike_InEitherOrderAsync, PgNamedLockCarrierIndexTests.WithoutTheCarrierIndexes_OrForAHoldingGrantedBeforeThePositions_TheProbeKeepsItsTimeBoundAsync}
 
 {verified: LockAdministrationTests.MaintenanceStep_Reaps_ScansForDeadlocks_PurgesAndChecksFailover_EachPartOnItsOwnAsync, LockStoreContractTests.TheReaper_ExpiresAHolding_OrRenewsOneLiveWorkCarriesAsync, LockStoreContractTests.Purge_DeletesOldHistoryAndIdleKeys_AndTokensNeverRepeatAsync}
 

@@ -20,9 +20,16 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/078_DropInlineBodyColumns.sql
   - src/Whizbang.Core/Messaging/IStreamPurger.cs
   - src/Whizbang.Data.Postgres/Perspectives/DeclaredKeySpellingPass.cs
+  - src/Whizbang.Data.Dapper.Custom/DbStatement.cs
+  - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveRowForms.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
+  - src/Whizbang.Data.Postgres/Migrations/1396_DocumentKeysMoveToTheModelsKeys.sql
+  - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
+  - tests/Whizbang.Generators.Tests/GeneratedSqlUtf8LiteralTests.cs
 lastMaintainedCommit: '078dc17d1'
 ---
 
@@ -1136,3 +1143,152 @@ SELECT wh_append_event(
   lifted to 10.0.16.
 - **What to do:** nothing, unless the service pins `Microsoft.EntityFrameworkCore.Relational` below 10.0.16: lift the
   pin. See [EF Core version](../data/efcore-integration.md#efcore-version).
+
+### `IDbExecutor` and `DapperDbExecutor` are removed; the Dapper stores run natively {#dapper-executor-removed}
+
+*[#3150](https://github.com/whizbang-lib/whizbang/issues/3150)*
+
+- **What changed:** the Dapper SQLite driver and the `Whizbang.Data.Dapper.Custom` base stores (`DapperEventStoreBase`,
+  `DapperSequenceProviderBase`, `DapperRequestResponseStoreBase`) ran their statements through `IDbExecutor`, whose
+  Dapper implementation builds code at run time and cannot run under native AOT. Every statement now runs as a
+  [`DbStatement`](../extending/extensibility/custom-storage.md#dbstatement), a plain ADO.NET command, and SQLite rows are
+  written in exactly the form they were before. `IDbExecutor` (`Whizbang.Core.Data`) and `DapperDbExecutor`
+  (`Whizbang.Data.Dapper.Custom`) are removed, with the `IDbExecutor` parameter of every Dapper store and base class
+  constructor, the base classes' `Executor` property, and the `IDbExecutor` registration `AddWhizbangPostgres` made. Each
+  base class gains `protected virtual CreateStatement`, the one place a driver says which command its statements run as.
+  The SQLite stores no longer need the `SqliteGuidHandler` and `SqliteDateTimeOffsetHandler` Dapper type handlers.
+- **Who is affected (breaking):** code that constructs a Dapper store itself, a custom driver built on the base stores,
+  and code that resolved `IDbExecutor` from the container or called it. Hosts on `AddWhizbangPostgres` change nothing.
+- **What to do:** construct a store without the executor argument, for example
+  `new DapperSqliteEventStore(connectionFactory, jsonOptions, policyEngine)` or
+  `new DapperPostgresSequenceProvider(connectionFactory)`. A custom driver's base constructor call drops it the same way
+  (`base(connectionFactory, jsonOptions)`). To change how a custom driver's statements run (its own command, a wrapper, a
+  retry), override `CreateStatement`, or a single statement member (`QueryEventsBetweenAsync`,
+  `ExecuteUpdateSequenceAsync`, `QueryRequestAsync` and the others). Code that ran SQL through `IDbExecutor` runs it as a
+  `DbStatement` or through Dapper directly. A host that registered `SqliteGuidHandler` or `SqliteDateTimeOffsetHandler`
+  only for the SQLite stores can stop registering them. See
+  [Dapper base stores](../extending/extensibility/custom-storage.md#dapper-base-stores) and
+  [Native AOT](../operations/deployment/native-aot.md#dapper).
+
+### `Whizbang.Sagas` registers its messages from generated code {#sagas-generated-registration}
+
+*[#3248](https://github.com/whizbang-lib/whizbang/issues/3248)*
+
+- **What changed:** `Whizbang.Sagas` kept its message registration by hand (`SagasJsonContext` and a hand-written
+  catalog). It is now built with the same message generators a consumer's assembly uses, so every message it declares
+  is registered by its generated module initializer: its wire name, its envelope, its former names and its polymorphic
+  routes. `SagasJsonContext` is removed. The former name of `SagaCompletionStalledEvent` is kept in the package's
+  pinned-type ledger, so messages stored under it still resolve.
+- **Who is affected:** code that named `SagasJsonContext` directly. Hosts resolve saga messages through the combined
+  JSON options and are not affected.
+- **What to do:** replace any direct use of `SagasJsonContext` with the combined options
+  (`JsonContextRegistry.CreateCombinedOptions()`), which include every saga message.
+
+### The SQLite stores apply their own schema, with the `wh_` table names {#sqlite-schema-initializer}
+
+*[#3181](https://github.com/whizbang-lib/whizbang/issues/3181), [#3247](https://github.com/whizbang-lib/whizbang/issues/3247)*
+
+- **What changed:** the schema file embedded in `Whizbang.Data.Dapper.Sqlite` created tables its stores never used,
+  and nothing applied it. It now creates exactly the tables and indexes the stores use, and the new
+  `SqliteSchemaInitializer` applies it. Every statement in it is idempotent. The SQLite tables also take the names every
+  other driver uses: `wh_event_store`, `wh_request_response` and `wh_sequences`, in place of `whizbang_event_store`,
+  `whizbang_request_response` and `whizbang_sequences`.
+- **Who is affected:** hosts on the SQLite stores, which wrote their own DDL for those tables.
+- **What to do:** call `await new SqliteSchemaInitializer(connectionFactory).InitializeSchemaAsync()` on every start,
+  before the stores are used, in place of your own DDL. There is no upgrade step for the rename: a SQLite database
+  created by an earlier release keeps its `whizbang_*` tables, which the stores no longer read, so create a new
+  database or rename those tables yourself. There is no registration call for SQLite. See
+  [The SQLite stores](../data/drivers.md#sqlite-driver).
+
+### A perspective row written through the store fills its promoted columns {#store-writes-fill-promoted-columns}
+
+*[#3179](https://github.com/whizbang-lib/whizbang/issues/3179)*
+
+- **What changed:** `IPerspectiveStore<T>`'s `UpsertAsync`, `TryUpsertAsync` and `UpsertByPartitionKeyAsync` wrote the
+  document only, so a row seeded, migrated or written by a test through the store left every `[PhysicalField]` column
+  NULL, and a filter or index on one of them did not find it. Every write given no physical values now writes the row
+  the model's runner writes, on the Dapper PostgreSQL store and the EF Core store alike: the promoted columns filled, and
+  a Split model's document without its promoted fields. A model with no generated perspective is written as before.
+- **Who is affected:** code that writes perspective rows through the store outside a perspective runner, and tests
+  that relied on those columns being NULL.
+- **What to do:** nothing. The upgrade does not rewrite rows written that way before it: a row's columns are filled
+  the next time it is written, by its runner or through the store, or when the model is rebuilt. See [Rows written through the store](../fundamentals/perspectives/physical-fields.md#rows-written-through-the-store).
+
+### A perspective document's two writers store every member under one key {#document-keys-aligned}
+
+*[#3139](https://github.com/whizbang-lib/whizbang/issues/3139). Migration 1396.*
+
+- **What changed:** a perspective document has two writers on the EF Core driver. Entity Framework reads, queries and
+  saves it under its model's names (`HasJsonPropertyName`, and `[JsonPropertyName]` on a scalar); the fast write path
+  (the atomic upsert) serializes the model, which honors `[JsonPropertyName]` everywhere and never sees a fluent rename.
+  Two changes close the gap. The Whizbang options extension adds a convention that gives a nested object or collection
+  its `[JsonPropertyName]`, so Entity Framework uses the key the serializer writes (an explicit `HasJsonPropertyName`
+  still wins). A member the two still name differently (a fluent rename) is aligned by default
+  (`DocumentKeyAlignment.AlignWithModel`): the fast write path writes Entity Framework's keys, with no change to its SQL
+  or per-write work. A model that opts out with `modelBuilder.UseWhizbangDocumentKeyAlignment(DocumentKeyAlignment.Refuse)`
+  fails when it is built with `DocumentKeyMismatchException`, naming the type, the member path and both keys. One member
+  the model names two ways, or two members landing on one key, cannot be aligned and is refused either way.
+- **Who is affected:** services on the EF Core driver whose perspective models rename a document member fluently with
+  `HasJsonPropertyName`, or rename a nested object or collection with `[JsonPropertyName]`. A hand-configured context
+  that maps `PerspectiveScope` with `ToJson("scope")` and carries the options extension now reads the scope's
+  extensions under `ex` without mapping the key itself.
+- **What happens on the first start:** a service moves the keys its stored documents hold to the keys its model now
+  reads, in two cases: a member the model renames fluently (with `HasJsonPropertyName`) that the fast write path stored
+  under the serializer's key, and a nested object or collection renamed only by `[JsonPropertyName]` that Entity
+  Framework itself stored under its C# name on a tracked save. A member the context names with `HasJsonPropertyName`
+  itself, such as the scope's extensions in the generated contexts, is not scanned. The move is a journaled stored-form
+  rewrite (`document-key:<table>:<hash>`, migration 1396) that runs in batches under its own lock at startup and in the
+  maintenance cycle, never overwrites a value (a row holding both keys keeps both), does nothing the second time, and
+  waits while an instance of an earlier release is still running, so nothing writes an old key behind it. Until a table
+  is settled, Entity Framework reads a document the rewrite has not reached yet without the moved member.
+- **What to do:** nothing for the default. To keep the old refusal instead of alignment, call
+  `UseWhizbangDocumentKeyAlignment(DocumentKeyAlignment.Refuse)` in `OnModelCreating`. If startup fails with
+  `DocumentKeyMismatchException`, give the listed members one name each. Deploy without a mixed fleet, or expect the
+  rewrite to wait until the last instance of the earlier release stops. See
+  [Document Keys](../fundamentals/perspectives/document-keys.md).
+
+### `Whizbang.Transports.HotChocolate` runs on HotChocolate 16 {#hotchocolate-16}
+
+*[#3142](https://github.com/whizbang-lib/whizbang/issues/3142)*
+
+- **What changed:** the transport moves from HotChocolate 15 to HotChocolate 16, and its GraphQL fields are written at
+  compile time instead of bound by reflection: the transport's own query fields come from HotChocolate's source
+  generator, and the fields Whizbang generates for `[GraphQLLens]` lenses and `[CommandEndpoint(GraphQLMutation = ...)]`
+  commands are declared through the descriptor with resolver delegates. Generated mutations compile again (their
+  dispatch call matched no `IDispatcher.LocalInvokeAsync` overload). `[UseRequirePermission]` applied where HotChocolate
+  supplies no member now fails schema creation instead of letting every caller through. A trimmed or native AOT publish
+  gets the HotChocolate trimming roots from the package.
+- **Who is affected (breaking):** every application that references `Whizbang.Transports.HotChocolate`.
+- **What to do:**
+  - Move the application to HotChocolate 16 (16.8.2 or later) and add `HotChocolate.Types.Analyzers` for its own types;
+    HotChocolate's 15 to 16 migration guide lists its renames (`ISchema` to `Schema`, `IOperationResult` to
+    `OperationResult`, the scalar coercion methods, `...Definition` to `...Configuration`).
+  - Register generated mutations with `.AddWhizbangMutations()` instead of `.AddTypeExtension<XCommandMutation>()` for
+    each one. The mutation classes no longer carry `[ExtendObjectType]`; their hooks are unchanged.
+  - Drop any `Query` class kept in a lens's namespace only for the generated lens fields: they extend the query type by
+    name. `AddWhizbangLensQueries()` is still the registration.
+  - Replace uses of `WhizbangStartupQueries` and `WhizbangApplyStackQueries`, which are no longer public, with
+    `AddWhizbangStartupStatus()` and `AddWhizbangApplyStacks()`.
+  - Replace `GraphQLLensScopeResolver.OPTIONS_CONTEXT_KEY`, which is removed, with
+    `IDescriptorContext.Features.Get<WhizbangGraphQLOptions>()`.
+
+  See [Moving to HotChocolate 16](../apis/graphql/setup.md#hotchocolate-16) and
+  [GraphQL and native AOT](../apis/graphql/native-aot.md).
+
+### `PerspectiveSchemas.Sql` is `static readonly`, not `const` {#perspective-schemas-sql-static-readonly}
+
+*[#3238](https://github.com/whizbang-lib/whizbang/issues/3238)*
+
+- **What changed:** the generated `Whizbang.Generated.PerspectiveSchemas.Sql` is now `static readonly` instead of
+  `const`. The perspective DDL the generators emit (in `PerspectiveSchemas` and in every context's generated schema
+  extensions) grew with every perspective and every context that maps it, and as ordinary string literals it filled the
+  assembly's user-string heap (16,777,215 bytes), so a project with many perspectives failed to compile with CS8103 (the
+  error pointed at a migration's file name, the literal emitted when the heap filled). Both generators now emit that DDL
+  as UTF-8 literals, which the compiler keeps in the data section, decoded once to exactly the text they carried before,
+  so every recorded perspective hash is unchanged.
+- **Who is affected:** code that used `PerspectiveSchemas.Sql` where a constant is required: an attribute argument, a
+  `case` label, or another `const`.
+- **What to do:** read it at run time instead. Passing it, or `PerspectiveSchemas.Entries`, to a registration method
+  ([the Dapper driver's schema initialization](../data/drivers.md#dapper-named-schema)) is unchanged.
+
+{verified: GeneratedSqlUtf8LiteralTests.PerspectiveSchemas_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync, GeneratedSqlUtf8LiteralTests.TheSchemaExtensions_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync}

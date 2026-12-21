@@ -38,6 +38,8 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/WhizbangHostExtensions.cs
   - src/Whizbang.Core/Workers/DatabaseFailureEscalation.cs
   - src/Whizbang.Core/Workers/DatabaseFailureEscalationOptions.cs
+  - src/Whizbang.Core/Observability/IntegrityHealthLog.cs
+  - src/Whizbang.Core/Workers/IntegrityAuditWorker.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainWorkerGapTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs
@@ -84,6 +86,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerCoverageTests.TransientFailure.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathChannelTests.TransientFailure.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeepPathDrainTests.TransientFailure.cs
+  - tests/Whizbang.Core.Tests/Observability/IntegrityHealthLogTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerIntegrityHealthTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -245,6 +249,45 @@ means.
 
 Categories are prefixed `Whizbang.Core.Workers.`. Every Warning above reaches the default `Information` level.
 {verified: InboxDrainWorkerGapTests.HandingBackFails_IsLoggedWithWhatItCostsAsync, InboxDispatchWorkerHeldLeaseTests.Keeper_ManyLapsesInOneSweep_LogTheFirstIndividually_ThenASummaryAsync, InboxDispatchWorkerHeldLeaseTests.Keeper_ManyRowsItsRenewalDidNotCover_LogTheFirstIndividually_ThenASummaryAsync, InboxDispatchWorkerControlPlaneDropLogTests.Drop_WithARecordedFailure_LogsTheErrorAndNamesItAsARecordedFailureAsync, InboxHandlerWorkerTests.ManyCommitFailuresInOneFlush_LogTheFirstIndividually_ThenOneSummaryOfTheRestAsync, InboxDrainWorkerGapTests.UnreadableRow_BelowTheAttemptBound_IsFailedForBackoff_AndLoggedAtWarningAsync, InboxDrainWorkerGapTests.UnreadableRow_PastTheAttemptBound_WhenTheMoveFails_IsFailedForAnotherTryAsync, InboxDispatchWorkerCompositeCommitTests.Composite_WhoseCommitFails_IsFailedForBackoffAndTheAttemptBound_AndLoggedAtWarningAsync}
+
+## Integrity Health Events {#integrity-health-events}
+
+The [integrity health report](../../resilience/stream-integrity#integrity-health-report) states whether this service's
+data from each origin is verified, on the maintenance tick of the instance holding the maintainer duty, including the
+healthy case, so a log with no Warning here is evidence of health.
+
+| Category | EventId | Level | When |
+|---|---|---|---|
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31640 | `HealthLog:Level` (Warning) | An origin pair is not healthy: once per pair in each full report (every `HealthLog:Interval`, one hour by default), and at once when a pair turns unhealthy. Names the reason (`pinned`, `sealed_epoch`, `held_events`, `awaiting_operator`, or a health fact) and links what to do. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31641 | `HealthLog:Level` (Warning) | The service's own findings: a service health fact, such as `coverage_gap_streams`, is above zero. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31642 | Information | Every origin pair and the service are healthy: in each full report, and at once when the last unhealthy one recovers. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31643 | Information | A pair that was not healthy is healthy again. |
+| `Whizbang.Core.Workers.MaintenanceWorker` | 89 | Warning | The health findings could not be read: the health gauges report nothing and no report is logged until a later tick reads them. Carries the exception. |
+| `Whizbang.Core.Workers.IntegrityAuditWorker` | 102 | Warning | The audit found coverage-gap streams but could not record their count; the report states the previous audit's count until the next audit records one. Carries the exception. |
+
+`Whizbang:StreamIntegrity:HealthLog:Enabled` (default `true`) switches the four report lines off; the two failure lines
+are always logged.
+{verified: IntegrityHealthLogTests.TheFirstReport_LogsOneLinePerUnhealthyPair_AtWarning_AndOneForTheServiceAsync, IntegrityHealthLogTests.EveryPairHealthy_LogsOneInformationLineForTheService_SoAQuietLogIsEvidenceOfHealthAsync, IntegrityHealthLogTests.APairThatTurnsUnhealthy_IsLoggedAtOnce_AndWhenItRecovers_SoIsThatAsync, MaintenanceWorkerIntegrityHealthTests.AFailedRead_WithdrawsTheReading_LogsWhatFailed_AndTheTickCarriesOnAsync, IntegrityAuditWorkerTests.CoverageGaps_ACountThatCannotBeRecorded_IsLogged_AndTheAuditGoesOnAsync}
+
+## Stream Integrity Events {#stream-integrity-events}
+
+Events of the stream-integrity loop's own work that say what it did, or why something was not sent. Each links the
+section that explains it.
+
+| Category | EventId | Level | When |
+|---|---|---|---|
+| `Whizbang.Core.Messaging.IntegrityWire` | 32150 | Warning | A part of a directed integrity message serializes over the transport's limit less `ControlMessageHeadroomBytes` and cannot be split further, so it was not sent. Names the kind, the addressee, the size and both limits; the `oversized_integrity_messages` [health fact](../../resilience/stream-integrity#health-facts) counts it. Once per send. See [integrity messages fit the transport](../../resilience/stream-integrity#integrity-messages-fit-the-transport). |
+| `Whizbang.Core.Messaging.IntegrityWire` | 32151 | Warning | The `oversized_integrity_messages` health fact could not be recorded; the next integrity send records it again. Carries the exception. |
+| `Whizbang.Core.Workers.MaintenanceWorker` | 90 | Warning | Draining the sealed-epoch refold queue failed: the queued epochs keep their stale folds, and a cut into them waits, until a later tick drains it. Carries the exception. See [a refold a busy epoch defers is queued](../../resilience/stream-integrity#a-refold-a-busy-epoch-defers-is-queued). |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 5 | Information | One maintenance pass of the origin position fill: what the walk asked and what the re-asks asked, apart, and the rows passed. See [the walk keeps its own budget](../../resilience/stream-integrity#the-walk-keeps-its-own-budget). |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 15 | Information | One maintenance tick of the position walk asked: the events and batches, and the walk requests waiting for their answers, of at most `MaxOutstandingWalkAsks`. See [the walk asks on every tick](../../resilience/stream-integrity#the-walk-asks-on-every-tick). |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 16 | Information | A tick asked nothing because `MaxOutstandingWalkAsks` walk requests still wait for their answers to be filled; it asks again as the integrity drain fills them. |
+| `Whizbang.Data.Postgres.OriginPositionFillStep` | 17 | Debug | A tick of the position walk found nothing to ask. |
+| `Whizbang.Data.EFCore.Postgres.DoubledDigestBucketRepairMaintenanceStep` | 1 | Information | The doubled-bucket walk's pass over the index of rolled-off buckets: streams visited, buckets marked, and rolled-off buckets left to visit. See [the walk visits only rolled-off buckets](../../resilience/stream-integrity#the-walk-visits-only-rolled-off-buckets). |
+| `Whizbang.Data.EFCore.Postgres.DoubledDigestBucketRepairMaintenanceStep` | 4 | Information | The same pass before the framework has built that index: the walk reads every stream in turn. |
+| `Whizbang.Core.Workers.OutboxDrainWorker` | 62 | Warning | The positions of an ordinary composite's children could not be read: it is sent without them, and each receiver places the children itself. Carries the exception. See [each child carries its origin position](../../fundamentals/messaging/composite-events#each-child-carries-its-origin-position). |
+
+{verified: IntegrityWireTests.APartThatCannotFit_IsNotSent_IsLogged_AndCountedInTheHealthFactAsync, IntegrityWireTests.AFailedRecord_IsLogged_AndRecordedAgainOnTheNextSendAsync, MaintenanceWorkerSealedEpochRefoldDrainTests.AFailedDrain_IsLoggedByWhatFailed_WithdrawsTheReading_AndTheTickGoesOnAsync, OriginPositionFillSqlTests.Pass_LogsTheWalksAsksApartFromTheReasks_AndTagsTheRequestedCounterBySourceAsync, OriginPositionFillSqlTests.Tick_LogsWhatTheWalkAsked_AndWhenTheBoundHoldsItAsync, CutsCarryTheirDigestSqlTests.TheStep_ReportsHowFarTheWalkHasGot_AndGaugesWhatIsLeft_UntilItReachesTheDoubledBucketAsync, CutsCarryTheirDigestSqlTests.TheStep_BeforeTheIndexIsBuilt_SaysItReadsEveryStream_AndPublishesNoUnwalkedReadingAsync, OutboxDrainWorkerCoverageTests.ALookupThatFails_IsLogged_AndTheCompositeGoesOutWithoutPositionsAsync}
 
 ## Dead-Lettered Messages {#dead-lettered-messages}
 

@@ -7,14 +7,16 @@ version: 1.0.0
 category: Fundamentals
 order: 5
 description: >-
-  Opt-in marker that gates a perspective model's UPSERT on UUIDv7 EventId
-  ordering. Stops stale-read cross-pod writes from overwriting a row that a
-  newer event already advanced — the strand-prevention guard SagaItemModel
-  needed beyond v0.740's stream-affinity gate.
+  Opt-in marker that gates a perspective model's UPSERT on the incoming event's
+  position in its stream. Stops stale-read cross-pod writes from overwriting a
+  row that a later event already advanced: the strand-prevention guard
+  SagaItemModel needed beyond v0.740's stream-affinity gate.
 tags: 'perspectives, sagas, cross-pod, strand, ordering, idempotency'
 codeReferences:
   - src/Whizbang.Core/Perspectives/IVersionedApplyTarget.cs
   - src/Whizbang.Data.EFCore.Postgres/BaseUpsertStrategy.cs
+  - src/Whizbang.Data.Postgres/Perspectives/PerspectiveRowVersionCommands.cs
+  - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
   - src/Whizbang.Sagas/Models/SagaItemModel.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/VersionedApplyTargetTests.cs
@@ -22,6 +24,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLateEventApplyTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseReplayTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRewindLoopTests.IdOrder.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRewindLoopTests.DerivedIdLiveApply.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/VersionedRebuildOrderingTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRowVersionCommandsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/StreamOrderOneImplementationGuardTests.cs
 ---
 
 # Versioned Apply — Strict Cross-Pod Ordering
@@ -34,11 +40,11 @@ This race produced a real production per-item saga strand that survived even the
 
 The default storage contract is **deliberately permissive** for this case — see [`CrossPodStaleReadRegressionRaceTests`](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CrossPodStaleReadRegressionRaceTests.cs). Whizbang's chosen v0.740 solution was upstream: `PerspectiveWorker`'s `(streamId, perspectiveName)` affinity gate plus `wh_active_streams` cross-pod ownership. Together they pin a stream to one pod at a time. But the gate has narrow windows where the strand can still form (lease handoff during pod restarts, the gap between `wh_active_streams` row expiry and the next pod's claim, etc.).
 
-`IVersionedApplyTarget` is the **opt-in** marker that closes those windows for models that can't tolerate them. It adds a UUIDv7 EventId check to the UPSERT `WHERE` clause: a write whose `metadata.EventId` is lexicographically older than what's already on the row is dropped.
+`IVersionedApplyTarget` is the **opt-in** marker that closes those windows for models that can't tolerate them. It adds a stream-position check to the UPSERT `WHERE` clause: a write of an event the stream holds **before** the event the row is stamped at is dropped. The position is the version the event store holds each event at, the order the stream was written in and the order its live apply folds it in (#3153).
 
 ## How it works
 
-```csharp{title="Opt in" tests=["VersionedApplyTargetTests.StaleEventWrite_OnVersionedTarget_DoesNotRegressTerminalRowAsync", "VersionedApplyTargetTests.NewerEventWrite_OnVersionedTarget_AdvancesRowAsync", "VersionedApplyTargetTests.WriteAtTheStoredEventId_OnVersionedTarget_LandsAsync"]}
+```csharp{title="Opt in" tests=["VersionedApplyTargetTests.StaleEventWrite_OnVersionedTarget_DoesNotRegressTerminalRowAsync", "VersionedApplyTargetTests.NewerEventWrite_OnVersionedTarget_AdvancesRowAsync", "VersionedApplyTargetTests.WriteAtTheStoredEventId_OnVersionedTarget_LandsAsync", "VersionedApplyTargetTests.LiveWriteOfALaterStreamEventWithAnOlderId_OnVersionedTarget_LandsAsync"]}
 using Whizbang.Core.Perspectives;
 
 public class SagaItemModel : ISagaItem, IVersionedApplyTarget {
@@ -49,11 +55,12 @@ public class SagaItemModel : ISagaItem, IVersionedApplyTarget {
 The Postgres atomic UPSERT path detects the marker at compile-time-pinned runtime check and substitutes the WHERE clause:
 
 ```sql{
-title: "Default CommitSequence guard vs the IVersionedApplyTarget EventId WHERE clause"
-description: "Compares the permissive last-writer-wins CommitSequence UPSERT predicate against the opt-in UUIDv7 EventId predicate that drops writes older than the row's newest event."
+title: "Default CommitSequence guard vs the IVersionedApplyTarget stream-position WHERE clause"
+description: "Compares the permissive last-writer-wins CommitSequence UPSERT predicate against the opt-in guard that drops a write of an event the stream holds before the row's own event, by the versions the event store holds them at."
 category: "Perspectives"
 difficulty: "ADVANCED"
-tags: ["versioned-apply", "cross-pod", "upsert", "uuidv7", "strand-prevention"]
+tags: ["versioned-apply", "cross-pod", "upsert", "stream-version", "strand-prevention"]
+tests: ["PerspectiveRowVersionCommandsTests.OrderingGuard_Versioned_OrdersByTheStreamVersion_NeverByTheIdAsync", "VersionedApplyTargetTests.LiveWriteOfAnEarlierStreamEvent_OnVersionedTarget_IsRefusedAsync", "VersionedApplyTargetTests.LiveWriteOfAnotherStreamsEvent_IsOrderedByTheCommitSequence_OnVersionedTargetAsync"]
 }
 -- Default (non-opted-in models)
 WHERE wh_per_X.metadata->>'CommitSequence' IS NULL
@@ -61,30 +68,49 @@ WHERE wh_per_X.metadata->>'CommitSequence' IS NULL
    OR (EXCLUDED.metadata->>'CommitSequence')::bigint >=
       (wh_per_X.metadata->>'CommitSequence')::bigint
 
--- IVersionedApplyTarget opt-in
+-- IVersionedApplyTarget opt-in: the incoming event's version against the row's event's,
+-- when both are events of one stream; else the CommitSequence guard above
 WHERE wh_per_X.metadata->>'EventId' IS NULL
-   OR EXCLUDED.metadata->>'EventId' >= wh_per_X.metadata->>'EventId'
+   OR COALESCE(
+        (SELECT wb_in.version >= wb_at.version
+         FROM wh_event_store wb_at, wh_event_store wb_in
+         WHERE wb_at.event_id = <the row's EventId as a uuid>
+           AND wb_in.event_id = <the incoming EventId as a uuid>
+           AND wb_in.stream_id = wb_at.stream_id),
+        <the CommitSequence guard above>)
 ```
 
-UUIDv7 from `TrackedGuid.New()` orders lexicographically by emission time, so "never go back to an older event" is a simple, total ordering rule.
+**The position, never the id** (#3153). Until #3153 the guard compared the two `metadata.EventId` values as text, on
+the idea that a UUIDv7 sorts by emission time. It does, but an id is minted by whoever produced the event, and an event
+[derived](../identity/whizbang-ids#derived-ids) from an older cause carries an id that sorts before events stored ahead
+of it. Its live apply was refused and the stream rewound once per such event. The guard now compares the versions the
+event store holds the two events at, two primary-key probes made only when the write meets a stored row. Where the two
+are not events of one stream, or the store no longer holds either, the commit sequence orders them, and an absent
+sequence on either side is no opinion, as for every other model. A derived event appended after a newer id is applied
+live, with no rewind, and the row is stamped at it.
+{verified: VersionedApplyTargetTests.LiveWriteOfALaterStreamEventWithAnOlderId_OnVersionedTarget_LandsAsync, VersionedApplyTargetTests.LiveWriteOfAnEarlierStreamEvent_OnVersionedTarget_IsRefusedAsync, VersionedApplyTargetTests.LiveWriteOfAnotherStreamsEvent_IsOrderedByTheCommitSequence_OnVersionedTargetAsync, VersionedApplyTargetTests.LiveWriteOfAnotherStreamsEvent_WithNoCommitSequence_OnVersionedTarget_LandsAsync, PerspectiveRewindLoopTests.AVersionedTarget_ADerivedEventAppendedAfterANewerId_IsAppliedLiveWithoutARewind_AndTheRowIsStampedAtItAsync, SetBasedPerspectiveWriteSinkTests.VersionedTarget_ALaterStreamEventWithAnOlderId_IsWrittenOnEveryShapeAsync, SetBasedPerspectiveWriteSinkTests.VersionedTarget_AnEarlierStreamEvent_IsRefusedOnEveryShapeAsync, DapperPerspectiveRowVersionTests.VersionedTarget_LiveWriteOfALaterStreamEventWithAnOlderId_LandsAsync, DapperPerspectiveRowVersionTests.VersionedTarget_LiveWriteOfAnEarlierStreamEvent_IsRefusedAsync}
 
-**A write at the stored EventId lands.** When a stream's later event reaches the row first, the runner folds the earlier event onto the row by rewinding the stream, and the corrected row records the stream's frontier, which is the EventId the row already holds. A strictly-greater check refused that correction, so the earlier event was reported applied and never reached the row ([#1608](https://github.com/whizbang-lib/whizbang/issues/1608)). Admitting the stored EventId lets the correction land. A live write the guard does refuse is re-folded from the batch's earliest event rather than reported applied.
+The same rule governs the history-change clause a rewind adds when it consults its row's change point (an incoming event
+at or after the change point in the stream), and the guard reaches the event store through both drivers and the
+set-based writer. `StreamOrderOneImplementationGuardTests` fails on an event id compared as a position anywhere,
+including an id read from JSON (`->>'EventId'`) in SQL a C# path builds, on either side of a comparison or a cast.
+{verified: PerspectiveRowVersionCommandsTests.HistoryChangeGuard_Versioned_AdmitsByTheStreamVersion_NeverByTheIdAsync, DapperRowHistoryChangeGuardTests.AReplayWriteOfAVersionedRow_LowersItsRecordedEvent_OnlyToOneAtOrAfterTheChangePointInTheStreamAsync, PerspectiveRowVersionCommandsTests.OrderingGuard_WithoutAPrefix_ReadsTheEventStoreThroughTheSearchPathAsync, StreamOrderOneImplementationGuardTests.NoCSharpPath_OrdersAStreamByItsOrigins_OutsideTheOneImplementationAsync}
 
-**A rebuild's write is not ordered on the EventId.** A rebuild re-derives the row from every event of the stream, folded from an empty model in stream-version order, so its write carries the EventId of the stream's last event by version. When events were appended out of EventId order, that id sorts below the one the stored row records, and the EventId check refused the only write that could repair the row ([#1819](https://github.com/whizbang-lib/whizbang/issues/1819)). A rebuild's write to an opted-in model therefore takes the default CommitSequence guard, which passes because a rebuild records the highest CommitSequence it folded. Live apply and the rewind keep the EventId check, and the row-version check still refuses a stale read in every mode.
+**A write at the stored position lands.** When a stream's later event reaches the row first, the runner folds the earlier event onto the row by rewinding the stream, and the corrected row records the stream's last event, which is the event the row already holds. A strictly-greater check refused that correction, so the earlier event was reported applied and never reached the row ([#1608](https://github.com/whizbang-lib/whizbang/issues/1608)). Admitting the stored position lets the correction land. A live write the guard does refuse is re-folded from the batch's earliest event rather than reported applied.
 
-**A rewind from a snapshot stamps the row at the higher of the snapshot's event and the replayed events.** A stream's
-event ids do not always rise with its versions: events a retried handling returns
-[derive their ids from that older handling](../dispatcher/message-cascade#emission-identity), so they can be stored
-after a newer event and carry lower ids. When the newer event holds the stream's highest id and a snapshot was taken
-there, a rewind for the later, lower-id events restored the snapshot, folded them and moved the cursor, but stamped
-its write with the highest id it had replayed after the snapshot. That sat below the id the row already recorded, the
-EventId guard refused the write, and the row kept the snapshot's state
-([#2519](https://github.com/whizbang-lib/whizbang/issues/2519)). The restored snapshot holds its event's fold, so the
-row the rewind writes is stamped at the higher of the snapshot's event and the replayed events: the write lands, and
-the row is the fold in stream order. Only the row's stamp takes the snapshot's event; the cursor keeps the replayed
-position. A rewind from the stream's start is stamped at the replayed events alone, as before. A row left behind by
-the earlier behavior is corrected by the next rewind of its stream, or by a [rebuild](rebuild) of the perspective.
-{verified: RunnerBaseReplayTests.AReplayFromASnapshotAtTheStreamsHighestId_StampsTheRowAtTheSnapshotsEventAsync, RunnerBaseReplayTests.AReplayFromASnapshotBelowTheEventsAfterIt_StampsTheRowAtTheHighestReplayedIdAsync, PerspectiveRewindLoopTests.OneService_ReturnedEventsDerivedBehindANewerEvent_WithASnapshotOnIt_ConvergeAfterOneRewindInStreamOrderAsync, PerspectiveRewindLoopTests.TwoServices_DerivedEventsBehindANewerEvent_WithASnapshotOnIt_ConvergeAfterOneRewindInProducerOrderAsync}
+**A rebuild's write takes the CommitSequence guard.** A rebuild re-derives the row from every event of the stream, folded from an empty model, so "has the row already moved past this event?" has no meaning for its write. When the guard compared ids, a stream appended out of id order made it refuse the only write that could repair the row ([#1819](https://github.com/whizbang-lib/whizbang/issues/1819)). A rebuild's write to an opted-in model therefore takes the default CommitSequence guard, which passes because a rebuild records the highest CommitSequence it folded. Live apply and the rewind take the versioned guard, and the row-version check still refuses a stale read in every mode.
+
+**A rewind stamps the row at its last event by stream version** (#3153). A stream's event ids do not always rise with
+its versions: events a retried handling returns [derive their ids from that older handling](../dispatcher/message-cascade#emission-identity),
+so they can be stored after a newer event and carry lower ids. A replay therefore stamps the row it writes at the
+replayed event with the highest version, the position the versioned guard compares, so the write that carries the
+correction lands and the row is the fold in stream order. Stamped at the highest id it read, as it was, a replay of such
+a stream named a position below the row's own and was refused. Before #3153 a rewind from a snapshot stamped the row at
+the higher id of the snapshot's event and the replayed events ([#2519](https://github.com/whizbang-lib/whizbang/issues/2519));
+that id frontier, taken with the snapshot's event, remains only for a store that gives no versions, where the id is the
+one order left. The cursor keeps the replayed position either way. A row left behind by an earlier behavior is corrected
+by the next rewind of its stream, or by a [rebuild](rebuild) of the perspective.
+{verified: RunnerBaseReplayTests.AReplayFromASnapshotAtTheStreamsHighestId_StampsTheRowAtItsLastEventByVersionAsync, RunnerBaseReplayTests.AReplayOfUnversionedEventsFromASnapshotAtTheHighestId_StampsTheRowAtTheSnapshotsEventAsync, RunnerBaseReplayTests.AReplayFromASnapshotBelowTheEventsAfterIt_StampsTheRowAtTheHighestReplayedIdAsync, VersionedRebuildOrderingTests.RewindAndRunAsync_VersionedModelWithEventsAppendedOutOfIdOrder_StampsTheRowAtItsLastEventByVersionAsync, PerspectiveRewindLoopTests.OneService_ReturnedEventsDerivedBehindANewerEvent_WithASnapshotOnIt_ConvergeAfterOneRewindInStreamOrderAsync, PerspectiveRewindLoopTests.TwoServices_DerivedEventsBehindANewerEvent_WithASnapshotOnIt_ConvergeAfterOneRewindInProducerOrderAsync}
 
 A redelivered event (a transport redelivery, a consumer retry) is still applied once: the runner's idempotency filter drops an event the row already carries before it reaches the store. A stale cross-pod read is still refused by the row-version check.
 
@@ -93,12 +119,13 @@ A redelivered event (a transport redelivery, a consumer retry) is still applied 
 | Scenario | Default contract | Opt-in (`IVersionedApplyTarget`) |
 |---|---|---|
 | Newer event applied later | Wins | Wins |
-| Stale event applied later (older EventId) | **Wins (overwrites the row)** | **Skipped** |
-| Write at the row's own EventId (a rewind's correction) | Wins | Wins |
-| Rewind from a snapshot at the stream's highest EventId, replaying lower-id events stored after it | Wins | **Wins** (stamped at the snapshot's event) |
-| Rebuild write whose last event (by version) has an older EventId | Wins | **Wins** (CommitSequence guard) |
+| Stale event applied later (an earlier version of the row's stream) | **Wins (overwrites the row)** | **Skipped** |
+| Later event of the stream whose id sorts lower (a derived id) | Wins | **Wins** (ordered by version, not id) |
+| Write at the row's own event (a rewind's correction) | Wins | Wins |
+| Rewind of a stream whose ids run against its versions | Wins | **Wins** (stamped at its last event by version) |
+| Rebuild write | Wins | **Wins** (CommitSequence guard) |
+| Event of another stream | Wins | Ordered by CommitSequence; an absent one on either side is no opinion |
 | Same event redelivered | Dropped by the runner's idempotency filter | Dropped by the runner's idempotency filter |
-| Null `metadata.CommitSequence` on both sides | Last-writer-wins (current contract) | Falls back to EventId comparison |
 | Null `metadata.EventId` on existing row | Initial write proceeds | Initial write proceeds |
 
 ## When to opt in
@@ -115,9 +142,9 @@ The first opt-in is `Whizbang.Sagas.Models.SagaItemModel` (2026-06-26 release). 
 
 Don't opt in for:
 
-- **Replay-driven models that depend on stamper-lag forwarding.** The forwarding contract assumes the storage layer is permissive when CommitSequence is null. Pinning to strict EventId ordering breaks that.
-- **Models with concurrent Apply paths that don't share a stream id.** EventId ordering across distinct streams isn't meaningful — newer EventId can be a totally unrelated event.
-- **Aggregations / global perspectives.** These typically need event coalescing logic that EventId ordering doesn't express.
+- **Replay-driven models that depend on stamper-lag forwarding.** The forwarding contract assumes the storage layer is permissive when CommitSequence is null. Pinning to strict stream-position ordering breaks that.
+- **Models with concurrent Apply paths that don't share a stream id.** Stream positions order only events of one stream; across streams the guard falls back to the CommitSequence guard, so the opt-in adds nothing there.
+- **Aggregations / global perspectives.** These typically need event coalescing logic that per-stream ordering doesn't express.
 
 If in doubt, leave the marker off. The default contract is the documented, locked-in behavior; the opt-in is the safety upgrade for the narrow class of streams that need it.
 

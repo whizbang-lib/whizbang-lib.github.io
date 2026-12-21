@@ -47,6 +47,7 @@ testReferences:
   - tests/Whizbang.Sagas.Component.Tests/SagaWatchdogTickDeliveryIntegrationTests.cs
   - tests/Whizbang.Sagas.Component.Tests/SagaWatchdogTickSubscriptionIntegrationTests.cs
   - tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaBackgroundTriggerSecurityTests.cs
   - tests/Whizbang.Sagas.Tests/Services/StrandedSagaSweepStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamsWithPendingMessagesSqlTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherScheduledForLocalReceptorTests.cs
@@ -466,8 +467,8 @@ so a tick the sweep armed itself is seen as pending for as long as it waits.
 An abandoned saga is not re-armed: the sweep leaves out a saga whose perspective records
 `SagaStatus.Abandoned`, and any saga holding its abandonment claim. See [Abandoned sagas](#abandoned-sagas).
 
-The tick is published as the system, in the saga's tenant, so it is handled exactly as the tick the saga
-armed for itself was. That is why the sweep needs to know which sagas are incomplete **and which tenant
+The tick is published as the system, in the saga's tenant (for a saga with no tenant, for all tenants), so it is
+handled exactly as the tick the saga armed for itself was. That is why the sweep needs to know which sagas are incomplete **and which tenant
 each belongs to**. Override `LoadIncompleteSagasAsync` on the saga service; the default returns none,
 and the sweep then does nothing for that saga:
 
@@ -482,13 +483,17 @@ protected override async Task<IReadOnlyList<IncompleteSaga>> LoadIncompleteSagas
 The newest item change comes from `ISagaItemRepository.GetLastActivityAsync`. Its default reads every
 item row of the saga; a repository over a database should override it with a single `MAX` query.
 
-{verified: StrandedSagaSweepTests.Sweep_ItemRepositoryRequiresTenantScope_ReadsInTheSagasTenantAndArmsTheTickAsync, StrandedSagaSweepTests.Sweep_SagasInDifferentTenants_EachIsReadAndArmedInItsOwnTenantAsync, StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync, StrandedSagaSweepTests.Sweep_OneSagasReadThrows_TheOthersAreStillArmedAndTheFailureIsLoggedAsync, StrandedSagaSweepTests.Sweep_CanceledMidSweep_StopsTheSweepAsync}
+{verified: StrandedSagaSweepTests.Sweep_ItemRepositoryRequiresTenantScope_ReadsInTheSagasTenantAndArmsTheTickAsync, StrandedSagaSweepTests.Sweep_SagasInDifferentTenants_EachIsReadAndArmedInItsOwnTenantAsync, StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.RunInTenantAsync_NoTenant_RunsTheWorkAsTheSystemForAllTenantsAsync, SagaBackgroundTriggerSecurityTests.Sweep_ClosedRunWithNoTenant_ItsTriggerIsAcceptedByAStrictReceiver_AndTheRunIsReclaimedAsync, StrandedSagaSweepTests.Sweep_OneSagasReadThrows_TheOthersAreStillArmedAndTheFailureIsLoggedAsync, StrandedSagaSweepTests.Sweep_CanceledMidSweep_StopsTheSweepAsync}
 
 **Each saga is swept inside its own tenant.** The sweep runs on a maintenance worker with no request
 and no ambient tenant, and one sweep crosses tenants. So everything it does for one saga runs as the
 system in that saga's tenant: the last-activity read, the item aggregate read, and the tick it arms.
 An item repository that reads through a tenant-scoped lens, which refuses to run without an ambient
-tenant, works unchanged. A saga with no tenant is read in the worker's own context.
+tenant, works unchanged. A saga with no tenant is worked as the system for all tenants (#3162), the context the saga
+framework's once-only publish already uses for no tenant, so the tick or reclaim trigger it arms carries a scope a
+receiver accepts. Before, such a saga was worked in the worker's own context, which on a maintenance worker is none at
+all: the trigger was stored with no scope, a receiver whose [message security](../security/message-security) refuses
+anonymous messages refused it, retried it to the attempt limit and dead-lettered it, and the run was never reclaimed.
 `LoadIncompleteSagasAsync` itself still runs with no tenant, because it enumerates sagas across all of
 them; the override has to read across tenants on its own terms, as the example above does.
 

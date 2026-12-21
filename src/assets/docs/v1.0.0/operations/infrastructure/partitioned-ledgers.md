@@ -20,6 +20,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/238_LogSweepClearsTheDefaultPartition.sql
   - src/Whizbang.Data.Postgres/Migrations/239_PartitionDropsCarryUnconsumedSignals.sql
   - src/Whizbang.Data.Postgres/Migrations/246_PartitionManagementByPgPartman.sql
+  - src/Whizbang.Data.Postgres/Migrations/1533_PgPartmanSplitsOneIntervalPerPass.sql
   - src/Whizbang.Core/Workers/PartitionManagementStrategy.cs
   - src/Whizbang.Data.Postgres/PartitionStrategyAnnouncer.cs
   - src/Whizbang.Data.Postgres/PartitionedTable.cs
@@ -232,7 +233,7 @@ tests: ["PartitionManagementStrategyTests.TheSetting_DefaultsToAuto_AndBindsFrom
 
 ### What a pg_partman cycle does {#pg-partman-cycle}
 
-{verified: PgPartmanPartitionSqlTests.TheFirstPass_RegistersTheTableOnce_FromTheFirstUncoveredInterval_AndMaintainsItAsync, PgPartmanPartitionSqlTests.AUuidKey_IsRegisteredWithTheVersion7EncoderAsync, PgPartmanPartitionSqlTests.RetentionSetOnTheTable_IsTurnedBackOff_SoTheBuiltInDropCarriesSignalsFirstAsync, PgPartmanPartitionMaintenanceTests.AReboundThatNeverCompletes_IsLeftAfterThreeStepsAsync}
+{verified: PgPartmanPartitionSqlTests.TheFirstPass_RegistersTheTableOnce_FromTheFirstUncoveredInterval_AndMaintainsItAsync, PgPartmanPartitionSqlTests.AUuidKey_IsRegisteredWithTheVersion7EncoderAsync, PgPartmanPartitionSqlTests.RetentionSetOnTheTable_IsTurnedBackOff_SoTheBuiltInDropCarriesSignalsFirstAsync, PgPartmanPartitionMaintenanceTests.AReboundThatNeverCompletes_IsLeftAfterThreeStepsAsync, PgPartmanPartitionSqlTests.ASplit_CommitsOnItsOwn_AndCreateParentRunsInALaterPass_WithTheDefaultUnlockedAsync, PgPartmanPartitionSqlTests.AFreshTableWithDefaultHoldingAheadRows_SucceedsOnFirstPass_AndMovesAllConflictingRowsAsync, PgPartmanPartitionSqlTests.AFreshTableWithEmptyOrHistoricalOnlyDefault_DoesNotSplitBeforeCreateParentAsync, PgPartmanPartitionSqlTests.AMonthInterval_IsRefusedBeforeAnyRowMovesAsync, PgPartmanPartitionMaintenanceTests.ASplitThatNeverEnds_IsRunAgainOnlyTheIntervalsPgPartmanAttachesAsync, PgPartmanPartitionMaintenanceTests.ASplitFollowedByAPassThatMaintains_RunsThePassUntilItMaintainsAsync}
 
 Between the conversion and the built-in pass, each table gets a pg_partman pass, `wh_partition_partman`:
 
@@ -245,19 +246,45 @@ Between the conversion and the built-in pass, each table gets a pg_partman pass,
    lets PostgreSQL accept without scanning again. The step repeats the pass while it reports `rebounding`, at most
    three times a cycle; a step whose lock is not free is `deferred` to the next cycle. Until the table is re-bounded
    it is not given to pg_partman.
-2. **Register it, once.** `create_parent` with `p_premake` = `CreateAhead`, starting at the first interval no
-   partition covers (so pg_partman never overlaps a partition the conversion or the built-in manager made), no
-   default table of its own (the manager keeps `<table>_default`), automatic maintenance off, and, for a uuid key,
-   pg_partman's version-7 encoder and decoder. Reported as `registered`.
-3. **Keep its settings.** Every cycle `premake` follows `CreateAhead`, partitions are made from the clock rather than
+2. **Split the default partition's rows, one interval per pass.** A table created with only a default partition
+   (`wh_event_metadata_staging`, `wh_receptor_handled`) catches rows in `<table>_default` before the first cycle runs,
+   and pg_partman cannot attach a range the default partition holds rows of. On an existing database, until the table
+   is registered and while `<table>_default` holds rows anywhere in the intervals pg_partman will attach (the
+   `CreateAhead` + 2 intervals that start at the first interval no partition covers), a pass splits **only the first
+   of those intervals** and returns `split`, naming the new partition, without calling pg_partman. It builds the partition as a standalone table
+   carrying its bounds as a `CHECK` constraint, takes `SHARE UPDATE EXCLUSIVE` on the parent and `ACCESS EXCLUSIVE`
+   on `<table>_default` (both `NOWAIT`: a lock that is not free returns `deferred`), moves that interval's rows out of
+   the default partition, attaches the partition (the `CHECK` lets PostgreSQL accept it without scanning it) and drops
+   the `CHECK`, since the partition constraint now says the same. The pass is a statement of its own, so the split
+   commits and releases the default partition before the next one starts. The step runs the pass again while it
+   reports `split`, at most `CreateAhead` + 2 times a cycle (the intervals pg_partman attaches); a split left over
+   goes on in the next cycle ([#3220](https://github.com/whizbang-lib/whizbang/issues/3220)).
+3. **Register once, in a pass that split nothing.** `create_parent` and `run_maintenance` run only in a pass that
+   split nothing, so pg_partman never runs inside a statement that holds the default partition for a split.
+   `create_parent` gets `p_premake` = `CreateAhead`, starts at the first interval no partition covers (so pg_partman
+   never overlaps a partition the conversion, a split or the built-in manager made), no default table of its own (the
+   manager keeps `<table>_default`), automatic maintenance off, and, for a uuid key, pg_partman's version-7 encoder
+   and decoder. Reported as `registered`.
+4. **Keep its settings.** Every cycle `premake` follows `CreateAhead`, partitions are made from the clock rather than
    from the newest row (`infinite_time_partitions`), and `retention` stays off. A change is reported as `configured`.
-4. **Maintain it.** `run_maintenance` for that table alone. Reported as `maintained`, at Debug.
+5. **Maintain it.** `run_maintenance` for that table alone. Reported as `maintained`, at Debug.
+
+**What is still locked.** A split holds `ACCESS EXCLUSIVE` on `<table>_default` from its lock until its pass commits:
+one interval's row move and its attach. While it does, a write whose row would land in the default partition waits,
+and a write to any other partition does not. That lock is PostgreSQL's own: attaching or creating any partition while
+a default partition exists takes `ACCESS EXCLUSIVE` on the default partition and scans it for rows of the new range,
+unless a valid `CHECK` constraint on the default partition rules them out, which a catch-all default partition cannot
+carry. The partitions pg_partman creates in the pass that registers or maintains the table take the same lock, in that
+pass. Before #3220 one statement held it through every interval's move, every attach, `create_parent` and
+`run_maintenance`, so on a large default partition inserts were blocked for all of it; now it is held for one interval
+at a time.
+{verified: PgPartmanPartitionSqlTests.ASplit_CommitsOnItsOwn_AndCreateParentRunsInALaterPass_WithTheDefaultUnlockedAsync, PgPartmanPartitionSqlTests.AFreshTableWithDefaultHoldingRows_WhileDefaultIsInUse_IsDeferred_WithoutCallingCreateParentAsync}
 
 Then the built-in pass runs as before: it creates anything still missing, tunes [autovacuum
 settings](#autovacuum-settings) on the partitions pg_partman made, carries unconsumed signals and drops expired
 partitions.
 
-```mermaid{caption="A cycle where pg_partman creates partitions: the conversion, the pg_partman pass (re-bound once, register once, keep its settings, run_maintenance), then the built-in pass, which creates what pg_partman missed and drops expired partitions after carrying unconsumed signals." tests=["PgPartmanPartitionMaintenanceTests.Auto_WithPgPartmanReady_RunsItsPassUntilTheReboundIsDone_ThenTheBuiltInPassAsync", "PgPartmanPartitionSqlTests.AConvertedTablesOldestPartition_IsReboundedFromTheSmallestKey_InThreeStepsAsync", "PgPartmanPartitionSqlTests.TheFirstPass_RegistersTheTableOnce_FromTheFirstUncoveredInterval_AndMaintainsItAsync"]}
+```mermaid{caption="A cycle where pg_partman creates partitions: the conversion, the pg_partman pass (re-bound once, split the default partition one interval per committed pass, then register once, keep its settings, run_maintenance), then the built-in pass, which creates what pg_partman missed and drops expired partitions after carrying unconsumed signals." tests=["PgPartmanPartitionMaintenanceTests.Auto_WithPgPartmanReady_RunsItsPassUntilTheReboundIsDone_ThenTheBuiltInPassAsync", "PgPartmanPartitionSqlTests.AConvertedTablesOldestPartition_IsReboundedFromTheSmallestKey_InThreeStepsAsync", "PgPartmanPartitionSqlTests.TheFirstPass_RegistersTheTableOnce_FromTheFirstUncoveredInterval_AndMaintainsItAsync", "PgPartmanPartitionSqlTests.ASplit_CommitsOnItsOwn_AndCreateParentRunsInALaterPass_WithTheDefaultUnlockedAsync", "PgPartmanPartitionMaintenanceTests.ASplitThatNeverEnds_IsRunAgainOnlyTheIntervalsPgPartmanAttachesAsync"]}
 sequenceDiagram
   participant M as Maintenance step
   participant C as wh_partition_convert
@@ -269,6 +296,11 @@ sequenceDiagram
     M->>P: pass
     P->>P: re-bound MINVALUE partition (one step)
   end
+  loop while split, at most CreateAhead + 2
+    M->>P: pass (its own statement, commits)
+    P->>P: move one interval out of _default, attach it
+  end
+  M->>P: pass that splits nothing
   P->>G: create_parent (once)
   P->>G: part_config: premake, clock-made, no retention
   P->>G: run_maintenance(table)
@@ -295,6 +327,9 @@ one place.
 - `Partition management: <reason>`, at Information, when the choice is first made and whenever it changes, for
   example `Partition management: Auto: pg_partman is NotPermitted, so the built-in manager creates and drops
   partitions`.
+- `pg_partman pass <action> <table>`, at Information, for every action a pass reports except `maintained`, which is
+  logged at Debug: for example `rebounding`, `split`, `deferred`, `registered` or `configured`. A `split` result's partition
+  is the partition the interval moved into, for example `wh_event_metadata_staging_p20261021`.
 - `pg_partman reported for <table>: <message>`, at Warning, for every notice pg_partman raises. pg_partman reports a
   table it skipped only as a `WARNING`, so this is how a skipped table becomes visible.
 - `pg_partman did not create <partition> of <table>; the built-in manager created it`, at Warning, for each

@@ -646,10 +646,13 @@ registers a narrower chain, such as its generated `WhizbangJsonContext.CreateOpt
 still stores and reads what the transport can.
 {verified: JsonContextRegistryCompleteChainTests.WithCompleteChain_HostOptions_ResolvesRegisteredTypesTheHostCannotAsync}
 
-- An inbox row whose payload the serializer refuses at dispatch is dead-lettered
-  with its body (`SerializationError`) and never completed. Without a dead-letter
-  store, the failure is recorded on the row and the attempts bound governs it.
-  {verified: InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefusedBySerializer_DeadLettersWithBody_AndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.LifecycleStages_PayloadRefused_NoStageRuns_AndNoCompletionIsEnqueuedAsync}
+- An inbox row whose payload the serializer refuses or whose message type fails to resolve at dispatch is dead-lettered
+  with its body and never completed or deduplicated. The reason says whose fault it is: a message type name this build
+  has not registered, or JSON metadata no registered context holds, is `SerializerRegistrationMissing` (36), which the
+  first start of a later build [replays once](../../operations/dead-letter-queue/recovery.md#a-missing-registration-is-replayed-after-a-deploy);
+  JSON the serializer refuses as malformed is `SerializationError`, which stays held for review. Without a dead-letter
+  store (or if the dead-letter move fails), the failure is recorded on the row and the attempts bound governs it so it can be reprocessed once registered.
+  {verified: InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefusedBySerializer_DeadLettersWithBody_AndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadMissingMetadata_NotSupported_DeadLettersAndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync, InboxDispatchWorkerUndeserializablePayloadTests.LifecycleStages_PayloadRefused_NoStageRuns_AndNoCompletionIsEnqueuedAsync}
 
 ## Failed batches {#failed-batches}
 

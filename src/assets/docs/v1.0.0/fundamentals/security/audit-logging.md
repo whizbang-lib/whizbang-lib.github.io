@@ -33,7 +33,8 @@ codeReferences:
   - src/Whizbang.Core/Commands/System/RequestAuditRebuildCommand.cs
   - src/Whizbang.Data.EFCore.Postgres/AuditRebuildRequestReceptor.cs
   - src/Whizbang.Data.EFCore.Postgres/RedeliveryRequestReceptorRegistrar.cs
-  - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
+  - src/Whizbang.Sagas/Generated/SagasJsonContextInitializer.cs
+  - src/Whizbang.Sagas/.whizbang/pinned-type-ledger.json
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/SystemEvents/CommandAuditListLengthsTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/SystemEvents/EventAuditedTests.cs
@@ -401,8 +402,10 @@ If you see the skip warning, the type name stored on the message is not in the m
 writing the audit record. Restore the type so its events can be judged, or switch to `OptOut` if events of
 types missing from the catalog must still be audited.
 
-Framework packages compiled without the message generators register their own catalog from their module initializer,
-as a generated assembly does: `Whizbang.Sagas` contributes every message it publishes (`SagaClosedEvent`, the watchdog
+Framework packages register their own catalog from a generated module initializer, as a consumer's assembly does:
+`Whizbang.Sagas` is built with the same message generators
+([#3248](https://github.com/whizbang-lib/whizbang/issues/3248)), so its registration covers every message it declares
+with no list kept by hand, and it contributes every message it publishes (`SagaClosedEvent`, the watchdog
 tick, stall, continuation, commit, rollback, cancel, abandonment, deadline and reclaim events, `CancelSagaCommand` and
 `SagaCancelAccepted`), so a service that runs sagas finds them in its catalog with no application step and the audit
 mode decides them like any other event (#2766). Before, they were not in the catalog: the skip warning named them and,

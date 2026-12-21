@@ -364,6 +364,45 @@ than a stated number of rows per key. It counts rows read by its own backend, no
 |---|---|---|
 | A batch statement reaches other tables only by `LATERAL ... LIMIT 1`, a scalar subquery with `LIMIT 1`, or `= ANY(ARRAY(...))`. | Joins, anti joins, `EXISTS` and `UPDATE ... FROM` over a batch let the planner choose a scan and a hash whose cost grows with the table, not the batch. | {verified: PerspectiveWorkQueueBacklogCostSqlTests.AcquireOrphanedPerspectiveWork_ReadsWhatItLeases_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.LeaseClaimedStreams_ReadsWhatItsBatchHolds_NotTheLedgerAsync, PerspectiveWorkQueueBacklogCostSqlTests.GetStreamEvents_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CompletePerspective_ReadsWhatItsBatchHolds_NotTheBacklogAsync, PerspectiveWorkQueueBacklogCostSqlTests.CleanupCompletedStreams_ReadsWhatItsBatchHolds_NotTheBacklogAsync} |
 
+## A rule written once is an inlinable STABLE helper {#inlinable-stable-helpers}
+
+When a rule is read by several functions, and some of them are on a hot path, write it once as a small SQL helper the
+planner inlines, and have every caller ask it (#3154, #3156 to #3158: `wh_collective_apply_passed`, `wh_unsettled_from`,
+`wh_arrived_unsettled`, `wh_epoch_of`, `wh_epoch_start`, `wh_collective_follows_start`). The last was first declared
+`IMMUTABLE` and changed to `STABLE` for the reason below. An inlined helper costs its callers nothing: the planner
+writes its expression into each caller's plan, so each plan is the plan the inline text had, and nothing calls the
+helper at run time. A helper is inlined only when it is:
+
+- `LANGUAGE sql`, with one expression (a single `SELECT` of an expression, no `FROM`);
+- **`STABLE`, not `IMMUTABLE`**;
+- not `STRICT`, and with no `SET` clause.
+
+Change any of these and every caller calls it, once per row.
+
+**Why `STABLE` and not `IMMUTABLE`.** A pure helper looks `IMMUTABLE`, but PostgreSQL treats an `IMMUTABLE` function
+whose arguments are all constants as something to evaluate at plan time: it calls the function to fold it, reading its
+SQL anew each time, instead of inlining it. PL/pgSQL's first plans of a statement bind its variables as constants, so a
+caller in PL/pgSQL calls an `IMMUTABLE` helper during planning on every first execution. The first version of the epoch
+grid helpers was `IMMUTABLE` and measured six calls in one closure and re-check; declared `STABLE`, they are always
+inlined and their arithmetic then folds with no call. A `STABLE` helper may also depend on session settings, which an
+interval subtracted from a `timestamptz` does (the settle instant depends on the time zone).
+
+**Prove it with a call count, through every path.** Each helper has a test that runs every caller with
+`track_functions = 'all'` for its own transaction (`InlinedFunctionCalls`) and asserts the helper was called zero times
+while its callers were called. A test that checks only that the answers agree would pass while every row paid for a
+call.
+
+| Choice | Reason | Verified |
+|---|---|---|
+| A rule several functions read is one helper, with a guard that fails on the rule written inline elsewhere. | Copies agree only by luck: nothing keeps them so, and the next change edits one. | {verified: CollectiveApplyPassedGuardTests.NoSqlFunction_DecidesWhetherAnApplyPassedARecordInline_OutsideTheOneImplementationAsync, UnsettledEpochGuardTests.NoSqlFunction_DecidesAnArrivalsSettlednessInline_OutsideTheOneRuleAsync, EpochGridGuardTests.NoSqlFunction_ComputesTheEpochGridInline_OutsideTheOneImplementationAsync} |
+| `STABLE`, not `IMMUTABLE`. | An `IMMUTABLE` function with constant arguments is called by the planner to fold it, not inlined: six extra calls were measured. | {verified: EpochGridAgreementTests.TheGridFunctions_AreInlined_NeverCalledByTheEpochPathsAsync} |
+| Every caller is counted, not one. | A helper inlined in one plan can still be called from another, a PL/pgSQL first plan for one. | {verified: CollectiveApplyPassedAgreementTests.TheRule_IsInlined_NeverCalledByTheDepartureOrTheCatchUpAsync, UnsettledEpochAgreementTests.TheRule_IsInlined_NeverCalledByTheClosureTheReadOrTheRecheckAsync, EpochGridAgreementTests.TheGridFunctions_AreInlined_NeverCalledByTheEpochPathsAsync} |
+| The plan is checked where it matters. | Inlining can still change a plan (`NOT` of a rule is planned as its negation); the closure's settled maximum is held to the plan its inline text had. | {verified: UnsettledEpochAgreementTests.TheClosuresSettledMaximum_HasThePlanTheInlineTextHadAsync} |
+
+When a rule has a C# side too, write it once there as well and hold the two to one answer with a property test over
+generated inputs chosen where the two could plausibly differ (byte order against uuid order, flooring against
+truncating division): `CollectiveApplyReach.Passed` and `IntegrityEpochGrid.EpochOf` / `EpochStart` are the C# sides.
+
 ## Enforcement
 
 - `MigrationSchemaQualificationTests` fails the build if a new migration calls `current_schema()` in code,

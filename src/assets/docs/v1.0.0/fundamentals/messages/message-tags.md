@@ -500,6 +500,9 @@ under native AOT as under the JIT:
   declared type is used instead.
 - **A strong id** (a `[WhizbangId]` type), at the top level or nested, is its UUID string, as the transport writes
   it. Earlier releases wrote it as `{"Value": "..."}`, so a client that read `Value` now reads the string.
+- **A protected member** (`[Protected]`), extracted by the tag or nested inside an extracted object, is written as
+  its value, never sealed: the payload goes to hooks that send it on to callers. See
+  [output to callers](../security/subject-data-protection#output-to-callers).
 - **Keys** are the C# property names, in the order the tag lists them (or declaration order when `Properties`
   is omitted). Inside a nested object, keys come in the order the generated contexts write that type everywhere
   else, not necessarily source order.

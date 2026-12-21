@@ -440,7 +440,7 @@ The journal is written in the same transaction and savepoint as the conversion, 
 |---|---|
 | `name` | The migration's name. A generated name describes the declaration, for example `wh_per_order.Status:Int32->String` or `wh_per_customer.DisplayName:renamed-from:Name`. |
 | `table_name` | The perspective table. |
-| `kind` | `generated` or `custom` for a declared migration; `dictionary-pairs` for the framework's own [dictionary rewrite](#journal-dictionary-pairs). |
+| `kind` | `generated` or `custom` for a declared migration; `dictionary-pairs` for the framework's own [dictionary rewrite](#journal-dictionary-pairs); `document-key` for the [document-key rewrite](#journal-document-keys). |
 | `declared_at` | When a release first declared it. |
 | `first_applied_at`, `last_applied_at` | The first and the latest pass that ran it. |
 | `rows_converted` | The total number of row updates across its passes. |
@@ -473,6 +473,19 @@ scanned again. It runs after the declared migrations of the same pass and settle
 the first pass that converts nothing. A table this release has not created yet is settled at once.
 
 {verified: DictionaryPairsRewriteIntegrationTests.AnObjectFormDictionary_IsRewrittenToPairs_AndTheTableSettlesAsync, DictionaryPairsRewriteIntegrationTests.ATableNotCreatedYet_IsSettledAtOnceAsync, DictionaryPairsRewriteTests.TheJournalName_ChangesWithThePathsAsync}
+
+### The document-key rewrite's entries {#journal-document-keys}
+
+A perspective document whose two writers named a member differently is aligned by default, and a key a document
+holds from before (the serializer's key of a fluently renamed member, or the C# name a tracked save wrote for a nested
+member renamed by `[JsonPropertyName]`) is moved to the key the model reads (see
+[Document Keys](document-keys.md#rewrite)). That rewrite has one row per perspective table with a key to move, with kind
+`document-key` and the name `document-key:<table>:<hash>`; the hash covers the table's moves, so a model that gains a
+rename gets a new row and its table is scanned again. It runs a batch at a time, at startup and in the maintenance
+cycle, records the key it reached in `resume_key`, waits while an instance of another release is live, and settles on
+the first complete pass that moves nothing.
+
+{verified: DocumentKeyRewriteIntegrationTests.TheJournalName_ChangesWithTheMoves_SoAModelThatGainsOneIsScannedAgainAsync, DocumentKeyRewriteIntegrationTests.ATableLargerThanOneRun_SettlesAcrossRuns_ResumingFromTheRecordedKeyAsync}
 
 ### Shared vector conversions {#journal-shared-vectors}
 

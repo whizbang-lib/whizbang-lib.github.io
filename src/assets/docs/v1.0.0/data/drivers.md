@@ -1,15 +1,15 @@
 ---
 title: Drivers Component
 pageType: concept
-verifiedAgainstCommit: 0bc6065b
-verifiedDate: 2026-08-05
+verifiedAgainstCommit: efafe12cd
+verifiedDate: 2026-12-16
 version: 1.0.0
 category: Components
 order: 8
 description: >-
   Storage driver selection for Whizbang persistence - the fluent
-  WithDriver API, Postgres and InMemory drivers
-tags: 'drivers, storage, postgres, in-memory, efcore, abstraction'
+  WithDriver API, Postgres and InMemory drivers, the Dapper drivers and the SQLite stores
+tags: 'drivers, storage, postgres, in-memory, efcore, abstraction, sqlite, dapper'
 codeReferences:
   - src/Whizbang.Core/Perspectives/IDriverOptions.cs
   - src/Whizbang.Data.EFCore.Postgres/EFCoreDriverSelector.cs
@@ -31,6 +31,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/CoordinatorCatalogSql.cs
   - src/Whizbang.Data.Postgres/CoalesceSql.cs
   - src/Whizbang.Data.Postgres/OrphanedLifecycleEventsSql.cs
+  - src/Whizbang.Data.Dapper.Sqlite/SqliteSchemaInitializer.cs
+  - src/Whizbang.Data.Dapper.Sqlite/whizbang-schema.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreDriverSelectorTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreExtensionsTests.cs
@@ -49,7 +51,9 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperLifecycleAndCatalogTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperCoalesceTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamIntegrityRefusalTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Data.Tests/SqliteSchemaInitializerTests.cs
+  - tests/Whizbang.NativeAot.Integration.Tests/Sqlite/SqliteStoreTests.cs
+lastMaintainedCommit: 'efafe12cd'
 ---
 
 # Drivers Component
@@ -365,6 +369,38 @@ integrity switch on, which did nothing on this driver, now fails at start until 
 table shows.
 :::
 
+## The SQLite stores {#sqlite-driver}
+
+`Whizbang.Data.Dapper.Sqlite` is a set of stores, not a full driver: an event store (`DapperSqliteEventStore`), a
+sequence provider (`DapperSqliteSequenceProvider`) and a request/response store (`DapperSqliteRequestResponseStore`),
+for development, tests and small single-process tools. It has no work coordinator, perspectives or archive, and no
+registration call: there is no `AddWhizbangSqlite`. A host constructs the stores it uses and applies their schema.
+
+:::updated
+The package now applies its own schema ([whizbang#3181](https://github.com/whizbang-lib/whizbang/issues/3181)). Before,
+the schema file it embedded created tables the stores never used and nothing applied it, so every host wrote its own DDL.
+Existing SQLite databases keep their tables and data.
+:::
+
+`SqliteSchemaInitializer` applies the embedded schema: exactly the tables and indexes the stores read and write
+(`wh_event_store`, `wh_request_response` and `wh_sequences`, the names every driver uses). Every statement in it is idempotent, so
+a host calls `InitializeSchemaAsync()` on every start, before the stores are used:
+
+```csharp{title="Apply the SQLite schema, then use the stores" description="SqliteSchemaInitializer creates the tables the SQLite stores use; it is safe to run on every start" framework="NET10" category="Configuration" difficulty="BEGINNER" tags=["Data", "SQLite", "Dapper", "Schema"] tests=["SqliteSchemaInitializerTests.InitializeSchema_CreatesTheTablesTheStoresUse_AndOnlyThoseAsync", "SqliteSchemaInitializerTests.InitializeSchema_RunTwice_LeavesTheSchemaAsItWasAsync", "SqliteStoreTests.Events_AreAppended_AndReadBackBySequenceAndByEventIdAsync"]}
+var connectionFactory = new SqliteConnectionFactory("Data Source=whizbang.db");
+await new SqliteSchemaInitializer(connectionFactory).InitializeSchemaAsync(cancellationToken);
+
+var jsonOptions = JsonContextRegistry.CreateCombinedOptions();
+var eventStore = new DapperSqliteEventStore(connectionFactory, jsonOptions, new PolicyEngine());
+var sequences = new DapperSqliteSequenceProvider(connectionFactory);
+var requests = new DapperSqliteRequestResponseStore(connectionFactory, jsonOptions);
+```
+
+The stores run every statement as a plain ADO.NET command, so they need no Dapper type handlers
+(`SqliteGuidHandler` and `SqliteDateTimeOffsetHandler` are not needed by them) and run under
+[native AOT](../operations/deployment/native-aot#dapper). Identifiers and instants are stored as Microsoft.Data.Sqlite's
+own text forms, as they always were.
+
 ## Choosing a Driver
 
 | Driver | Backend | Use case |
@@ -372,6 +408,7 @@ table shows.
 | `.WithDriver.Postgres` | PostgreSQL via EF Core | Production |
 | `.WithDriver.InMemory` | EF Core InMemory provider | Unit/integration tests, prototyping |
 | `AddWhizbangPostgres(...)` | PostgreSQL via Dapper | Raw-SQL persistence without EF Core; runs under [native AOT](../operations/deployment/native-aot#dapper); stream integrity is [refused](#what-dapper-refuses-at-startup) |
+| [SQLite stores](#sqlite-driver) (constructed by the host) | SQLite via plain ADO.NET commands | Development, tests and single-process tools needing an event store, sequences or request/response; runs under [native AOT](../operations/deployment/native-aot#dapper) |
 
 ## Best Practices
 

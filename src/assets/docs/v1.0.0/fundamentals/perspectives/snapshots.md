@@ -32,6 +32,7 @@ codeReferences:
   - src/Whizbang.Core/Attributes/KeepEphemeralRewindFloorAttribute.cs
   - src/Whizbang.Data.Postgres/Migrations/403_EphemeralHistoryFollowsWhatAReadModelConsumes.sql
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EventCommitSequenceLookupTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EvictionCompanionCleanupSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/EvictedRowRebuildTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveSnapshotAndRewindTests.cs
@@ -399,6 +400,15 @@ row holds, so that snapshot records no mark.
 |---|---|
 | Records a mark H | The row's collectives stamped past H, and every unstamped one |
 | Records no mark (taken before migration 275, or by a store that writes none) | The collectives committed after the snapshot's event, as before |
+
+**A start's sequence is read wherever its event lives** (#3193). A replay from a snapshot with no mark starts at the
+snapshot event's commit sequence, and decides by commit sequences alone which collectives follow it
+([the follows rule](../messaging/collective-events#collective-replay-from-a-start)). The sequence is read wherever that
+event now lives: the hot store, the table archive, or an object archive's position index
+([version questions](../events/archive-store#version-questions)). Read from the hot store alone, a snapshot whose event
+was archived read as unstamped, and a stamped collective never follows an unstamped start, so every stamped collective
+committed after the snapshot was left out of the replay. Both drivers read it the same way.
+{verified: CollectiveReplayRebuildIntegrationTests.Rebuild_FromASnapshotWithNoMark_WhoseEventIsArchived_FoldsAStampedCollectiveCommittedAfterItAsync, EventCommitSequenceLookupTests.AnEventInTheTableArchive_AnswersTheStampItWasArchivedWithAsync, DapperEventCommitSequenceLookupTests.AnEventInAnObjectArchive_AnswersTheStampItsPositionIndexKeepsAsync}
 
 #### Why each choice {#collectives-reasons}
 

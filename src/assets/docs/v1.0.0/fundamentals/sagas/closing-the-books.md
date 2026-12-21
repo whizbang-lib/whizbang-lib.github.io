@@ -71,7 +71,8 @@ codeReferences:
   - src/Whizbang.Hosting.AspNet/DeadLetterOperatorEndpoints.cs
   - src/Whizbang.Sagas/Services/ClosedRunScanCursor.cs
   - src/Whizbang.Sagas/SagaRunStreams.cs
-  - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
+  - src/Whizbang.Sagas/Generated/SagasJsonContextInitializer.cs
+  - src/Whizbang.Sagas/.whizbang/pinned-type-ledger.json
 testReferences:
   - tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorItemEventsTests.cs
@@ -101,6 +102,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Sagas/ClosedRunReclaimScenarios.cs
   - tests/Whizbang.Sagas.Tests/DispatcherSagaEventEmitterTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaBackgroundTriggerSecurityTests.cs
   - tests/Whizbang.Hosting.AspNet.Component.Tests/DeadLetterOperatorEndpointsTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClosedRunReclaimTests.cs
   - tests/Whizbang.Sagas.Tests/Generators/SagaRunStreamGeneratorTests.cs
@@ -233,8 +235,9 @@ up to the closing event. A rebuild of the run's projection then sees only this e
 reconstructs the closed row from it alone: the same status, counts, outcome and times the live row had.
 
 `SagaClosedEvent`, like every message the saga framework publishes, is in the message-type catalog of any service that
-runs sagas (#2766), so the receive path derives its flags and the audit resolves its type;
-`SagasMessageTypeCatalogTests` fails when a framework message type is missing from it.
+runs sagas (#2766), so the receive path derives its flags and the audit resolves its type. The catalog is generated
+when `Whizbang.Sagas` is built ([#3248](https://github.com/whizbang-lib/whizbang/issues/3248)), so a message added to the
+package is in it with no list to update; `SagasMessageTypeCatalogTests` fails when one is not.
 
 ## Recovery reads closure first {#recovery-reads-closure-first}
 
@@ -525,6 +528,12 @@ final: an operator may re-drive it with `ReDriveStalledSagaAsync` any number of 
 deadline abandons it if it is still not finished. A run that needs longer is started over, or its saga declares a longer
 `AbandonAfter`.
 
+A re-drive is safe from anywhere, a background job included. The tick it arms is a self-addressed event, and published
+with no ambient context it is published as the system for all tenants (#3162), so a receiver whose message security
+refuses anonymous messages accepts it. Before, a re-drive from a job with no context of its own stored its tick with no
+scope, and a strict receiver refused and dead-lettered it.
+{verified: SagaBackgroundTriggerSecurityTests.ReDriveStalledSaga_FromABackgroundJob_ArmsATickAStrictReceiverAcceptsAsync}
+
 The stall used to be called abandonment. `SagaCompletionAbandonedEvent` is now `SagaCompletionStalledEvent` (rows and
 messages under the former name still load), `ReDriveAbandonedSagaAsync` is `ReDriveStalledSagaAsync`,
 `SagaApplyHelper.TrackAbandoned(saga, timestamp)` is `TrackStalled`, and `WatchdogTickOutcome.Abandoned` is `Stalled`.
@@ -614,11 +623,14 @@ The [stranded-saga sweep](./completion-orchestration#stranded-sagas) gives each 
 saga service's sweep is given (its projection records the closure, or its closed claim is held), it reads the run's
 reclaim claim in the claim call it already makes, and for a run holding none asks the work coordinator, in one lookup,
 whether a `SagaReclaimDueEvent` is still waiting in the outbox or an inbox. A run with neither is given its trigger, in
-its tenant, scheduled for the close the projection records plus the grace, or for the grace from now when only the
+its tenant (a run with no tenant as the system for all tenants, so the trigger always carries a context its receiver
+accepts, #3162), scheduled for the close the projection records plus the grace, or for the grace from now when only the
 claim shows the run closed (the reclaim measures the grace from the closed claim either way). The claim keeps a second
 sweep, or another instance, from arming another. A run that already has its trigger is left alone, a saga whose
 disposition is `Keep` is given none and reads no reclaim claim, and a lookup that cannot tell (no work coordinator, or an
 `ISagaWakeLookup` that does not answer `WithPendingReclaimAsync`) arms none, the side on which nothing is armed twice.
+
+{verified: SagaBackgroundTriggerSecurityTests.Sweep_ClosedRunWithNoTenant_ItsTriggerIsAcceptedByAStrictReceiver_AndTheRunIsReclaimedAsync}
 
 The reclaim claim is kept for good, like the closed marker
 ([why](#design-reclaim-claim-kept-for-good)).
@@ -640,7 +652,7 @@ removes nothing more: an item stream already purged is not purged again and a tr
 
 #### The run's tenant, also for an archived run {#reclaim-trigger-tenant-of-an-archived-run}
 
-{verified: ClosedRunReclaimTests.Scan_ARunWhoseStreamIsArchived_IsNamedWithItsStreamsTenantAsync, DapperClosedRunReclaimTests.Scan_ARunWhoseStreamIsArchived_IsNamedWithItsStreamsTenantAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublish_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_InTheCallersContext_IsPublishedInItAsync, StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync}
+{verified: ClosedRunReclaimTests.Scan_ARunWhoseStreamIsArchived_IsNamedWithItsStreamsTenantAsync, DapperClosedRunReclaimTests.Scan_ARunWhoseStreamIsArchived_IsNamedWithItsStreamsTenantAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublish_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_InTheCallersContext_IsPublishedInItAsync, StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadAsTheSystemForAllTenantsAsync}
 
 The sweep publishes a closed run's trigger in the tenant of the run's closing event. A run whose stream was archived
 whole has no closing event in the hot store, so the scan reads the tenant the stream ledger keeps for the stream (the
@@ -648,9 +660,12 @@ tenant of its first event; #2864, migration 972). The trigger's append to the ar
 for the stream's restore ([`AppendToArchived` `AutoRestore`](../events/archive-store#restore-requests)), and the trigger
 recovered after the restore carries the same scope into its receptor.
 
-**No context at all.** A scheduled saga trigger (a reclaim, a deadline, a deferred reclaim) published with no ambient
-context, as the sweep publishes for a run with no tenant, is published as the system for all tenants, the context the
-saga framework's once-only publish already uses for no tenant. Under a strict security policy a message with no scope
+**No context at all.** A saga trigger published with no ambient context is published as the system for all tenants,
+the context the saga framework's once-only publish already uses for no tenant. That holds for a scheduled trigger (a
+reclaim, a deadline, a deferred reclaim, #2864) and, since #3162, for every self-addressed saga event however it is
+published: immediately, once, or once with a holder ([self-addressed events](../messaging/directed-messages#self-addressed-events)).
+The stranded-saga sweep also works a run with no tenant as the system for all tenants, so what it arms for such a run
+carries that scope. Under a strict security policy a message with no scope
 fails every lifecycle stage of the flush that stores it (`SecurityContextRequiredException`) and the receptor it fires
 later. The trigger's scope travels in its outbox row and, if its append is refused, in its dead letter's envelope, so the
 trigger recovered after a restore reaches its receptor with it.
@@ -663,7 +678,8 @@ cause: the trigger had no scope because its run's tenant could not be read while
 
 | Choice | Reason | Verified |
 |---|---|---|
-| Only the emission is given a context; the sweep's reads for a saga with no tenant keep the caller's own context. | The system-for-all-tenants scope is what a message with no tenant needs to be stored and delivered; widening the reads would change what the sweep sees. | {verified: StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadInTheWorkersOwnContextAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublish_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_InTheCallersContext_IsPublishedInItAsync} |
+| A run with no tenant is worked, reads included, as the system for all tenants (#3162). | Before #3162 only the scheduled emission was given a context and the sweep's reads kept the caller's, which on a maintenance worker is none: an immediate trigger armed inside that work was stored with no scope and dead-lettered by a strict receiver. One context for the whole of the run's work is what a run with no tenant needs to be read, stored and delivered. | {verified: StrandedSagaSweepTests.Sweep_SagaWithNoTenant_IsReadAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.RunInTenantAsync_NoTenant_RunsTheWorkAsTheSystemForAllTenantsAsync, SagaBackgroundTriggerSecurityTests.Sweep_ClosedRunWithNoTenant_ItsTriggerIsAcceptedByAStrictReceiver_AndTheRunIsReclaimedAsync} |
+| A scheduled trigger with no ambient context is published as the system for all tenants; one published in the caller's context keeps it. | A message with no scope fails every lifecycle stage of the flush that stores it under a strict policy; a caller that has a context knows the tenant better than the framework. | {verified: DispatcherSagaEventEmitterTests.ScheduledPublishOnce_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublish_WithNoContext_IsPublishedAsTheSystemForAllTenantsAsync, DispatcherSagaEventEmitterTests.ScheduledPublishOnce_InTheCallersContext_IsPublishedInItAsync} |
 
 #### A trigger that dead-lettered {#a-trigger-that-dead-lettered}
 
@@ -673,7 +689,10 @@ The reclaim claim doubles as the "armed" mark: both the closed-run scan and each
 whose `saga-reclaim:` claim is held. So a run whose only trigger was armed and then dead-lettered for good was read as
 armed forever, and its progress was never reclaimed. That happened to triggers stored with no security context
 before the [no-context fix above](#reclaim-trigger-tenant-of-an-archived-run): each was delivered, refused for its
-missing context and held for review, and recovery re-drove the same envelope, which was refused the same way.
+missing context and held for review, and recovery re-drove the same envelope, which was refused the same way. A run
+with no tenant whose trigger dead-lettered this way is armed again by the next sweep below, and since #3162 the trigger
+it arms carries the system-for-all-tenants context, so a strict receiver accepts it and the run is reclaimed.
+{verified: SagaBackgroundTriggerSecurityTests.DeadLetteredTriggerOfARunWithNoTenant_IsArmedAgain_AndTheRunIsReclaimedAsync}
 
 Each stranded-saga sweep now releases such runs and arms them again (#3077, migration 1333,
 `wh_release_dead_lettered_saga_reclaims`). For at most **100 closed runs a sweep**, of the sagas this host reclaims (it

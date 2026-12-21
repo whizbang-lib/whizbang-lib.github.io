@@ -32,6 +32,7 @@ codeReferences:
   - src/Whizbang.Core/DataProtection/ProtectedFieldConverter.cs
   - src/Whizbang.Core/DataProtection/ProtectedDocumentFieldConverter.cs
   - src/Whizbang.Core/DataProtection/ProtectedDocuments.cs
+  - src/Whizbang.Core/DataProtection/ProtectedClientOutput.cs
   - src/Whizbang.Core/DataProtection/DataProtectionOptions.cs
   - src/Whizbang.Core/Attributes/ProtectedStorage.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/ProtectedDocumentMembers.cs
@@ -83,6 +84,11 @@ testReferences:
   - tests/Whizbang.Core.Tests/DataProtection/GeneratedProtectionTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/ProtectedFieldConverterTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/ProtectedDocumentFieldConverterTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedClientOutputTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ProtectedClientOutputDocumentTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/GraphQLProtectedLensTests.cs
+  - tests/Whizbang.SignalR.Tests/DependencyInjection/SignalRProtectedPayloadTests.cs
+  - tests/Whizbang.Transports.FastEndpoints.Tests/Unit/ProtectedResponseJsonTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/ProtectedStorageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/DataProtection/ProtectedProjectionsTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DataProtection/DapperProtectedProjectionsTests.cs
@@ -136,8 +142,8 @@ classification you choose; personal data under GDPR is the flagship case, not th
 :::new
 This page describes subject data protection as it stands: protected members of **commands and events**, protected
 members of **perspective models** stored [sealed or plaintext](#protected-projections), the key store, the key cache,
-the separate-database key provider, [erasing a subject](#erasing-a-subject) with the erasure feed and the cascade
-every service runs, [scheduled erasure](#scheduled-erasure), [retention](#retention), [key rotation](#key-rotation)
+the separate-database key provider, [output to callers](#output-to-callers), [erasing a subject](#erasing-a-subject)
+with the erasure feed and the cascade every service runs, [scheduled erasure](#scheduled-erasure), [retention](#retention), [key rotation](#key-rotation)
 (the key encryption key, data-key versions and eager re-encryption) and the [meters](#metrics). What is still to come is listed under [What is planned](#what-is-planned).
 :::
 
@@ -431,6 +437,32 @@ asynchronous query methods over a protected model.
 :::
 
 
+### Projections and GraphQL lens fields {#projecting-protected-members}
+
+A projection returns a protected member's value, the same value a whole-model read returns, never the form the row
+stores it in. This holds however the projection is written:
+
+- **A `Select` of one member**, such as `lens.DefaultScope.Query.Select(r => r.Data.Email)`, or a `Select` that
+  builds a new object from several members. The lens query pipeline reads each sealed member a projection names from its document opened
+  through the protected reader, so the database never projects the stored envelope, its key ids or its lookup hash.
+- **A GraphQL lens field with projection.** HotChocolate builds a `Select` from the fields a request asks for and runs
+  the query in its middleware, outside the flow of the resolver that took it from the lens. The query names the
+  service's keys in the flow that runs it, so the rows open there too.
+- **A member whose key was destroyed** reads as its type's default in a projection, as it does in a whole-model read.
+
+Filtering through GraphQL follows the [hashed lookups](#hashed-lookups) and [refused queries](#refused-queries) rules:
+`eq` and `in` on an indexed sealed member are answered through its stored hash, a plaintext member filters and sorts as
+any other, and a filter or sort the database cannot answer over a sealed member returns an error and no rows.
+
+```graphql{title="Protected members through a GraphQL lens field" description="An indexed sealed member answers eq and in; every protected member in the selection carries its value." category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "data-protection", "graphql", "lenses"] tests=["GraphQLProtectedLensTests.ALensField_ReturnsEachProtectedMembersValue_NeverItsStoredFormAsync", "GraphQLProtectedLensTests.AnIndexedMember_AnswersEqualityAndIn_ThroughALensFieldAsync", "GraphQLProtectedLensTests.AFilterOrSortOnASealedMember_IsRefused_AnsweringNoRowsAsync", "ProtectedProjectionsTests.AProjectionOfEachProtectedMember_ReturnsItsValue_NeverItsStoredFormAsync", "ProtectedProjectionsTests.AProjectionMemberByMember_AsAGraphQLLensFieldBuildsIt_ReturnsEachValueAsync", "ProtectedProjectionsTests.AQueryRunOutsideTheFlowThatTookIt_OpensItsRowsAndAnswersItsLookups_AsAGraphQLFieldRunsItAsync"]}
+# email is [Protected(..., Indexed = true)], stored sealed: eq and in are answered through its hash
+{
+  profiles(where: { data: { email: { eq: "bob@example.com" } } }) {
+    nodes { data { name email score } }
+  }
+}
+```
+
 ## The field envelope {#the-field-envelope}
 
 Each protected member is written as a JSON object in place of its value:
@@ -465,6 +497,56 @@ The subject, class and purpose are **not** in a message's envelope. The envelope
 can be moved between stores, or the store's row identity changed, without rewriting a single stored value. A sealed
 member of a [perspective document](#protected-projections) also names its key (`sub`, `cls`, `pur`), which a reader
 seeing one value at a time needs; those name the key's identity, not where it is stored.
+
+## Output to callers {#output-to-callers}
+
+A protected member is sealed wherever Whizbang stores or transports it, and carries its value wherever Whizbang hands
+it to a caller:
+
+| Sealed (the [field envelope](#the-field-envelope)) | Its value |
+|---|---|
+| The event store | GraphQL lens results |
+| The outbox and the inbox | REST responses from FastEndpoints |
+| Every transport | SignalR hub payloads |
+| Perspective rows stored `Ciphertext` | [Tag payloads](../messages/message-tags#payload-values), at the top level or nested |
+
+The value a caller receives is the one the [lens API](#reading-protected-projections) returns to your code. A member
+whose key was destroyed reads as its type's default there too. Who may see a member is a separate question, answered
+by field permissions: a FastEndpoints response still masks a `[FieldPermission]` member for a caller without the
+permission.
+
+**What uses it for you.** Nothing to configure for these:
+
+- **GraphQL.** HotChocolate writes each field from the opened model, and [projections](#projecting-protected-members)
+  open the members they name.
+- **FastEndpoints.** `AddWhizbangLenses()` sets the host's JSON options that responses are written with.
+- **SignalR.** `AddWhizbangSignalR()` sets the hub protocol's payload options.
+- **Message tags.** The payload a hook receives is written for callers.
+
+**A response you write yourself.** The generated JSON contracts seal every protected member, so options built from
+them (such as `JsonContextRegistry.CreateCombinedOptions()`) write the envelope inside a flow that names keys, and throw
+outside one. A host that serializes a response another way writes it with `ProtectedClientOutput.CreateOptions()`, the
+combined options for callers, or calls `ForClients()` on options of its own before first use. Either one takes the
+sealing converter off each protected member, so the member is written as the value the object holds, with no key
+needed. A value a caller sends is read as written; the pipeline seals it when it stores or sends it.
+
+```csharp{title="Writing a response yourself" description="Options for output to callers: each protected member is written as its value." framework="NET10" category="Security" difficulty="INTERMEDIATE" tags=["gdpr", "data-protection", "serialization"] nugetPackages=["Whizbang.Core"] tests=["ProtectedClientOutputTests.TheClientOptions_WriteEachProtectedValue_OutsideAKeyedFlowAsync", "ProtectedClientOutputTests.TheClientOptions_WriteEachProtectedValue_InsideAKeyedFlow_WhileTheCombinedOptionsSealItAsync", "ProtectedClientOutputTests.ForClients_KeepsTheOptionsResolver_AndLeavesAnUnprotectedContractAsItIsAsync", "ProtectedClientOutputDocumentTests.AnOpenedModel_WrittenForACaller_CarriesItsValues_OutsideAKeyedFlowAsync", "ProtectedClientOutputDocumentTests.ThePersistenceOptions_StillSealIt_InsideAKeyedFlowAsync"]}
+using System.Text.Json;
+using Whizbang.Core.DataProtection;
+
+// Built once and reused.
+var forCallers = ProtectedClientOutput.CreateOptions();
+
+app.MapGet("/accounts/{id:guid}", async (Guid id, ILensQuery<AccountModel> lens) => {
+  var account = await lens.DefaultScope.GetByIdAsync(id);
+  return account is null ? Results.NotFound() : Results.Json(account, forCallers);
+});
+
+// Or options you already have, before they are first used:
+var options = new JsonSerializerOptions { TypeInfoResolver = MyAppJsonContext.Default }.ForClients();
+```
+
+`ForClients()` keeps the options' contract resolver and throws `InvalidOperationException` when they have none.
 
 ## Subject keys {#subject-keys}
 
