@@ -68,7 +68,7 @@ public sealed record OrderShippedEvent(
 
 ## Step 2: Fold Events in a Perspective
 
-A Perspective implements `IPerspectiveFor<TModel, TEvent>` for each event it cares about. Notice how pure each `Apply` method is: no database calls, no HTTP requests, no clocks, just `(currentData, @event) => nextModel` {verified: OrderPerspectiveTests.OrderPerspective_Update_WithOrderCreatedEvent_SavesOrderModelAsync}.
+A Perspective implements `IPerspectiveFor<TModel, TEvent1, TEvent2, ...>`, adding each event it handles as a type argument on the same generic interface. Notice how pure each `Apply` method is: no side effects, just `(currentData, @event) => nextModel` {verified: OrderPerspectiveTests.OrderPerspective_Update_WithOrderCreatedEvent_SavesOrderModelAsync}.
 
 Annotating an update-only handler such as `OrderShippedEvent` with `[MustExist]` marks that the model must already exist when applying that event, instructing the source generator (`PerspectiveRunnerGenerator`) to emit a `currentModel == null` `InvalidOperationException` guard in the generated runner {verified: PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_GeneratesNullCheckAsync}.
 
@@ -91,8 +91,7 @@ public sealed record OrderSummaryView {
 
 [PinnedId("4a6c8e01-2b3d-4f5a-9c7e-3d8f1a2b4c03")]
 public sealed class OrderSummaryPerspective :
-    IPerspectiveFor<OrderSummaryView, OrderPlacedEvent>,
-    IPerspectiveFor<OrderSummaryView, OrderShippedEvent> {
+    IPerspectiveFor<OrderSummaryView, OrderPlacedEvent, OrderShippedEvent> {
   public OrderSummaryView Apply(OrderSummaryView currentData, OrderPlacedEvent @event) =>
     currentData with {
       OrderId = @event.OrderId,
@@ -123,23 +122,9 @@ _ = builder.Services
   .WithEFCore<StorefrontDbContext>()
   .WithDriver.InMemory;
 
-app.MapGet("/orders/{orderId:guid}", async (HttpContext http) => {
-  if (!Guid.TryParse(http.Request.RouteValues["orderId"]?.ToString(), out var orderId)) {
-    http.Response.StatusCode = 400;
-    return;
-  }
-
-  var query = http.RequestServices.GetRequiredService<ILensQuery<OrderSummaryView>>();
-  var view = await query.Scope(QueryScope.Global).GetByIdAsync(orderId, http.RequestAborted);
-  if (view is null) {
-    http.Response.StatusCode = 404;
-    return;
-  }
-
-  await http.Response.WriteAsJsonAsync(
-    view,
-    StorefrontJsonContext.Default.OrderSummaryView,
-    cancellationToken: http.RequestAborted);
+app.MapGet("/orders/{orderId:guid}", async (Guid orderId, ILensQuery<OrderSummaryView> query, CancellationToken ct) => {
+  var view = await query.Scope(QueryScope.Global).GetByIdAsync(orderId, ct);
+  return view is null ? Results.NotFound() : Results.Ok(view);
 });
 ```
 
