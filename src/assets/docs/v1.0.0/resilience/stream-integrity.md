@@ -8888,7 +8888,7 @@ epoch, the deficit, the candidates and the setting, and keeps the origin's `held
 [health fact](#health-facts): the epochs its seal has not passed whose search stopped at the bound. The pair is unhealthy
 until a wider bound, a position or an exclusion settles them. To find them:
 
-```sql
+```sql{title="Held-subset searches stopped at the bound" description="Epochs whose search by digest stopped at HeldSubsetMaxPairs, with the deficit and candidates" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Sql", "Diagnostics"]}
 SELECT scope_tenant, event_type, epoch_id, deficit, candidates, recorded_at
 FROM wh_verified_placement_subset_outcomes
 WHERE outcome = 'search-over-bound'
