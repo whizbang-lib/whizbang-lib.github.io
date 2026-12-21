@@ -107,7 +107,7 @@ instant is a legacy id. An event counts as a legacy child when:
 - it was received from another service (its origin is neither empty nor this service), and
 - its id embeds a time before the boundary (`_wh_legacy_child_id`, migration 1400), and
 - it is placed (recorded in `wh_placed_child_origin_ids`), excluded (a mark in `wh_integrity_exclusions`), or held
-  without the origin's position; a held one counts only when the epoch fold counts it (migration 1551, #3244). An audit
+  without the origin's position; a held one counts only when the epoch fold counts it (migration 1553, #3244). An audit
   event, an event delivered at most once and an ephemeral event are none, whatever their id: integrity never compares
   them, and the origin is never asked about them. A guard test fails if the report's rule differs from the epoch fold's.
 
@@ -124,7 +124,7 @@ composite as published, while the origin stored its own rendering, which can car
 account, the sending service, the send time a few milliseconds apart). A copy whose body differs is still the same child.
 
 So a held legacy child is a duplicate when its stream holds a positioned event of the same origin that is **the same
-child by structure** (migration 1550, #3242):
+child by structure** (migration 1552, #3242):
 
 - the same composite prefix, the id's first 80 bits, which every id derived for a composite's child keeps;
 - the same ordinal field, the next 12 bits: the child's position in the composite as the producer packed it;
@@ -170,7 +170,7 @@ answer are due at once, and their origin's position walk wakes: the next fill cy
 Database triggers on the exclusion marks and the placement record do this, so no path that excludes or places can forget
 it.
 
-**On upgrade, once.** Migration 1550 asks again, at once, every legacy child already answered unknown whose stream holds
+**On upgrade, once.** Migration 1552 asks again, at once, every legacy child already answered unknown whose stream holds
 its positioned twin, with its composite's waiting children. A deployment that escalated such duplicates and gave up on
 their siblings recovers on deploy with no operator action: the origin places the siblings, and the rule excludes each
 duplicate on its next answer, through the exclusion path with its audit log and reversal. Nothing is excluded by the
@@ -338,7 +338,7 @@ siblings are still unplaced, check that the origin runs a release that sets stru
 
 {verified: OriginCopyPredicateGuardTests.TheOriginCopyPredicate_IsWrittenOnce_AndTheRuleTheCleanupAndTheIdentificationCallItAsync, OriginCopyPredicateGuardTests.TheGuard_FlagsASecondCopyOfThePredicate_AndNotACommentAsync, OriginCopyPredicateGuardTests.TheStructureOfADuplicate_IsWrittenOnce_AndTheOriginCopyPredicateReadsItWithItsGuardAsync, LegacyCompositeChildSqlTests.TheRule_ExcludesAtItsBound_ExactlyWhatTheCleanupSelectsNowAsync, LegacyCompositeChildSqlTests.AChildBesideTheOriginsCopyOfTheSameChild_IsADuplicateByStructure_ForTheReportTheRuleAndTheCleanupAlikeAsync}
 
-"Its stream holds the origin's copy" is decided in one place, `_wh_origin_copy_held` (migration 1400, extended by 1550):
+"Its stream holds the origin's copy" is decided in one place, `_wh_origin_copy_held` (migration 1400, extended by 1552):
 the event's stream holds a positioned event of the same origin, other than it, of the same type, and either with the same
 body or, for a legacy child whose composite is otherwise settled, [the same child by structure](#a-duplicate-is-recognized-by-structure).
 The key two copies of one child share is taken in one place too, `_wh_composite_child_key`, and the origin's
