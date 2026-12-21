@@ -374,9 +374,12 @@ clears the hold. A local event does not release it. An operator's run through
 **After the upgrade to 1570.** A stream recorded by an earlier version has no digest, so nothing shows its evidence is
 unchanged: its next re-sequence is a first answer. That releases the streams the earlier guard held while their versions
 were still being filled; each is stored once more in the order its versions now give. During the rolling deploy an
-instance of the earlier version records through the call it knows, which reads the digest itself, so the next pass of
-either version judges the same evidence.
-{verified: ReceivedStreamResequenceSqlTests.Guard_AStreamRecordedBeforeTheDigest_IsAFirstAnswer_WhichReleasesItsHoldAsync, ReceivedStreamResequenceSqlTests.Guard_AnEarlierReleasesRecord_KeepsTheDigestToo_SoTheNextPassJudgesTheSameEvidenceAsync}
+instance of the earlier version asks the guard (`wh_received_stream_resequence_guard`) and records its re-sequences
+(`wh_record_received_stream_resequences`) through the calls it knows. Both keep their names and columns and now decide
+and record by the same evidence as `wh_received_stream_resequence_guard_with_positions` and
+`wh_record_received_stream_resequences_with_positions`, the calls this version makes, so the next pass of either version
+judges the same evidence.
+{verified: ReceivedStreamResequenceSqlTests.Guard_AStreamRecordedBeforeTheDigest_IsAFirstAnswer_WhichReleasesItsHoldAsync, ReceivedStreamResequenceSqlTests.Guard_AnEarlierReleasesRecord_KeepsTheDigestToo_SoTheNextPassJudgesTheSameEvidenceAsync, ReceivedStreamResequenceSqlTests.Guard_AnEarlierReleasesGuard_JudgesTheSameEvidenceAsync}
 
 ```mermaid{caption="One received stream under the convergence guard, with the default bound of 1: its first re-sequence, one repeat allowed, then held until new evidence reaches it. New evidence is a new received event or a filled origin position." tests=["ReceivedStreamResequenceSqlTests.Guard_AStreamReSequencedAgainWithNoNewReceivedEvents_IsRecordedAsARepeat_AndAnUnboundedRunNeverHoldsItAsync", "ReceivedStreamResequenceSqlTests.Guard_PastTheBound_AStreamIsHeld_NotRewoundAgain_AndReportedEveryPassAsync", "ReceivedStreamResequenceSqlTests.Guard_ANewReceivedEventBetweenPasses_ResetsTheCount_AndReleasesAHeldStreamAsync", "ReceivedStreamResequenceSqlTests.Guard_ALocalEventBetweenPasses_IsNoNewReceivedEvent_AndTheCountGoesOnAsync", "ReceivedStreamResequenceSqlTests.Guard_VersionsFilledBetweenPasses_AreNewEvidence_SoTheStreamIsNotHeld_AndReachesItsVersionOrderAsync"]}
 stateDiagram-v2
