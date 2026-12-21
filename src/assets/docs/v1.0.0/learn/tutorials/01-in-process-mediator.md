@@ -85,13 +85,10 @@ public sealed class ApplyDiscountReceptor : IReceptor<ApplyDiscount, DiscountApp
 
 ## Step 3: Register and Invoke Through `IDispatcher`
 
-Wire the generated receptor catalog and dispatcher in DI, then call `LocalInvokeAsync<ApplyDiscount, DiscountApplied>` wherever an endpoint or service needs an immediate in-process response {verified: GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync}.
+Wire Whizbang's turnkey DI setup with a single `AddWhizbang()` call (which automatically discovers host identity, compiled receptors, and `IDispatcher`), then invoke `LocalInvokeAsync<ApplyDiscount, DiscountApplied>` wherever an endpoint needs an immediate in-process response {verified: GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync}.
 
-```csharp{title="Wire DI and call LocalInvokeAsync" description="Registers generated receptors and invokes ApplyDiscountReceptor through IDispatcher with zero broker infrastructure." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["mediator", "dependency-injection", "dispatcher"] tests=["GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync"]}
-services.AddSingleton<IServiceInstanceProvider>(
-  new ServiceInstanceProvider(configuration: new ConfigurationBuilder().Build()));
-services.AddReceptors();
-services.AddWhizbangDispatcher();
+```csharp{title="Turnkey DI registration and LocalInvokeAsync" description="Registers Whizbang with one turnkey AddWhizbang() call and invokes ApplyDiscountReceptor through IDispatcher with zero broker infrastructure." framework="NET10" category="Getting Started" difficulty="BEGINNER" tags=["mediator", "dependency-injection", "dispatcher"] tests=["GettingStartedTutorialTests.Tutorial01_InProcessMediator_ReturnsTypedResultWithoutBrokerAsync"]}
+builder.Services.AddWhizbang();
 
 var dispatcher = provider.GetRequiredService<IDispatcher>();
 var result = await dispatcher.LocalInvokeAsync<ApplyDiscount, DiscountApplied>(

@@ -112,9 +112,17 @@ public sealed class OrderSummaryPerspective :
 
 ## Step 3: Query Read Models Without Coupling
 
-Register your EF Core context with `[WhizbangDbContext]` and wire it in `Program.cs` using `.AddWhizbang().WithEFCore<StorefrontDbContext>().WithDriver.InMemory` (adding `InMemoryEventStore` for pure local runs without PostgreSQL). Once stored and folded, read endpoints inject `ILensQuery<OrderSummaryView>` and call `query.DefaultScope.GetByIdAsync(orderId)` (or expose REST/GraphQL endpoints automatically with `[RestLens]` and `[GraphQLLens]`).
+Register your EF Core context with `[WhizbangDbContext]` and chain `.AddWhizbang().WithEFCore<StorefrontDbContext>().WithDriver.InMemory` in `Program.cs` (zero custom DbContext model overrides or manual store plumbing required). Once stored and folded, read endpoints inject `ILensQuery<OrderSummaryView>` and call `query.Scope(QueryScope.Global).GetByIdAsync(orderId)` (or expose REST/GraphQL endpoints automatically with `[RestLens]` and `[GraphQLLens]`).
 
-```csharp{title="Query the read model from Minimal API" description="Read endpoints query OrderSummaryView through ILensQuery without touching write receptors." framework="NET11" category="Getting Started" difficulty="BEGINNER" tags=["lenses", "query", "cqrs"] tests=["ExplicitApplyRunnerTests.APerspectiveThatImplementsApplyOnlyExplicitly_IsRunThroughItsInterfacesAsync"]}
+```csharp{title="Turnkey registration and read-model query" description="Wires StorefrontDbContext cleanly with AddWhizbang and queries OrderSummaryView through ILensQuery without touching write receptors." framework="NET11" category="Getting Started" difficulty="BEGINNER" tags=["lenses", "query", "cqrs"] tests=["ExplicitApplyRunnerTests.APerspectiveThatImplementsApplyOnlyExplicitly_IsRunThroughItsInterfacesAsync"]}
+builder.Services.AddDbContext<StorefrontDbContext>(options =>
+  options.UseInMemoryDatabase("StorefrontReadModels"));
+
+_ = builder.Services
+  .AddWhizbang()
+  .WithEFCore<StorefrontDbContext>()
+  .WithDriver.InMemory;
+
 app.MapGet("/orders/{orderId:guid}", async (HttpContext http) => {
   if (!Guid.TryParse(http.Request.RouteValues["orderId"]?.ToString(), out var orderId)) {
     http.Response.StatusCode = 400;
@@ -122,7 +130,7 @@ app.MapGet("/orders/{orderId:guid}", async (HttpContext http) => {
   }
 
   var query = http.RequestServices.GetRequiredService<ILensQuery<OrderSummaryView>>();
-  var view = await query.DefaultScope.GetByIdAsync(orderId, http.RequestAborted);
+  var view = await query.Scope(QueryScope.Global).GetByIdAsync(orderId, http.RequestAborted);
   if (view is null) {
     http.Response.StatusCode = 404;
     return;
