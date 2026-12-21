@@ -34,7 +34,7 @@ You do not need microservices, Docker containers, PostgreSQL, or a message broke
 In this first tutorial, you will decouple an e-commerce storefront promo endpoint (`Storefront.Api`) from discount business logic using the **Mediator pattern** via `IDispatcher` and `IReceptor<TMessage, TResult>`.
 
 > [!NOTE]
-> You can run the complete working E-Commerce sample solution (`Storefront.Api` + TUnit suite `Storefront.Api.Tests`) from `samples/GettingStarted/Tutorial01.InProcessMediator/` in the Whizbang repository. Roadmap item `whizbang-lib/whizbang#3232` also tracks an even slimmer `AddWhizbangMediator()` preset. Today's DI setup already runs in memory with just `AddReceptors()` and `AddWhizbangDispatcher()`.
+> You can run the complete working E-Commerce sample solution (`Storefront.Api` + TUnit suite `Storefront.Api.Tests`) from `samples/GettingStarted/Tutorial01.InProcessMediator/` in the Whizbang repository with turnkey `AddWhizbang()`.
 
 ## How the Request Flows
 
