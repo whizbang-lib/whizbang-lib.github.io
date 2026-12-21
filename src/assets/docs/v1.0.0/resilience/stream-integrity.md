@@ -8337,7 +8337,9 @@ Each repeated unknown answer is now counted (migration 910; an answer recorded b
 `OriginPositionFill:UnknownAnswersBeforeResolution` answers (default 3, at least 1) the event is resolved:
 
 - **Excluded by rule** when its stream holds the origin's copy of it: a positioned event of the same origin and type,
-  other than it, with the same body (JSON equality). The event is excluded from integrity through the same mark an
+  other than it, with the same body (JSON equality), or, for a legacy composite child, the same child by structure
+  with the rest of its composite settled, whatever its body
+  ([#3242](legacy-composite-children#a-duplicate-is-recognized-by-structure)). The event is excluded from integrity through the same mark an
   operator makes ([integrity exclusions](integrity-exclusions#the-past-everything-unresolved-before-a-time)), with `marked_by` `integrity (by rule)` and a reason
   naming the count, and logged at Information (`Excluded {Count} event(s) from integrity by rule: ...`).
 - **Reported for an operator** otherwise: a Warning names the origin and the selection to use
@@ -9850,6 +9852,11 @@ children by that prefix without reading a body.
    past the origin's, by a lead that never shrinks (a null child only ever adds positions on the receiver's side).
    Then it maps them by rank, answering each asked id with its copy's state and position: placed, not stamped yet, or
    archived.
+   A legacy child the asker holds beside the origin's copy of the **same child** (same prefix, ordinal field and
+   version-free type, the asker holding that copy under the origin's id) is a duplicate, whatever its body
+   ([#3242](https://github.com/whizbang-lib/whizbang/issues/3242)). It is set aside and never placed: the copy it
+   duplicates joins the comparison, and the duplicate must take that copy's rank, so its siblings correspond and are
+   placed. The asker's #2818 rule then excludes it ([recognized by structure](legacy-composite-children#a-duplicate-is-recognized-by-structure)).
 4. **Anything else leaves the whole prefix unknown**, never placed wrongly.
 
 **The shape the old answer could not place.** A composite `[A, null, B, C]` stored before #2235 numbers its copies 0,
@@ -9867,6 +9874,7 @@ is placed on the next daily re-ask, with no operator exclusion.
 | Compared over the types the asker holds. | A partial consumer holds only the types it consumes; a type it never received says nothing about the ones it did. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_OnlyTheAskedUnknownIdsAreAnswered_AndAnUnheldTypeIsLeftOutOfTheComparisonAsync} |
 | An event both sides hold under the same id is left out of both. | It is already placed; counting it on one side only would break the correspondence. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AnEventTheReceiverHoldsUnderTheOriginsOwnId_IsLeftOutOfBothSidesAsync} |
 | An event the asker excluded from integrity is not sent. | It is nothing to place, and one more held child than the origin's copies breaks the correspondence for the whole composite. It still counts towards the bound, as the origin's read of its own copies counts every event. | {verified: LegacyCompositeChildPositionSqlTests.Held_LeaveOutAnEventExcludedFromIntegrity_ButStillCountItTowardsTheBoundAsync, LegacyChildPlacementE2ETests.TheNullGapShape_WithAnExcludedDuplicateChild_PlacesTheRemainingChildrenAsync} |
+| A legacy duplicate of a copy the asker holds is set aside, at that copy's rank only (#3242). | Held, it left the origin one copy short, so the whole composite stayed unknown and its siblings were never placed. A set-aside that shifted another child's rank (a null gap pairing it with the copy of another child of its type) would misplace, so it leaves the prefix unknown instead. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_ALegacyCopyBesideTheOriginsCopyOfTheSameChild_IsSetAside_AndItsSiblingsArePlacedAsync, LegacyCompositeChildIdsTests.MatchByCorrespondence_ASetAsideThatWouldShiftTheRanks_LeavesThePrefixUnknownAsync, LegacyCompositeChildIdsTests.MatchByCorrespondence_ASetAsideWhoseRestDoesNotCorrespond_LeavesThePrefixUnknownAsync} |
 | Types compare version-free. | Either side may hold a versioned rendering from a build no current build renders. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_AVersionedNameOnEitherSide_ComparesVersionFreeAsync} |
 | The receiver's ordinal may only lead, by a lead that never shrinks. | A null child adds a position on the receiver's side only; any other pattern is not the null-gap shape. | {verified: LegacyCompositeChildIdsTests.MatchByCorrespondence_TheNullGapShape_PlacesEachChildAtItsOwnCopy_ByRankAsync} |
 | Bounded per prefix. | One composite of thousands of children must not make one ask unbounded; a prefix past the bound is named in the log instead. | {verified: OriginPositionFillSqlTests.Step_SendsEveryEventHeldFromTheOriginUnderThePrefixOfEachUnknownAnswer_AndLeavesOutAPrefixAtTheBoundAsync, LegacyCompositeChildPositionSqlTests.Copies_VisitAtMostTheBoundPerPrefix_ByPrimaryKeyRange_NeverAScanAsync} |
@@ -11046,6 +11054,8 @@ var reading = await coordinator.GetIntegrityHealthAsync(maxRepairAttempts: 8);
 | --- | --- | --- |
 | `coverage_gap_streams` | The integrity audit, after each coverage walk | The service: the distinct streams of the gaps the walk's page found (see above) |
 | `legacy_child_eligible_duplicates` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#in-the-integrity-health-report) whose stream holds the origin's copy, duplicates an operator can [clear now](legacy-composite-children#clearing-the-duplicates). The 31640 line links there |
+| `legacy_child_awaiting_operator` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#awaiting-an-operator) escalated to an operator and still unsettled (#3244). No answer from the origin will change them. The 31640 line links there |
+| `legacy_child_report_truncated` | The `legacy-composite-child-health` maintenance step, each cycle | The service: 1 while the last identification of the legacy composite children stopped at `LegacyCompositeChildren:MaxRowsRead`, so its counts are floors; 0 after a complete read (#3244). Raise the bound |
 | `oversized_integrity_messages` | The sending instance, through `IntegrityWire`, when the count changes (and once at start) | The service: the addressees whose last integrity message of a kind had a part that could not be made to fit the transport and was not sent. Clears once a later message of that kind to the same addressee fits. See [integrity messages fit the transport](#integrity-messages-fit-the-transport) |
 | `held_subset_search_over_bound` | Every held-subset search of a one-epoch window for the origin | Each origin: its sealed epochs the seal has not passed whose search by digest stopped at `OriginPositionFill:HeldSubsetMaxPairs`; each is in `wh_verified_placement_subset_outcomes` with its deficit and candidates. Back to zero once a wider bound, a position or an exclusion settles them. See [a held subset is found by its digest past the caps](#a-held-subset-is-found-by-its-digest-past-the-caps) |
 | `sealed_epoch_refolds_undrained` | Every drain of the sealed-epoch refold queue, on every maintenance tick | The service: sealed epochs whose deferred refold has waited longer than two maintenance intervals, so their folds may be stale. Back to zero once they drain. See [a refold a busy epoch defers is queued](#a-refold-a-busy-epoch-defers-is-queued) |
