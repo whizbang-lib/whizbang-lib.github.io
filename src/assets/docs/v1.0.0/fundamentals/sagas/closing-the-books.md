@@ -71,7 +71,8 @@ codeReferences:
   - src/Whizbang.Hosting.AspNet/DeadLetterOperatorEndpoints.cs
   - src/Whizbang.Sagas/Services/ClosedRunScanCursor.cs
   - src/Whizbang.Sagas/SagaRunStreams.cs
-  - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
+  - src/Whizbang.Sagas/Generated/SagasJsonContextInitializer.cs
+  - src/Whizbang.Sagas/.whizbang/pinned-type-ledger.json
 testReferences:
   - tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorItemEventsTests.cs
@@ -234,8 +235,9 @@ up to the closing event. A rebuild of the run's projection then sees only this e
 reconstructs the closed row from it alone: the same status, counts, outcome and times the live row had.
 
 `SagaClosedEvent`, like every message the saga framework publishes, is in the message-type catalog of any service that
-runs sagas (#2766), so the receive path derives its flags and the audit resolves its type;
-`SagasMessageTypeCatalogTests` fails when a framework message type is missing from it.
+runs sagas (#2766), so the receive path derives its flags and the audit resolves its type. The catalog is generated
+when `Whizbang.Sagas` is built ([#3248](https://github.com/whizbang-lib/whizbang/issues/3248)), so a message added to the
+package is in it with no list to update; `SagasMessageTypeCatalogTests` fails when one is not.
 
 ## Recovery reads closure first {#recovery-reads-closure-first}
 
