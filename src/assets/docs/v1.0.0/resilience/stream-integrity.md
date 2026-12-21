@@ -10848,8 +10848,8 @@ awaiting an operator, are read on the same tick from the functions the gauges an
 `origin_positions_unfilled` and `origin_positions_awaiting_operator` gauges. Before this, only the origin-position fill
 updated those gauges, at the start of its own cycle, so the instance that had just taken the maintainer duty reported
 "0 held, 0 awaiting" until its first fill, and a pair with events awaiting an operator read as healthy. A count an
-instance has not read at all is stated as not read (null in the line), never as 0.
-{verified: IntegrityHealthReportSqlTests.AHealthReportOnANewMaintainer_BeforeItsFirstFillCycle_StatesTheHeldCountsTheDatabaseHoldsAsync, IntegrityHealthReportTests.AReadingThatReadTheHeldCounts_StatesThemBeforeAnyFill_AndPublishesThemToTheirGaugesAsync, IntegrityHealthReportTests.AnInstanceThatHasReadNoHeldCount_StatesThemAsNotRead_NeverAsZeroAsync, IntegrityHealthLogTests.AHeldCountNotReadYet_IsStatedAsNull_NeverAsZeroAsync}
+instance has not read at all is stated as not read (left blank in the line), never as 0.
+{verified: IntegrityHealthReportSqlTests.AHealthReportOnANewMaintainer_BeforeItsFirstFillCycle_StatesTheHeldCountsTheDatabaseHoldsAsync, IntegrityHealthReportTests.AReadingThatReadTheHeldCounts_StatesThemBeforeAnyFill_AndPublishesThemToTheirGaugesAsync, IntegrityHealthReportTests.AnInstanceThatHasReadNoHeldCount_StatesThemAsNotRead_NeverAsZeroAsync, IntegrityHealthLogTests.AHeldCountNotReadYet_IsStatedAsNotRead_NeverAsZeroAsync}
 
 ```mermaid{caption="The maintainer's tick reads the findings, publishes them to the gauges, and logs the report built from the gauges' readings: the full report every interval, and only the changes between." tests=["MaintenanceWorkerIntegrityHealthTests.TheMaintainer_ReadsTheHealth_PublishesIt_AndLogsTheReportAsync", "IntegrityHealthLogTests.WithinTheInterval_NothingRepeats_AndAtTheInterval_TheWholeReportIsLoggedAgainAsync", "IntegrityHealthReportTests.EveryNumberTheReportStates_IsAGaugesValue_ForTheSameOriginAsync"]}
 flowchart TD
@@ -10881,7 +10881,7 @@ late. Between reports only changes of state are logged. Output is bounded whatev
 line per pair and one for the service per report. The 31640 line reads:
 
 ```text
-Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator; a count not read yet is null, never 0); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
+Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator; a blank count was not read yet, never 0); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
 ```
 
 Each placeholder is a structured field, so a log query can filter or alert on the origin, the reason or any count.
