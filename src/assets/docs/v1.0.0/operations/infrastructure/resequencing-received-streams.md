@@ -9,7 +9,7 @@ description: >-
   take the versions they already hold in the origin's order, local events stay put, one function decides the order the
   window finds a stream by and the plan stores, the stream's perspectives replay it from the first event it moved, and
   the run is bounded, never waits on a writer, caps the rewinds it declares, holds a stream that keeps coming back with
-  no new received event, can be repeated, and has a dry run
+  no new evidence of its origin's order, can be repeated, and has a dry run
 tags: >-
   operations, streams, ordering, received events, origin order, origin stream version, re-sequence, repair, dry run,
   rewind, snapshots, convergence guard, held stream, wh_received_stream_order, IReceivedStreamResequencer
@@ -28,6 +28,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1395_AReSequencedStreamThatComesBackWithoutNewEventsIsHeld.sql
   - src/Whizbang.Data.Postgres/Migrations/1391_TheResequenceWindowAsksTheOrderItself.sql
   - src/Whizbang.Data.Postgres/Migrations/1392_AResequenceRewindsFromTheFirstEventItMoved.sql
+  - src/Whizbang.Data.Postgres/Migrations/1570_AFilledOriginPositionIsNewEvidenceToTheResequenceGuard.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.Window.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ReceivedStreamResequenceStepTests.cs
@@ -41,6 +42,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.OneRule.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.RewindScope.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/StreamOrderOneImplementationGuardTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergencePartialOriginVersionsTests.cs
 ---
 
 # Re-sequencing Received Streams
@@ -275,7 +277,7 @@ many streams can need it at once. So a pass declares a bounded number of rewinds
 | `Whizbang:ReceivedStreamResequence:MaxStreamsPerCycle` | `1000` | The most streams one maintenance cycle examines; at least 1 |
 | `Whizbang:ReceivedStreamResequence:Mode` | `Declare` | `Declare`: store each out-of-order stream and declare its perspectives' rewinds, capped per pass. `DryRun`: count and log what a pass would store and rewind, and write nothing |
 | `Whizbang:ReceivedStreamResequence:MaxRewindsPerPass` | `100` | The most perspective rewinds one maintenance pass declares in `Declare` mode. The walk stops at the stream that would pass it and resumes there next pass; the first stream of a pass is always taken whole. Zero or less declares none, and the walk waits |
-| `Whizbang:ReceivedStreamResequence:MaxRepeatsWithoutNewEvents` | `1` | The most times in a row a pass re-sequences a stream with no new received event since its previous re-sequence. A stream that comes back past it is [held](#a-stream-that-keeps-coming-back). Zero holds a stream the first time it comes back; at least 0 |
+| `Whizbang:ReceivedStreamResequence:MaxRepeatsWithoutNewEvents` | `1` | The most times in a row a pass re-sequences a stream with no new evidence (a new received event, or an origin position filled on one) since its previous re-sequence. A stream that comes back past it is [held](#a-stream-that-keeps-coming-back). Zero holds a stream the first time it comes back; at least 0 |
 
 An `Interval`, `BatchSize` or `MaxStreamsPerCycle` that would walk nothing or spin is refused at host start, and so is
 a negative `MaxRepeatsWithoutNewEvents`.
@@ -309,9 +311,15 @@ To see what a repair would do before it does it, set `Mode` to `DryRun` before d
 
 ### A stream that keeps coming back {#a-stream-that-keeps-coming-back}
 
-A stream the re-sequence has stored settles: a second re-sequence moves nothing. A stream that a later pass finds out of
-order again, with no new received event in between, is one that never settles, whatever the cause (a disagreement
-over the order, or a replay that appends events the next pass reads as out of order). Left alone, every lap would store
+A stream the re-sequence has stored settles: a second re-sequence moves nothing. That holds for every stream, including
+one whose versioned events' commit sequences run against their versions and whose other events sit among them: the
+order is decided from the events' origin positions alone, never from where they are stored, so a stream stored in its
+plan's order is planned again as it is.
+{verified: ReceivedStreamOrderVersionFirstTests.OverManyRandomStreams_PlanningThePlannedOrderAgain_MovesNothingAsync, ReceivedStreamResequenceSqlTests.Resequence_UnderRuleTwo_AMixedStreamWhoseVersionedEventsAreOutOfCommitOrder_IsStoredOnce_AndNotMarkedAgainAsync, ReceivedStreamResequenceSqlTests.Resequence_UnderRuleTwo_GeneratedMixedStreams_ReachAFixedPointInOnePassAsync}
+
+A stream that a later pass finds out of order again, with no new evidence of its origin's order in between, is one that
+never settles, whatever the cause (a disagreement over the order, or a replay that appends events the next pass reads
+as out of order). Left alone, every lap would store
 it again and rewind its perspectives from the first event it moved, and the only sign would be those rewinds. So the
 re-sequence keeps a record of each stream it re-sequences, counts a stream that comes back, and past a bound holds it
 (migration 1395, #3133).
@@ -324,13 +332,29 @@ re-sequence keeps a record of each stream it re-sequences, counts a stream that 
 | `resequenced_at` | When the stream was last re-sequenced |
 | `resequence_moved` | How many events that re-sequence moved |
 | `resequence_received_events` | The received events (events with an origin) the stream held then |
-| `resequence_repeats` | How many times in a row the stream has been re-sequenced with no new received event since the time before: 0 the first time, and after a new received event |
+| `resequence_positions_digest` | A digest of those events' origin positions (origin, commit sequence, origin stream version) then (migration 1570). Null for a stream last re-sequenced by a version before 1570 |
+| `resequence_repeats` | How many times in a row the stream has been re-sequenced with no new evidence since the time before: 0 the first time, and after a new received event or a filled origin position |
 | `resequence_held_at` | When the stream was first held; cleared when it is re-sequenced again |
 
-A received event, not any event: only a received event can change an origin's order, and a re-sequence only permutes
-versions, so the count of a stream's received events changes only when one arrives. A local event, such as one a
-replay appends, is no new received event, and the count goes on.
-{verified: ReceivedStreamResequenceSqlTests.Guard_AStreamReSequencedAgainWithNoNewReceivedEvents_IsRecordedAsARepeat_AndAnUnboundedRunNeverHoldsItAsync, ReceivedStreamResequenceSqlTests.Guard_ALocalEventBetweenPasses_IsNoNewReceivedEvent_AndTheCountGoesOnAsync}
+**What counts as new evidence.** The order is decided from a stream's received events and their origin positions, so
+the guard compares exactly those (`_wh_received_stream_evidence`): the count of received events and the digest of their
+positions. A re-sequence only permutes versions, so neither changes unless a received event arrives or a position is
+filled. A local event, such as one a replay appends, changes neither, and the count goes on.
+{verified: ReceivedStreamResequenceSqlTests.Guard_AStreamReSequencedAgainWithNoNewReceivedEvents_IsRecordedAsARepeat_AndAnUnboundedRunNeverHoldsItAsync, ReceivedStreamResequenceSqlTests.Guard_ALocalEventBetweenPasses_IsNoNewReceivedEvent_AndTheCountGoesOnAsync, ReceivedStreamResequenceSqlTests.Guard_AStreamComingBackWithTheSameReceivedEventsAndPositions_IsStillARepeatAsync}
+
+A filled position is new evidence (migration 1570, #3250). The
+[origin-position fill](../../fundamentals/event-store/origin-version-order#history-is-given-its-versions) gives received
+history its origin stream versions a batch at a time, in the origin's commit order across all of that origin's streams,
+so a stream with a long history gains its versions over several passes with no new received event. Under rule 2 each
+batch can move the stream: its versioned events are ordered by version, and the others are placed among them by commit
+sequence. Before 1570 the guard counted only received events, so it read each of those passes as a repeat and held the
+stream after its second, in an order its versions no longer gave. Now each pass that follows a batch is a first answer
+(repeats 0), and once the fill is done the stream is in its version order and no candidate.
+{verified: ReceivedStreamResequenceSqlTests.Guard_VersionsFilledBetweenPasses_AreNewEvidence_SoTheStreamIsNotHeld_AndReachesItsVersionOrderAsync, ConvergencePartialOriginVersionsTests.AStreamWhoseVersionsArriveInBatches_OutOfCommitOrder_ReachesItsVersionOrder_WithNoStreamHeldAsync}
+
+The guard reads its evidence before it plans the batch's streams, under the streams' locks, and the record keeps what it
+read. A position filled after that read is planned or not, but never absorbed into the record, so it is new evidence on
+the next pass.
 
 **The bound and the hold.** `Whizbang:ReceivedStreamResequence:MaxRepeatsWithoutNewEvents` (default `1`, at least `0`)
 is the most repeats in a row a pass allows. The first repeat is allowed, since a change of the
@@ -341,20 +365,31 @@ marked held. Zero holds a stream the first time it comes back. The guard reads n
 rule in force is.
 {verified: ReceivedStreamResequenceSqlTests.Guard_PastTheBound_AStreamIsHeld_NotRewoundAgain_AndReportedEveryPassAsync, ReceivedStreamResequenceStepTests.TheDefaults_HoldAStreamThatComesBackAfterOneRepeatWithoutNewReceivedEventsAsync, ReceivedStreamResequenceStepTests.EachMode_AsksTheRepairToHoldAStreamPastTheBoundOnRepeatsAsync}
 
-**What releases it.** A held stream stays held until a new received event reaches it. The next pass then re-sequences
-it as a first re-sequence (its repeats back to 0) and clears the hold. A local event does not release it. An
-operator's run through [`IReceivedStreamResequencer`](#running-it) without a bound also re-sequences it.
+**What releases it.** A held stream stays held until new evidence reaches it: a new received event, or a position filled
+on one of its received events. The next pass then re-sequences it as a first re-sequence (its repeats back to 0) and
+clears the hold. A local event does not release it. An operator's run through
+[`IReceivedStreamResequencer`](#running-it) without a bound also re-sequences it.
 {verified: ReceivedStreamResequenceSqlTests.Guard_ANewReceivedEventBetweenPasses_ResetsTheCount_AndReleasesAHeldStreamAsync, ReceivedStreamResequenceSqlTests.Guard_ALocalEventBetweenPasses_IsNoNewReceivedEvent_AndTheCountGoesOnAsync}
 
-```mermaid{caption="One received stream under the convergence guard, with the default bound of 1: its first re-sequence, one repeat allowed, then held until a new received event reaches it." tests=["ReceivedStreamResequenceSqlTests.Guard_AStreamReSequencedAgainWithNoNewReceivedEvents_IsRecordedAsARepeat_AndAnUnboundedRunNeverHoldsItAsync", "ReceivedStreamResequenceSqlTests.Guard_PastTheBound_AStreamIsHeld_NotRewoundAgain_AndReportedEveryPassAsync", "ReceivedStreamResequenceSqlTests.Guard_ANewReceivedEventBetweenPasses_ResetsTheCount_AndReleasesAHeldStreamAsync", "ReceivedStreamResequenceSqlTests.Guard_ALocalEventBetweenPasses_IsNoNewReceivedEvent_AndTheCountGoesOnAsync"]}
+**After the upgrade to 1570.** A stream recorded by an earlier version has no digest, so nothing shows its evidence is
+unchanged: its next re-sequence is a first answer. That releases the streams the earlier guard held while their versions
+were still being filled; each is stored once more in the order its versions now give. During the rolling deploy an
+instance of the earlier version asks the guard (`wh_received_stream_resequence_guard`) and records its re-sequences
+(`wh_record_received_stream_resequences`) through the calls it knows. Both keep their names and columns and now decide
+and record by the same evidence as `wh_received_stream_resequence_guard_with_positions` and
+`wh_record_received_stream_resequences_with_positions`, the calls this version makes, so the next pass of either version
+judges the same evidence.
+{verified: ReceivedStreamResequenceSqlTests.Guard_AStreamRecordedBeforeTheDigest_IsAFirstAnswer_WhichReleasesItsHoldAsync, ReceivedStreamResequenceSqlTests.Guard_AnEarlierReleasesRecord_KeepsTheDigestToo_SoTheNextPassJudgesTheSameEvidenceAsync, ReceivedStreamResequenceSqlTests.Guard_AnEarlierReleasesGuard_JudgesTheSameEvidenceAsync}
+
+```mermaid{caption="One received stream under the convergence guard, with the default bound of 1: its first re-sequence, one repeat allowed, then held until new evidence reaches it. New evidence is a new received event or a filled origin position." tests=["ReceivedStreamResequenceSqlTests.Guard_AStreamReSequencedAgainWithNoNewReceivedEvents_IsRecordedAsARepeat_AndAnUnboundedRunNeverHoldsItAsync", "ReceivedStreamResequenceSqlTests.Guard_PastTheBound_AStreamIsHeld_NotRewoundAgain_AndReportedEveryPassAsync", "ReceivedStreamResequenceSqlTests.Guard_ANewReceivedEventBetweenPasses_ResetsTheCount_AndReleasesAHeldStreamAsync", "ReceivedStreamResequenceSqlTests.Guard_ALocalEventBetweenPasses_IsNoNewReceivedEvent_AndTheCountGoesOnAsync", "ReceivedStreamResequenceSqlTests.Guard_VersionsFilledBetweenPasses_AreNewEvidence_SoTheStreamIsNotHeld_AndReachesItsVersionOrderAsync"]}
 stateDiagram-v2
     [*] --> Resequenced: out of order, re-sequenced (repeats 0)
-    Resequenced --> Repeated: out of order again, no new received event (repeats 1, warned)
-    Resequenced --> Resequenced: a new received event, then out of order (repeats 0)
-    Repeated --> Held: out of order again, no new received event (warned once)
-    Repeated --> Resequenced: a new received event, then out of order (repeats 0)
+    Resequenced --> Repeated: out of order again, no new evidence (repeats 1, warned)
+    Resequenced --> Resequenced: new evidence, then out of order (repeats 0)
+    Repeated --> Held: out of order again, no new evidence (warned once)
+    Repeated --> Resequenced: new evidence, then out of order (repeats 0)
     Held --> Held: each pass that reaches it (counted, not rewound)
-    Held --> Resequenced: a new received event reaches it (hold cleared)
+    Held --> Resequenced: new evidence reaches it (hold cleared)
 ```
 
 **What a pass counts and logs.** Both counters are on the meter `Whizbang.Perspectives` and tagged `mode`, `declare`
@@ -405,6 +440,31 @@ WHERE resequence_held_at IS NOT NULL;
 The record lives on the ledger row, so it goes with the stream: a purge removes the row, and the ledger's own retention
 carries it. A rolling deploy is safe: a version before 1395 neither reads nor writes the columns, re-sequences as it
 did, and holds nothing.
+
+### What it costs {#what-it-costs}
+
+Every stream a declaring pass stores rewinds each perspective that reads it, from the first event it moved. When the
+[origin-version fill](../../fundamentals/event-store/origin-version-order#history-is-given-its-versions) gives a stream's
+creating event its version 1, that event moves to the stream's first slot: nothing sits below the trigger, no snapshot
+can be restored, and the rewind replays the whole stream. A replay from the stream's start also folds every
+[collective](../../fundamentals/messaging/collective-events.md) of the row's tenant again, each counted among the events
+it replays, so a stream of a few dozen events in a tenant with thousands of collectives replays thousands. Which tenant
+the walk reaches decides the cost, not the traffic.
+
+Three things keep that cost visible and away from live work:
+
+- **Per perspective.** `whizbang.perspective.received_stream_resequence.declared` is tagged with the perspective each
+  rewind flagged (`perspective_name`), and each declaring pass logs one line: "Received stream re-sequence declared N
+  perspective rewind(s) this pass, by perspective: ...". `StreamResequence.RewoundPerspectives` names them in the report.
+- **Behind live work.** These rewinds are [repair rewinds](../../fundamentals/perspectives/rewind#repair-rewinds-yield-to-live-work):
+  an instance runs at most `Whizbang:Perspectives:Rewind:MaxConcurrentRepairRewinds` of them at a time (default 1), and
+  leaves the rest pending, so a sweep never holds every consumer loop.
+- **The fill's progress.** The position fill reports an origin whose count of events without a position has not moved
+  as [making no progress](../../resilience/stream-integrity#a-fill-that-makes-no-progress), and its answer line says how
+  many events each answer gave their version.
+
+`MaxRewindsPerPass` still caps the rewinds a pass declares; `Mode = DryRun` counts the sweep without running it.
+{verified: ReceivedStreamResequenceStepTests.ADeclaringPass_CountsItsRewindsPerPerspective_AndLogsThemByPerspectiveAsync, ReceivedStreamResequenceSqlTests.AReSequencedStream_NamesThePerspectivesItRewinds_ButNotTheCollectiveSinkAsync, CollectiveReplayRunnerTests.ARewindWithoutASnapshot_CountsEveryCollectiveOfTheTenantItFoldsAgain_AmongTheEventsReplayedAsync}
 
 ## Running it {#running-it}
 

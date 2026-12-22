@@ -661,6 +661,40 @@ all of theirs, is folded last until its position is filled, and first from then 
 
 Cross-origin events on one stream have **no defined total order** (concurrent writers, per-origin sequence spaces: the numbers collide by design), so origin sequences are only ever compared *within* one origin, and the places between origins are never reordered. Before #2257 a mixed stream fell back to local order entirely, so a single origin's reordered events in a stream that also held local events replayed in arrival order. The purge marker stays the backstop for what replay cannot reorder: see [purge stays purged](perspectives-with-actions#purge-stays-purged).
 
+### Repair rewinds yield to live work {#repair-rewinds-yield-to-live-work}
+
+A rewind holds the consumer loop that runs it until its replay ends. Most rewinds are live work: a late event arrived,
+or the stream also holds an event past the cursor, and that event is visible only once the rewind has run. Some are
+**repairs**: a writer flagged the cursor on a stream that holds no new event for the perspective. The
+[received-stream re-sequence](../../operations/infrastructure/resequencing-received-streams.md), a
+[position fill](../../resilience/stream-integrity#filling-missing-origin-positions) and a
+[carried flag](#a-flag-with-no-queued-work) declare them, often for many idle streams at once. A sweep of such repairs used
+to take every consumer loop for the length of its replays, and live work on other streams waited behind them.
+
+The worker tells the two apart by one rule, decided in one place for every rewind it runs (the drain's, and the
+[flagged rewind with nothing to apply](#a-flagged-rewind-with-nothing-to-apply)):
+
+- **A repair** is flagged by a writer (the cursor carries `RewindRequired`), and every event the pair holds sits at or
+  below the cursor's commit sequence, so none is new to the perspective. An instance runs at most
+  `Whizbang:Perspectives:Rewind:MaxConcurrentRepairRewinds` of them at a time (default 1). Past it, the pair is left as it
+  is: nothing is applied, reported or failed, its rows stay leased, and a later claim offers the stream again. Each one
+  left is counted in `whizbang.perspective.repair_rewinds_deferred` (tagged `perspective_name`) and logged at Debug.
+- **Anything else is live work** and runs at once: an inversion a live event found, a flagged stream that also holds an
+  event past the cursor, or a pair whose position cannot be told (a cursor with no commit sequence, an event not stamped
+  yet). The rewind takes the priority of the work waiting on it. A live event that reaches a stream whose repair was left
+  pending is fetched with the repair's row, so that stream's rewind is live work from then on.
+
+Zero or less puts no bound on repair rewinds, the earlier behavior. A repair's rows are leased to the instance while it
+waits, so the claim offers the stream again only to that instance until the lease lapses; the budget is per instance,
+and a fleet runs at most that many repairs on each instance.
+{verified: PerspectiveWorkerDeepPathDrainTests.DrainMode_ASweepOfRepairRewinds_TakesOneConsumerAtATime_AndLiveWorkOnAnotherStreamStillCompletesAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AFlaggedStreamWithALiveEvent_RewindsAtOnce_EvenWhileARepairRewindHoldsTheBudgetAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_WithNoBoundOnRepairRewinds_RunsEveryRepairAtOnce_AsBeforeAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AFlaggedPairWithNothingToApply_IsARepair_LeftPendingWhileTheBudgetIsTaken_AndCountedAsync, PerspectiveWorkerRepairRewindTests}
+
+**Why a budget, and not a lower priority.** Every rewind trigger is queued at background priority, and the claim already
+offers a stream in the band of its most urgent row: a stream with a live row is claimed with live work, and its rewind
+runs inline. Priority decides which stream is claimed next, not how long a claimed replay holds its loop, so a sweep that
+the claim gave its share of the batch still held every loop. The budget bounds the loops repairs can hold, whatever
+their priority, and never applies to a rewind live work waits on.
+
 ### A re-sequence rewinds from the first event it moved {#a-re-sequence-rewinds-from-the-start}
 
 The [received-stream re-sequence](../../operations/infrastructure/resequencing-received-streams.md) stores a stream that
@@ -678,7 +712,8 @@ so a fold below that slot is still the replay's fold, as a
 
 The snapshot floor sits below the trigger, so the rewind restores the latest kept snapshot and replays the moved tail in
 the new order. Only when the stream's first slot moved does nothing sit below the trigger, and the rewind replays the
-whole stream. A completion of work claimed before the re-sequence cannot settle the flag: the queued trigger is below
+whole stream. Such a replay also folds every [collective](../messaging/collective-events.md) of the row's tenant again
+(each counted among the events it replays), and runs as a [repair rewind](#repair-rewinds-yield-to-live-work). A completion of work claimed before the re-sequence cannot settle the flag: the queued trigger is below
 its cursor and is flagged again as a straggler. The scheduled re-sequence declares at most `Whizbang:ReceivedStreamResequence:MaxRewindsPerPass` of these
 rewinds a pass (default 100), so a store with many streams to repair drains over several passes
 ([mode and the cap on rewinds](../../operations/infrastructure/resequencing-received-streams#on-a-schedule)).
@@ -1301,7 +1336,8 @@ Meter: **`Whizbang.Perspectives`** (defined in `PerspectiveMetrics`).
 | `whizbang.perspective.replay_order_catch_up.out_of_order` | Counter | | Cursors the catch-up found applied in an order other than the replay order |
 | `whizbang.perspective.replay_order_catch_up.declared` | Counter | | Rewinds the catch-up declared |
 | `whizbang.perspective.received_stream_resequence.out_of_order` | Counter | `mode` | Received streams the scheduled [re-sequence](../../operations/infrastructure/resequencing-received-streams#on-a-schedule) found out of their origins' order: `declare` (it stored them) or `dry_run` (it only counted) |
-| `whizbang.perspective.received_stream_resequence.declared` | Counter | | Perspective rewinds the scheduled re-sequence declared |
+| `whizbang.perspective.received_stream_resequence.declared` | Counter | `perspective_name` | Perspective rewinds the scheduled re-sequence declared, by the perspective each flagged |
+| `whizbang.perspective.repair_rewinds_deferred` | Counter | `perspective_name` | Repair rewinds left pending for a later claim while the instance's budget of them ran ([repair rewinds yield to live work](#repair-rewinds-yield-to-live-work)) |
 | `whizbang.perspective.received_stream_resequence.repeats` | Counter | `mode` | Received streams the scheduled re-sequence re-sequenced again with no new received event since their previous re-sequence ([a stream that keeps coming back](../../operations/infrastructure/resequencing-received-streams#a-stream-that-keeps-coming-back)) |
 | `whizbang.perspective.received_stream_resequence.held` | Counter | `mode` | Received streams the scheduled re-sequence held instead of re-sequencing and rewinding them again, counted on every pass that reaches them |
 | `whizbang.perspective.cursor_generation_mismatches` | Counter | `perspective_name` | Fetched work whose cursor generation differed from the cursor the worker held: a writer asked for a rewind after the worker read the cursor, so the worker read it again ([the cursor generation](#cursor-generation)). A rate close to the rate of rewinds other writers ask for is expected; one far above it names a writer that raises the generation with no rewind following |
