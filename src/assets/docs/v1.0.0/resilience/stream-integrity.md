@@ -8804,7 +8804,9 @@ bucket by bucket:
 2. **The candidates.** Only the bucket's held events the origin answered unknown at least
    `UnknownAnswersBeforeResolution` times, and none with a superseding key; the position fill can still position the
    others. A bucket holding more than `HeldSubsetMaxCandidates` (default 24) is searched by digest instead
-   ([below](#a-held-subset-is-found-by-its-digest-past-the-caps)).
+   ([below](#a-held-subset-is-found-by-its-digest-past-the-caps)). Since migration 1574 the bucket's carried, unplaced
+   events (cut here before their positions were known) are candidates too, under the same rule
+   ([below](#a-carried-event-the-origin-cannot-position-is-placed-by-its-digest)).
 3. **The search.** Only a subset of three or fewer events, or one that leaves out three or fewer, is tried in
    combinations, within `HeldSubsetMaxCombinations` digest comparisons (default 4,096), all in memory. Past either cap
    the bucket's whole held set is searched by digest.
@@ -8924,6 +8926,71 @@ thirteen-argument `wh_verified_placement_place_subset` an earlier release calls 
 columns and now runs the same search at the default bound, so that release gains it too. The search is a new name
 rather than a fourteenth argument because an earlier migration redefines the thirteen-argument function without
 clearing overloads, and a second arity would leave a replay with two functions and every call ambiguous.
+
+###### A carried event the origin cannot position is placed by its digest {#a-carried-event-the-origin-cannot-position-is-placed-by-its-digest}
+
+{verified: VerifiedPlacementSqlTests.Subset_CarriedEventsTheOriginCannotPosition_TheOnesTheDifferenceNames_MoveFromEpochMinusOneIntoTheEpochAsync, VerifiedPlacementSqlTests.Subset_AHeldEventAndACarriedOne_TheDifferenceNamesBoth_AreEachPlacedTheirWayAsync, VerifiedPlacementSqlTests.Subset_CarriedEventsNoSubsetOfTheDeficitsSizeMatches_PlaceNothing_AndEpochMinusOneStaysAsync, VerifiedPlacementSqlTests.Subset_TwoCarriedSubsetsShareTheDigest_IsAmbiguous_AndPlacesNothingAsync, VerifiedPlacementSqlTests.Subset_ACarriedEventNotYetAnsweredUnknownToTheBound_IsNoCandidateAsync, VerifiedPlacementSqlTests.Subset_ACarriedEventArrivedInsideTheSettleWindow_IsNoCandidateAsync, VerifiedPlacementSqlTests.Subset_OverTheCap_CarriedEventsAreSearchedByDigest_AndCountAgainstThePairBoundAsync, VerifiedPlacementSqlTests.ACarriedEventPlacedByVerification_IsGivenBackFromItsEpochOnRestore_AndALaterPositionPlacesItNowhereElseAsync, VerifiedPlacementSqlTests.CarriedUnplacedTypeDigests_FoldEachTenantAndTypesSettledUnplacedCarriedEvents_AndNothingElseAsync, IntegrityManifestReceptorTests.WindowedType_EventsCarriedUnplacedThatCompleteTheWindow_AreSearchedForAndPlaced_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_EventsCarriedUnplacedThatCannotCoverTheDeficit_LeaveAPlainMismatch_UnsearchedAsync, ConvergenceHeldSealTests.ASealHeldByEventsTheConsumerCutUnpositioned_AndTheOriginPurgedWithoutPositions_PlacesThemByDigest_AndReachesTheHeadAsync}
+
+A consumer that received a stream's events without the origin's positions and then cut the stream (a purge or an
+archive) does not know which epoch each event belongs to. The cut records each one as carried and unplaced
+(`wh_unplaced_carried_events`) and books its removal at epoch -1, to be moved into its epoch once the origin answers its
+position ([a cut waits for a received event's position](#a-cut-waits-for-a-received-events-position)). No window counts
+an epoch -1 row. The origin books the same removal under the epoch the events sat in, and when it purged the stream
+without keeping positions it answers unknown for them forever
+([#3265](https://github.com/whizbang-lib/whizbang/issues/3265)). The consumer's epoch was then short by exactly those
+events, the held-subset search read only the events the store still held, and the seal stopped at that epoch for good.
+
+Since migration 1574, the held-subset search reads a bucket's carried, unplaced events beside its held ones:
+
+- **The same candidates.** A carried event is a candidate when the origin answered unknown for it at least
+  `UnknownAnswersBeforeResolution` times and it was received before the settle window, as a held one is. It is hashed by
+  the id its removal counts.
+- **The same proof.** Only the one subset whose size is the deficit and whose 128-bit digest is the difference is
+  placed; no match, or more than one, places nothing. Held and carried events are searched together, so a subset can
+  hold both, and together they count against `HeldSubsetMaxPairs`.
+- **Placed by its removal.** A carried event the proof places moves its part of the epoch -1 removal row into the epoch's
+  row, and the sealed epoch refolds at commit. It is marked `placed_verified`, and its `placed_position` is the epoch's
+  first position: only the epoch is known, and every reader of a carried event's place (a restore giving it back, the
+  removed-row checks and rebuilds) reads the epoch from it. The epoch's removed row then says only that the events sat
+  somewhere in the epoch. A later position answer finds the event placed and moves nothing.
+- **Routed by the audit.** A windowed type-level comparison reads the carried, unplaced events of the types that
+  disagree (`wh_carried_unplaced_type_digests`). A short bucket whose held and carried events together could complete it
+  goes to the search; one they could not stays a plain mismatch.
+
+```mermaid{caption="A consumer's epoch short by events it cut before it knew their positions: the search finds them among the carried events by their digest and moves their removal out of epoch -1." tests=["VerifiedPlacementSqlTests.Subset_CarriedEventsTheOriginCannotPosition_TheOnesTheDifferenceNames_MoveFromEpochMinusOneIntoTheEpochAsync", "ConvergenceHeldSealTests.ASealHeldByEventsTheConsumerCutUnpositioned_AndTheOriginPurgedWithoutPositions_PlacesThemByDigest_AndReachesTheHeadAsync"]}
+flowchart LR
+  A[Received without positions] --> B[Consumer cuts the stream:<br/>carried, removal at epoch -1]
+  B --> C[Origin purges without positions:<br/>answers unknown to the bound]
+  C --> D[Audit: epoch short,<br/>carried events could complete it]
+  D --> E{one subset of held and carried<br/>with size = deficit, digest = difference?}
+  E -- one --> F[move its removal from epoch -1<br/>into the epoch; placed_verified]
+  F --> G[epoch matches; the seal passes it]
+  E -- none or several --> X[place nothing; mismatch]
+```
+
+To see what is still waiting, and what verification placed:
+
+```sql{title="Carried events by placement" description="Carried events still waiting at epoch -1, and those placed by position or by verification" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Sql", "Diagnostics"]}
+SELECT origin_service_id, event_type,
+       count(*) FILTER (WHERE placed_position IS NULL) AS waiting,
+       count(*) FILTER (WHERE placed_position IS NOT NULL AND NOT placed_verified) AS placed_by_position,
+       count(*) FILTER (WHERE placed_verified) AS placed_by_verification
+FROM wh_unplaced_carried_events
+GROUP BY 1, 2
+ORDER BY 1, 2;
+```
+
+**Cost (measured, PostgreSQL 17).** Nothing on the emit, claim, inbox or apply path. Per bucket searched, one more read
+of the bucket's unplaced carried events through `idx_unplaced_carried_events_bucket` (new in 1574), each joined to its
+unknown answer by key; the audit reads the carried fold only for the types that disagree. A bucket of 24 carried events
+among 20,000 of other types reads 66 buffers (0.2 ms); without the index it read all 20,000 (434 buffers). The search
+costs what the same number of held events costs and stops at the same `HeldSubsetMaxPairs` bound: on one shared
+six-core server, three or four missing among 447 took 0.9 to 1.3 s carried against 0.7 to 1.0 s held, and one or two
+missing among 1,000 took 30 to 100 ms either way.
+
+**Rolling deploys.** `wh_verified_placement_place_subset_within` keeps its arguments and columns, so the previous
+release's calls (its thirteen-argument call reaches the same function) consider carried events too; only this release's
+audit sends a bucket that has no held events to the search.
 
 #### Events this service authored {#pre-stamp-history-first-hop}
 
