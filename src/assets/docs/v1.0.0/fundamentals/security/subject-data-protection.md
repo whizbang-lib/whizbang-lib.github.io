@@ -669,6 +669,11 @@ fetched once per idle period rather than once per message. The pipeline uses it 
 
 - `AcquireAsync(refs)` warms and holds the keys a read needs; a key that does not exist is absent from the lease.
 - `AcquireOrCreateAsync(refs)` does the same for a write, creating any key that does not exist yet.
+- `TryAcquireResident(refs, out lease)` takes the keys only when every one is already cached and within `MaxAge`, without
+  asking the key store. A synchronous read or write, which cannot await, tries it first: anything it does not cover is a
+  fetch the read waits on, bounded, and is counted as one (`ProtectedPayloadLeases.BlockingFetches` and the key-fetch
+  wait metric). A cache that does not implement it reports nothing resident, so every synchronous read through it is
+  counted rather than hidden.
 - `Revoke(refs)` drops keys at once, every version of each, whatever holds them: an erasure.
 - `RevokeVersions(versions)` drops only the named versions of their keys: a [retired version](#eager-re-encryption).
 - `Forget(refs)` stops serving keys from the cache without revoking them, so the next acquire fetches them again: what
