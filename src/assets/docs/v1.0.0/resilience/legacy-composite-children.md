@@ -26,6 +26,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1550_ALegacyChildIsADuplicateByStructure.sql
   - src/Whizbang.Data.Postgres/Migrations/1551_TheLegacyChildrenReportSaysWhatAwaitsAnOperator.sql
   - src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs
+  - src/Whizbang.Core/Addressing/IntegrityCapability.cs
+  - src/Whizbang.Data.EFCore.Postgres/OriginPositionReceptors.cs
+  - src/Whizbang.Data.Postgres/Migrations/1571_AnOldOriginsUnknownBesideATwinDoesNotCount.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.Structure.cs
@@ -40,6 +43,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/LegacyDuplicateCleanupConvergenceTests.cs
   - tests/Whizbang.Hosting.AspNet.Component.Tests/LegacyCompositeChildEndpointsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.TwinLevel.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginBeforeTwinSetAsideTests.cs
 ---
 
 # Legacy composite children
@@ -70,6 +75,7 @@ Every legacy child is in exactly one state, and two states are an operator's to 
 | `EligibleDuplicate` | Is held without a position, and its stream holds the origin's copy of it: the same body, or [the same child by structure](#a-duplicate-is-recognized-by-structure) with the rest of its composite settled | Nothing, eventually: the #2818 rule excludes it once the origin has answered it unknown three times, asked once a day with a backoff, so days from now. [The cleanup](#clearing-the-duplicates) excludes it now |
 | `AwaitingOperator` | Is held without a position, with no copy of the origin's beside it, and was [escalated to an operator](stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off): the origin answered it unknown to the bound | **An operator.** No further answer from the origin will change it. [What to do](#awaiting-an-operator) |
 | `Waiting` | Is held without a position, with no copy of the origin's beside it, not escalated | The origin will be asked about it again; `NextAskAt` says when. If the origin keeps answering unknown, it is escalated once and becomes `AwaitingOperator` |
+| `UnknownToOrigin` | **Is no legacy child** (#3267): held without a position under an id older than the boundary, but with [no composite's structure](#which-events-are-legacy-children), and the origin answered it unknown. An event of a stream the origin purged before it kept positions, or a lone event | Reported apart so no one looks for composite children that do not exist. Escalated ones count among the [held events awaiting an operator](stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off), never in `legacy_child_awaiting_operator` |
 
 ```mermaid{caption="Each legacy composite child is in one state: a placed child is corrected by design and an excluded one is settled; a child held without a position is an eligible duplicate when its stream holds the origin's copy, awaits an operator once escalated, and waits otherwise." tests=["LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync", "LegacyCompositeChildSqlTests.Identify_AChildWhoseStreamHoldsTheOriginsCopy_IsEligible_AndAnyOtherWaitsAsync", "LegacyCompositeChildSqlTests.Identify_APlacedChildExcludedAfterItsPlacement_IsCountedOnce_AsExcludedAsync", "LegacyCompositeChildSqlTests.Identify_AnEscalatedChild_AwaitsAnOperator_AndAWaitingGroupSaysWhenItIsAskedAgainAsync"]}
 flowchart TD
@@ -79,12 +85,14 @@ flowchart TD
   P -- yes --> PL[Placed: corrected by design,<br/>never re-keyed]
   P -- no, held without a position --> C{stream holds the origin's copy, positioned:<br/>same body, or same child by structure<br/>with its composite otherwise settled?}
   C -- yes --> D[EligibleDuplicate: the rule excludes it after its re-asks;<br/>the cleanup excludes it now]
-  C -- no --> O{escalated to an operator?}
+  C -- no --> S{a composite's structure: another event<br/>under its prefix, or a first hop naming its composite?}
+  S -- no --> U[UnknownToOrigin once answered unknown:<br/>no legacy child, reported apart]
+  S -- yes --> O{escalated to an operator?}
   O -- yes --> AO[AwaitingOperator: an operator's to settle]
   O -- no --> W[Waiting: asked again at NextAskAt]
   class E,PL layer-core
   class D,AO layer-command
-  class W layer-read
+  class W,U layer-read
 ```
 
 **Why a placed child is never re-keyed.** A placed child keeps the legacy id it is stored under, and the folds correct it
@@ -97,7 +105,7 @@ count.
 
 ## Which events are legacy children {#which-events-are-legacy-children}
 
-{verified: LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync, LegacyCompositeChildSqlTests.Select_LegacyDuplicates_PicksExactlyTheEligibleDuplicates_InBoundedBatchesAsync, LegacyCompositeChildSqlTests.Identify_CountsOnlyWhatTheEpochFoldCounts_AndItsBoundCountsOnlyThatAsync, OriginCopyPredicateGuardTests.TheLegacyChildrenReport_CountsByTheEpochFoldsOwnRuleAsync}
+{verified: LegacyCompositeChildSqlTests.Identify_NamesEachKind_PerOriginTenantAndType_WithACountAndASampleAsync, LegacyCompositeChildSqlTests.Select_LegacyDuplicates_PicksExactlyTheEligibleDuplicates_InBoundedBatchesAsync, LegacyCompositeChildSqlTests.Identify_CountsOnlyWhatTheEpochFoldCounts_AndItsBoundCountsOnlyThatAsync, OriginCopyPredicateGuardTests.TheLegacyChildrenReport_CountsByTheEpochFoldsOwnRuleAsync, LegacyCompositeChildSqlTests.Identify_AnEventWithNoCompositeStructure_IsNoLegacyChild_AndOneTheOriginAnsweredUnknownIsReportedApartAsync, LegacyCompositeChildrenApiTests.Identify_MapsAnEventTheOriginAnsweredUnknownThatIsNoChild_ToItsOwnStateAsync}
 
 A legacy child is recognized from its id, without reading a body. Every id involved is a version 7 UUID, whose first 48
 bits are the millisecond it was made. Each store records the instant it first ran the release that places legacy
@@ -106,6 +114,12 @@ instant is a legacy id. An event counts as a legacy child when:
 
 - it was received from another service (its origin is neither empty nor this service), and
 - its id embeds a time before the boundary (`_wh_legacy_child_id`, migration 1400), and
+- for an event held without the origin's position, it carries a composite's structure (`_wh_composite_child_by_structure`,
+  migration 1577, #3267): another event held or archived under its composite prefix (its first 80 bits, which every child
+  of a composite and its twin share), or a first hop whose cause carries the same prefix (the lineage hop a composite's
+  fan-out gives every child). The time an id embeds is not enough on its own: the held events of a stream its origin
+  purged before it kept positions, and lone events, predate the boundary too, and none is a composite's child. Such an
+  event is reported as `UnknownToOrigin` once its origin answered it unknown, and not at all before, and
 - it is placed (recorded in `wh_placed_child_origin_ids`), excluded (a mark in `wh_integrity_exclusions`), or held
   without the origin's position; a held one counts only when the epoch fold counts it (migration 1553, #3244). An audit
   event, an event delivered at most once and an ephemeral event are none, whatever their id: integrity never compares
@@ -177,11 +191,62 @@ duplicate on its next answer, through the exclusion path with its audit log and 
 migration itself; the setting `legacy_duplicates_by_structure_asked_again` records how many rows it made due.
 
 **Rolling deploys.** An origin on an earlier release does not set a duplicate aside, so a duplicate beside unplaced
-siblings waits for the origin's upgrade, as it did before; a duplicate with no unplaced sibling is excluded at once.
+siblings waits for the origin's upgrade; a duplicate with no unplaced sibling is excluded at once. What the consumer does
+with that earlier origin's answers, and how it notices the upgrade, is the next section.
+
+## An earlier origin cannot set a twin aside {#an-earlier-origin-cannot-set-a-twin-aside}
+
+{verified: ConvergenceOriginBeforeTwinSetAsideTests.AConsumerUpgradedBeforeItsOrigin_NeverCountsTheOldOriginsUnknownForATwinsSiblings_AndSealsToTheHeadAsync, LegacyCompositeChildSqlTests.AnUnknownBelowTheTwinLevel_IsUnableForTheSiblingsOfATwin_AndCountsForTheTwinAndElsewhereAsync, LegacyCompositeChildSqlTests.AnOriginFirstAnsweringAtTheTwinLevel_AsksEveryChildBesideATwinAgainAtOnce_AndWakesItsWalk_OnceAsync, LegacyCompositeChildSqlTests.TheUpgrade_GivesBackTheAnswersCountedForATwinsSiblings_KeepsEveryOtherCount_AndAsksThemAtOnce_OnceAsync}
+
+Setting a twin aside is a capability of the origin's release, so it has an [integrity level](../messaging/addressed-delivery#the-integrity-capability)
+of its own: `IntegrityCapability.SETS_ASIDE_LEGACY_TWINS` (2), which the PostgreSQL drivers announce (#3264). Without it, a
+rolling deploy that upgrades the consumer first goes wrong. The consumer's upgrade asks every twinned composite again at
+once; the origin's earlier release, at level 1, cannot set the twin aside, so it answers unknown for every child of the
+composite. Counted, that answer pushes the siblings, already past the bound, into a backoff of days, and nothing asks
+them again when the origin is upgraded minutes later: the sealed epoch holding them cannot match until the backoff ends.
+
+The consumer now reads each answer by the level on it, [as it does for every capability](stream-integrity#an-answer-counts-only-for-the-questions-its-level-can-answer):
+
+- **Below level 2, a sibling's unknown is not evidence.** An unknown about a legacy child held without a position, under a
+  composite that holds a twin (a legacy child without a position, unexcluded, whose stream holds the origin's positioned
+  copy of the same child), is recorded as an unable answer: it counts toward neither the unknown-answer bound nor its
+  backoff, the child is asked again at the recheck interval, and the answer is counted in
+  `whizbang.stream_integrity.incompatible_answers{kind=composite_child_unknown}`.
+- **The twin's own legacy copy still counts.** Every release answers it unknown, because no release stores it under
+  that id, so its answers are evidence and it reaches the bound at which the [rule](#a-duplicate-is-recognized-by-structure)
+  excludes it once its siblings are placed. Counting it apart from them is what keeps that exclusion from waiting on
+  answers the origin can never change.
+- **The first answer at level 2 asks the composite again at once.** The consumer records the highest level each origin
+  answered at (`wh_origin_answers_ids.integrity_level`); the first answer at level 2 makes every child of a twinned
+  composite waiting on an unknown answer due at once and wakes the origin's position walk, so the next fill cycle asks
+  them under its own budget. Later answers find the level recorded and write nothing.
+- **On upgrade, once.** Migration 1571 gives back the answers already counted for such siblings: they become unable
+  answers, the escalation made on them is withdrawn, and the siblings are asked at once. The twin's own copy and every
+  other child keep their counts. The setting `legacy_twin_siblings_answers_given_back` records how many rows it gave back.
+
+Deploy order then does not matter. A consumer upgraded first records the earlier origin's answers as unable and asks again
+the moment the origin answers at level 2; an origin upgraded first answers at level 2 from the start. An earlier consumer
+reads a level 2 announcement as the highest it knows, and counts answers as it did before.
+
+```mermaid{caption="A consumer upgraded before its origin: the earlier origin's unknowns about a twin's siblings do not count, and the origin's first answer at level 2 asks the composite again at once." tests=["ConvergenceOriginBeforeTwinSetAsideTests.AConsumerUpgradedBeforeItsOrigin_NeverCountsTheOldOriginsUnknownForATwinsSiblings_AndSealsToTheHeadAsync", "LegacyCompositeChildSqlTests.AnOriginFirstAnsweringAtTheTwinLevel_AsksEveryChildBesideATwinAgainAtOnce_AndWakesItsWalk_OnceAsync"]}
+sequenceDiagram
+  participant R as Receiver (upgraded)
+  participant O1 as Origin, earlier release (level 1)
+  participant O2 as Origin, upgraded (level 2)
+  R->>O1: ask L0, L1, L2 (holding the origin's copy O1 too)
+  O1-->>R: all unknown, at level 1
+  R->>R: L0, L2 unable (not counted); L1, the twin's copy, counted
+  R->>O2: ask L0, L2 at the recheck interval
+  O2-->>R: L0, L2 placed, at level 2
+  R->>R: first answer at level 2: the composite is due at once; L1 due on placement
+  R->>O2: ask L1
+  O2-->>R: L1 unknown
+  R->>R: L1 excluded by rule; the epoch matches and the seal passes it
+```
 
 ## Identifying them {#identifying-them}
 
-{verified: LegacyCompositeChildrenApiTests.Identify_MapsEachState_PerOriginTenantAndType_UnderTheConfiguredBoundsAsync, LegacyCompositeChildrenApiTests.Identify_MapsAwaitingOperator_AndSaysWhenAWaitingGroupIsAskedAgain_UnderTheFillsBackoffAsync, LegacyCompositeChildSqlTests.Identify_CountsEveryChildOfAGroup_AndSamplesTheFirstIdsAsync, LegacyCompositeChildSqlTests.Identify_ReadsEachSourceUpToItsBound_AndSaysWhenItStoppedThereAsync, LegacyCompositeChildSqlTests.Identify_OnALargeStore_ReadsItsBoundThroughTheIndexes_NeverTheStoreAsync, LegacyCompositeChildrenApiTests.Identify_AReadThatStoppedAtItsBoundWithNothingClassified_SaysSo_AndNamesNoGroupAsync, LegacyCompositeChildrenApiTests.Identify_AStateANewerReleaseNames_IsIgnoredByThisOneAsync}
+{verified: LegacyCompositeChildrenApiTests.Identify_MapsEachState_PerOriginTenantAndType_UnderTheConfiguredBoundsAsync, LegacyCompositeChildrenApiTests.Identify_MapsAwaitingOperator_AndSaysWhenAWaitingGroupIsAskedAgain_UnderTheFillsBackoffAsync, LegacyCompositeChildSqlTests.Identify_CountsEveryChildOfAGroup_AndSamplesTheFirstIdsAsync, LegacyCompositeChildSqlTests.Identify_ReadsEachSourceUpToItsBound_AndSaysWhenItStoppedThereAsync, LegacyCompositeChildSqlTests.Identify_OnALargeStore_ReadsItsBoundThroughTheIndexes_NeverTheStoreAsync, LegacyCompositeChildSqlTests.Identify_EachOriginReadsToItsOwnBound_AndSaysWhetherItsOwnReadStoppedThereAsync, LegacyCompositeChildrenApiTests.Identify_AReadThatStoppedAtItsBoundWithNothingClassified_SaysSo_AndNamesNoGroupAsync, LegacyCompositeChildrenApiTests.Identify_AStateANewerReleaseNames_IsIgnoredByThisOneAsync}
 
 `IdentifyAsync` answers a store's legacy children per origin, tenant, type and state, each group with its count and a
 sample of its ids, for every origin or one. It is read-only and bounded, so it is safe to run on a busy store:
@@ -208,14 +273,18 @@ foreach (var group in report.Counts) {
 
 var eligible = report.CountOf(LegacyCompositeChildState.EligibleDuplicate);
 var floorsOnly = report.Truncated;   // a read stopped at MaxRowsRead: the counts are at least these
+var cut = report.TruncatedOrigins;   // #3267: the origins whose own read stopped there
 ```
 
-**Bounded reads.** The identification (`wh_legacy_composite_children`) reads three sources, each through its own index
-and at most `MaxRowsRead` rows (and one more, to know it stopped there): the placed record by its origin index, the
+**Bounded reads, per origin.** The identification (`wh_legacy_composite_children`) reads three sources, each through its
+own index and, for each origin, at most `MaxRowsRead` rows (and one more, to know it stopped there), so one origin's rows
+never hide another's (#3267). The origins are found by one probe of each source's origin index each. The sources are the placed record by its origin index, the
 exclusion marks by their origin index, and the events held without a position by the index that holds only those. Each
 held legacy child costs two more probes, one by primary key and one by the stream index, to decide between
 `EligibleDuplicate` and the other held states, plus one primary-key probe of its unknown-answer row to tell
-`AwaitingOperator` from `Waiting`. It never reads the store whole, however large it is. The held read keeps only the
+`AwaitingOperator` from `Waiting`, and the structure probe: one primary-key range probe under its composite prefix that
+stops at its first row other than the event (at most two rows), and only when it finds nothing one of the archive and one
+of its body. It never reads the store whole, however large it is. The held read keeps only the
 events the epoch fold counts, so its bound counts only events integrity compares; it reads past held events no fold
 compares to fill it.
 
@@ -225,9 +294,11 @@ answered unknown, by the position fill's own backoff (`OriginPositionFill:Unknow
 none of the group was answered unknown yet (each is asked on the fill's next lap). A time already past means the next
 fill cycle asks it.
 
-**A read that stopped at its bound** sets `Truncated`: the counts are floors. When a read stopped there and classified
-nothing, the answer names no group and says `Truncated`, so an empty, untruncated answer is a complete one. Raise
-`MaxRowsRead`, or ask one origin at a time.
+**A read that stopped at its bound** is stated for its origin (#3267): each row's `truncated` says whether its origin's
+read stopped there, `TruncatedOrigins` names those origins, and `Truncated` says any did. Their counts are floors; every
+other origin's are complete. When an origin's read stopped there and classified nothing, one row names that origin alone,
+with no tenant, type or state, so an empty answer for it is never taken for a complete one. Raise `MaxRowsRead`, or ask
+one origin at a time.
 
 **Rolling deploys.** A state a newer release names is left out by this one instead of failing the read.
 
@@ -292,7 +363,7 @@ await exclusions.UnexcludeAsync(new IntegrityUnexclusionRequest {
 
 ## In the integrity health report {#in-the-integrity-health-report}
 
-{verified: LegacyCompositeChildrenApiTests.HealthStep_RecordsEachOriginsChildrenAwaitingAnOperator_AndWhetherTheReadStoppedAtItsBoundAsync, LegacyCompositeChildrenApiTests.HealthStep_RecordsEachOriginsEligibleDuplicates_AndTheHealthReportStatesThemAsync, LegacyCompositeChildrenApiTests.HealthStep_AStoreWithOnlyWaitingChildren_ReportsTheirOriginHealthyAsync, LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync, LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync, LegacyCompositeChildrenApiTests.ThePostgresDriver_RegistersTheHealthStep_AfterTheExclusionStepAsync, IntegrityHealthLogTests.EligibleLegacyDuplicates_AreNamedAsSuch_AndPointAtClearingThemAsync}
+{verified: LegacyCompositeChildrenApiTests.HealthStep_TwoOriginsEachPastTheBound_BothStateTheirChildrenAwaitingAnOperatorAsync, LegacyCompositeChildrenApiTests.HealthStep_AReadThatStoppedAtOneOriginsBound_StillRecordsEveryOtherOriginAsync, LegacyCompositeChildrenApiTests.HealthStep_RecordsEachOriginsChildrenAwaitingAnOperator_AndWhetherTheReadStoppedAtItsBoundAsync, LegacyCompositeChildrenApiTests.HealthStep_RecordsEachOriginsEligibleDuplicates_AndTheHealthReportStatesThemAsync, LegacyCompositeChildrenApiTests.HealthStep_AStoreWithOnlyWaitingChildren_ReportsTheirOriginHealthyAsync, LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync, LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync, LegacyCompositeChildrenApiTests.ThePostgresDriver_RegistersTheHealthStep_AfterTheExclusionStepAsync, IntegrityHealthLogTests.EligibleLegacyDuplicates_AreNamedAsSuch_AndPointAtClearingThemAsync}
 
 Eligible duplicates need an operator, so the [integrity health report](stream-integrity#integrity-health-report) states
 them without being asked. The maintenance step `LegacyCompositeChildHealthStep` (`legacy-composite-child-health`),
@@ -308,17 +379,17 @@ step, a cleanup applied in a cycle is counted in the same cycle.
   [clearing the duplicates](#clearing-the-duplicates).
 - **Children awaiting an operator are stated per origin** as `legacy_child_awaiting_operator` (#3244): the origin
   answered each unknown to the bound, and no answer will change it. See [awaiting an operator](#awaiting-an-operator).
-- **A read that stopped at its bound is stated** service-wide as `legacy_child_report_truncated`: 1 while the last
-  identification stopped at `MaxRowsRead`, so its counts are floors and the origins it did not reach keep their earlier
-  counts; 0 after a complete read. Raise `MaxRowsRead` until it reads 0.
+- **A read that stopped at its bound is stated** per origin as `legacy_child_report_truncated` (#3267; service-wide
+  before it): 1 while the last identification read that origin to `MaxRowsRead`, so that origin's counts are floors; 0
+  after a complete read of it. Raise `MaxRowsRead` until it reads 0.
 - **Waiting children are not a health fact.** A child held without a position and no copy beside it is the normal state
   while the origin's re-ask is pending, and the engine settles it on its own, or escalates it once if the origin keeps
   answering unknown. Its origin is reported healthy for it. Waiting children stay visible through the
   [identification](#identifying-them) and `wh_legacy_composite_children`.
-- **A complete read clears.** When the identification read every source to its end, an origin it no longer names (its
-  duplicates were cleared, or the rule excluded them) is recorded at zero, so no origin is left stating an old count. A
-  read that stopped at `MaxRowsRead` leaves the origins it did not reach as they were: a stale count is safer than a
-  false zero.
+- **Every origin is read, so an origin with none clears.** Each origin is read to its own bound (#3267), so an origin
+  the identification no longer names (its duplicates were cleared, or the rule excluded them) holds none and is recorded
+  at zero, even when another origin's read stopped at its bound. An origin whose own read stopped there is recorded at
+  the read's count, a floor its truncation fact states.
 - **Only audited origins appear per origin.** The report lists an origin pair only for an origin this service holds a
   seal for and knows a request address of, so the duplicates of an origin it does not audit are counted but not stated
   per origin; the identification still names them.
@@ -431,7 +502,7 @@ you are sure.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `MaxRowsRead` | `10000` | The most rows one identification reads of each of its three sources. At least 1. |
+| `MaxRowsRead` | `10000` | The most rows one identification reads of each of its three sources, for each origin (#3267). At least 1. |
 | `SampleSize` | `5` | The ids each group names. From 0 to 100. |
 
 The cleanup's batches and the audit log's retention are the [exclusions' settings](integrity-exclusions#configuration).

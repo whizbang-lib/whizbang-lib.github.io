@@ -8385,6 +8385,75 @@ primary-key probe and one stream-index probe). A guard test fails when a second 
 ([one predicate](legacy-composite-children#one-predicate)).
 {verified: OriginCopyPredicateGuardTests.TheOriginCopyPredicate_IsWrittenOnce_AndTheRuleTheCleanupAndTheIdentificationCallItAsync, LegacyCompositeChildSqlTests.TheRule_ExcludesAtItsBound_ExactlyWhatTheCleanupSelectsNowAsync}
 
+##### An event the origin lost after delivering it is asked about and reported {#an-event-the-origin-lost}
+
+{verified: OriginPositionFillSqlTests.Surplus_AnEpochsSurplus_RecordsEachOfTheBucketsEventsToAsk_OnceWhileItsCountsHoldAsync, OriginPositionFillSqlTests.Surplus_ABucketHoldingMoreThanTheBound_RecordsNothing_AndSaysSoAsync, OriginPositionFillSqlTests.Surplus_TheOriginsAnswers_ReportWhatItLost_AsAHealthFact_UntilAnOperatorExcludesItOrTheSealPassesAsync, OriginPositionFillSqlTests.Fill_AnAnswerFromAnOriginThatCanSay_RecordsTheSurplusEventsItDoesNotHoldAsLost_AndChangesNothingElseAsync, OriginPositionFillSqlTests.Step_AsksTheOriginAboutASealedEpochsSurplus_AmongItsReasksAsync, IntegrityManifestReceptorTests.WindowedType_ASurplusInASealedEpoch_IsRecordedToAskTheOriginAbout_AndEachOutcomeIsLoggedAsync}
+
+An origin can lose events it delivered with positions: deleted before it sealed their epoch, with no purge or position
+record. This service then folds the epoch as the origin's events plus those, and the seal stops at the epoch
+(`sealed_epoch`). Before [#3266](https://github.com/whizbang-lib/whizbang/issues/3266) nothing acted on such a
+**surplus**: the [held-subset search](#a-held-subset-the-digest-difference-names-is-placed) acts only on a deficit, the
+position fill asks only about events without a position, the [#2818 rule](#an-event-the-origin-never-stored-is-resolved)
+needs the origin's copy in the stream, and with auto-repair off a surplus's ledger rows are neither repaired nor
+exhausted, so the health line said repair gave up on nothing while the seal never moved.
+
+Since migration 1578 a surplus in a sealed epoch is asked about and reported, and never excluded on its own:
+
+1. **The audit records what to ask.** When a windowed compare of a window that is one sealed epoch finds a (tenant, type)
+   bucket this service holds more of than the origin folded, the bucket's positioned events in the epoch that the fold
+   counts are recorded in `wh_origin_surplus_checks`, at most `OriginPositionFill:SurplusAskMaxEventsPerBucket` of them
+   (default 5,000), and only when they outnumber the origin's count: a surplus in no positioned event (a removal booked
+   here) is nothing the origin can be asked about. A bucket holding more than the bound records none, and the audit warns, naming the setting
+   ([the message](../operations/diagnostics/error-reference#a-surplus-too-large-to-ask-about)). A bucket is read once
+   while its counts hold (`wh_origin_surplus_buckets`).
+2. **The position fill asks the origin by id**, as one of its re-ask sources, although the events are positioned. The
+   answer changes nothing else about a positioned event: the fill fills, records and escalates only events held without
+   a position, so nothing is moved, excluded or escalated.
+3. **The answer is recorded.** An event the origin holds (it answers a position, or holds it unstamped) is confirmed held
+   and never asked again. An event it answers unknown, which means it holds the id nowhere (store, archive or any record of
+   a purge), is **lost**, but only from an origin at the [level that names composite children's ids](#an-answer-counts-only-for-the-questions-its-level-can-answer):
+   an earlier release's unknown is no evidence, and the event is asked again. A lost event is asked again every
+   `UnknownRecheckAfter`, because an origin can come to hold what it could not (an archive it indexes later).
+4. **The loss is reported.** The answer logs a Warning ([the message](../operations/diagnostics/error-reference#events-the-origin-lost)),
+   and each origin's lost events in epochs its seal has not passed are the [health fact](#health-facts)
+   `origin_lost_positioned_events`. The pair's health line names the loss and the remedy, whatever stops its seal.
+
+```mermaid{caption="A sealed epoch's surplus is recorded by the audit, asked of the origin by the position fill, and what the origin no longer holds is reported for an operator to exclude; nothing is excluded on its own." tests=["OriginPositionFillSqlTests.Surplus_TheOriginsAnswers_ReportWhatItLost_AsAHealthFact_UntilAnOperatorExcludesItOrTheSealPassesAsync", "IntegrityManifestReceptorTests.WindowedType_ASurplusInASealedEpoch_IsRecordedToAskTheOriginAbout_AndEachOutcomeIsLoggedAsync"]}
+flowchart TD
+  A[a sealed epoch's bucket:<br/>this service holds more than the origin folded] --> B{events in the epoch<br/>at most SurplusAskMaxEventsPerBucket?}
+  B -- no --> W[Warning naming the setting;<br/>none asked]
+  B -- yes --> C[recorded in wh_origin_surplus_checks]
+  C --> D[position fill asks the origin by id]
+  D --> E{origin's answer}
+  E -- position or unstamped --> F[held: never asked again]
+  E -- unknown, from a release that can say --> G[lost: origin_lost_positioned_events,<br/>Warning, asked again daily]
+  G --> H[an operator excludes them<br/>through the reversible exclusion path]
+  H --> I[the epoch matches; the seal passes it;<br/>the fact falls to zero]
+```
+
+**The remedy is an operator's.** Whether the loss is accepted is a decision about the data, so the framework reports it
+and excludes nothing. List the lost events, then exclude them by id through
+[integrity exclusions](integrity-exclusions#the-api) (a dry run first; each exclusion is logged and reversed by its
+request id). Once they leave the fold the epoch matches, the seal passes it, and the fact falls back to zero; it also
+falls back once the origin answers it holds an event again.
+
+```sql{title="The events an origin lost, by epoch" description="Positioned events of sealed epochs that their origin answered it no longer holds, still held here and not excluded: the ids to exclude once the loss is accepted." category="Operations" difficulty="INTERMEDIATE" tags=["stream-integrity", "health-facts", "sql", "operations"] tests=["OriginPositionFillSqlTests.Surplus_TheOriginsAnswers_ReportWhatItLost_AsAHealthFact_UntilAnOperatorExcludesItOrTheSealPassesAsync"]}
+SELECT c.origin_service_id, c.epoch_id, c.scope_tenant, c.event_type, count(*) AS lost,
+       array_agg(c.event_id ORDER BY c.origin_commit_sequence) AS event_ids
+FROM wh_origin_surplus_checks c
+JOIN wh_event_store es ON es.event_id = c.event_id AND COALESCE(es.flags, 0) & 256 = 0
+WHERE c.answer = 2
+GROUP BY c.origin_service_id, c.epoch_id, c.scope_tenant, c.event_type
+ORDER BY c.origin_service_id, c.epoch_id;
+```
+
+**Cost.** Nothing on the emit, claim, inbox or apply paths. The audit reads a surplus bucket's events in the epoch through
+the origin lane index once while its counts hold; the fill asks at most one batch of checks a call, within the re-ask
+budget; an answer updates only the checks it names, by primary key, and writes the fact only when a count changed.
+
+**Rolling deploys.** New objects only. An origin of an earlier release answers the ask as any position ask; its unknown
+answers are not counted as lost until it answers at the level that names composite children's ids.
+
 ##### An event the origin keeps answering unknown backs off {#an-event-the-origin-keeps-answering-unknown-backs-off}
 
 {verified: OriginPositionUnknownBackoffTests.AnEventTheOriginKeepsAnsweringUnknown_IsAskedOnABackoff_AndEscalatedOnce_FromWhatTheStoreKeepsAsync, OriginPositionFillSqlTests.Ask_PastTheBound_WaitsTheRecheckTimesTheFactorToThePowerOfTheAnswersPastIt_AndWithoutTheBoundAsBeforeAsync, OriginPositionFillSqlTests.Backoff_IsOneBelowTheBound_TheFactorToThePowerPastIt_AndCappedAsync, OriginPositionFillSqlTests.Resolve_EscalatesAnEventLeftForAnOperatorOnce_AndAgainOnlyOnceItsRowIsGoneAsync, OriginPositionFillSqlTests.AnswerReceptor_EscalatesAnEventOnce_WithOneWarningAndOneCount_HoweverOftenItIsAnsweredAsync}
@@ -8804,7 +8873,9 @@ bucket by bucket:
 2. **The candidates.** Only the bucket's held events the origin answered unknown at least
    `UnknownAnswersBeforeResolution` times, and none with a superseding key; the position fill can still position the
    others. A bucket holding more than `HeldSubsetMaxCandidates` (default 24) is searched by digest instead
-   ([below](#a-held-subset-is-found-by-its-digest-past-the-caps)).
+   ([below](#a-held-subset-is-found-by-its-digest-past-the-caps)). Since migration 1574 the bucket's carried, unplaced
+   events (cut here before their positions were known) are candidates too, under the same rule
+   ([below](#a-carried-event-the-origin-cannot-position-is-placed-by-its-digest)).
 3. **The search.** Only a subset of three or fewer events, or one that leaves out three or fewer, is tried in
    combinations, within `HeldSubsetMaxCombinations` digest comparisons (default 4,096), all in memory. Past either cap
    the bucket's whole held set is searched by digest.
@@ -8924,6 +8995,71 @@ thirteen-argument `wh_verified_placement_place_subset` an earlier release calls 
 columns and now runs the same search at the default bound, so that release gains it too. The search is a new name
 rather than a fourteenth argument because an earlier migration redefines the thirteen-argument function without
 clearing overloads, and a second arity would leave a replay with two functions and every call ambiguous.
+
+###### A carried event the origin cannot position is placed by its digest {#a-carried-event-the-origin-cannot-position-is-placed-by-its-digest}
+
+{verified: VerifiedPlacementSqlTests.Subset_CarriedEventsTheOriginCannotPosition_TheOnesTheDifferenceNames_MoveFromEpochMinusOneIntoTheEpochAsync, VerifiedPlacementSqlTests.Subset_AHeldEventAndACarriedOne_TheDifferenceNamesBoth_AreEachPlacedTheirWayAsync, VerifiedPlacementSqlTests.Subset_CarriedEventsNoSubsetOfTheDeficitsSizeMatches_PlaceNothing_AndEpochMinusOneStaysAsync, VerifiedPlacementSqlTests.Subset_TwoCarriedSubsetsShareTheDigest_IsAmbiguous_AndPlacesNothingAsync, VerifiedPlacementSqlTests.Subset_ACarriedEventNotYetAnsweredUnknownToTheBound_IsNoCandidateAsync, VerifiedPlacementSqlTests.Subset_ACarriedEventArrivedInsideTheSettleWindow_IsNoCandidateAsync, VerifiedPlacementSqlTests.Subset_OverTheCap_CarriedEventsAreSearchedByDigest_AndCountAgainstThePairBoundAsync, VerifiedPlacementSqlTests.ACarriedEventPlacedByVerification_IsGivenBackFromItsEpochOnRestore_AndALaterPositionPlacesItNowhereElseAsync, VerifiedPlacementSqlTests.CarriedUnplacedTypeDigests_FoldEachTenantAndTypesSettledUnplacedCarriedEvents_AndNothingElseAsync, IntegrityManifestReceptorTests.WindowedType_EventsCarriedUnplacedThatCompleteTheWindow_AreSearchedForAndPlaced_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_EventsCarriedUnplacedThatCannotCoverTheDeficit_LeaveAPlainMismatch_UnsearchedAsync, ConvergenceHeldSealTests.ASealHeldByEventsTheConsumerCutUnpositioned_AndTheOriginPurgedWithoutPositions_PlacesThemByDigest_AndReachesTheHeadAsync}
+
+A consumer that received a stream's events without the origin's positions and then cut the stream (a purge or an
+archive) does not know which epoch each event belongs to. The cut records each one as carried and unplaced
+(`wh_unplaced_carried_events`) and books its removal at epoch -1, to be moved into its epoch once the origin answers its
+position ([a cut waits for a received event's position](#a-cut-waits-for-a-received-events-position)). No window counts
+an epoch -1 row. The origin books the same removal under the epoch the events sat in, and when it purged the stream
+without keeping positions it answers unknown for them forever
+([#3265](https://github.com/whizbang-lib/whizbang/issues/3265)). The consumer's epoch was then short by exactly those
+events, the held-subset search read only the events the store still held, and the seal stopped at that epoch for good.
+
+Since migration 1574, the held-subset search reads a bucket's carried, unplaced events beside its held ones:
+
+- **The same candidates.** A carried event is a candidate when the origin answered unknown for it at least
+  `UnknownAnswersBeforeResolution` times and it was received before the settle window, as a held one is. It is hashed by
+  the id its removal counts.
+- **The same proof.** Only the one subset whose size is the deficit and whose 128-bit digest is the difference is
+  placed; no match, or more than one, places nothing. Held and carried events are searched together, so a subset can
+  hold both, and together they count against `HeldSubsetMaxPairs`.
+- **Placed by its removal.** A carried event the proof places moves its part of the epoch -1 removal row into the epoch's
+  row, and the sealed epoch refolds at commit. It is marked `placed_verified`, and its `placed_position` is the epoch's
+  first position: only the epoch is known, and every reader of a carried event's place (a restore giving it back, the
+  removed-row checks and rebuilds) reads the epoch from it. The epoch's removed row then says only that the events sat
+  somewhere in the epoch. A later position answer finds the event placed and moves nothing.
+- **Routed by the audit.** A windowed type-level comparison reads the carried, unplaced events of the types that
+  disagree (`wh_carried_unplaced_type_digests`). A short bucket whose held and carried events together could complete it
+  goes to the search; one they could not stays a plain mismatch.
+
+```mermaid{caption="A consumer's epoch short by events it cut before it knew their positions: the search finds them among the carried events by their digest and moves their removal out of epoch -1." tests=["VerifiedPlacementSqlTests.Subset_CarriedEventsTheOriginCannotPosition_TheOnesTheDifferenceNames_MoveFromEpochMinusOneIntoTheEpochAsync", "ConvergenceHeldSealTests.ASealHeldByEventsTheConsumerCutUnpositioned_AndTheOriginPurgedWithoutPositions_PlacesThemByDigest_AndReachesTheHeadAsync"]}
+flowchart LR
+  A[Received without positions] --> B[Consumer cuts the stream:<br/>carried, removal at epoch -1]
+  B --> C[Origin purges without positions:<br/>answers unknown to the bound]
+  C --> D[Audit: epoch short,<br/>carried events could complete it]
+  D --> E{one subset of held and carried<br/>with size = deficit, digest = difference?}
+  E -- one --> F[move its removal from epoch -1<br/>into the epoch; placed_verified]
+  F --> G[epoch matches; the seal passes it]
+  E -- none or several --> X[place nothing; mismatch]
+```
+
+To see what is still waiting, and what verification placed:
+
+```sql{title="Carried events by placement" description="Carried events still waiting at epoch -1, and those placed by position or by verification" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Sql", "Diagnostics"]}
+SELECT origin_service_id, event_type,
+       count(*) FILTER (WHERE placed_position IS NULL) AS waiting,
+       count(*) FILTER (WHERE placed_position IS NOT NULL AND NOT placed_verified) AS placed_by_position,
+       count(*) FILTER (WHERE placed_verified) AS placed_by_verification
+FROM wh_unplaced_carried_events
+GROUP BY 1, 2
+ORDER BY 1, 2;
+```
+
+**Cost (measured, PostgreSQL 17).** Nothing on the emit, claim, inbox or apply path. Per bucket searched, one more read
+of the bucket's unplaced carried events through `idx_unplaced_carried_events_bucket` (new in 1574), each joined to its
+unknown answer by key; the audit reads the carried fold only for the types that disagree. A bucket of 24 carried events
+among 20,000 of other types reads 66 buffers (0.2 ms); without the index it read all 20,000 (434 buffers). The search
+costs what the same number of held events costs and stops at the same `HeldSubsetMaxPairs` bound: on one shared
+six-core server, three or four missing among 447 took 0.9 to 1.3 s carried against 0.7 to 1.0 s held, and one or two
+missing among 1,000 took 30 to 100 ms either way.
+
+**Rolling deploys.** `wh_verified_placement_place_subset_within` keeps its arguments and columns, so the previous
+release's calls (its thirteen-argument call reaches the same function) consider carried events too; only this release's
+audit sends a bucket that has no held events to the search.
 
 #### Events this service authored {#pre-stamp-history-first-hop}
 
@@ -10051,7 +10187,10 @@ and an answer that cannot answer a question is not evidence about it.
   `RequestId`, settles it. An answer to the stream-version walk, or to any other request, leaves the re-ask open.
 
 The earlier-release rules of [#3076](#an-event-the-origin-keeps-answering-unknown-backs-off) and #2867 (an answer from a
-release that could not place composite children does not count) are now cases of this one check.
+release that could not place composite children does not count) are now cases of this one check. So is #3264: an unknown
+about the sibling of a legacy twin counts only from an instance at `IntegrityCapability.SETS_ASIDE_LEGACY_TWINS` (level 2),
+the level that can set the twin aside ([an earlier origin cannot set a twin aside](legacy-composite-children#an-earlier-origin-cannot-set-a-twin-aside))
+{verified: ConvergenceOriginBeforeTwinSetAsideTests.AConsumerUpgradedBeforeItsOrigin_NeverCountsTheOldOriginsUnknownForATwinsSiblings_AndSealsToTheHeadAsync}.
 
 ```mermaid{caption="Each answer is judged by the level on it: a question that needs a capability accepts only an answer at that level, and only for the request it answers." tests=["OriginPositionFillSqlTests.AnswerReceptor_ACompositeChildsUnknownBelowTheLevel_IsNotEvidence_AndIsCountedAsIncompatibleAsync", "PlacedChildReaskSqlTests.Fill_AnAnswerToAnotherRequest_LeavesAPlacedChildsReaskOpen_AndTheAnswerToItSettlesItAsync"]}
 flowchart TD
@@ -10932,7 +11071,7 @@ fact recorded for it is above zero. Otherwise the line names the **first** reaso
 | Reason | What it means | What to do |
 | --- | --- | --- |
 | `pinned` | Repair gave up on a discrepancy at or above the seal: a bucket marked unhealable, or one that spent its repair budget (`MaxRepairAttemptsPerBucket`). The seal cannot pass it. | Read the pin as [a seal repair gave up on](#a-seal-repair-gave-up-on) describes: which buckets, of which kind. Redeliver what the origin can still send ([operator redelivery](#operator-redelivery)); exclude what a defect made unresolvable ([`Unresolved = Unhealed`](integrity-exclusions#the-past-everything-unresolved-before-a-time)). |
-| `sealed_epoch` | The first unproven position lies inside one of the origin's sealed epochs, which no narrower window can compare, so the seal stays at the epoch's start until the whole epoch matches (#2927). | Usually a difference or held events inside that epoch: look for the same epoch in the pair's ledger rows and held events. See [a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs). |
+| `sealed_epoch` | The first unproven position lies inside one of the origin's sealed epochs, which no narrower window can compare, so the seal stays at the epoch's start until the whole epoch matches (#2927). | Usually a difference or held events inside that epoch: look for the same epoch in the pair's ledger rows and held events. See [a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs). When the pair's facts show `origin_lost_positioned_events`, the epoch holds events the origin lost, and the line says so: see [an event the origin lost](#an-event-the-origin-lost) (#3266). |
 | `held_events` | The window above the seal matches only with events held without the origin's position that could not be placed in it (#3014). The seal stops before them until they are positioned, placed or excluded. | Let the position fill place them (`origin_positions_unfilled` falls as it does). Events the origin answers unknown are resolved on their own or escalated ([an event the origin never stored is resolved](#an-event-the-origin-never-stored-is-resolved)). If they are legacy composite children, see [legacy composite children](legacy-composite-children). |
 | `awaiting_operator` | Events held without the origin's position were escalated to an operator and are still unsettled. | Exclude them with the selection the escalation named ([events answered unknown wait for an operator](../operations/diagnostics/error-reference#unknown-answers-await-an-operator)), or repair the origin. |
 | a fact's name | A [health fact](#health-facts) recorded for the origin is above zero (the first by name, in ordinal order). | What the fact's own documentation says. |
@@ -11072,7 +11211,8 @@ var reading = await coordinator.GetIntegrityHealthAsync(maxRepairAttempts: 8);
 | `coverage_gap_streams` | The integrity audit, after each coverage walk | The service: the distinct streams of the gaps the walk's page found (see above) |
 | `legacy_child_eligible_duplicates` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#in-the-integrity-health-report) whose stream holds the origin's copy, duplicates an operator can [clear now](legacy-composite-children#clearing-the-duplicates). The 31640 line links there |
 | `legacy_child_awaiting_operator` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#awaiting-an-operator) escalated to an operator and still unsettled (#3244). No answer from the origin will change them. The 31640 line links there |
-| `legacy_child_report_truncated` | The `legacy-composite-child-health` maintenance step, each cycle | The service: 1 while the last identification of the legacy composite children stopped at `LegacyCompositeChildren:MaxRowsRead`, so its counts are floors; 0 after a complete read (#3244). Raise the bound |
+| `legacy_child_report_truncated` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin (#3267; the service before it): 1 while the last identification of the legacy composite children read that origin to `LegacyCompositeChildren:MaxRowsRead`, a bound of each origin's own, so that origin's counts are floors; 0 after a complete read of it (#3244). Raise the bound |
+| `origin_lost_positioned_events` | Every answer to a surplus check, and every surplus ask of the position fill | Each origin: the events this service holds at positions inside sealed epochs its seal has not passed that the origin answered it no longer holds (#3266); `wh_origin_surplus_checks` names each (answer 2) with its epoch. Nothing excludes them on its own: an operator who accepts the loss excludes them, and the fact falls back to zero once they are excluded, the origin holds them again, or the seal passes their epoch. See [an event the origin lost](#an-event-the-origin-lost) |
 | `oversized_integrity_messages` | The sending instance, through `IntegrityWire`, when the count changes (and once at start) | The service: the addressees whose last integrity message of a kind had a part that could not be made to fit the transport and was not sent. Clears once a later message of that kind to the same addressee fits. See [integrity messages fit the transport](#integrity-messages-fit-the-transport) |
 | `held_subset_search_over_bound` | Every held-subset search of a one-epoch window for the origin | Each origin: its sealed epochs the seal has not passed whose search by digest stopped at `OriginPositionFill:HeldSubsetMaxPairs`; each is in `wh_verified_placement_subset_outcomes` with its deficit and candidates. Back to zero once a wider bound, a position or an exclusion settles them. See [a held subset is found by its digest past the caps](#a-held-subset-is-found-by-its-digest-past-the-caps) |
 | `sealed_epoch_refolds_undrained` | Every drain of the sealed-epoch refold queue, on every maintenance tick | The service: sealed epochs whose deferred refold has waited longer than two maintenance intervals, so their folds may be stale. Back to zero once they drain. See [a refold a busy epoch defers is queued](#a-refold-a-busy-epoch-defers-is-queued) |
@@ -11088,7 +11228,8 @@ p_values, p_complete, p_at)` records the fact for every origin the finder counte
 when `p_complete` says the finder read everything, records zero for every other origin still stating a count of that
 fact. A finder whose read stopped at a bound passes `false`, and the origins it did not reach keep their counts: a stale
 count is safer than a false zero. It is one call per fact per cycle: an upsert per counted origin and one update over
-the fact's rows. The legacy composite children's step records its fact this way.
+the fact's rows. The legacy composite children's step records its facts this way; since #3267 it reads every origin to a
+bound of its own, so its read is complete across origins and it always passes `true`.
 {verified: LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync, LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync}
 
 ```sql{title="Record a per-origin fact a finder counted" description="Records the fact for each counted origin and, after a complete read, zero for every other origin still stating a count of it." category="Observability" difficulty="ADVANCED" tags=["stream-integrity", "health-facts", "sql", "extension-point"] tests=["LegacyCompositeChildrenApiTests.HealthStep_OnceTheDuplicatesAreCleared_RecordsZero_AndAnOriginNoLongerCounted_IsRecordedZeroAsync", "LegacyCompositeChildrenApiTests.HealthStep_AfterAReadThatStoppedAtItsBound_LeavesTheOriginsItDidNotReachAsTheyWereAsync"]}

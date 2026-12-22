@@ -277,6 +277,36 @@ A derived-id collision was refused at {Store}, not deduplicated: {Refusal}
 
 **Fix**: Check whether the events are genuine (the origin lost them) or copies the origin never wrote. Then exclude them with the selection the message names ([integrity exclusions](../../resilience/integrity-exclusions#selections)), or repair the origin.
 
+### Events an origin lost after delivering them {#events-the-origin-lost}
+
+{verified: OriginPositionFillSqlTests.Fill_AnAnswerFromAnOriginThatCanSay_RecordsTheSurplusEventsItDoesNotHoldAsLost_AndChangesNothingElseAsync}
+
+```text
+{Count} event(s) this service holds at positions inside a sealed epoch were answered unknown by '{OriginServiceName}' ({OriginServiceId}): the origin no longer holds them, in its store, its archive or any record of a purge, so the epoch cannot match and the seal stays below it. Nothing excludes them on its own: wh_origin_surplus_checks names each one (answer 2), and an operator who accepts the loss excludes them through the reversible exclusion path (origin_lost_positioned_events, #3266)
+```
+
+**Source**: The origin-position answer receptor (`OriginPositionReceptors`), a Warning (EventId 12).
+
+**Trigger**: This service holds more of a (tenant, type) bucket in one of the origin's sealed epochs than the origin folded, the audit recorded the bucket's events to ask about, and the origin, at the level that names composite children's ids, answered these unknown ([an event the origin lost](../../resilience/stream-integrity#an-event-the-origin-lost)).
+
+**What happens next**: The seal stays at the epoch. The events are counted in the `origin_lost_positioned_events` health fact, and the pair's health line names the loss and the remedy. They are asked again every `OriginPositionFill:UnknownRecheckAfter`; an event the origin then holds leaves the count.
+
+**Fix**: Decide whether the loss is accepted. If it is, list the events (the query in [an event the origin lost](../../resilience/stream-integrity#an-event-the-origin-lost)) and exclude them by id through [integrity exclusions](../../resilience/integrity-exclusions#the-api), a dry run first; the exclusion is reversed by its request id. Otherwise restore the events at the origin.
+
+### A surplus too large to ask about {#a-surplus-too-large-to-ask-about}
+
+{verified: IntegrityManifestReceptorTests.WindowedType_ASurplusInASealedEpoch_IsRecordedToAskTheOriginAbout_AndEachOutcomeIsLoggedAsync}
+
+```text
+Integrity vs origin '{OriginServiceName}': this service holds more {EventType} (tenant '{TenantScope}') in the sealed epoch [{Since}, {Through}) than the origin folded, but more of them than Whizbang:StreamIntegrity:OriginPositionFill:SurplusAskMaxEventsPerBucket ({MaxEvents}) allows to ask about; none is asked, and the seal stays at the epoch until a wider bound, the origin or an operator settles it (#3266)
+```
+
+**Source**: The integrity manifest receptor (`IntegrityManifestReceptor`), a Warning.
+
+**Trigger**: The bucket holds more events in the epoch than `OriginPositionFill:SurplusAskMaxEventsPerBucket` (5,000 by default), so none of them is recorded to ask the origin about ([an event the origin lost](../../resilience/stream-integrity#an-event-the-origin-lost)).
+
+**Fix**: Raise `SurplusAskMaxEventsPerBucket` past the count, and the next audit of the epoch asks about them within the fill's re-ask budget; or settle the bucket another way (redeliver from the origin, or exclude what the origin lost).
+
 ### A purge of a collective's stream was refused: an apply still needs it {#collective-stream-retained}
 
 {verified: CollectiveStreamRetainedExceptionTests.TheRefusal_NamesEachApply_WhyItNeedsTheStream_AndHowToForceItAsync, CollectiveStreamRetainedExceptionTests.TheStandardConstructors_CarryTheirMessage_AndNameNoApplyAsync, CollectiveRetentionGateTests.APurge_WithLiveStampsOrOpenAbsences_IsRefusedAsync}
@@ -1071,13 +1101,14 @@ Whizbang:StreamIntegrity:OriginPositionFill:CatchUpMaxBatchesPerCycle must be at
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpTarget must be positive (was 00:00:00); it is the time a catching-up backlog is sized to drain in, and an empty target cannot size a cycle (#2862).
 Whizbang:StreamIntegrity:OriginPositionFill:MaxRowsReadPerBatch must be at least 1 (was 0); it bounds the held rows one position request's batch reads, and a bound below one reads none (#2862).
 Whizbang:StreamIntegrity:OriginPositionFill:MaxPlacementAsksPerCycle must be at least 1 (was 0); it bounds the verified-placement asks one maintenance cycle sends, and a bound below one sends none (#2979).
+Whizbang:StreamIntegrity:OriginPositionFill:SurplusAskMaxEventsPerBucket must be at least 1 (was 0); it bounds the events of a sealed epoch's surplus bucket the origin is asked about, and a bound below one asks about none (#3266).
 ```
 
 **Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
 
-**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions) or [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
+**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions), [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) or [`SurplusAskMaxEventsPerBucket`](../../resilience/stream-integrity#an-event-the-origin-lost) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
 
-**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000, 10 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
+**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000, 10, 5,000 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
 
 ### An origin position fill backoff factor that does not grow the wait {#origin-position-fill-backoff-factor-not-above-one}
 {verified: OriginPositionFillOptionsTests.OriginPositionFill_ABackoffFactorThatDoesNotGrowTheWait_FailsNamingTheKeyAsync}
