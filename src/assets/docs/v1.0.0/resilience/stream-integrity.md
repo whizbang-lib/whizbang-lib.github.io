@@ -10051,7 +10051,10 @@ and an answer that cannot answer a question is not evidence about it.
   `RequestId`, settles it. An answer to the stream-version walk, or to any other request, leaves the re-ask open.
 
 The earlier-release rules of [#3076](#an-event-the-origin-keeps-answering-unknown-backs-off) and #2867 (an answer from a
-release that could not place composite children does not count) are now cases of this one check.
+release that could not place composite children does not count) are now cases of this one check. So is #3264: an unknown
+about the sibling of a legacy twin counts only from an instance at `IntegrityCapability.SETS_ASIDE_LEGACY_TWINS` (level 2),
+the level that can set the twin aside ([an earlier origin cannot set a twin aside](legacy-composite-children#an-earlier-origin-cannot-set-a-twin-aside))
+{verified: ConvergenceOriginBeforeTwinSetAsideTests.AConsumerUpgradedBeforeItsOrigin_NeverCountsTheOldOriginsUnknownForATwinsSiblings_AndSealsToTheHeadAsync}.
 
 ```mermaid{caption="Each answer is judged by the level on it: a question that needs a capability accepts only an answer at that level, and only for the request it answers." tests=["OriginPositionFillSqlTests.AnswerReceptor_ACompositeChildsUnknownBelowTheLevel_IsNotEvidence_AndIsCountedAsIncompatibleAsync", "PlacedChildReaskSqlTests.Fill_AnAnswerToAnotherRequest_LeavesAPlacedChildsReaskOpen_AndTheAnswerToItSettlesItAsync"]}
 flowchart TD
