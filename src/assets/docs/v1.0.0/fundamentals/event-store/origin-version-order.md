@@ -74,6 +74,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CursorOriginMarksSqlTests.CompositePlace.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ReplayOrderCatchUpTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReplayOrderCatchUpStepTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceivedStreamResequenceSqlTests.Guard.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergencePartialOriginVersionsTests.cs
 ---
 
 # Origin version order
@@ -570,7 +572,7 @@ filled stay on the events, but the walk itself is dropped, and the store's order
 release again later opens the switch again once every live instance has reached it.
 
 ## History is given its versions {#history-is-given-its-versions}
-{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync, OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync}
+{verified: OriginPositionFillSqlTests.Answer_CarriesTheVersionTheOriginAppendedTheEventAt_ForAnEventItWroteAndHoldsAsync, OriginPositionFillSqlTests.Ask_NamesTheReceivedEventsThatHoldASequenceAndNoVersion_InTheOriginsOrder_AndAdvancesPastWhatItReadAsync, OriginPositionFillSqlTests.Ask_WhileRuleOneIsInForce_AsksNothingAsync, OriginPositionFillSqlTests.Fill_WritesTheAnsweredVersion_OnlyWhereTheEventIsHeldFromThatOriginAndHoldsNoneAsync, OriginPositionFillSqlTests.Fill_DeclaresNoRewind_TheResequenceDoesAsync, OriginPositionFillSqlTests.Step_AsksForStreamVersions_WithinItsOwnBudget_AndTheAnswerFillsThemAsync, OriginPositionFillSqlTests.AnAnswerFromAnOriginOfAnEarlierRelease_SetsTheWalkBack_AndWaits_SoItsHistoryIsAskedAgainAsync, ReceivedStreamResequenceSqlTests.Guard_VersionsFilledBetweenPasses_AreNewEvidence_SoTheStreamIsNotHeld_AndReachesItsVersionOrderAsync, ConvergencePartialOriginVersionsTests.AStreamWhoseVersionsArriveInBatches_OutOfCommitOrder_ReachesItsVersionOrder_WithNoStreamHeldAsync}
 
 Rule 2 orders two events by their versions only when both carry one. Every event has traveled with its origin stream
 version since [#2800](https://github.com/whizbang-lib/whizbang/issues/2800). Events received before that hold none,
@@ -592,7 +594,11 @@ origin for the commit sequences this service lacks. Once rule 2 is in force it a
    is held from that origin and holds none. It never overwrites a version, and it writes nothing while rule 1 is in
    force.
 4. **No rewind here.** The fill declares none. The [re-sequence](#the-repair-is-throttled) finds each stream whose
-   order the new versions change.
+   order the new versions change. A stream whose history spans several batches gains its versions over several passes
+   and can be moved after each; the re-sequence's
+   [convergence guard](../../operations/infrastructure/resequencing-received-streams#a-stream-that-keeps-coming-back)
+   counts a filled version as new evidence, as it counts a new received event, so such a stream is never held for it
+   and ends in its version order (migration 1570, #3250).
 
 The requests have **a budget of their own**: `Whizbang:StreamIntegrity:OriginPositionFill:StreamVersionBatchesPerCycle`
 (default 10) requests per maintenance cycle, each naming up to `BatchSize` events and reading up to
