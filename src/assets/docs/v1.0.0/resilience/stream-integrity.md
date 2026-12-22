@@ -8402,7 +8402,8 @@ Since migration 1578 a surplus in a sealed epoch is asked about and reported, an
 1. **The audit records what to ask.** When a windowed compare of a window that is one sealed epoch finds a (tenant, type)
    bucket this service holds more of than the origin folded, the bucket's positioned events in the epoch that the fold
    counts are recorded in `wh_origin_surplus_checks`, at most `OriginPositionFill:SurplusAskMaxEventsPerBucket` of them
-   (default 5,000). A bucket holding more records none, and the audit warns, naming the setting
+   (default 5,000), and only when they outnumber the origin's count: a surplus in no positioned event (a removal booked
+   here) is nothing the origin can be asked about. A bucket holding more than the bound records none, and the audit warns, naming the setting
    ([the message](../operations/diagnostics/error-reference#a-surplus-too-large-to-ask-about)). A bucket is read once
    while its counts hold (`wh_origin_surplus_buckets`).
 2. **The position fill asks the origin by id**, as one of its re-ask sources, although the events are positioned. The
