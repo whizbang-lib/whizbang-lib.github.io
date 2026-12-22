@@ -26,6 +26,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1550_ALegacyChildIsADuplicateByStructure.sql
   - src/Whizbang.Data.Postgres/Migrations/1551_TheLegacyChildrenReportSaysWhatAwaitsAnOperator.sql
   - src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs
+  - src/Whizbang.Core/Addressing/IntegrityCapability.cs
+  - src/Whizbang.Data.EFCore.Postgres/OriginPositionReceptors.cs
+  - src/Whizbang.Data.Postgres/Migrations/1571_AnOldOriginsUnknownBesideATwinDoesNotCount.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.Structure.cs
@@ -40,6 +43,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/LegacyDuplicateCleanupConvergenceTests.cs
   - tests/Whizbang.Hosting.AspNet.Component.Tests/LegacyCompositeChildEndpointsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.TwinLevel.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginBeforeTwinSetAsideTests.cs
 ---
 
 # Legacy composite children
@@ -177,7 +182,58 @@ duplicate on its next answer, through the exclusion path with its audit log and 
 migration itself; the setting `legacy_duplicates_by_structure_asked_again` records how many rows it made due.
 
 **Rolling deploys.** An origin on an earlier release does not set a duplicate aside, so a duplicate beside unplaced
-siblings waits for the origin's upgrade, as it did before; a duplicate with no unplaced sibling is excluded at once.
+siblings waits for the origin's upgrade; a duplicate with no unplaced sibling is excluded at once. What the consumer does
+with that earlier origin's answers, and how it notices the upgrade, is the next section.
+
+## An earlier origin cannot set a twin aside {#an-earlier-origin-cannot-set-a-twin-aside}
+
+{verified: ConvergenceOriginBeforeTwinSetAsideTests.AConsumerUpgradedBeforeItsOrigin_NeverCountsTheOldOriginsUnknownForATwinsSiblings_AndSealsToTheHeadAsync, LegacyCompositeChildSqlTests.AnUnknownBelowTheTwinLevel_IsUnableForTheSiblingsOfATwin_AndCountsForTheTwinAndElsewhereAsync, LegacyCompositeChildSqlTests.AnOriginFirstAnsweringAtTheTwinLevel_AsksEveryChildBesideATwinAgainAtOnce_AndWakesItsWalk_OnceAsync, LegacyCompositeChildSqlTests.TheUpgrade_GivesBackTheAnswersCountedForATwinsSiblings_KeepsEveryOtherCount_AndAsksThemAtOnce_OnceAsync}
+
+Setting a twin aside is a capability of the origin's release, so it has an [integrity level](../messaging/addressed-delivery#the-integrity-capability)
+of its own: `IntegrityCapability.SETS_ASIDE_LEGACY_TWINS` (2), which the PostgreSQL drivers announce (#3264). Without it, a
+rolling deploy that upgrades the consumer first goes wrong. The consumer's upgrade asks every twinned composite again at
+once; the origin's earlier release, at level 1, cannot set the twin aside, so it answers unknown for every child of the
+composite. Counted, that answer pushes the siblings, already past the bound, into a backoff of days, and nothing asks
+them again when the origin is upgraded minutes later: the sealed epoch holding them cannot match until the backoff ends.
+
+The consumer now reads each answer by the level on it, [as it does for every capability](stream-integrity#an-answer-counts-only-for-the-questions-its-level-can-answer):
+
+- **Below level 2, a sibling's unknown is not evidence.** An unknown about a legacy child held without a position, under a
+  composite that holds a twin (a legacy child without a position, unexcluded, whose stream holds the origin's positioned
+  copy of the same child), is recorded as an unable answer: it counts toward neither the unknown-answer bound nor its
+  backoff, the child is asked again at the recheck interval, and the answer is counted in
+  `whizbang.stream_integrity.incompatible_answers{kind=composite_child_unknown}`.
+- **The twin's own legacy copy still counts.** Every release answers it unknown, because no release stores it under
+  that id, so its answers are evidence and it reaches the bound at which the [rule](#a-duplicate-is-recognized-by-structure)
+  excludes it once its siblings are placed. Counting it apart from them is what keeps that exclusion from waiting on
+  answers the origin can never change.
+- **The first answer at level 2 asks the composite again at once.** The consumer records the highest level each origin
+  answered at (`wh_origin_answers_ids.integrity_level`); the first answer at level 2 makes every child of a twinned
+  composite waiting on an unknown answer due at once and wakes the origin's position walk, so the next fill cycle asks
+  them under its own budget. Later answers find the level recorded and write nothing.
+- **On upgrade, once.** Migration 1571 gives back the answers already counted for such siblings: they become unable
+  answers, the escalation made on them is withdrawn, and the siblings are asked at once. The twin's own copy and every
+  other child keep their counts. The setting `legacy_twin_siblings_answers_given_back` records how many rows it gave back.
+
+Deploy order then does not matter. A consumer upgraded first records the earlier origin's answers as unable and asks again
+the moment the origin answers at level 2; an origin upgraded first answers at level 2 from the start. An earlier consumer
+reads a level 2 announcement as the highest it knows, and counts answers as it did before.
+
+```mermaid{caption="A consumer upgraded before its origin: the earlier origin's unknowns about a twin's siblings do not count, and the origin's first answer at level 2 asks the composite again at once." tests=["ConvergenceOriginBeforeTwinSetAsideTests.AConsumerUpgradedBeforeItsOrigin_NeverCountsTheOldOriginsUnknownForATwinsSiblings_AndSealsToTheHeadAsync", "LegacyCompositeChildSqlTests.AnOriginFirstAnsweringAtTheTwinLevel_AsksEveryChildBesideATwinAgainAtOnce_AndWakesItsWalk_OnceAsync"]}
+sequenceDiagram
+  participant R as Receiver (upgraded)
+  participant O1 as Origin, earlier release (level 1)
+  participant O2 as Origin, upgraded (level 2)
+  R->>O1: ask L0, L1, L2 (holding the origin's copy O1 too)
+  O1-->>R: all unknown, at level 1
+  R->>R: L0, L2 unable (not counted); L1, the twin's copy, counted
+  R->>O2: ask L0, L2 at the recheck interval
+  O2-->>R: L0, L2 placed, at level 2
+  R->>R: first answer at level 2: the composite is due at once; L1 due on placement
+  R->>O2: ask L1
+  O2-->>R: L1 unknown
+  R->>R: L1 excluded by rule; the epoch matches and the seal passes it
+```
 
 ## Identifying them {#identifying-them}
 
