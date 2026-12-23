@@ -510,6 +510,45 @@ IClaimedEmissionStore is not registered. Call AddWhizbangClaimedEmissionStore()
 
 ---
 
+### Run request refused {#run-request-refused}
+{verified: RunRequestIntakeTests.UnknownNames_AreRefusedByName_AndTheRefusalIsRecordedAsync, RunRequestIntakeTests.AHaltedInstance_RefusesWithWhyAsync, RunRequestIntakeTests.AnAuthorizerThatRejects_RecordsTheRequestRefused_WithItsReasonAsync, RunNowActionsTests.ATableRewrite_RunsOnlyInsideTheMaintenanceWindowAsync}
+
+```text
+Run request {RequestId} ({Kind}) refused: {Reason} (#3290)
+```
+
+Where `{Reason}` is one of:
+
+```text
+run requests are disabled in this service (Whizbang:RunRequests:Enabled)
+processing is paused on this instance
+this instance stands down for a newer version
+this instance is stopping
+unknown {kind} name(s): {names}; registered: {names}
+a {kind} request names what to run; registered: {names}
+it names {count} tasks, more than Whizbang:RunRequests:MaxTargets ({max})
+no run request kind '{kind}' is registered in this service
+cannot be limited to an origin service: {names}
+a maintenance request cannot be limited to an origin service
+refused by the run request authorizer: {reason}
+```
+
+A task the holder refuses while running the request is recorded on its result instead:
+
+```text
+a table rewrite runs only inside the maintenance window, and none is configured (Whizbang:RunRequests:MaintenanceWindowStart)
+a table rewrite runs only inside the maintenance window, which opens daily at {start} UTC for {duration}
+no {kind} named '{name}' is registered in this host
+```
+
+**Source**: `RunRequestIntake` on the instance that receives a `RunMaintenanceNowCommand`, `RunIntegrityNowCommand` or `RunWorkerNowCommand` (logged as a Warning), and the duty holder's executor for a task-level refusal.
+
+**Trigger**: The request names something this service does not register, the service will not run requests now (disabled, paused, standing down, stopping), the authorizer rejects it, or a table rewrite is asked for outside the maintenance window.
+
+**What happens next**: The request is recorded in `wh_run_requests` with status `Refused` and the reason in `error`, and nothing runs. With `ReportBack`, `RunRequestCompleted` is published with the refusal. A redelivered command finds the refused row and records nothing new.
+
+**Fix**: Correct the names against the registered list the message gives (see [kinds and names](../infrastructure/run-on-demand#kinds-and-names)), resume the instance, configure the maintenance window, or send a new request with a new request id once the cause is gone.
+
 ## Perspectives & Rebuild
 
 ### No runner found for perspective
