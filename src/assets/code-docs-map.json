@@ -2561,6 +2561,12 @@
     "symbol": "CircularReferenceDiscovery",
     "docs": "operations/diagnostics/whiz201"
   },
+  "CollectionMemberDiscovery": {
+    "file": "src/Whizbang.Generators.Shared/Models/CollectionMemberDiscovery.cs",
+    "line": 35,
+    "symbol": "CollectionMemberDiscovery",
+    "docs": "operations/deployment/native-aot"
+  },
   "TableStorageInfo": {
     "file": "src/Whizbang.Generators.Shared/Models/ColumnStorageSql.cs",
     "line": 24,
@@ -3340,6 +3346,18 @@
     "line": 32,
     "symbol": "PerspectiveModelCircularReferenceAnalyzer",
     "docs": "operations/diagnostics/whiz201"
+  },
+  "PerspectiveModelCollectionSetterAnalyzer": {
+    "file": "src/Whizbang.Generators/PerspectiveModelCollectionSetterAnalyzer.cs",
+    "line": 41,
+    "symbol": "PerspectiveModelCollectionSetterAnalyzer",
+    "docs": "operations/diagnostics/whiz206"
+  },
+  "do": {
+    "file": "src/Whizbang.Generators/PerspectiveModelCollectionSetterAnalyzer.cs",
+    "line": 56,
+    "symbol": "do",
+    "docs": "operations/diagnostics/whiz206"
   },
   "pure": {
     "file": "src/Whizbang.Generators/PerspectivePurityAnalyzer.cs",
@@ -6641,6 +6659,30 @@
     "symbol": "PgMultiStreamCommandStore",
     "docs": "fundamentals/dispatcher/multi-stream-commands#storage"
   },
+  "PerspectiveProtectedForms": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedForms.cs",
+    "line": 38,
+    "symbol": "PerspectiveProtectedForms",
+    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
+  },
+  "PerspectiveProtectedFormsRegistration": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsRegistration.cs",
+    "line": 22,
+    "symbol": "PerspectiveProtectedFormsRegistration",
+    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
+  },
+  "PerspectiveProtectedFormsStartupStep": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsStartupStep.cs",
+    "line": 14,
+    "symbol": "PerspectiveProtectedFormsStartupStep",
+    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
+  },
+  "PerspectiveProtectedFormsWorker": {
+    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsWorker.cs",
+    "line": 22,
+    "symbol": "PerspectiveProtectedFormsWorker",
+    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
+  },
   "PerspectiveSubjectIds": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveSubjectIds.cs",
     "line": 20,
@@ -8353,7 +8395,7 @@
   },
   "ProviderCapabilities": {
     "file": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProviderCapabilities.cs",
-    "line": 36,
+    "line": 37,
     "symbol": "ProviderCapabilities",
     "docs": "fundamentals/perspectives/jsonb-containment"
   },
@@ -8645,6 +8687,12 @@
     "symbol": "PerspectiveLivesDisagreeException",
     "docs": "operations/infrastructure/migrations#perspective-record-lives"
   },
+  "PerspectivePropertyAccess": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectivePropertyAccess.cs",
+    "line": 33,
+    "symbol": "PerspectivePropertyAccess",
+    "docs": "operations/deployment/native-aot"
+  },
   "ProtectedDocumentMembers": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/ProtectedDocumentMembers.cs",
     "line": 39,
@@ -8860,6 +8908,24 @@
     "line": 15,
     "symbol": "WhizbangSearchDbFunctions",
     "docs": "fundamentals/perspectives/physical-fields#search"
+  },
+  "IEntityFrameworkCoreLine": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/IEntityFrameworkCoreLine.cs",
+    "line": 24,
+    "symbol": "IEntityFrameworkCoreLine",
+    "docs": "fundamentals/perspectives/jsonb-containment"
+  },
+  "EntityFrameworkCore11Line": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore11/EntityFrameworkCore11Line.cs",
+    "line": 10,
+    "symbol": "EntityFrameworkCore11Line",
+    "docs": "fundamentals/perspectives/jsonb-containment"
+  },
+  "EntityFrameworkCore10Line": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore10/EntityFrameworkCore10Line.cs",
+    "line": 10,
+    "symbol": "EntityFrameworkCore10Line",
+    "docs": "fundamentals/perspectives/jsonb-containment"
   },
   "EFCoreClaimedEmissionStore": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Dispatch/EFCoreClaimedEmissionStore.cs",
@@ -17375,6 +17441,12 @@
     "symbol": "IPerspectiveReplayReader",
     "docs": "operations/workers/perspective-worker#rewind-replay"
   },
+  "IPerspectiveRewriteSettlement": {
+    "file": "src/Whizbang.Core/Perspectives/IPerspectiveRewriteSettlement.cs",
+    "line": 17,
+    "symbol": "IPerspectiveRewriteSettlement",
+    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
+  },
   "IPerspectiveRowDigest": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRowDigest.cs",
     "line": 36,
@@ -19147,43 +19219,43 @@
   },
   "OperationKinds": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 113,
+    "line": 119,
     "symbol": "OperationKinds",
     "docs": "fundamentals/perspectives/rebuild#operations-ledger"
   },
   "OperationOutcome": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 130,
+    "line": 136,
     "symbol": "OperationOutcome",
     "docs": "fundamentals/perspectives/rebuild#reading-an-operation"
   },
   "OperationRecord": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 177,
+    "line": 183,
     "symbol": "OperationRecord",
     "docs": "fundamentals/perspectives/rebuild#reading-an-operation"
   },
   "StreamRebuildRecord": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 199,
+    "line": 205,
     "symbol": "StreamRebuildRecord",
     "docs": "fundamentals/perspectives/rebuild#the-last-rebuild-of-a-stream"
   },
   "OperationIds": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 204,
+    "line": 210,
     "symbol": "OperationIds",
     "docs": "fundamentals/perspectives/rebuild#reading-an-operation"
   },
   "OperationLedgerOptions": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 226,
+    "line": 232,
     "symbol": "OperationLedgerOptions",
     "docs": "fundamentals/perspectives/rebuild#ledger-retention"
   },
   "ConfigureOperationLedgerOptions": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 249,
+    "line": 255,
     "symbol": "ConfigureOperationLedgerOptions",
     "docs": "operations/configuration/configuration-reference#operation-ledger-options"
   },
@@ -26929,7 +27001,7 @@
   },
   "expiry": {
     "file": "src/Whizbang.Core/Lenses/PerspectiveRow.cs",
-    "line": 139,
+    "line": 145,
     "symbol": "expiry",
     "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
   },
@@ -27793,7 +27865,7 @@
   },
   "AddWhizbangSubjectRetention": {
     "file": "src/Whizbang.Core/DataProtection/DataProtectionServiceCollectionExtensions.cs",
-    "line": 66,
+    "line": 67,
     "symbol": "AddWhizbangSubjectRetention",
     "docs": "fundamentals/security/subject-data-protection#retention"
   },
@@ -27847,37 +27919,43 @@
   },
   "ISubjectKeyCache": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 22,
+    "line": 24,
     "symbol": "ISubjectKeyCache",
+    "docs": "fundamentals/security/subject-data-protection#the-key-cache"
+  },
+  "TryAcquireResident": {
+    "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
+    "line": 47,
+    "symbol": "TryAcquireResident",
     "docs": "fundamentals/security/subject-data-protection#the-key-cache"
   },
   "RevokeVersions": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 46,
+    "line": 65,
     "symbol": "RevokeVersions",
     "docs": "fundamentals/security/subject-data-protection#the-key-cache"
   },
   "Forget": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 56,
+    "line": 75,
     "symbol": "Forget",
     "docs": "fundamentals/security/subject-data-protection#the-key-cache"
   },
   "IKeyLease": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 66,
+    "line": 85,
     "symbol": "IKeyLease",
     "docs": "fundamentals/security/subject-data-protection#the-key-cache"
   },
   "SubjectKeyCacheOptions": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 85,
+    "line": 104,
     "symbol": "SubjectKeyCacheOptions",
     "docs": "fundamentals/security/subject-data-protection#data-key-versions"
   },
   "MaxAge": {
     "file": "src/Whizbang.Core/DataProtection/ISubjectKeyCache.cs",
-    "line": 110,
+    "line": 129,
     "symbol": "MaxAge",
     "docs": "fundamentals/security/subject-data-protection#configuration"
   },
@@ -28031,17 +28109,29 @@
     "symbol": "ProtectedPayloadLeases",
     "docs": "fundamentals/security/subject-data-protection#how-it-works"
   },
+  "Conversions": {
+    "file": "src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs",
+    "line": 50,
+    "symbol": "Conversions",
+    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
+  },
   "PrefetchModelKeysAsync": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs",
-    "line": 267,
+    "line": 275,
     "symbol": "PrefetchModelKeysAsync",
     "docs": "fundamentals/security/subject-data-protection#reading-protected-projections"
   },
   "ProtectedPayloadLease": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs",
-    "line": 399,
+    "line": 413,
     "symbol": "ProtectedPayloadLease",
     "docs": "fundamentals/security/subject-data-protection#how-it-works"
+  },
+  "ProtectedStorageConversions": {
+    "file": "src/Whizbang.Core/DataProtection/ProtectedStorageConversions.cs",
+    "line": 22,
+    "symbol": "ProtectedStorageConversions",
+    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
   },
   "ProtectedMember": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedTypes.cs",
@@ -28099,13 +28189,13 @@
   },
   "SubjectErasureCascade": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureCascade.cs",
-    "line": 38,
+    "line": 40,
     "symbol": "SubjectErasureCascade",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
   "SubjectErasureCascadeException": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureCascade.cs",
-    "line": 196,
+    "line": 202,
     "symbol": "SubjectErasureCascadeException",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
@@ -28243,7 +28333,7 @@
   },
   "SubjectKeyCache": {
     "file": "src/Whizbang.Core/DataProtection/SubjectKeyCache.cs",
-    "line": 12,
+    "line": 13,
     "symbol": "SubjectKeyCache",
     "docs": "fundamentals/security/subject-data-protection#the-key-cache"
   },

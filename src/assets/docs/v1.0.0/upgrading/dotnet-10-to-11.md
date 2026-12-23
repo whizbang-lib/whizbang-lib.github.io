@@ -55,6 +55,14 @@ An application that stays on .NET 10 has nothing to do.
 | The Whizbang build NuGet picks | `lib/net10.0` | `lib/net11.0` |
 | How Whizbang's async methods run | Compiler-generated state machines | [Runtime async](../operations/performance/profiling.md#runtime-async), from 0.4521.0 |
 | Live stack traces of Whizbang frames (profilers, debuggers, `new StackTrace()`) | `MoveNext` frames of state machines | The real call chain |
+| EF Core and the Npgsql EF Core provider (the EF Core driver) | EF Core 10 and the provider 10 | EF Core 11 and the provider 11 ([EF Core version](../data/efcore-integration.md#efcore-version)) |
+| Dependency floors | `Microsoft.Extensions.*` and EF Core 10.0.16, `Npgsql` 10.0.1, `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0 | `Microsoft.Extensions.*` 11.0.1, EF Core 11.0.1, `Npgsql` 11.0.0, `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0 |
+
+Each framework's build carries its own dependency floors, so moving to `net11.0` moves the
+application to EF Core 11 and the matching Npgsql packages. An application that references any of
+them directly must reference a version of the same major as its target framework. A dependency
+version in a package is a minimum, so an application that references a newer patch gets the newer
+one, as NuGet always resolves it.
 
 Change the target framework, restore, build and run the application's tests:
 
@@ -66,8 +74,9 @@ Change the target framework, restore, build and run the application's tests:
 
 ## What does not change
 
-- **The API.** Both builds are compiled from the same source, and the library has no code that is
-  compiled for one framework only, so every type and member is the same on both.
+- **The API.** Both builds are compiled from the same source, so every public type and member is the
+  same on both. The EF Core driver compiles a small internal part once per EF Core line, where EF
+  Core 11 changed an API it uses; nothing public differs.
 - **Wire and storage formats.** Messages, envelopes, stored events and perspective rows are
   serialized by the same code on both builds. No migration runs because a service changed its target
   framework.
@@ -75,11 +84,10 @@ Change the target framework, restore, build and run the application's tests:
   and caller information on message hops is captured at compile time, not by walking the stack.
 - **Measured cost.** Benchmarks of dispatch, execution and throughput showed no measurable difference
   in time or allocations with runtime async on; see [the numbers](../operations/performance/profiling.md#runtime-async).
-- **Dependencies.** The `net11.0` build depends on the same minimum versions as the `net10.0` build:
-  as of 0.4521.0, `Microsoft.Extensions.*` and `Microsoft.EntityFrameworkCore` 10.0.15 and
-  `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0, and Whizbang's tests run on those versions on both
-  frameworks. A dependency version in a package is a minimum, so an application that references a
-  newer version gets the newer one, as NuGet always resolves it.
+- **The schema on the EF Core driver.** Both EF Core lines run against the same schema, and Whizbang's
+  EF Core suites run on both frameworks, so services on either line can share a database. A few
+  things a service can observe do differ, some generated SQL and two exception types; [what differs
+  between the lines](../data/efcore-integration.md#efcore-version) lists them.
 - **Source generators and analyzers.** They are the same `netstandard2.0` assemblies for both
   frameworks, built against the .NET 10 SDK's compiler (Roslyn 5.0), so they run under either SDK.
 - **Configuration.** No setting is read differently on .NET 11.

@@ -1,19 +1,19 @@
 {
   "run": {
-    "runId": "51150418406",
-    "sha": "fd2d69fcfa346f2154b0ea09a7e8a053eb22447f",
+    "runId": "51347770985",
+    "sha": "577ec6e739a5ef2d78455c28f3ad5f823113f080",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.3784",
-    "completedAt": "2026-12-22T19:47:30.501Z"
+    "libraryVersion": "0.4522.0-alpha.3794",
+    "completedAt": "2026-12-23T14:03:17.249Z"
   },
   "total": {
-    "passed": 56450,
+    "passed": 56467,
     "failed": 0,
     "skipped": 12
   },
   "suites": {
     "azureblob": {
-      "passed": 104,
+      "passed": 106,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 16321,
+      "passed": 16352,
       "failed": 0,
       "skipped": 0
     },
@@ -283,7 +283,7 @@
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 16314,
+      "passed": 16329,
       "failed": 0,
       "skipped": 0
     },
@@ -481,7 +481,7 @@
     },
     "Whizbang.Storage.AzureBlob.Integration.Tests": {
       "file": "Whizbang.Storage.AzureBlob.Integration.Tests.json",
-      "passed": 25,
+      "passed": 27,
       "failed": 0,
       "skipped": 0
     },

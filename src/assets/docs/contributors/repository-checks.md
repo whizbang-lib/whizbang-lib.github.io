@@ -4,7 +4,7 @@ pageType: reference
 audience: [contributor]
 status: current
 order: 5
-description: The build errors this repository raises on its own code and tests (WHIZ600 to WHIZ614), what each one protects, and how a new diagnostic gets its ID from the one registry of every WHIZ ID
+description: The build errors this repository raises on its own code and tests (WHIZ600 to WHIZ615), what each one protects, and how a new diagnostic gets its ID from the one registry of every WHIZ ID
 tags: contributing, analyzers, diagnostics, testing, sharding, ci
 ---
 
@@ -30,6 +30,7 @@ Every build diagnostic in this repository has one ID form, `WHIZ` and three digi
 | [WHIZ612](../v1.0.0/operations/diagnostics/whiz612.md) | `Whizbang.RepoAnalyzers` | Library code races a wait in `Task.WhenAny` or `Task.WaitAny` by hand instead of on a `WakeSet`, so the loser stays registered wherever it waits. Replaces WHIZ611 (retired). |
 | [WHIZ613](../v1.0.0/operations/diagnostics/whiz613.md) | `Whizbang.RepoAnalyzers` | Code anywhere in the repository waits on `PeriodicTimer.WaitForNextTickAsync` and drops the answer, so a disposed timer never ends the loop. |
 | [WHIZ614](../v1.0.0/operations/diagnostics/whiz614.md) | `Whizbang.RepoAnalyzers` | Library code hands Dapper an `NpgsqlConnection` itself, so the statements Dapper sends skip the framework's command: neither attributed nor healed on a read-only pooled session. |
+| [WHIZ615](../v1.0.0/operations/diagnostics/whiz615.md) | `Whizbang.TestAnalyzers` | Test code builds a Testcontainers container or network itself instead of starting it through `ReaperFreeContainers` (no reaper, removed when its start fails, ready by a round trip). |
 
 WHIZ600 to WHIZ604 were `WHZ0001` to `WHZ0005` until they moved into the single ID form. A suppression or severity setting that names an old ID no longer applies.
 
