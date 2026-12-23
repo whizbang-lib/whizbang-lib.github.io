@@ -27,6 +27,9 @@ codeReferences:
   - tests/Whizbang.NativeAot.GraphQL.Tests/native-aot-warnings.txt
   - .github/upstream-workarounds.txt
   - .github/workflows/upstream-workarounds.yml
+  - src/Whizbang.Generators.Shared/Models/CollectionMemberDiscovery.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectivePropertyAccess.cs
+  - src/Whizbang.Generators/PerspectiveModelCollectionSetterAnalyzer.cs
 testReferences:
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
@@ -37,7 +40,8 @@ testReferences:
   - tests/Whizbang.NativeAot.Integration.Tests/Sqlite/SqliteStoreTests.cs
   - tests/Whizbang.Data.Tests/DbStatementTests.cs
   - tests/Whizbang.NativeAot.GraphQL.Tests/ValueTypeFilterKnownFailureTests.cs
-lastMaintainedCommit: '5a68ade5c'
+  - tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/PerspectivePropertyAccessTests.cs
+lastMaintainedCommit: 'a6a498c01'
 ---
 
 # Native AOT
@@ -56,7 +60,7 @@ Microsoft's guide is the reference for the feature itself: [Native AOT deploymen
 | Area | Trimmed publish (`PublishTrimmed`) | Native AOT (`PublishAot`) |
 |---|---|---|
 | Messaging, dispatch, JSON | Supported | Supported: generated dispatch and JSON contexts, no reflection (below). A received message is read and stored without building code at run time, and registering a tag hook draws no trim warning |
-| EF Core stores | Supported | **Not yet.** The compiled model works (`dotnet ef dbcontext optimize`), and the generated registration no longer needs dynamic JSON, but queries can't run natively yet: EF Core 10 precompiles only the queries written in your own project. Whizbang will generate its queries into your project ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
+| EF Core stores | Supported | **Not yet.** The compiled model works (`dotnet ef dbcontext optimize`), the generated registration no longer needs dynamic JSON, and perspective rows and models are shaped for EF Core's query precompiler ([models and queries](native-aot-models-and-queries)), but queries can't run natively yet: EF Core precompiles only the queries written in your own project. Whizbang will generate its queries into your project ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
 | Dapper PostgreSQL driver (`Whizbang.Data.Dapper.Postgres`) | Supported | Supported: its Dapper calls are generated at build time by Dapper.AOT, and the few Dapper.AOT cannot generate run as plain Npgsql commands. Nothing to configure (below) |
 | Dapper SQLite driver (`Whizbang.Data.Dapper.Sqlite`) and the custom Dapper base stores (`Whizbang.Data.Dapper.Custom`) | Supported | Supported: every statement runs as a plain ADO.NET command, with no runtime mapper. Nothing to configure; a custom driver built on the base stores runs natively too (below) |
 | GraphQL (`Whizbang.Transports.HotChocolate`, HotChocolate 16) | Supported, with the trimming roots the package ships | **Partly.** The schema, Whizbang's generated fields and mutations, string filters and sorts, `[WhizbangId]` equality and DataLoaders run natively; HotChocolate's filters and sorts over value types do not yet, and a lens over the EF Core stores waits on [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105). See [GraphQL and Native AOT](../../apis/graphql/native-aot.md) |
@@ -351,10 +355,22 @@ The EF Core stores do not run under native AOT yet. EF Core's own native AOT sup
 
 - **Compiled model: works.** A generated Whizbang context can be optimized into a compiled model, and the generated
   registration no longer calls `NpgsqlDataSourceBuilder.EnableDynamicJson()`.
-- **Precompiled queries: not yet.** EF Core 10 precompiles only the queries written in the project it optimizes, so the
+- **Models and rows: ready for the precompiler.** `PerspectiveRow<TModel>` members are settable, and the generated
+  configuration has EF Core reach each row member, and each collection with a setter in a perspective document, through
+  its property, which works around two precompiler defects (dotnet/efcore#40022 and #40023). In a native AOT build,
+  [WHIZ206](../diagnostics/whiz206) reports a get-only or init-only collection in a perspective model. A polymorphic
+  model is stored as one document and needs nothing. See [Native AOT: models and queries](native-aot-models-and-queries).
+- **Precompiled queries: not yet.** EF Core precompiles only the queries written in the project it optimizes, so the
   queries inside Whizbang's own assemblies are never precompiled, and lens and GraphQL queries are composed at run time.
   Whizbang will generate its queries into your project instead
   ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design).
+- **Upstream defects that remain.** A JSON complex collection blocks a native read of a perspective row on the mapped
+  path (dotnet/efcore#40026), and other EF Core and Npgsql precompiler and compiled-model defects limit what your own
+  queries can do. Each is listed, with its workaround where there is one, under
+  [limitations](native-aot-models-and-queries#limitations).
+
+The `net10.0` build uses EF Core 10 and the `net11.0` build EF Core 11 ([EF Core version](../../data/efcore-integration#efcore-version)).
+EF Core 11.0.1 carries none of the precompiler fixes, so the status is the same on both.
 
 Until then, a service using the EF Core stores can publish trimmed; see
 [EF Core integration](../../data/efcore-integration#trimming-and-aot). EF Core's own guide is
@@ -543,7 +559,7 @@ or Visual Studio could not be found.
 ## Key Takeaways
 
 - Whizbang's messaging, dispatch and JSON are source-generated, with no reflection, and CI runs them as a native executable.
-- The EF Core stores build a compiled model but can't run their queries natively yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
+- The EF Core stores build a compiled model and their perspective rows are shaped for EF Core's query precompiler, but they can't run their queries natively yet ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), [models and queries](native-aot-models-and-queries)).
 - The Dapper PostgreSQL and SQLite drivers, and a custom driver on the Dapper base stores, run as native executables, with nothing to configure.
 - GraphQL runs on HotChocolate 16 with the trimming roots the package ships; HotChocolate's value-type filters and sorts do not run natively yet ([GraphQL and Native AOT](../../apis/graphql/native-aot.md)).
 - The build machine needs a native toolchain: `clang` on Linux, Visual Studio C++ tools on Windows, Xcode tools on macOS.
@@ -579,4 +595,4 @@ or Visual Studio could not be found.
 
 ---
 
-*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-17*
+*Version 1.0.0 - Foundation Release | Last Updated: 2026-12-22*
