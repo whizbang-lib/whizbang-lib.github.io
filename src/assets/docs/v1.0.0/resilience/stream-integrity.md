@@ -1677,7 +1677,10 @@ Now a stream-level window counts each side's archived history at its positions:
   {verified: ArchivedHistoryStreamWindowSqlTests.Consumer_AStreamWhoseArchiveHoldsAnEventWithNeitherOriginNorPosition_IsNamedUnfoldableAsync}
 
 Once the drill-down names the archived stream's deficit, repair asks for the missing event and the origin resends it
-from its archive.
+from its archive. The same holds for a few missing events below the bulk threshold, from an origin that archived the
+stream to its table or to its object store: the drill-down names them, they are repaired, and the seal stays at the head
+across later audits ([#2976](https://github.com/whizbang-lib/whizbang/issues/2976)).
+{verified: ConvergenceArchivedStreamWindowTests.AStreamItsOriginArchivedWhole_TheConsumerMissingAFewOfItsEvents_IsRepaired_AndStaysSealedAsync}
 
 | Choice | Why | Verified |
 |---|---|---|
@@ -3755,8 +3758,38 @@ reach the rule.
 | A window whose origin digest is zero proves nothing. | A zero digest records no event (migration 974's rule). | {verified: ArchivedPartialWindowLedgerRowSqlTests.Recheck_AWindowWhoseOriginDigestIsZero_ProvesNothing_EvenWhereThisServiceHoldsNothingEitherAsync} |
 | A window holding an event never placed here stays. | That is a genuine gap. | {verified: ArchivedPartialWindowLedgerRowSqlTests.Recheck_ARowWhoseWindowHoldsAnEventThisServiceNeverPlacedThere_StaysAsync} |
 
-A windowed audit still records the row before the proof heals it; a windowed fold that counts placed carried events is
-tracked in [#2978](https://github.com/whizbang-lib/whizbang/issues/2978).
+The proof stays the heal for a row recorded before the windowed fold counted placed carried events
+([below](#a-window-counts-the-carried-events-placed-in-it)).
+
+### A window counts the carried events placed in it {#a-window-counts-the-carried-events-placed-in-it}
+{verified: ArchivedCarriedWindowFoldSqlTests.Consumer_TheWindowedChunkFold_CountsTheCarriedEventsPlacedInsideTheWindow_ByTheirPlacedPositionsAsync, ConvergenceArchivedStreamWindowTests.AStreamArchivedHere_ItsCarriedEventsPlacedInTheWindow_IsNeverRecordedAsADeficit_AcrossAuditsAsync}
+
+The proof above heals a row; it does not stop the row from being recorded. Until
+[#2978](https://github.com/whizbang-lib/whizbang/issues/2978) the consumer's windowed stream-level fold, which a
+drill-down and a ledger re-check compare against the origin's window, read the event store (and, on the
+[echo](#a-window-counts-archived-history-at-stream-level), the archive table by origin position) only. A stream archived
+here whose received events had no origin position when it was cut is held only as carried events, so the fold counted
+none of them: every windowed audit that drilled into a window holding some of them recorded a deficit equal to the
+origin's count with a local digest of 0 / 0, the repair drain asked for it, the receive refused the redelivery because the
+stream is archived here, the proof healed the row, and the next audit over the same window recorded it again. Each turn
+paid a ledger write, a repair ask, a refused redelivery and a proof, and showed in the ledger's opened and closed counts.
+
+Now the consumer's windowed fold of a stream also counts this origin's carried events of the stream placed inside the
+window, at their placed positions, each by the id its digest counts (all four lanes and the count), with the settle
+window measured from when the event was received, as for the stored event it was. The window then compares equal and no
+row is recorded.
+
+| Choice | Why | Verified |
+|---|---|---|
+| Only a windowed fold counts placed carried events. | A whole-history fold already adds what the cut carried from the bucket; counting the placed events too would count them twice. | {verified: ArchivedCarriedWindowFoldSqlTests.Consumer_TheWholeHistoryFold_CountsTheCarriedEventsOnce_ByTheCutsCarriedDigest_NotAgainByTheirPlacesAsync} |
+| A carried event not yet placed, placed outside the window, or of another origin or stream is not counted. | Its place in this window is not known, or it is not this window's. | {verified: ArchivedCarriedWindowFoldSqlTests.Consumer_TheWindowedFold_LeavesOutCarriedEventsNotPlaced_PlacedOutsideTheWindow_OrOfAnotherOriginOrStreamAsync} |
+| A carried event received inside the settle window is not counted yet. | The origin's settled fold cannot count it yet either. | {verified: ArchivedCarriedWindowFoldSqlTests.Consumer_TheWindowedFold_LeavesOutACarriedEventReceivedInsideTheSettleWindowAsync} |
+| The fold that counts archived history counts them the same way. | The echo compares the same window; the archive table holds such an event without a position. | {verified: ArchivedCarriedWindowFoldSqlTests.Consumer_TheChunkFoldCountingArchivedHistory_CountsTheCarriedEventsPlacedInsideTheWindowAsync} |
+| The proof stays. | It heals a row recorded before this fold, and a row over an event cut with its position before carried events were recorded per event (migration 801), which no fold can count. | {verified: ArchivedPartialWindowLedgerRowSqlTests.Recheck_AGivenUpRowOverAWindowHoldingPartOfAnArchivedStream_IsProvenByTheEventsPlacedInItAsync} |
+
+**Cost.** One indexed read of the chunk's streams in `wh_unplaced_carried_events` by stream and placed position
+(`idx_unplaced_carried_events_placed`, migration 1173), only for a stream-level window comparison. Nothing on the emit,
+claim, inbox or apply path; no migration.
 
 ## Scheduling, startup, and the repair policy ladder
 
