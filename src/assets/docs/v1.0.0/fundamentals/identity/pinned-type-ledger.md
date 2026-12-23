@@ -182,6 +182,9 @@ entry.
 emitted for messages (events/commands) — perspective types are not deserialized from the log by name, so they need
 no alias (their rename is still gated by WHIZ120).
 
+A [schedule](../temporal/temporal-engine#an-event-type-that-is-renamed) set before a rename is resolved through the same
+former names: it records its event type's pinned id, and fires under the type's current name.
+
 ### 4. Registry reconcile (the catalog self-heals every environment)
 
 Whizbang keeps a per-environment catalog of every pinned type in `wh_message_type_registry` (one row per pinned id,

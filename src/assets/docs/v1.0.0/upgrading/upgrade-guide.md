@@ -30,6 +30,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
   - tests/Whizbang.Generators.Tests/GeneratedSqlUtf8LiteralTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleRegistrationTests.cs
 lastMaintainedCommit: '078dc17d1'
 ---
 
@@ -757,6 +758,51 @@ These matter to services that run [stream integrity](../resilience/stream-integr
 - **What to do:** nothing. See [runtime async on .NET 11](../operations/performance/profiling.md#runtime-async).
 
 ## Unreleased
+
+### Registering a schedule again no longer undoes a pause or moves its next fire {#schedule-registration}
+
+*[#3282](https://github.com/whizbang-lib/whizbang/issues/3282)*
+
+- **What changed:** `IScheduleManager.CreateAsync` under a key that exists used to set the schedule active and compute
+  its next fire from now. An unchanged recurring schedule is now left as it is, a paused one stays paused, and only a
+  changed [cadence](../fundamentals/temporal/temporal-engine#registering-a-schedule-again) moves the next fire. A canceled
+  schedule and a one-shot are armed again, as before.
+- **Who is affected:** an application that counted on a restart to resume a paused schedule, or that registers a
+  recurring schedule with a `StartAt` computed at each start (still taken as a change every time).
+- **What to do:** call `ResumeAsync` to end a pause. Give a recurring schedule a fixed `StartAt` or none.
+
+### Schedules spread over the partitions of their streams {#schedule-partition}
+
+*[#3282](https://github.com/whizbang-lib/whizbang/issues/3282)*
+
+- **What changed:** `ScheduleDefinition.PartitionNumber` is `int?` and unset by default, which means the
+  [stream's partition](../fundamentals/temporal/temporal-engine#a-schedules-partition). It was `0`, so with ownership by map
+  one instance fired every schedule that did not set it.
+- **Who is affected:** code that reads `PartitionNumber` as an `int`, and an application that relied on every schedule
+  firing on one instance.
+- **What to do:** handle `null` where you read it. To keep schedules together, set `PartitionNumber`. A stored schedule
+  keeps its number until it is next registered.
+
+### Occurrences of an ephemeral event type are ephemeral {#schedule-ephemeral}
+
+*[#3282](https://github.com/whizbang-lib/whizbang/issues/3282)*
+
+- **What changed:** an occurrence the temporal engine fired was always stored as a permanent event. One of an
+  `[Ephemeral]` type is now [ephemeral](../fundamentals/temporal/temporal-engine#ephemeral-occurrences), once its schedule is
+  registered by the new release on a stream that holds no permanent events. The framework's scheduled integrity checks are
+  ephemeral, on a new control stream.
+- **Who is affected:** an application that schedules an `[Ephemeral]` event type. On the stream its schedule has used so
+  far the occurrences stay permanent, and a warning at each start names the schedule.
+- **What to do:** register the schedule with a new `StreamId` to stop storing its occurrences for good.
+
+### `IScheduleManager` has a new member {#schedule-manager-find}
+
+*[#3282](https://github.com/whizbang-lib/whizbang/issues/3282)*
+
+- **What changed:** `IScheduleManager.FindByEventTypeAsync` finds the schedules of an event type by its
+  [pinned id](../fundamentals/temporal/temporal-engine#finding-schedules-by-event-type).
+- **Who is affected:** code that implements `IScheduleManager` itself, a test double usually.
+- **What to do:** implement the member.
 
 ### An exclusion on an absorbed namespace is no longer applied at the broker {#absorbed-namespace-exclusion}
 

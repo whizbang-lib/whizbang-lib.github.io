@@ -414,7 +414,7 @@ The last task of the maintenance sweep bounds the framework ledgers that nothing
 | Ledger | Task | Kept | Window setting (default) |
 |---|---|---|---|
 | `wh_log` | `purge_old_log_entries` | entries younger than the window | `LogDays` (14 days) |
-| `wh_schedule_runs` | `purge_old_schedule_runs` | runs younger than the window, and **each schedule's newest run** whatever its age, so a dormant schedule keeps its last outcome | `ScheduleRunDays` (30 days) |
+| `wh_schedule_runs` | `purge_old_schedule_runs` | runs younger than the window, and **each schedule's newest run** whatever its age, so a dormant schedule keeps its last outcome | `ScheduleRunDays` (30 days), or the schedule's own [`RunRetention`](../temporal/temporal-engine#how-long-runs-are-kept) |
 | `wh_stream_purge_audit` | `purge_old_stream_purge_audit` | everything by default, because the audit records what a purge destroyed; set a window to bound it | `StreamPurgeAuditDays` (0, keep forever) |
 | `wh_integrity_ledger` | `trim_integrity_ledger` | the most recently touched entries, up to the cap | `IntegrityLedgerMaxEntries` (100000) |
 | `wh_collective_apply_progress` | `purge_collective_apply_progress` | unfinished and abandoned records, every record of a collective whose work row is pending or that has an abandoned record, and finished records younger than the window (by `applied_at`) | `CollectiveApplyProgressDays` (7 days) |

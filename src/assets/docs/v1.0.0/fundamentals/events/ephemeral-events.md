@@ -1127,6 +1127,13 @@ Because every one of them is written to a stream of its own, no stream holds bot
 being rewound, so an ephemeral event there would mix modes (WHIZ133). Nothing emits them today.
 {verified: SystemEventRetentionTests.EveryRewindAndRebuildEvent_IsEphemeral_ForFourteenDaysByDefaultAsync, SystemEventRetentionTests.StreamRewindEvents_StaySourced_BecauseTheyNameTheApplicationStreamAsync}
 
+### Scheduled events {#scheduled-events}
+
+An occurrence the [temporal engine](../temporal/temporal-engine#ephemeral-occurrences) fires honors its event type's
+`[Ephemeral]`, time to live included. The framework's own recurring ticks, the
+[scheduled integrity checks](../../resilience/stream-integrity#integrity-check-schedules), are ephemeral too. They are
+commands, which declare no mode, so the framework marks their schedules (`ScheduleDefinition.Ephemeral`).
+
 ### How long they are kept
 
 `Whizbang:Ephemeral:SystemEvents:Ttl` sets the retention for the whole family (default `14.00:00:00`; it was
@@ -1372,7 +1379,8 @@ To truncate on a schedule (every month, say), build a recurring schedule whose o
 takes a fixed interval and `PrefixTruncateSchedule.RecurringCron` a cron expression and optional time
 zone; pass the resulting `ScheduleDefinition` to `IScheduleManager.CreateAsync`. Keep the occurrences
 in a dedicated control stream, separate from the stream being truncated. The cut, `ThroughVersion`, is
-yours to advance each period.
+yours to advance each period. The occurrences are permanent: the control stream is one you chose, and an ephemeral
+occurrence would make it refuse your own permanent events (WHIZ133).
 {verified: PrefixTruncateScheduleTests.Recurring_BuildsIntervalDefinition_PayloadRoundTripsAsync, PrefixTruncateScheduleTests.RecurringCron_BuildsCronDefinitionAsync}
 
 ```csharp{title="A monthly prefix-truncate schedule" description="A cron schedule that fires a ScheduledPrefixTruncate at midnight on the first of each month, New York time." framework="NET10" category="Core Concepts" difficulty="ADVANCED" tags=["prefix-truncate", "schedules", "archival"] testFile="PrefixTruncateScheduleTests.cs" testMethod="RecurringCron_BuildsCronDefinitionAsync" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/PrefixTruncateScheduleTests.cs" tests=["PrefixTruncateScheduleTests.RecurringCron_BuildsCronDefinitionAsync"]}

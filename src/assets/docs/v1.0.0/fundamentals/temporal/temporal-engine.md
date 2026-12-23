@@ -21,6 +21,17 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/598_SchedulesWithNoLiveOwnerAreClaimed.sql
   - src/Whizbang.Data.Postgres/Migrations/626_ScheduleOccurrenceIdsAreTimeOrdered.sql
   - src/Whizbang.Data.Postgres/Migrations/1307_AFiredOccurrenceCarriesAReadableEnvelope.sql
+  - src/Whizbang.Data.Postgres/Migrations/1610_ARegisteredScheduleIsLeftAloneWhenItsDefinitionIsUnchanged.sql
+  - src/Whizbang.Data.Postgres/Migrations/1611_AScheduleCanSkipAFireWhileItsLastOneIsPending.sql
+  - src/Whizbang.Data.Postgres/Migrations/1612_AScheduleKeepsItsRunsForItsOwnTime.sql
+  - src/Whizbang.Data.Postgres/Migrations/1613_AScheduledEventHonorsItsEphemeralMode.sql
+  - src/Whizbang.Data.Postgres/Migrations/1614_AnOccurrenceFiresUnderItsTypesCurrentName.sql
+  - src/Whizbang.Core/Temporal/ScheduleDefinition.cs
+  - src/Whizbang.Core/Temporal/ScheduleUpdate.cs
+  - src/Whizbang.Core/Temporal/ScheduleSummary.cs
+  - src/Whizbang.Core/Temporal/ScheduledEventMode.cs
+  - src/Whizbang.Core/Temporal/ScheduledTypeNames.cs
+  - src/Whizbang.Data.Postgres/Notifications/PgScheduleManager.cs
   - src/Whizbang.Core/Workers/OutboxLifecycleReach.cs
   - src/Whizbang.Core/Workers/OccurrenceRunAs.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
@@ -36,6 +47,14 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PgScheduleClaimerIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PgScheduleDuePollSourceIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleOccurrenceIdSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleRegistrationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/SchedulePartitionTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleSkipWhilePendingTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleRunRetentionTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EphemeralScheduleTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleEventTypeIdentityTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Temporal/ScheduledEventModeTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Temporal/ScheduledTypeNamesTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerCoverageTests.Occurrence.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerBranchCoverageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HostedScheduleOccurrenceTests.cs
@@ -64,6 +83,130 @@ take, the claim, in one transaction, locks the row, emits the occurrence into th
 other event, advances `next_fire_at` (applying the misfire policy and any end bound), and records a row in
 `wh_schedule_runs`. The database clock decides what is due, so clock skew between instances cannot fire a schedule
 early.
+
+## Registering a schedule {#registering-a-schedule}
+
+A schedule is registered with `IScheduleManager.CreateAsync`, usually at every start of every instance, under a key that
+names it. Frequent recurring work typically sets three options beside its cadence:
+
+```csharp{title="A frequent recurring schedule" description="A poll every minute that skips a fire while the last one is pending and keeps its run history for sixty days" framework="NET10" category="Core Concepts" difficulty="INTERMEDIATE" tags=["temporal", "schedules", "recurring"] tests=["ScheduleSkipWhilePendingTests.ADueFire_WhileTheLastOccurrenceIsPending_IsSkipped_Recorded_AndNotMadeUpForAsync", "ScheduleRunRetentionTests.TheSweep_KeepsAScheduleRunsForItsOwnTime_OrTheServicesWhenItNamesNoneAsync"]}
+await schedules.CreateAsync(new ScheduleDefinition {
+  Key = "stock-level-poll",
+  StreamId = StockPoll.ControlStreamId,                 // a stream of its own, the same at every start
+  EventType = TypeNameFormatter.Format(typeof(StockPollDue)),
+  Kind = RecurrenceKind.Interval,
+  Interval = TimeSpan.FromMinutes(1),
+  AuthorityPrincipalId = StockPoll.PrincipalId,         // the same on every instance
+  SkipWhilePending = true,
+  RunRetention = TimeSpan.FromDays(60),
+}, cancellationToken);
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `SkipWhilePending` | `false` | [Skips a fire](#skipping-a-fire-while-the-last-one-is-pending) that comes due while the last occurrence is still pending |
+| `RunRetention` | the service's window | [How long the schedule's runs are kept](#how-long-runs-are-kept) |
+| `PartitionNumber` | the stream's partition | [Which partition's owner fires it](#a-schedules-partition) |
+| `Ephemeral` | `false` | Makes the occurrences of a command type [ephemeral](#ephemeral-occurrences); an event type declares `[Ephemeral]` instead |
+
+### Registering it again {#registering-a-schedule-again}
+
+A registration under a key that exists is compared with the stored schedule. When a schedule fires is its **cadence**: the
+kind, the interval, the cron expression, the time zone and `StartAt`.
+
+| The stored schedule | The registration | What happens |
+|---|---|---|
+| Recurring | Unchanged | Nothing: the row is not written and its next fire stays |
+| Recurring | Same cadence, something else changed (payload, scope, principal, bounds, options) | The change is taken; the next fire stays |
+| Recurring | Another cadence | The change is taken and the next fire is computed from now |
+| Paused, of any kind | Any | It stays paused; a changed definition is taken, for when it is resumed |
+| Completed, recurring | Unchanged cadence and bounds | It stays completed |
+| Completed, recurring | Another cadence, `UntilAt` or `MaxOccurrences` | It is active again, from now |
+| Canceled | Any | It is active again, from now |
+| A one-shot, fired or not | Any | It is armed at the time the registration gives |
+
+| Choice | Why | Verified |
+|---|---|---|
+| An unchanged recurring schedule is left alone. | Every instance registers at every start. Computing the next fire from now each time meant that instances restarting less than one interval apart kept pushing it back, so a rollout could stall a schedule. | {verified: ScheduleRegistrationTests.AnUnchangedRecurringSchedule_KeepsItsNextFire_AndIsNotWrittenAsync, ScheduleRegistrationTests.AnUnchangedCronSchedule_WithAFixedStart_KeepsItsNextFireAsync, ScheduleRegistrationTests.ManyInstances_RegisteringANewKeyAtOnce_CreateItOnceAsync} |
+| Only the cadence moves the next fire. | A principal or a payload may differ between instances or releases, and is no reason to move a fire. | {verified: ScheduleRegistrationTests.InstancesRegisteringInTurn_EachUnderItsOwnPrincipal_NeverMoveTheNextFireAsync, ScheduleRegistrationTests.AChangedPayload_TakesEffect_WithoutMovingTheNextFireAsync, ScheduleRegistrationTests.AChangedInterval_IsRecomputedFromNowAsync} |
+| A pause is ended by `ResumeAsync` only. | An operator pauses a schedule for a reason a restart knows nothing about. | {verified: ScheduleRegistrationTests.APausedSchedule_StaysPaused_AndAChangedDefinitionIsStillTakenAsync, ScheduleRegistrationTests.APausedOneShot_StaysPaused_AndTakesItsNewTimeAsync} |
+| A cancel is undone by a registration. | The application cancels its own schedule (a check turned off) and registers it when it is wanted again. **To hold a schedule an application registers at every start, pause it.** | {verified: ScheduleRegistrationTests.ACanceledRecurringSchedule_RegisteredAgainUnchanged_IsActive_AndStartsAfreshAsync} |
+| A one-shot is always armed. | Setting a saga deadline or a scheduled erasure again means "at this time", whatever became of the last one. | {verified: ScheduleRegistrationTests.ASagaDeadline_SetAgainAfterItFiredOrWasCanceled_IsArmedAtTheNewTimeAsync} |
+| A recurring schedule that reached its bounds stays completed. | Registering it again fired it once more past its bound at every restart. | {verified: ScheduleRegistrationTests.ACompletedRecurringSchedule_StaysCompletedUnchanged_AndIsReopenedByAChangedBoundAsync} |
+
+`StartAt` is part of the cadence, so give a recurring schedule a fixed one or none: a start computed at each startup
+("now plus five minutes") is a changed definition every time. The start is recorded from migration 1610 on, so a
+schedule that names one, stored by an earlier release, is taken as changed the first time it is registered.
+
+`UpdateAsync` recomputes the next fire, as before, and what it sets is what the next registration is compared with. An
+option it does not name (`SkipWhilePending`, `RunRetention`) stays as it is.
+{verified: ScheduleRegistrationTests.ADefinitionSetByAnUpdate_IsWhatTheNextRegistrationIsComparedWithAsync}
+
+### Skipping a fire while the last one is pending {#skipping-a-fire-while-the-last-one-is-pending}
+
+A receptor slower than its schedule leaves a queue of ticks behind it. With `SkipWhilePending`, a fire that comes due
+while the schedule's last occurrence is still pending stores nothing: the run history records one skipped run that names
+the occurrence it waited for, and the schedule moves to its first fire still to come. The skipped fire is not made up
+for and does not count toward `MaxOccurrences`.
+
+**Pending** means the occurrence is still to be handled: waiting in the outbox, being delivered, deferred by the
+[pre-fire hook](#the-pre-fire-hook), or waiting for its next try after a failure.
+
+| Choice | Why | Verified |
+|---|---|---|
+| An occurrence that was completed, dead-lettered or lost is not pending, and neither is a failed at-most-once one, which is never tried again. | None of them will ever complete, so waiting for one would stop the schedule for good. | {verified: ScheduleSkipWhilePendingTests.OnceTheLastOccurrenceIsCompleted_TheNextFireIsStoredAsync, ScheduleSkipWhilePendingTests.OnceTheLastOccurrenceIsDeadLettered_TheNextFireIsStoredAsync, ScheduleSkipWhilePendingTests.WhenTheLastOccurrenceIsLost_TheNextFireIsStoredAsync, ScheduleSkipWhilePendingTests.WhenAnAtMostOnceOccurrenceFailed_TheNextFireIsStoredAsync, ScheduleSkipWhilePendingTests.WhileAFailedOccurrenceWaitsForItsRetry_FiresAreSkippedAsync} |
+| Every fire missed while waiting is one skip, whatever the misfire policy. | Replaying them (`CatchUp`) would build the queue the option exists to avoid. | {verified: ScheduleSkipWhilePendingTests.FiresMissedWhilePending_AreSkippedInOneStep_UnderEveryMisfirePolicyAsync, ScheduleSkipWhilePendingTests.ASkipThatReachesTheEndBound_CompletesTheScheduleAsync} |
+| A one-shot ignores the option, and a manual trigger is not waited for. | A one-shot's fire is the only one it has, and `TriggerNowAsync` leaves the cadence as it was. | {verified: ScheduleSkipWhilePendingTests.AOneShot_ArmedAgainWhileItsLastOccurrenceIsPending_StillFiresAsync, ScheduleSkipWhilePendingTests.ATriggeredOccurrence_IsExtra_AndTheNextFireDoesNotWaitForItAsync} |
+| It is off by default. | Work where every occurrence matters (a daily report) must not lose one. | {verified: ScheduleSkipWhilePendingTests.WithoutTheOption_EveryDueFireIsStoredAsync} |
+| The last occurrence is recorded on the schedule in the update a fire already makes, and looked up in the outbox by its primary key. | The claim is a hot path: it gains no write, and a schedule without the option gains no read. | {verified: ScheduleSkipWhilePendingTests.WhetherTheLastOccurrenceIsPending_IsReadThroughTheOutboxPrimaryKeyAsync} |
+
+### How long runs are kept {#how-long-runs-are-kept}
+
+Every fire, skip and failure is a row in `wh_schedule_runs`. Maintenance removes rows older than the service's window
+(`Whizbang:Workers:Maintenance:Retention:ScheduleRunDays`, 30 days), or than the schedule's own `RunRetention` when it
+names one: a schedule that fires every minute may keep a week, and one that fires each quarter two years. A schedule's
+newest run is never removed, however short the time.
+{verified: ScheduleRunRetentionTests.TheSweep_KeepsAScheduleRunsForItsOwnTime_OrTheServicesWhenItNamesNoneAsync, ScheduleRunRetentionTests.TheSweep_NeverRemovesTheNewestRun_HoweverShortTheTimeAsync, ScheduleRunRetentionTests.RunsOfAScheduleThatIsNoLongerStored_AreKeptForTheServicesTimeAsync, ScheduleRunRetentionTests.ARetentionThatIsNotPositive_IsRefusedAsync}
+
+### Ephemeral occurrences {#ephemeral-occurrences}
+
+An occurrence is stored as the dispatcher would store it: when its event type is
+[`[Ephemeral]`](../events/ephemeral-events), the occurrence is ephemeral and its body is removed once it is handled, or
+after the type's time to live. Nothing is set on the schedule. An occurrence type that is a command has no ephemeral mode
+of its own; set `Ephemeral` on the definition for it.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The mode is decided when the schedule is registered and stored with it. | The database fires schedules and has no event types to ask. A schedule an earlier release stored fires permanent occurrences until it is registered again. | {verified: EphemeralScheduleTests.AnOccurrenceOfAnEphemeralType_IsStoredEphemeral_AndItsBodyIsRemovedOnceHandledAsync, EphemeralScheduleTests.ATypeWithATimeToLive_KeepsItsBodyForThatLongAsync, EphemeralScheduleTests.AManualTrigger_StoresAnEphemeralOccurrenceTooAsync, ScheduledEventModeTests.ATypeAKeyedPerspectiveKeepsWhole_IsPermanentWhateverIsAskedAsync} |
+| On a stream that already holds permanent events the occurrences stay permanent, and a warning names the schedule. | A stream holds one kind of event ([WHIZ133](../../operations/diagnostics/whiz133)), so every ephemeral occurrence there would be refused and the schedule would do nothing. Register the schedule with a new `StreamId` to make it ephemeral. | {verified: EphemeralScheduleTests.AScheduleOnAStreamThatHoldsPermanentTicks_KeepsFiringPermanentOnes_AndSaysSoAsync, EphemeralScheduleTests.AScheduleTheEarlierReleaseStored_FiresPermanentEvents_UntilItIsRegisteredOnAnotherStreamAsync} |
+| The framework's integrity checks are ephemeral and moved to a new control stream. | Their old control stream holds the permanent ticks of every earlier release. | {verified: EphemeralScheduleTests.TheIntegrityChecks_FireEphemeralTicks_OnANewControlStream_ThroughARollingDeployAsync} |
+| A [scheduled prefix truncate](../events/ephemeral-events#scheduling-a-prefix-truncate) stays permanent. | It runs on a stream the application chose. An ephemeral occurrence would make that stream refuse the application's own permanent events from then on. | {verified: EphemeralScheduleTests.AScheduledTruncate_OnTheApplicationsOwnStream_StaysPermanent_AndKeepsFiringAsync} |
+| Scheduled erasures and saga deadlines stay permanent. | An erasure happens once per subject, so it does not build up, and an ephemeral event is not audited. A deadline fires on its saga's own stream. | {verified: EphemeralScheduleTests.AScheduledErasure_AndASagaDeadline_StayPermanentAsync} |
+
+## An event type that is renamed {#an-event-type-that-is-renamed}
+
+A schedule may be set months before it fires, and its event type renamed meanwhile. The schedule records the type's name
+and its [pinned id](../identity/pinned-identity), and a rename leaves the pinned id as it is. When the schedule fires, the
+instance that claims it stores the occurrence under the name the type has in **its** release, so the receptors and
+perspectives of the type receive it. The names come from the
+[pinned-type ledger](../identity/pinned-type-ledger)'s former names, which a rename already has to record
+([WHIZ120](../../operations/diagnostics/whiz120)).
+
+| Choice | Why | Verified |
+|---|---|---|
+| The claiming instance brings its own names. | While both releases run, each fires the name it can deliver itself. A name read from the database would be the new release's for both. | {verified: ScheduleEventTypeIdentityTests.AFire_StoresItsOccurrenceUnderTheNameTheTypeHasNowAsync, ScheduleEventTypeIdentityTests.AnInstanceThatDoesNotKnowTheRename_FiresUnderTheStoredNameAsync, HostedScheduleOccurrenceTests.AOneShotSetBeforeItsTypeWasRenamed_ReachesTheReceptorOfTheRenamedTypeAsync} |
+| An occurrence that had already fired under the old name is matched to receptors by the type its payload is read as. | It was completed undelivered before: the old name has no receptors. | {verified: OutboxDrainWorkerCoverageTests.AnOccurrenceStoredUnderAFormerName_FindsItsReceptorsByTheTypeItIsReadAsAsync} |
+| A type without a pinned id, and a schedule an earlier release stored and nothing registered since, fire under the stored name. | There is nothing to recognize the type by. Pin the type and register the schedule again before renaming it. | {verified: ScheduleEventTypeIdentityTests.AScheduleWithNoPinnedId_FiresUnderTheStoredNameAsync} |
+
+### Finding schedules by event type {#finding-schedules-by-event-type}
+
+`IScheduleManager.FindByEventTypeAsync(pinnedId)` answers every schedule of an event type, in every status, with its id,
+its key and its `ScheduleStatus`. Use it to find schedules your application registered and no longer wants, whatever the
+type was called when they were set. It throws when the database cannot be reached, so "none" always means none.
+{verified: ScheduleEventTypeIdentityTests.TheSchedulesOfAnEventType_AreFoundByItsPinnedId_WithTheirIdKeyAndStatusAsync, ScheduleEventTypeIdentityTests.WithNoConnection_TheQuestionIsNotAnsweredEmptyAsync, ScheduleEventTypeIdentityTests.AScheduleTheEarlierReleaseStored_IsFoundOnceItIsRegisteredAgain_AndKeepsItsIdThroughARollingDeployAsync, ScheduleEventTypeIdentityTests.TheFrameworksOwnSchedules_CarryTheirTypesPinnedIdAsync}
+
+While two releases of the application run, one may still want what the other no longer configures, so cancel what you
+find only once every live instance runs the same release.
 
 ## How an occurrence reaches its receptor {#how-an-occurrence-reaches-its-receptor}
 
@@ -170,6 +313,20 @@ rule applies.
 **Ownership by map (the default once every live instance supports it).** A schedule fires on the instance that owns
 its partition in the published map (the schedule's `partition_number`), whatever its stream's stored owner says, and
 whether or not the stream has been written to. Another instance never fires it.
+
+### A schedule's partition {#a-schedules-partition}
+
+A schedule is stored under its stream's partition, the number the stream's own work is claimed by, unless its definition
+names another (`PartitionNumber`). Schedules therefore spread over the instances as streams do, and a schedule fires on
+the instance that handles its occurrences.
+
+| Choice | Why | Verified |
+|---|---|---|
+| The default is the stream's partition. | It was `0`, so with ownership by map one instance fired every schedule that did not name a partition. | {verified: SchedulePartitionTests.WithNoneNamed_ItIsTheStreamsPartition_UnderTheConfiguredCountAsync, OwnershipByMapClaimSqlTests.InMapMode_SchedulesThatNameNoPartition_AreFiredByTheirStreamsOwners_NotAllByOneInstanceAsync} |
+| A partition the definition names is used as it is, `0` included. | Naming one pins schedules together on purpose. | {verified: SchedulePartitionTests.APartitionTheDefinitionNames_IsUsedAsItIs_ZeroIncludedAsync} |
+| The number is stored with the schedule, and a schedule stored before keeps its own until it is next registered. | An instance of an earlier release reads the stored number to arm its timer. Every number has an owner, so no schedule stops firing meanwhile. | {verified: SchedulePartitionTests.AScheduleStoredByTheEarlierRelease_StillFires_AndMovesWhenItIsNextRegistered_WithoutMovingItsFireAsync, SchedulePartitionTests.DuringARollingDeploy_TheEarlierReleasesRegistration_DoesNotMoveItBack_ButOneItNamesIsTakenAsync} |
+
+### The legacy mode {#the-legacy-mode}
 
 **The legacy mode (the switch off).** A schedule on a stream pinned to an instance is that instance's to fire. It is
 also claimable by **any** live instance when no live instance holds its stream:
