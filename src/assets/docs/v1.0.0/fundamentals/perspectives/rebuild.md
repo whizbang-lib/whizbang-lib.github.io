@@ -427,6 +427,22 @@ var result = await rebuilder.RebuildStreamsAsync("OrderPerspective", corruptedSt
 
 **Best for**: Targeted fixes for specific aggregates.
 
+### Coverage catch-up {#coverage-catch-up}
+
+{verified: PerspectiveRebuilderIntegrationTests.ABacklogPastTheCatchUpThreshold_IsRepairedInBulk_ThroughTheRebuildQueueAsync, PerspectiveCoverageCatchUpTests.ACatchUp_RebuildsThePerspectivesGapStreams_InBatchesOfTheConfiguredSize_UntilTheWalkEndsAsync}
+
+`RebuildMode.CoverageCatchUp` rebuilds only the streams the perspective has a
+[coverage gap](../../resilience/stream-integrity#phase-l-local-perspective-coverage-audit) on: settled history it
+should fold and holds no cursor for. It is handed to the background queue as one operation, which walks the store for
+the perspective's gap streams and rebuilds them in batches of `Whizbang:StreamIntegrity:CoverageCatchUpBatchStreams`,
+each batch a recorded rebuild of selected streams admitted as heavy work. The integrity audit queues one for a
+perspective whose backlog passes `CoverageCatchUpThreshold`
+([a large backlog is caught up in bulk](../../resilience/stream-integrity#a-large-backlog-is-caught-up-in-bulk)); an
+operator can send the rebuild command in this mode too. A command in this mode that names streams rebuilds those streams.
+
+**Best for**: A perspective added to, or fixed in, a service with a long history, where most rows exist and only some
+streams were never folded.
+
 ### Write-behind models are flushed first {#write-behind-flush}
 
 Every rebuild, in any mode, first flushes the models a [write-behind](write-modes#write-behind) perspective holds for

@@ -2201,6 +2201,75 @@ Both kinds are still reported, logged once per perspective with their count and 
 back-off is held in memory, never stored: a restart or a move of the maintainer duty starts it over, at the cost of one
 more rebuild of each unfixable gap.
 
+#### A large backlog is caught up in bulk {#a-large-backlog-is-caught-up-in-bulk}
+
+{verified: IntegrityAuditWorkerCoverageBacklogTests.AStoreWithFarMoreGapsThanTheBudget_IsFullyRepaired_WithinABoundedNumberOfAuditsAsync, IntegrityAuditWorkerCoverageBacklogTests.ASmallGapCount_StillTakesThePerStreamPathAsync, IntegrityAuditWorkerCoverageBacklogTests.AQueuedCatchUp_IsNotQueuedAgainWhileTheLedgerShowsItQueuedOrRunning_AndIsForgottenOnceFinishedAsync, IntegrityAuditWorkerCoverageBacklogTests.AReportOnlyAudit_QueuesNoCatchUp_HoweverLargeTheBacklogAsync, IntegrityAuditWorkerCoverageBacklogTests.WithTheThresholdOff_EveryGapTakesThePerStreamPathAsync, IntegrityAuditWorkerCoverageBacklogTests.AGapOnAStateBasedStream_StaysOnTheOperatorsLine_AndCountsTowardNoCatchUpAsync, PerspectiveRebuilderIntegrationTests.ABacklogPastTheCatchUpThreshold_IsRepairedInBulk_ThroughTheRebuildQueueAsync, PerspectiveCoverageCatchUpTests.ACatchUp_RebuildsThePerspectivesGapStreams_InBatchesOfTheConfiguredSize_UntilTheWalkEndsAsync, PerspectiveCoverageCatchUpTests.ABusyServer_EndsTheCatchUpEarly_WithWhatItRebuiltAsync, PerspectiveCoverageCatchUpTests.ACanceledCatchUp_Stops_AsARebuildDoesAsync, PerspectiveGapRepairLedgerTests.APerspectivePastTheThreshold_IsDueOneCatchUp_AndItsGapsSpendNoBudgetAsync, PerspectiveGapRepairLedgerTests.ACatchUpInFlight_HoldsItsPerspectivesGaps_AndAFinishedOneWaitsLongerEachTimeItLeftThemAsync}
+
+The per-stream path repairs `MaxAutoRebuildsPerAudit` (default 5) gaps an audit. With the default daily audit, or an
+hourly one, that is a few hundred gaps a day at most, and a perspective added to a service with a long history can have
+hundreds of thousands: repaired one stream at a time, that backlog would take years. So a perspective whose gaps pass
+`CoverageCatchUpThreshold` (default 50) in the current lap of the walk is repaired in bulk (#3294):
+
+1. The audit queues **one catch-up** for the perspective: a `RebuildPerspectiveCommand` in mode
+   `RebuildMode.CoverageCatchUp`, handled in this service by the same rebuild handling a per-stream repair uses, which
+   hands it to the [rebuild queue](../fundamentals/perspectives/rebuild#operations-ledger). It is recorded in the
+   operations ledger as the audit's (`requested_by = integrity-audit`).
+2. The rebuild queue runs it like any queued rebuild. It walks the store's coverage gaps from the start in batches of
+   `CoverageCatchUpBatchStreams` (default 500, the rebuild command's own size guidance), and rebuilds the perspective's
+   gap streams of each batch as one rebuild of selected streams, recorded as its own operation. Each batch runs where a
+   rebuild of those streams runs, so with a multi-stream store each stream is rebuilt by its owner.
+3. While the catch-up is queued or running, the perspective's gaps are still reported (with `AutoRebuildRequested`
+   set, since the catch-up covers them) but spend none of the per-stream budget, which goes to the other perspectives.
+   The audit reads the operations ledger each audit, and forgets the catch-up once the ledger no longer shows it queued
+   or running.
+
+Why it is built this way, each locked by the tests above:
+
+- **It does not starve live work.** Each batch is admitted as heavy work (`coverage-catch-up`) under the
+  [server-wide admission](../operations/infrastructure/storage-maintenance#server-wide-admission-of-heavy-work). A busy
+  server ends the catch-up early, recorded with what it rebuilt and logged; the audit queues another on a later lap.
+- **It is a queued rebuild like any other.** It survives a restart and runs on whichever instance claims it, and a
+  stopping host cuts it short and hands it back, so the next start runs it again. It needs no stored cursor of its own:
+  a stream it already repaired has a cursor, so it is no longer a gap when the walk starts over.
+- **Only gaps a rebuild could repair count toward the threshold.** A state-based stream, which a rebuild refuses, and a
+  gap an earlier rebuild left unchanged stay on the operator's line and never queue a catch-up.
+- **Gaps no rebuild repairs do not have the store walked for them every audit.** The catch-up resumes after each
+  batch, so it visits each gap once. A perspective whose finished catch-up still leaves it past the threshold waits 1,
+  then 2, 4 ... laps (at most 32) before the next; a lap that finds it at or below the threshold starts the wait over.
+- **A small gap count keeps the per-stream path**, with its refusals and its back-off: below the threshold one gap is
+  rebuilt at a time, which is cheaper than a walk of the store.
+
+`CoverageCatchUpThreshold` at `0` turns the bulk path off. Like every auto-repair, it runs only at
+`RepairMode = AutoRepairCapped`. The catch-ups queued are counted in
+`whizbang.stream_integrity.coverage_catch_ups_requested`, the streams they hand to their batches in
+`whizbang.stream_integrity.coverage_catch_up_streams`, both tagged by `perspective`. An operator can queue one too, by
+sending the rebuild command in `RebuildMode.CoverageCatchUp` for the perspective.
+
+#### The coverage-gap count is a lap's total {#the-coverage-gap-count-is-a-laps-total}
+
+{verified: IntegrityAuditWorkerCoverageBacklogTests.TheFact_StatesTheLapTotal_AndAtLeastWhileTheLapIsInProgressAsync, PerspectiveGapRepairLedgerTests.ALap_CountsEachStreamOnce_ThoughItsGapsSpanTwoPages_AndEndsOnAShortPageAsync, PerspectiveGapRepairLedgerTests.MidLap_TheCountIsRecordedOnlyOnceItPassesTheLastCompletedLapsTotalAsync, IntegrityHealthLogTests.AServiceWhoseCoverageLapIsInProgress_SaysTheCountIsAFloorAsync}
+
+A lap of the walk is the pages from the start of the store to its end. The audit counts the distinct gap streams of
+every page of a lap, and records the total as the `coverage_gap_streams` [health fact](#health-facts) when the lap
+completes, at the lap's completion time. Before #3294 the fact counted one page, at most
+`MaxCoverageGapReportsPerAudit` gaps, so a backlog of any size read as the cap: a page is a sample, not a measurement.
+
+While a lap is in progress the count is a floor. The audit records it, with `coverage_gap_streams_lap_in_progress` at
+1, only once it is more than the last completed lap's total; until then that total stands. The health log then says
+"at least N coverage-gap streams". A completed lap records the flag at 0. The lap is held in memory, like the back-off:
+after a restart the first lap reports a floor until it completes.
+
+#### One line per perspective per page {#coverage-gaps-are-logged-per-perspective}
+
+{verified: IntegrityAuditWorkerCoverageBacklogTests.EachPage_LogsOneLinePerPerspective_WithASampleOfItsStreams_NotOneLinePerGapAsync}
+
+The audit used to log one warning per gap, `MaxCoverageGapReportsPerAudit` lines an audit, all for streams the next
+page moves past. It now logs one line per perspective on each page (event 103): how many gaps it has there, how many
+were rebuilt one stream each, left to its catch-up, or reported for an operator, how many the lap has found so far, and
+the first 5 of its streams as a sample. A completed lap logs its total and its gaps per perspective (event 104), and a
+catch-up logs when it is queued (105), when the audit sees it finished (106), and each batch it rebuilds (107). Every
+gap is still published as a `PerspectiveCoverageGapDetected` report.
+
 ---
 
 ### History the stamper has not reached {#unstamped-history}
@@ -11048,7 +11117,7 @@ late. Between reports only changes of state are logged. Output is bounded whatev
 line per pair and one for the service per report. The 31640 line reads:
 
 ```text
-Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator; a blank count was not read yet, never 0); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
+Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator; a blank count was not read yet, never 0); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreamsBound}{CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
 ```
 
 Each placeholder is a structured field, so a log query can filter or alert on the origin, the reason or any count.
@@ -11093,15 +11162,17 @@ pin's age. An unchanged row is no longer written on every tick.
 **The service's own line (31641)** names the service's facts. The framework records one,
 `coverage_gap_streams`: the settled history a registered perspective never folded
 ([phase L](#phase-l-local-perspective-coverage-audit)). Under `AutoRepairCapped` the audit's local half rebuilds a few
-gaps per audit and the count falls on its own; under `ReportOnly`, or for gaps a rebuild cannot fix, see
+gaps per audit, or catches a large backlog up in bulk ([a large backlog is caught up in bulk](#a-large-backlog-is-caught-up-in-bulk)), and the count falls on its own; under `ReportOnly`, or for gaps a rebuild cannot fix, see
 [auto-repair spends its budget on gaps a rebuild can fix](#coverage-gaps-needing-an-operator). The service is healthy
 when no service fact is above zero; the whole report is healthy when the service and every pair are.
 {verified: IntegrityHealthReportTests.TheService_IsHealthyOnlyWhenEveryPairIsAndNoServiceFactIsAboveZeroAsync}
 
-**The coverage-gap number is what the audit's last walk recorded, never a walk of its own.** Each audit records the
-distinct streams of the gaps its coverage walk found, one page of at most `MaxCoverageGapReportsPerAudit` gaps, as the
-service's `coverage_gap_streams` fact. A walk that found none records zero. With more gaps than one page holds, the
-number is the page's streams, a floor rather than a total. A count that cannot be written is logged (EventId 102,
+**The coverage-gap number is what the audit's walk recorded, never a walk of its own.** The audit records the
+distinct streams of the gaps a whole lap of its coverage walk found as the service's `coverage_gap_streams` fact, at
+the lap's completion; a lap that found none records zero. While a lap is in progress and has already found more than
+the last lap's total, it records that count as a floor, and the line reads "at least N coverage-gap streams" (#3294,
+[the count is a lap's total](#the-coverage-gap-count-is-a-laps-total)). Before #3294 the number was one page's streams,
+at most `MaxCoverageGapReportsPerAudit`. A count that cannot be written is logged (EventId 102,
 Warning, category `Whizbang.Core.Workers.IntegrityAuditWorker`) and the audit goes on; the report states the previous
 audit's count until the next one records its own.
 {verified: IntegrityAuditWorkerTests.CoverageGaps_TheStreamsTheWalkFound_AreRecordedForTheHealthReportAsync, IntegrityAuditWorkerTests.CoverageGaps_AWalkThatFoundNone_RecordsZero_EvidenceOfHealthAsync, IntegrityAuditWorkerTests.CoverageGaps_ACountThatCannotBeRecorded_IsLogged_AndTheAuditGoesOnAsync}
@@ -11208,7 +11279,8 @@ var reading = await coordinator.GetIntegrityHealthAsync(maxRepairAttempts: 8);
 
 | Fact | Recorded by | For |
 | --- | --- | --- |
-| `coverage_gap_streams` | The integrity audit, after each coverage walk | The service: the distinct streams of the gaps the walk's page found (see above) |
+| `coverage_gap_streams` | The integrity audit, at the end of each lap of the coverage walk, and mid-lap once the lap has found more than the last one's total | The service: the distinct streams of the gaps a whole lap of the walk found (#3294), recorded at the lap's completion; a floor while `coverage_gap_streams_lap_in_progress` is 1. See [the count is a lap's total](#the-coverage-gap-count-is-a-laps-total) |
+| `coverage_gap_streams_lap_in_progress` | The integrity audit, beside `coverage_gap_streams` | The service: 1 while `coverage_gap_streams` is a floor, a lap in progress having found at least that many; 0 once a lap completes. Never above zero while `coverage_gap_streams` is zero, so it changes no health state (#3294) |
 | `legacy_child_eligible_duplicates` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#in-the-integrity-health-report) whose stream holds the origin's copy, duplicates an operator can [clear now](legacy-composite-children#clearing-the-duplicates). The 31640 line links there |
 | `legacy_child_awaiting_operator` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#awaiting-an-operator) escalated to an operator and still unsettled (#3244). No answer from the origin will change them. The 31640 line links there |
 | `legacy_child_report_truncated` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin (#3267; the service before it): 1 while the last identification of the legacy composite children read that origin to `LegacyCompositeChildren:MaxRowsRead`, a bound of each origin's own, so that origin's counts are floors; 0 after a complete read of it (#3244). Raise the bound |
