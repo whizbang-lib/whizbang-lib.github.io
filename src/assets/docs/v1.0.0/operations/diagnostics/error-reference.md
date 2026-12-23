@@ -1235,29 +1235,32 @@ Whizbang:StreamLifecycle:SweepBatchSize is '{value}'; it must be a whole number 
 ---
 
 ### A storage change watch its source cannot serve {#storage-change-watch-refused}
-{verified: StorageChangeOptionsTests.Refusal_AWatchForWhatTheSourceCannotReport_NamesTheProviderTheGapAndTheFixAsync, StorageChangeOptionsTests.Refusal_AWatchWithNoSourceRegistered_SaysWhatToReferenceAsync, StorageChangeOptionsTests.Refusal_AWatchThatNamesNoSource_AmongSeveral_IsAskedToNameOneAsync, StorageChangeOptionsTests.Refusal_AWatchThatNamesAnUnknownSource_ListsTheRegisteredOnesAsync, StorageChangeRegistrationTests.AConfiguredWatch_IsBound_AndRefusedAtStartWhenNoSourceCanServeItAsync}
+{verified: StorageChangeOptionsTests.Refusal_AWatchForWhatTheSourceCannotReport_NamesTheProviderTheGapAndTheFixAsync, StorageChangeOptionsTests.Refusal_AWatchWithNoSourceRegistered_SaysWhatToReferenceAsync, StorageChangeOptionsTests.Refusal_AWatchThatNamesNoSource_AmongSeveral_IsAskedToNameOneAsync, StorageChangeOptionsTests.Refusal_AWatchThatNamesAnUnknownSource_ListsTheRegisteredOnesAsync, StorageChangeOptionsTests.Refusal_TwoWatchesThatWantOneWriteAsDifferentEvents_NamesBothAsync, StorageChangeOptionsTests.Refusal_WrittenOnAWatchThatDoesNotAskForWrites_SaysWhatToAskForAsync, StorageChangeRegistrationTests.AConfiguredWatch_IsBound_AndRefusedAtStartWhenNoSourceCanServeItAsync}
 
 ```text
 Whizbang:StorageChanges:Watches:{Name} asks for {Missing}, which the storage change source '{Source}' (provider {Provider}, account {Account}) cannot report. {Fix}
 Whizbang:StorageChanges:Watches:{Name} watches for storage changes, and no storage change source is registered. Reference a storage provider that reports changes (Whizbang.Storage.AzureBlob, with Whizbang:Storage:AzureBlob:Changes:Source set), or register an IStorageChangeSource. Not active: {Reasons}.
 Whizbang:StorageChanges:Watches:{Name} names no Source, and {Count} storage change sources are registered ({Names}). Set Whizbang:StorageChanges:Watches:{Name}:Source to one of them.
 Whizbang:StorageChanges:Watches:{Name}:Source is '{Value}', and no storage change source of that name is registered (registered: {Names}).
+Whizbang:StorageChanges:Watches:{Name} and Whizbang:StorageChanges:Watches:{Other} both match some of the same writes of the storage change source '{Source}', and one wants them as StorageObjectWritten while the other wants StorageObjectCreated or StorageObjectContentUpdated. A write is dispatched once, as one event: give both watches the same Writes setting, or containers and prefixes that do not overlap.
+Whizbang:StorageChanges:Watches:{Name}:Writes is Written, and the watch's Kinds do not include ObjectWritten, so it asks for no StorageObjectWritten. Add ObjectWritten to its Kinds, or remove Writes.
 Whizbang:StorageChanges:{Key} is '{Value}', which is not a positive {count or time span}.
 ```
 
 **Source**: the start validation of `StorageChangeOptions` (`ValidateOnStart`, registered by `AddWhizbang()`), through
 `StorageChangeOptions.Refusal`. The fix is the source's own `IStorageChangeSource.DescribeFix`. A value configuration
-cannot read (`Whizbang:StorageChanges:Watches:{Name}:Kinds is '{Value}'; it is a comma-separated list of ...`) is refused
-the same way when the options are bound.
+cannot read (`Whizbang:StorageChanges:Watches:{Name}:Kinds is '{Value}'; it is a comma-separated list of ...`,
+or `...:Writes is '{Value}'; it is Specific or Written.`) is refused the same way when the options are bound.
 
 **Trigger**: a watch asks for a kind of change, or a delivery capability (`Ordered`, `Replayable`, `Push`), its source does
-not declare; or it can be served by no source.
+not declare; it can be served by no source; or two watches that can match the same write want it as different events.
 
 **What happens next**: the host does not start. Nothing is read.
 
 **Fix**: do what the message's fix says: enable the account feature it names and declare it (for Azure Blob Storage,
-`BlobVersioning` or `HierarchicalNamespace`), switch the source (`Whizbang:Storage:AzureBlob:Changes:Source`), or ask for less.
-See [Capabilities](../../fundamentals/storage/storage-change-events#capabilities) and
+`BlobVersioning` or `HierarchicalNamespace`), switch the source (`Whizbang:Storage:AzureBlob:Changes:Source`), or ask for less:
+a service that does not need to tell a new object from an overwrite watches `ObjectWritten`, which every source that reports
+writes serves ([watching for writes](../../fundamentals/storage/storage-change-events#watching-for-writes)). See [Capabilities](../../fundamentals/storage/storage-change-events#capabilities) and
 [Choosing a source](../../fundamentals/storage/azure-blob-change-events#choosing-a-source).
 
 ### An Azure Blob change source setting it cannot run {#azure-blob-change-source-refused}

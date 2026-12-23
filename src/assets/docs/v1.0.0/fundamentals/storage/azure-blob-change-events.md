@@ -1,8 +1,8 @@
 ---
 title: Azure Blob Change Events
 pageType: reference
-verifiedAgainstCommit: b50241bba
-verifiedDate: 2026-12-21
+verifiedAgainstCommit: c930625b7
+verifiedDate: 2026-12-23
 version: 1.0.0
 category: Fundamentals
 order: 3
@@ -40,20 +40,20 @@ registration call.
 | Latency | Seconds to minutes | Low (as the change happens) |
 | Order | Ordered per blob | Unordered |
 | Replay | From a saved position | None: a delivery is completed once dispatched |
-| Creates and overwrites | Told apart with blob versioning | Cannot be told apart, so not reported |
+| Creates and overwrites | Told apart with blob versioning; otherwise both reported as writes | Cannot be told apart, so both reported as writes |
 | Metadata, property, tag and tier changes | Reported | Not published by Event Grid |
 | Deletes | Reported | Reported |
 | Renames | Not recorded | Reported on an account with the hierarchical namespace |
 | Container changes | Not recorded | Not published |
-| Declares | `ObjectPropertiesChanged`, `ObjectDeleted`, `Ordered`, `Replayable` (plus `ObjectCreated`, `ObjectContentUpdated` with `BlobVersioning`) | `ObjectDeleted`, `Push` (plus `ObjectRenamed` with `HierarchicalNamespace`) |
+| Declares | `ObjectPropertiesChanged`, `ObjectDeleted`, `Ordered`, `Replayable`, and `ObjectWritten` (or, with `BlobVersioning`, `ObjectCreated` and `ObjectContentUpdated`) | `ObjectWritten`, `ObjectDeleted`, `Push` (plus `ObjectRenamed` with `HierarchicalNamespace`) |
 
-```mermaid{caption="The change feed source reads the account's change feed from its saved position; the Event Grid source receives the subscription's deliveries from a Service Bus queue with the transport's client. Either hands provider-neutral changes to the reader." tests=["AzureBlobChangeFeedSourceTests.WithVersioning_EveryRecordBecomesItsChange_AndSnapshotsArePassedOverAsync", "AzureBlobEventGridSourceTests.Read_ReportsDeletesAndRenames_InBothSchemas_AndPassesOverACreateAsync"]}
+```mermaid{caption="The change feed source reads the account's change feed from its saved position; the Event Grid source receives the subscription's deliveries from a Service Bus queue with the transport's client. Either hands provider-neutral changes to the save step." tests=["AzureBlobChangeFeedSourceTests.WithVersioning_EveryRecordBecomesItsChange_AndSnapshotsArePassedOverAsync", "AzureBlobEventGridSourceTests.Read_ReportsWritesDeletesAndRenames_InBothSchemasAsync"]}
 flowchart LR
   A[(Storage account)] -->|"change feed<br/>($blobchangefeed)"| CF["AzureBlobChangeFeedSource<br/>(continuation token)"]
   A -->|"blob events"| EG["Event Grid subscription"]
   EG --> Q[(Service Bus queue)]
   Q -->|"ServiceBusClient<br/>(the transport's)"| EGS["AzureBlobEventGridSource<br/>(peek-lock, complete on ack)"]
-  CF --> R["StorageChangeReader"]
+  CF --> R["StorageChangeSaveStep"]
   EGS --> R
 ```
 
@@ -61,7 +61,9 @@ flowchart LR
 
 Use the **change feed** when the service needs every change, in order, and must not miss one across a restart: an index of
 a container, an audit of an object's history, anything that tells a new object from an overwrite. Use **Event Grid** when
-it needs to react quickly to a delete (or, with the hierarchical namespace, a rename) and can do without order or replay.
+it needs to react quickly to a write or a delete (or, with the hierarchical namespace, a rename) and can do without order or
+replay. A service that only needs to know that a file landed or changed watches `ObjectWritten`, which either source serves
+(see [watching for writes](storage-change-events#watching-for-writes)).
 
 Each source declares only what is true of it, so the same watch is accepted by one and refused by the other. A watch for
 `ObjectCreated` with the Event Grid source stops the start:
@@ -70,7 +72,8 @@ Each source declares only what is true of it, so the same watch is accepted by o
 Whizbang:StorageChanges:Watches:incoming asks for ObjectCreated, which the storage change source
 'azure-blob:acct1:event-grid:blob-events' (provider azure-blob, account acct1) cannot report. Event Grid's BlobCreated cannot
 tell a new blob from an overwrite; set Whizbang:Storage:AzureBlob:Changes:Source to ChangeFeed, with blob versioning enabled
-on the account and Whizbang:Storage:AzureBlob:Changes:BlobVersioning set to true.
+on the account and Whizbang:Storage:AzureBlob:Changes:BlobVersioning set to true. Or watch ObjectWritten, which reports every
+write without telling them apart.
 ```
 
 ## Configuration {#configuration}
@@ -105,7 +108,7 @@ tests: ["AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnThe
 | `Whizbang:Storage:AzureBlob:Changes:Source` | `ChangeFeed` or `EventGrid` | none | The source. Unset, the account reports no changes. |
 | `Whizbang:Storage:AzureBlob:Changes:ServiceUri` | URI | the shared account's | This feature's own account endpoint. |
 | `Whizbang:Storage:AzureBlob:Changes:ConnectionString` | string (sensitive) | the shared account's | This feature's own connection string. |
-| `Whizbang:Storage:AzureBlob:Changes:BlobVersioning` | bool | `false` | Blob versioning is enabled on the account, so the change feed tells a create from an overwrite. |
+| `Whizbang:Storage:AzureBlob:Changes:BlobVersioning` | bool | `false` | Blob versioning is enabled on the account, so the change feed tells a create from an overwrite; `false` reports both as writes. |
 | `Whizbang:Storage:AzureBlob:Changes:HierarchicalNamespace` | bool | `false` | The account has the hierarchical namespace, so Event Grid reports renames. |
 | `Whizbang:Storage:AzureBlob:Changes:StartFrom` | `Now` or `Beginning` | `Now` | Where the change feed source starts when no position is saved. |
 | `Whizbang:Storage:AzureBlob:Changes:QueueName` | string | none | The Service Bus queue the Event Grid subscription delivers to; required for `EventGrid`. |
@@ -132,13 +135,14 @@ declares what they say, and a watch relies on it.
 |---|---|
 | `BlobCreated` with no earlier version | `StorageObjectCreated` (with `BlobVersioning`) |
 | `BlobCreated` that replaced a version | `StorageObjectContentUpdated` (with `BlobVersioning`) |
+| `BlobCreated`, without `BlobVersioning` | `StorageObjectWritten` |
 | `BlobPropertiesUpdated` | `StorageObjectPropertiesChanged`: `Metadata` for `SetBlobMetadata`, `Tags` for `SetBlobTags`, otherwise `Properties` |
 | `BlobTierChanged` | `StorageObjectPropertiesChanged` with `AccessTier` |
 | `BlobDeleted` | `StorageObjectDeleted` |
 | `BlobSnapshotCreated`, control and restore point records | Passed over |
 
-Without `BlobVersioning`, a `BlobCreated` record is passed over: the change feed records a create and an overwrite alike,
-and the source declares neither. Each event carries the record's id, its sequencer as `Position`, the ETag, the version
+Without `BlobVersioning`, the change feed records a create and an overwrite alike, so the source reports a write and declares
+neither: calling every one a create would be wrong for each overwrite. Each event carries the record's id, its sequencer as `Position`, the ETag, the version
 id, the size and the content type. The position saved after each read is the change feed's continuation token.
 
 ## The Event Grid source {#the-event-grid-source}
@@ -150,7 +154,7 @@ id, the size and the content type. The position saved after each read is the cha
 2. Create a Service Bus queue for the account's blob events, for example `blob-events`.
 3. Create an Event Grid subscription on the storage account (its **Events** page, **+ Event Subscription**) with the
    Service Bus queue as its endpoint, the Event Grid or the CloudEvents 1.0 schema, and the event types
-   `Microsoft.Storage.BlobDeleted` (and `Microsoft.Storage.BlobRenamed` on an account with the hierarchical namespace). Other
+   `Microsoft.Storage.BlobCreated` and `Microsoft.Storage.BlobDeleted` (and `Microsoft.Storage.BlobRenamed` on an account with the hierarchical namespace). Other
    types are passed over, so subscribing to them only costs deliveries.
 4. Set `Source` to `EventGrid` and `QueueName` to the queue; set `HierarchicalNamespace` to `true` when the account has it.
 
@@ -158,14 +162,14 @@ id, the size and the content type. The position saved after each read is the cha
 
 | Event Grid event | Event |
 |---|---|
+| `Microsoft.Storage.BlobCreated` | `StorageObjectWritten`, with the ETag, size and content type: it cannot tell a new blob from an overwrite |
 | `Microsoft.Storage.BlobDeleted` | `StorageObjectDeleted` |
 | `Microsoft.Storage.BlobRenamed` | `StorageObjectRenamed`, from `sourceUrl` to `destinationUrl` (with `HierarchicalNamespace`) |
-| `Microsoft.Storage.BlobCreated` | Passed over: it cannot tell a new blob from an overwrite |
 | Another account's event, a directory or tier event | Passed over |
 
 A read receives up to the batch size of deliveries, waiting up to `ReceiveWaitTime` for one. Each is held (peek-locked)
-until its changes are dispatched and then completed; one that is not dispatched (the service stops, a publish fails) is
-delivered again by Service Bus once its lock expires, and the reader's deduplication skips what was already dispatched. A
+until its changes are saved and then completed; one that is not (the service stops, a publish fails) is
+delivered again by Service Bus once its lock expires, and what was already dispatched is skipped. A
 delivery that is not a storage event is dead-lettered with the reason `NotAStorageEvent` (see the
 [error reference](../../operations/diagnostics/error-reference#storage-change-delivery-dead-lettered)).
 

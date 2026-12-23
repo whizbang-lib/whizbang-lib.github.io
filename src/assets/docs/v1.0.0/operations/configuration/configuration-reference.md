@@ -880,7 +880,8 @@ The delegates (`CompositeFactory`, `PriorityFor`) are code-only. Setting `SlideS
 
 `AddWhizbang()` reads `Whizbang:StorageChanges`: the watches, and how the reader reads. With no watch nothing is read. When
 the host starts, every watch is checked against its source; a watch that asks for what its source cannot report, names a
-source that is not registered, or names none among several stops the start
+source that is not registered, or names none among several, or wants the same write as another watch as a different event,
+stops the start
 ([error](../diagnostics/error-reference#storage-change-watch-refused)). Code given to `AddWhizbangStorageChanges(options => ...)`
 runs after configuration is bound, and wins. **Details:** [Storage change events](../../fundamentals/storage/storage-change-events).
 {verified: StorageChangeOptionsTests.Bind_ReadsEveryKey_OverWhatCodeSetAsync, StorageChangeOptionsTests.Bind_RefusesAValueItCannotRead_NamingTheKeyAsync, StorageChangeRegistrationTests.AConfiguredWatch_IsBound_AndRefusedAtStartWhenNoSourceCanServeItAsync}
@@ -893,6 +894,7 @@ runs after configuration is bound, and wins. **Details:** [Storage change events
 | `Watches:<name>:Containers:*` | `string` | every container | `Whizbang__StorageChanges__Watches__<name>__Containers__0` | The containers watched |
 | `Watches:<name>:PathPrefix` | `string?` | every object | `Whizbang__StorageChanges__Watches__<name>__PathPrefix` | Only objects whose path starts with this (exact, case included) |
 | `Watches:<name>:Kinds` | capability names | every kind the source reports | `Whizbang__StorageChanges__Watches__<name>__Kinds` | Comma-separated kinds (`ObjectCreated, ObjectDeleted`), and any of `Ordered`, `Replayable`, `Push` the watch requires |
+| `Watches:<name>:Writes` | `StorageWriteEvents` | `Specific` | `Whizbang__StorageChanges__Watches__<name>__Writes` | How a write arrives when the source tells a new object from an overwrite: `Specific` (`StorageObjectCreated` or `StorageObjectContentUpdated`) or `Written` (`StorageObjectWritten` for both); see [watching for writes](../../fundamentals/storage/storage-change-events#watching-for-writes) |
 | `BatchSize` | `int` | `100` | `Whizbang__StorageChanges__BatchSize` | The most changes one read takes; positive |
 | `PollInterval` | `TimeSpan` | `00:00:10` | `Whizbang__StorageChanges__PollInterval` | The wait after a read that found nothing, and between asks for a source's lock held by another instance; positive |
 | `DeduplicationWindow` | `TimeSpan` | `7.00:00:00` | `Whizbang__StorageChanges__DeduplicationWindow` | How long a dispatched change's provider id is remembered; positive, and longer than a provider redelivers |

@@ -1,17 +1,17 @@
 ---
 title: Storage Change Events
 pageType: reference
-verifiedAgainstCommit: b50241bba
-verifiedDate: 2026-12-21
+verifiedAgainstCommit: c930625b7
+verifiedDate: 2026-12-23
 version: 1.0.0
 category: Fundamentals
 order: 2
 description: >-
   Whizbang delivers changes to stored objects (a file lands, is overwritten, has its metadata changed, is renamed or
   deleted) as ordinary events, defined once in Whizbang.Core and reported by every storage provider. Each provider's
-  source declares what it can report, a watch that asks for more is refused at start, one instance of the fleet reads
-  each source, and a change is dispatched once.
-tags: 'storage, storage-changes, events, capabilities, watches, change-feed, event-grid, Whizbang:StorageChanges, deduplication, checkpoint'
+  source declares what it can report, a watch that asks for more is refused at start, and a change is dispatched once:
+  its event, its provider id and the source's position are saved in one transaction.
+tags: 'storage, storage-changes, events, capabilities, watches, exactly-once, StorageObjectWritten, change-feed, event-grid, Whizbang:StorageChanges, deduplication, checkpoint'
 codeReferences:
   - src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeCapabilities.cs
@@ -20,6 +20,8 @@ codeReferences:
   - src/Whizbang.Core/StorageChanges/IStorageChangeSource.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeOptions.cs
   - src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs
+  - src/Whizbang.Core/StorageChanges/StorageChangeSaveStep.cs
+  - src/Whizbang.Core/StorageChanges/StorageChangeOutbox.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeReader.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeServiceCollectionExtensions.cs
@@ -32,12 +34,15 @@ testReferences:
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeWatchTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeOptionsTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeReaderTests.cs
+  - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeSaveStepTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeRegistrationTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/DispatcherStorageChangePublisherTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs
   - tests/Whizbang.Core.Component.Tests/StorageChanges/StorageChangeWorkerTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChangeLedgerSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChanges/StorageChangeSaveTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStorageChangeLedgerTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStorageChangeSaveTests.cs
   - tests/Whizbang.Testing.Tests/StorageChanges/InMemoryStorageChangeSourceTests.cs
   - tests/Whizbang.Testing.Tests/StorageChanges/InMemoryStorageChangeSourceContractTests.cs
 ---
@@ -49,14 +54,20 @@ overwritten, has its metadata changed, is renamed or is deleted. Whizbang delive
 events are defined once, in `Whizbang.Core`, and every storage provider reports them through a **source**. A receptor, a
 perspective or a route handles a storage change event like any other event the service publishes.
 
-```mermaid{caption="A provider's source reports changes; the instance that holds the source's lock reads them, skips what it already dispatched, publishes one event per change on the object's stream, and saves its position." tests=["StorageChangeReaderTests.ReadNext_PublishesTheWatchedChangesInOrder_AcknowledgesAndSavesThePositionAsync", "StorageChangeWorkerTests.AnotherInstance_WaitsWhileTheLockIsHeld_AndTakesOverWhenTheReaderStopsAsync"]}
+```mermaid{caption="A provider's source reports changes; the save step publishes one event per change with its outbox writes held, then saves the events, the provider ids and the source's position in one transaction, and only then acknowledges the batch." tests=["StorageChangeSaveStepTests.Save_StoresWhatWasHeld_OnlyOnceTheWholeBatchIsPublishedAsync", "StorageChangeSaveTests.ACrash_WhileATableIsWritten_LosesNothing_AndDispatchesOnceAsync"]}
 flowchart LR
   P[(Storage account)] --> S["IStorageChangeSource<br/>(change feed, Event Grid, in-memory)"]
-  S -->|"read from the saved position"| R["StorageChangeReader<br/>(holds the source's lock)"]
-  R -->|"provider id seen?"| L[(Ledger<br/>wh_storage_change_dispatched)]
-  R -->|"one event per change"| D["IDispatcher.PublishAsync"]
-  D --> E["StorageObjectCreated, ...<br/>on the object's stream"]
-  R -->|"save position"| C[(Ledger<br/>wh_storage_change_cursors)]
+  S -->|"a batch, and the position it was read from"| V["StorageChangeSaveStep"]
+  V -->|"1. publish, writes held"| D["IDispatcher.PublishAsync"]
+  D -->|"outbox messages"| V
+  V -->|"2. one transaction"| T
+  subgraph T["wh_save_storage_changes"]
+    direction TB
+    C[("position<br/>wh_storage_change_cursors")]
+    L[("provider ids<br/>wh_storage_change_dispatched")]
+    O[("events<br/>outbox and event store")]
+  end
+  V -->|"3. acknowledge"| S
 ```
 
 ## The events {#the-events}
@@ -73,6 +84,7 @@ and what the provider knows of the object.
 | `StorageObjectRenamed` | `ObjectRenamed` | The object was renamed or moved; `PreviousLocation` names where it was. |
 | `StorageContainerCreated` | `ContainerCreated` | A container was created. |
 | `StorageContainerDeleted` | `ContainerDeleted` | A container was deleted. |
+| `StorageObjectWritten` | `ObjectWritten` | An object's content was written, as a new object or over an existing one: what a source that cannot tell them apart reports, and what a [watch for writes](#watching-for-writes) may ask for. |
 
 Every event implements `IStorageChangeEvent`:
 
@@ -101,7 +113,8 @@ relying on it.
 
 | Flag | Meaning |
 |---|---|
-| `ObjectCreated` ... `ContainerDeleted` | The source reports that kind of change. `AllKinds` is every kind. |
+| `ObjectCreated` ... `ContainerDeleted` | The source reports that kind of change. `AllKinds` is every kind, `ObjectWritten` included. |
+| `ObjectWritten` | The source reports a write it cannot classify. A source that tells a new object from an overwrite does not declare it, and still serves a watch that asks for it. |
 | `Ordered` | The changes of one object are reported in the order they happened. |
 | `Replayable` | Reading resumes from a saved position, so a restart misses nothing. |
 | `Push` | Changes are pushed as they happen (low latency) rather than found by polling. |
@@ -145,6 +158,7 @@ tests: ["StorageChangeOptionsTests.Bind_ReadsEveryKey_OverWhatCodeSetAsync"]
   does not narrow a container's own changes.
 - A rename is taken when either its new or its previous location is watched.
 - **Source** names the source by its `Name`. It may be left out when the service has one source.
+- **Writes** says how a write arrives: see [watching for writes](#watching-for-writes).
 
 Watches can also be declared in code; code given to the registration runs after configuration is bound, and wins:
 
@@ -178,6 +192,36 @@ public sealed class InvoiceArrived : IReceptor<StorageObjectCreated> {
 }
 ```
 
+### Watching for writes {#watching-for-writes}
+
+{verified: StorageChangeReaderTests.AWatchForWrites_DispatchesOneEventPerWrite_AsItAsksForItAsync, StorageChangeOptionsTests.Refusal_AcceptsAWatchForWrites_OnASourceThatClassifiesThem_AndOnOneThatCannotAsync, StorageChangeOptionsTests.Refusal_TwoWatchesThatWantOneWriteAsDifferentEvents_NamesBothAsync}
+
+Some sources know that an object was written and not whether it was new: Event Grid always, and the Azure change feed
+without blob versioning. They report the write as `StorageObjectWritten` rather than guess. A watch that asks for
+`ObjectWritten` is therefore served by every source that reports writes at all:
+
+| The source | A watch for `ObjectWritten` receives | A watch for `ObjectCreated` or `ObjectContentUpdated` |
+|---|---|---|
+| Cannot tell a new object from an overwrite | `StorageObjectWritten` | Refused at start; the fix it names includes watching `ObjectWritten` |
+| Tells them apart | `StorageObjectCreated` or `StorageObjectContentUpdated`; `StorageObjectWritten` for both with `Writes` set to `Written` | The event of its kind |
+
+`Writes` is set per watch: `Specific`, the default, or `Written`. The default is the specific event because it says
+more; `Written` is for a service that wants one event whichever source it runs on.
+A watch that sets `Written` and lists kinds without `ObjectWritten` is refused, since it asks for no such event.
+
+**A write is one event.** However many watches match a write, it is dispatched once, so two watches that can match the same
+write must want the same event. The start is refused, naming both, when two watches of one source:
+
+- both take one of the kinds the source tells apart (`ObjectCreated` or `ObjectContentUpdated`, or `ObjectWritten`, which takes
+  both);
+- have different `Writes` settings; and
+- can match the same object: they share a container (or one lists none), and one's path prefix starts with the other's (or
+  one has none).
+
+Watches that never match the same object may differ, and each write arrives as the watch that matches it says. The rule is
+decided from the configuration at start rather than by precedence at run time, because a precedence would silently give one
+of the two watches an event its handlers do not have.
+
 ## Configuration {#configuration}
 
 `AddWhizbang()` registers storage change events (`AddWhizbangStorageChanges`). With no watch, nothing is read. A storage
@@ -189,6 +233,7 @@ provider package registers its sources (see [Azure Blob change events](azure-blo
 | `Whizbang:StorageChanges:Watches:<name>:Containers:<n>` | string | every container | The containers watched. |
 | `Whizbang:StorageChanges:Watches:<name>:PathPrefix` | string | every object | Only objects whose path starts with this. |
 | `Whizbang:StorageChanges:Watches:<name>:Kinds` | capability names | every kind the source reports | The kinds watched, and any delivery flags required. |
+| `Whizbang:StorageChanges:Watches:<name>:Writes` | `Specific` or `Written` | `Specific` | How a write arrives when the source tells a new object from an overwrite ([watching for writes](#watching-for-writes)). |
 | `Whizbang:StorageChanges:BatchSize` | int | `100` | The most changes one read takes. |
 | `Whizbang:StorageChanges:PollInterval` | time span | `00:00:10` | The wait after a read that found nothing, and between asks for a source's lock held by another instance. A push source is read again at once. |
 | `Whizbang:StorageChanges:DeduplicationWindow` | time span | `7.00:00:00` | How long a dispatched change's provider id is remembered. |
@@ -206,7 +251,8 @@ only on an account with the hierarchical namespace: enable it and set Whizbang:S
 ```
 
 The start is also refused when a watch names no source and none, or several, are registered, or names one that is not
-registered, and when a setting is out of range. See the [error reference](../../operations/diagnostics/error-reference#storage-change-watch-refused).
+registered; when two watches want the same write as different events ([watching for writes](#watching-for-writes)); and when a
+setting is out of range. See the [error reference](../../operations/diagnostics/error-reference#storage-change-watch-refused).
 
 ## One reader per source {#one-reader-per-source}
 
@@ -218,26 +264,93 @@ loses its lock, another instance takes over from the saved position.
 A read that fails (the provider cannot be reached, a publish fails) is logged and read again after the poll interval from
 the saved position.
 
+The lock only spares the instances reading the same changes. It is not what keeps a change from being dispatched twice: two
+readers of one source at the same moment, as when a lock lapses while its holder is still working, are resolved by
+[the save](#one-save).
+
 ## Checkpoints and deduplication {#checkpoints-and-deduplication}
 
-The reader keeps a ledger per source: its position, and the provider ids of the changes it dispatched. One read:
+A ledger per source keeps its position and the provider ids of the changes dispatched. The Postgres drivers keep it in the
+service's database (`wh_storage_change_cursors` and `wh_storage_change_dispatched`, migration 1600). Provider ids older than
+the deduplication window are forgotten, at most once an hour per instance.
 
-1. resumes at the saved position;
-2. passes over every change no watch wants;
-3. skips a change whose provider id was already dispatched (a redelivery, or a batch read again after a failure);
-4. publishes each other change, in the order read, and records its provider id as soon as it is published;
-5. acknowledges the batch to the source and saves the position after it.
+One read resumes at the saved position, passes over every change no watch wants, and hands the batch to the save step, with
+the position it was read from.
 
-A publish that fails leaves the batch unacknowledged and the position where it was, so nothing is lost; the changes
-published before the failure are recorded, so the retry does not publish them again. The Postgres drivers keep the ledger
-in the service's database (`wh_storage_change_cursors` and `wh_storage_change_dispatched`, migration 1600); without a
-driver it is kept in process. Provider ids older than the deduplication window are forgotten, at most once an hour.
+### One save {#one-save}
+
+{verified: StorageChangeSaveTests.ACrash_WhileATableIsWritten_LosesNothing_AndDispatchesOnceAsync, StorageChangeSaveTests.TwoCallers_WithTheSamePushedChange_DispatchItOnceAsync, StorageChangeSaveTests.TwoCallers_WithOverlappingBatches_DispatchEveryChangeOnceAsync, StorageChangeSaveTests.TwoReaders_OfTheSamePosition_SaveItOnceAsync, DapperStorageChangeSaveTests.ACrash_WhileATableIsWritten_LosesNothing_AndDispatchesOnceAsync, StorageChangeSaveStepTests.APublishThatFails_KeepsTheChangesBeforeIt_AndReportsASaveThatFailsTooAsync, StorageChangeSaveStepTests.ABatchTakenInsideAHandling_IsPublishedOutsideIt_AndLeavesItAsItWasAsync}
+
+`StorageChangeSaveStep` is the one way a batch becomes events, whatever brought it. `SaveAsync(batch, readPosition)`:
+
+1. looks up which of the wanted changes were dispatched before, and skips them;
+2. publishes each other change through the dispatcher, in the order read, **with its outbox writes held**: the event, and
+   whatever this service's own handlers of it emit;
+3. calls `wh_save_storage_changes`, one statement and so one transaction, which moves the position **only if it is still the
+   one the batch was read from**, claims the provider ids, and stores the held messages through `store_outbox_messages`, so the
+   events reach the outbox and the event store as any published event does;
+4. acknowledges the batch to its provider, only after that.
+
+What each interruption leaves:
+
+| The process stops, or the connection is lost | What is saved | What happens next |
+|---|---|---|
+| Before the save | Nothing | The batch is read or delivered again and dispatched |
+| During the save | Nothing: the transaction rolls back | The same |
+| After the save commits, before the caller hears of it | Everything | The batch comes again; its ids are found dispatched, and it is acknowledged |
+| After the save, before the acknowledgment | Everything | The same |
+
+And what two callers at once do:
+
+| Two callers hold | Outcome |
+|---|---|
+| The same pushed change | The save that claims its id first dispatches it. The other waits for that save, then drops the change with everything held for it, saves the rest of its batch, and counts a duplicate, not an error |
+| Batches read from the same position | The first save moves the position. The other saves nothing, does not acknowledge its batch, and reports `PositionMoved`; its next read starts from the new position |
+
+A source with no position (one that pushes) is protected by the provider ids alone.
+
+**Why one database function rather than a transaction the caller holds open.** Publishing first and recording after, each as
+its own commit, dispatches a change again when the process stops between the two. `PublishOnceAsync` does not close that gap:
+its claim and its publish are separate commits, so a stop between them loses the event. Writing all of it in one function
+works the same on both Postgres drivers, holds the transaction for one round trip, and leaves no order of calls for a new
+trigger to get wrong: `IStorageChangeLedger.SaveAsync` is the only way to record a position or an id, and it takes the events
+with them.
+
+**A change that cannot be published** stops its batch there. The changes before it are saved, without moving the position, so
+their handlers do not run again, and the failure is reported. The batch is not acknowledged, and the next attempt starts with
+the change that failed. A later change of the same object never overtakes it.
+
+**Handlers in the publishing service.** A service's own receptors of a storage change run as it is published, before the
+save, and what they emit through the dispatcher commits with the change or not at all. As with any handler, one whose
+handling did not commit runs again: a crash before the save, or a save another caller won, means the receptor ran for a
+change that is dispatched by a later attempt or by that caller. A receptor that acts outside the dispatcher (calls another
+service, for example) makes that act repeatable, as it does for any message.
+
+**An event that is published inside another handler's work** (a schedule's tick) gets an id of its own rather than one derived
+from that handling. A handling that is run again reads other changes, and an id derived from its place in the handling would
+make the store take a new change for a repeat.
+
+### Without a database {#without-a-database}
+
+{verified: InMemoryStorageChangeLedgerTests.AStoreThatFails_RecordsNothing_AndTheNextSaveSucceedsAsync, InMemoryStorageChangeLedgerTests.TwoSavesOfOneId_AtTheSameTime_SaveItOnceAsync}
+
+With no Postgres driver the ledger is in process (`InMemoryStorageChangeLedger`) and its guarantee is **best effort, within one
+process's lifetime**. Callers in the process take turns, so a change two of them hold at once is dispatched once, and a store
+that fails records nothing. It cannot span a restart or a second instance: a restart begins each source again from its
+beginning and dispatches what it finds there again. It suits tests and a service that can handle a change twice.
 
 ## How a change becomes an event {#how-a-change-becomes-an-event}
 
-A source reports provider-neutral `StorageChange` values; the reader turns each into the event of its kind
-(`StorageChange.ToEvent`) and publishes it through the service's `IDispatcher`, by its concrete type, in a scope of its own
+A source reports provider-neutral `StorageChange` values; the save step turns each into the event of its kind
+(`StorageChange.ToEvent`), a write as its watch asks for it, and publishes it through the service's `IDispatcher`, by its concrete type, in a scope of its own
 (`DispatcherStorageChangePublisher`).
+
+{verified: DispatcherStorageChangePublisherTests.Publish_IsTheSystemsAct_ForNoOneTenantAsync}
+
+It is published **as the system, for no one tenant** (`AsSystem().ForAllTenants()`). No caller's request made the change, and
+the provider does not say whose object it is, so a service that requires a caller of every message
+([message security](../security/message-security)) would otherwise refuse the event. A handler that knows which tenant an
+object belongs to, from its container or path, dispatches what follows for that tenant (`AsSystem().ForTenant(...)`).
 
 ## Monitoring {#monitoring}
 
@@ -247,7 +360,7 @@ A source reports provider-neutral `StorageChange` values; the reader turns each 
 |---|---|
 | `ReadingStarted` | This instance took a source's lock and reads it. |
 | `HeldElsewhere` | Another instance holds the source's lock. |
-| `Dispatched` | After every read, with a `StorageChangePass`: how many changes were read, dispatched, found already dispatched, and not watched, and the position saved. |
+| `Dispatched` | After every read, with a `StorageChangePass`: how many changes were read, dispatched, found already dispatched, and not watched, and the position after it; `PositionMoved` when another reader saved first and nothing was. |
 | `ReadFailed` | A read failed; it is read again after the poll interval. |
 
 ## Writing a source {#writing-a-source}
@@ -260,7 +373,7 @@ A storage provider implements `IStorageChangeSource`:
 - `DescribeFix(missing)`: how to get capabilities the source lacks, as the start refusal quotes it.
 - `ReadAsync(cursor, maxChanges)`: the next changes after the cursor, and the position after them (`null` for a source
   with no position). A `Push` source may wait a little for a change; any other returns at once.
-- `AcknowledgeAsync(batch)`: called once every change of the batch was dispatched; a source that is not replayable deletes
+- `AcknowledgeAsync(batch)`: called once every change of the batch is saved, by the save step and by nothing else; a source that is not replayable deletes
   what it delivered.
 
 A provider package registers its source with `AddWhizbangStorageChangeSource`, deciding from its settings when the
@@ -273,7 +386,10 @@ inherits it with a source loaded with recorded payloads and the changes it must 
 source reports exactly those changes in order, in reads no larger than asked; reports only kinds it declares, and that
 every declared kind is shown by a recorded change; names its provider, account and a provider id on every change; reads
 again from a saved position (replayable) or delivers an acknowledged change once (not replayable); and gives a fix for
-every capability it lacks. The in-memory source and both Azure sources pass it.
+every capability it cannot serve. The in-memory source and both Azure sources pass it.
+
+A source that cannot tell a new object from an overwrite declares `ObjectWritten` and reports each write as one. It never
+guesses: a watch for `ObjectCreated` relies on every one being new.
 
 ## Testing with the in-memory source {#testing-with-the-in-memory-source}
 
