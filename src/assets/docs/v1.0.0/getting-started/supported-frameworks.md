@@ -48,8 +48,10 @@ source, so the API is the same on both. Before a release is published, the full 
 each framework in its own test job, and a release ships only when both pass. Development alphas
 carry both builds too.
 
-The two builds differ in one way: from 0.4521.0, the `net11.0` build uses .NET 11's runtime async,
-and the `net10.0` build keeps compiler-generated state machines. [Moving from .NET 10 to .NET
+The two builds differ in two ways: from 0.4521.0, the `net11.0` build uses .NET 11's runtime async,
+and the `net10.0` build keeps compiler-generated state machines; and each build depends on its own
+framework's packages, so the EF Core driver uses EF Core 10 on `net10.0` and EF Core 11 on `net11.0`
+([EF Core version](../data/efcore-integration.md#efcore-version)). [Moving from .NET 10 to .NET
 11](../upgrading/dotnet-10-to-11.md) covers what that means for an application.
 
 The source generators and analyzers are `netstandard2.0` assemblies, as the compiler requires, and

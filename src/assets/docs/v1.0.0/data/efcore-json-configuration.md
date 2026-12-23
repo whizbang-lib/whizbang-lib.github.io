@@ -1,5 +1,5 @@
 ---
-title: EF Core 10 JSON Configuration
+title: EF Core JSON Configuration
 pageType: concept
 verifiedAgainstCommit: 0bc6065b
 verifiedDate: 2026-08-05
@@ -16,14 +16,14 @@ testReferences:
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
   - tests/Whizbang.Core.Tests/JsonContextRegistryPriorityProfileTests.cs
   - tests/Whizbang.Generators.Tests/EFCoreNativeAotDataSourceGenerationTests.cs
-lastMaintainedCommit: 'b584ef266'
+lastMaintainedCommit: 'a6a498c01'
 ---
 
-# EF Core 10 JSON Configuration
+# EF Core JSON Configuration
 
 ## Overview
 
-EF Core 10 has native JSONB support for PostgreSQL. Whizbang stores perspective data, envelope metadata, and scope information in JSONB columns, and all of it must serialize with the same source-generated, AOT-compatible JSON configuration — including custom converters like the WhizbangId converters emitted by source generators.
+EF Core has native JSONB support for PostgreSQL, on both lines Whizbang uses: EF Core 10 on `net10.0` and EF Core 11 on `net11.0` ([EF Core version](efcore-integration#efcore-version)). The JSON configuration on this page is the same on both. Whizbang stores perspective data, envelope metadata, and scope information in JSONB columns, and all of it must serialize with the same source-generated, AOT-compatible JSON configuration — including custom converters like the WhizbangId converters emitted by source generators.
 
 The key pieces:
 
@@ -113,4 +113,5 @@ Because the data source carries the combined options, EF Core automatically:
 ## References
 
 - [EF Core 10 JSON columns](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-10.0/whatsnew#json-columns)
+- [What's new in EF Core 11](https://learn.microsoft.com/en-us/ef/core/what-is-new/ef-core-11.0/whatsnew)
 - [Npgsql EF Core provider](https://www.npgsql.org/efcore/)

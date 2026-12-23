@@ -7,14 +7,16 @@ version: 1.0.0
 category: Data Access
 order: 2
 description: >-
-  Full-featured ORM with EF Core 10 for complex domain models - JSONB support,
-  UUIDv7, migrations, and advanced querying
+  Full-featured ORM with EF Core (EF Core 10 on net10.0, EF Core 11 on net11.0) for complex domain models - JSONB
+  support, UUIDv7, migrations, and advanced querying
 tags: 'ef-core, entity-framework, postgresql, orm, jsonb, uuidv7'
 codeReferences:
   - src/Whizbang.Data.EFCore.Custom/WhizbangDbContextAttribute.cs
   - src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs
   - samples/ECommerce/ECommerce.OrderService.API/OrderDbContext.cs
   - src/Whizbang.Data.EFCore.Postgres/Whizbang.Data.EFCore.Postgres.csproj
+  - Directory.Packages.props
+  - src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/IEntityFrameworkCoreLine.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreEventStoreTests.cs
   - tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs
@@ -23,7 +25,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/CompiledModelGenerationTests.cs
   - tests/Whizbang.Generators.Tests/EFCoreNativeAotDataSourceGenerationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/RenamedNestedObjectStorageTests.cs
-lastMaintainedCommit: 'b584ef266'
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EntityFrameworkCoreLines/EFCore10/EntityFrameworkCore10LineTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EntityFrameworkCoreLines/EFCore11/EntityFrameworkCore11LineTests.cs
+lastMaintainedCommit: 'a6a498c01'
 ---
 
 # EF Core Integration
@@ -53,18 +57,56 @@ dotnet add package SoftwareExtravaganza.Whizbang.Data.EFCore.Postgres
 
 **Includes**:
 - `[WhizbangDbContext]` attribute support - mark your partial `DbContext` and source generators add the Inbox/Outbox/EventStore `DbSet`s, model configuration, and the `EnsureWhizbangDatabaseInitializedAsync()` extension
-- EF Core 10.x, with EF Core Relational at 10.0.16 or later ([EF Core version](#efcore-version))
+- EF Core 10 on `net10.0` and EF Core 11 on `net11.0`, each with its own Npgsql provider ([EF Core version](#efcore-version))
 - Npgsql.EntityFrameworkCore.PostgreSQL (PostgreSQL provider) + pgvector support
 - Whizbang infrastructure implementations (`EFCoreEventStore`, work coordinator, perspective store, lens queries)
 
 ### EF Core version {#efcore-version}
 
 :::updated
-`Whizbang.Data.EFCore.Postgres` now references `Microsoft.EntityFrameworkCore.Relational` 10.0.16 directly ([whizbang#3139](https://github.com/whizbang-lib/whizbang/issues/3139)).
+The EF Core line follows the target framework: EF Core 10 on `net10.0`, EF Core 11 on `net11.0`
+([whizbang#3167](https://github.com/whizbang-lib/whizbang/issues/3167)). `Whizbang.Data.EFCore.Postgres` references
+`Microsoft.EntityFrameworkCore.Relational` directly on each, pinned to that line's patch
+([whizbang#3139](https://github.com/whizbang-lib/whizbang/issues/3139)).
 :::
 
-The package pins EF Core Relational 10.0.16, so every service resolves the same patch, and a service that resolved an
-older one (through the Npgsql provider's floor, 10.0.0) is lifted to 10.0.16. The patch matters for perspective
+{verified: EntityFrameworkCore10LineTests.LoadedPackages_AreTheEfCore10LineAsync, EntityFrameworkCore11LineTests.LoadedPackages_AreTheEfCore11LineAsync}
+
+Each framework's build of the package carries its own dependency floors, so a service on `net10.0` is never moved to EF
+Core 11 by a Whizbang upgrade, and a service on `net11.0` gets EF Core 11 and the provider that matches it:
+
+| Dependency | `net10.0` | `net11.0` |
+|---|---|---|
+| `Microsoft.EntityFrameworkCore`, `Microsoft.EntityFrameworkCore.Relational` | 10.0.16 | 11.0.1 |
+| `Npgsql` | 10.0.1 | 11.0.0 |
+| `Npgsql.EntityFrameworkCore.PostgreSQL` | 10.0.0 | 11.0.0 |
+| `Pgvector.EntityFrameworkCore` | 0.3.0 | 0.3.0 |
+| `Microsoft.Extensions.*` | 10.0.16 | 11.0.1 |
+
+A version in a package is a minimum: a service that references a newer patch of the same line gets the newer one, as
+NuGet always resolves it. Moving a service from EF Core 10 to EF Core 11 means moving it to `net11.0`
+([Moving from .NET 10 to .NET 11](../upgrading/dotnet-10-to-11.md)).
+
+**What differs between the lines.** The library is compiled once per line, against that line's packages, and the EF
+Core suites run on both frameworks. The public API is the same. What a service can see:
+
+- **SQL.** EF Core 11 drops the redundant `::uuid` cast where a strongly typed id is matched with the row id (the same
+  column and the same index), and the provider 11 sets a nullable value inside a document with `jsonb_set_lax` where
+  the provider 10 uses `jsonb_set`.
+- **Npgsql's own JSON functions.** The provider 11 translates `EF.Functions.JsonContains` and `EF.Functions.JsonExists`
+  over a perspective's mapped `data` column (`data @> ...`, `data ? ...`); the provider 10 does not translate them over
+  a complex property. Whizbang's own [containment rewrite](../fundamentals/perspectives/jsonb-containment#provider-versions)
+  runs on both lines.
+- **Exception types.** Binding a `DateTimeOffset` with a non-UTC offset as a parameter throws `ArgumentException` on
+  Npgsql 10 and `InvalidCastException` (naming the parameter) on Npgsql 11.
+
+Native AOT is no further along on EF Core 11: 11.0.1 carries none of the query precompiler fixes Whizbang works around
+([Native AOT: models and queries](../operations/deployment/native-aot-models-and-queries#limitations)).
+
+#### The EF Core 10 Relational pin {#efcore-relational-pin}
+
+On `net10.0` the package pins EF Core Relational 10.0.16, so every service resolves the same patch, and a service that
+resolved an older one (through the Npgsql provider's floor, 10.0.0) is lifted to 10.0.16. The patch matters for perspective
 documents: on 10.0.0 a complex property nested inside a JSON-mapped document and renamed with `HasJsonPropertyName`
 was written under its declared name but read and queried under its C# name, so it read back empty (a collection as
 null) and a containment query for it matched nothing. 10.0.16 reads and queries the name it writes, so renamed nested
@@ -867,14 +909,17 @@ Whizbang's EF Core schema setup needs no reflection: source generators emit all 
 |---|---|
 | JIT | Supported |
 | Trimmed (`PublishTrimmed=true`) | Supported. The query and migration services Whizbang swaps into EF Core keep their constructors through the trimmer {verified: ReplaceServiceTrimRootsTests.ReplaceServiceCallers_EveryReplacement_KeepsItsConstructorsForTheTrimmerAsync} |
-| Native AOT (`PublishAot=true`) | **Not yet.** The compiled model works; Whizbang's queries can't be precompiled yet (below) |
+| Native AOT (`PublishAot=true`) | **Not yet.** The compiled model works and perspective rows are shaped for the query precompiler; Whizbang's queries can't be precompiled yet (below) |
 
 Native AOT under EF Core needs a compiled model and precompiled queries. Without a compiled model the service stops at
 startup with `Model building is not supported when publishing with NativeAOT. Use a compiled model.`
 
 - **Compiled model: works.** `dotnet ef dbcontext optimize` turns a generated Whizbang context into a compiled model
   (steps below). {verified: CompiledModelGenerationTests.GeneratedContext_CompiledModel_GeneratesAsync}
-- **Precompiled queries: not yet.** EF Core 10 precompiles only the LINQ queries written in the project it optimizes.
+- **Models and rows: ready for the precompiler.** Perspective rows are settable and the generated configuration
+  avoids two precompiler defects; a collection in a perspective model needs a public setter
+  ([WHIZ206](../operations/diagnostics/whiz206)). See [Native AOT: models and queries](../operations/deployment/native-aot-models-and-queries).
+- **Precompiled queries: not yet.** EF Core precompiles only the LINQ queries written in the project it optimizes.
   The queries inside Whizbang's own assemblies are outside your project, so they are never precompiled, and under
   native AOT a query that was not precompiled throws. Lens queries are composed on an `IQueryable` returned from a
   method and GraphQL filters build their expressions at run time, and EF Core can precompile neither. Whizbang will
