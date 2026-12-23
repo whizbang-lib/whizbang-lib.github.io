@@ -187,15 +187,14 @@ of its own; set `Ephemeral` on the definition for it.
 
 A schedule may be set months before it fires, and its event type renamed meanwhile. The schedule records the type's name
 and its [pinned id](../identity/pinned-identity), and a rename leaves the pinned id as it is. When the schedule fires, the
-instance that claims it stores the occurrence under the name the type has in **its** release, so the receptors and
-perspectives of the type receive it. The names come from the
+instance that claims it stores the occurrence under the name the type has in **its** release. The names come from the
 [pinned-type ledger](../identity/pinned-type-ledger)'s former names, which a rename already has to record
 ([WHIZ120](../../operations/diagnostics/whiz120)).
 
 | Choice | Why | Verified |
 |---|---|---|
-| The claiming instance brings its own names. | While both releases run, each fires the name it can deliver itself. A name read from the database would be the new release's for both. | {verified: ScheduleEventTypeIdentityTests.AFire_StoresItsOccurrenceUnderTheNameTheTypeHasNowAsync, ScheduleEventTypeIdentityTests.AnInstanceThatDoesNotKnowTheRename_FiresUnderTheStoredNameAsync, HostedScheduleOccurrenceTests.AOneShotSetBeforeItsTypeWasRenamed_ReachesTheReceptorOfTheRenamedTypeAsync} |
-| An occurrence that had already fired under the old name is matched to receptors by the type its payload is read as. | It was completed undelivered before: the old name has no receptors. | {verified: OutboxDrainWorkerCoverageTests.AnOccurrenceStoredUnderAFormerName_FindsItsReceptorsByTheTypeItIsReadAsAsync} |
+| An occurrence fires under its type's current name. | Its receptors receive it under either name, because the payload is read through the type's former names. Its perspectives do not: they are queued by the stored name, so under a former one none of them saw the event. | {verified: ScheduleEventTypeIdentityTests.AFireOfARenamedType_ReachesThePerspectivesOfTheTypeAsync, ScheduleEventTypeIdentityTests.AFire_StoresItsOccurrenceUnderTheNameTheTypeHasNowAsync, ScheduleEventTypeIdentityTests.AManualTrigger_DoesTheSameAsync, HostedScheduleOccurrenceTests.AOneShotSetBeforeItsTypeWasRenamed_ReachesTheReceptorOfTheRenamedTypeAsync} |
+| The claiming instance brings its own names. | While both releases run, each fires the name it can read itself. A name read from the database would be the new release's for both. | {verified: ScheduleEventTypeIdentityTests.AnInstanceThatDoesNotKnowTheRename_FiresUnderTheStoredNameAsync} |
 | A type without a pinned id, and a schedule an earlier release stored and nothing registered since, fire under the stored name. | There is nothing to recognize the type by. Pin the type and register the schedule again before renaming it. | {verified: ScheduleEventTypeIdentityTests.AScheduleWithNoPinnedId_FiresUnderTheStoredNameAsync} |
 
 ### Finding schedules by event type {#finding-schedules-by-event-type}
