@@ -23,7 +23,7 @@ lastMaintainedCommit: 'a6a498c01'
 
 ## Overview
 
-EF Core has native JSONB support for PostgreSQL, on both lines Whizbang uses: EF Core 10 on `net10.0` and EF Core 11 on `net11.0` ([EF Core version](efcore-integration#efcore-version)). The JSON configuration on this page is the same on both. Whizbang stores perspective data, envelope metadata, and scope information in JSONB columns, and all of it must serialize with the same source-generated, AOT-compatible JSON configuration — including custom converters like the WhizbangId converters emitted by source generators.
+EF Core has native JSONB support for PostgreSQL, on both lines Whizbang uses: EF Core 10 on `net10.0` and EF Core 11 on `net11.0` ([EF Core version](efcore-integration#efcore-version)). The JSON configuration on this page is the same on both. Whizbang stores perspective data, envelope metadata, and scope information in JSONB columns, and all of it must serialize with the same source-generated, AOT-compatible JSON configuration, including custom converters like the WhizbangId converters emitted by source generators.
 
 The key pieces:
 
