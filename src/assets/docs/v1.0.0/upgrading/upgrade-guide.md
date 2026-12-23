@@ -1292,3 +1292,59 @@ SELECT wh_append_event(
   ([the Dapper driver's schema initialization](../data/drivers.md#dapper-named-schema)) is unchanged.
 
 {verified: GeneratedSqlUtf8LiteralTests.PerspectiveSchemas_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync, GeneratedSqlUtf8LiteralTests.TheSchemaExtensions_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync}
+
+### `PerspectiveRow<TModel>` members are settable, and none is required {#perspective-row-settable}
+
+*[#3176](https://github.com/whizbang-lib/whizbang/issues/3176)*
+
+- **What changed:** every member of `PerspectiveRow<TModel>` (`Id`, `Data`, `Metadata`, `Scope`, `CreatedAt`,
+  `UpdatedAt`, `Version`, `DeletedId`, `DeletedAt`) is `{ get; set; }`, and none is `required` or `init`. EF Core's
+  query precompiler assigns each member after it builds a row, which an `init` or `required` member refuses. A new
+  warning, [WHIZ206](../operations/diagnostics/whiz206.md), reports a get-only or init-only collection in a perspective
+  model, only in a native AOT build of a project on the EF Core driver. A JIT build behaves as before.
+- **Who is affected:** code that builds `PerspectiveRow<TModel>` itself (tests, fixtures, a hand-written store) and
+  relied on the compiler to require a member in an object initializer; and, once it publishes as native AOT on the EF
+  Core driver, a perspective model with a get-only or init-only collection.
+- **What to do:** object initializers still compile; set every member your code relies on, since a member left out now
+  keeps its default instead of failing the build. Give each collection WHIZ206 reports a public setter. See
+  [Native AOT: models and queries](../operations/deployment/native-aot-models-and-queries.md).
+
+{verified: PerspectiveRowSettableMembersTests.NoMember_IsRequiredAsync, PerspectiveRowSettableMembersTests.EveryMember_HasAPublicSetter_ThatIsNotInitOnlyAsync, PerspectiveModelCollectionSetterAnalyzerTests.AnInitOnlyList_IsReportedAtItsProperty_AdvisingASetterAsync}
+
+### The `net11.0` build depends on EF Core 11 and Npgsql 11 {#net11-efcore-11}
+
+*[#3167](https://github.com/whizbang-lib/whizbang/issues/3167)*
+
+- **What changed:** each target framework's build now carries its own dependency floors. The `net11.0` build of the
+  EF Core driver depends on EF Core and EF Core Relational 11.0.1, `Npgsql` 11.0.0 and
+  `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0, and every `net11.0` package on `Microsoft.Extensions.*` 11.0.1. The
+  `net10.0` build is unchanged: EF Core 10.0.16, `Npgsql` 10.0.1, the provider 10.0.0. `Pgvector.EntityFrameworkCore`
+  stays at 0.3.0 on both.
+- **Who is affected:** applications that target `net11.0`. An application on `net10.0` gets nothing new.
+- **What to do:** on `net11.0`, a direct reference to any of those packages must be on version 11 (lift a pin on
+  EF Core 10 or the Npgsql provider 10, or remove it). Read [what differs between the
+  lines](../data/efcore-integration.md#efcore-version): some generated SQL and two exception types. Nothing stored is
+  rewritten.
+
+{verified: EntityFrameworkCore10LineTests.LoadedPackages_AreTheEfCore10LineAsync, EntityFrameworkCore11LineTests.LoadedPackages_AreTheEfCore11LineAsync}
+
+### Plaintext protected members are rebuilt once on upgrade {#protected-storage-record}
+
+*[#3186](https://github.com/whizbang-lib/whizbang/issues/3186)*
+
+- **What changed:** migration 1561 records the stored form (plaintext or ciphertext) of each `[Protected]` member of a
+  perspective model, and a member whose storage changes is queried as ciphertext until a rebuild has rewritten its
+  rows, which the service now queues itself. Nothing recorded the form before, so at the first start of this release
+  every **plaintext** protected member on a table that already holds rows converts once: it is opened on read, and a
+  filter or sort on it is refused with `ProtectedDataException`, until a blue-green rebuild of its perspective
+  (requested by `protected-storage`) has rewritten the table. Ciphertext members, and plaintext members on empty
+  tables, are settled at once. A member still converting is also erased like a plaintext one.
+- **Who is affected:** services with perspective models that have a `Storage = ProtectedStorage.Plaintext` member, or
+  run under `Whizbang:DataProtection:DefaultProjectionStorage` set to `Plaintext`, on tables with rows.
+- **What to do:** plan for one blue-green rebuild of each such perspective after the upgrade (disk space and staging
+  load as for any [blue-green rebuild](../fundamentals/perspectives/rebuild.md#blue-green)), and for queries that filter
+  or sort on those members failing until it finishes. Deploy without a mixed fleet, or expect the rebuild to wait until
+  the instances of the previous release are gone ([rolling upgrades](../operations/startup/rolling-upgrades.md#protected-member-storage)).
+  See [changing a member's storage](../fundamentals/security/subject-data-protection.md#changing-a-members-storage).
+
+{verified: ProtectedFormsSqlTests.Reconcile_AFirstRecord_OfAPlaintextMemberOnATableWithRows_IsConvertingAndQueuesItsRebuildAsync, ProtectedFormsSqlTests.Reconcile_AFirstRecord_OnAnEmptyTable_OrOfACiphertextMember_IsSettledAsync, ProtectedFormsSqlTests.Reconcile_ALiveInstanceOfAnEarlierRelease_HoldsTheRebuildUntilItIsGoneAsync}

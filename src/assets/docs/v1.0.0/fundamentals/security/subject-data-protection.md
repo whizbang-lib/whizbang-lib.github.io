@@ -38,6 +38,12 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/ProtectedDocumentMembers.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/ProtectedReadInterceptor.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProtectedQueryRewriter.cs
+  - src/Whizbang.Core/DataProtection/ProtectedStorageConversions.cs
+  - src/Whizbang.Core/Perspectives/IPerspectiveRewriteSettlement.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedForms.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsWorker.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsStartupStep.cs
+  - src/Whizbang.Data.Postgres/Migrations/1561_AProtectedMembersStoredFormIsRecordedUntilItsRowsAreRewritten.sql
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProtectedQueryCompiler.cs
   - src/Whizbang.Data.EFCore.Postgres/Functions/ProtectedIndexTranslator.cs
   - src/Whizbang.Core/DataProtection/ProtectedIndex.cs
@@ -78,6 +84,10 @@ codeReferences:
   - src/Whizbang.Core/DataProtection/SubjectDataProtectionMetrics.cs
 testReferences:
   - tests/Whizbang.Central.Tests/SubjectIdentityTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DataProtection/ProtectedFormsSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/DataProtection/PerspectiveProtectedFormsTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/ProtectedStorageChangeTests.cs
+  - tests/Whizbang.Core.Tests/DataProtection/ProtectedStorageConversionsTests.cs
   - tests/Whizbang.Central.Integration.Tests/SubjectPseudonymizationTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/AesGcmFieldCipherTests.cs
   - tests/Whizbang.Core.Tests/DataProtection/DataProtectionServiceCollectionExtensionsTests.cs
@@ -359,9 +369,9 @@ Nothing else changes in your code. `Apply` sees plaintext, and a lens query retu
 
 The default is runtime configuration, and **every reader accepts both stored forms** of every protected member. Flip
 `DefaultProjectionStorage` on a running service and nothing breaks: rows already written still read, each new write
-takes the new form, and a rebuild converts the rows written before. The same holds when you change a member's
-`Storage`. Until the rows are rewritten, a query over a member you made plaintext does not match the rows that still
-hold it sealed.
+takes the new form, and the service rebuilds the perspective to convert the rows written before. The same holds when
+you change a member's `Storage`. Until that rebuild has rewritten every row, the member is queried as if it were sealed;
+see [changing a member's storage](#changing-a-members-storage).
 
 ```json{title="appsettings.json" description="The service's default projection storage for protected members that name none." category="Security" difficulty="BEGINNER" tags=["data-protection", "configuration", "perspectives"] tests=["ProtectedStorageTests.TheServiceDefault_ComesFromConfiguration_ForTheDefaultLeases_AndAKeyStoresLeasesAsync", "ProtectedProjectionsTests.FlippingTheDefault_ReadsTheRowsAlreadyWritten_AndARebuildRewritesThemInTheNewFormAsync"]}
 {
@@ -372,6 +382,66 @@ hold it sealed.
   }
 }
 ```
+
+### Changing a member's storage {#changing-a-members-storage}
+
+{verified: ProtectedStorageChangeTests.CiphertextToPlaintext_IsOpenedAndRefusedUntilTheRebuildRewroteTheRows_ThenQueryableAsync, ProtectedStorageChangeTests.PlaintextToCiphertext_TheOldInstanceStopsQueryingTheMemberInTheDatabase_AndReadsTheEnvelopeOpenedAsync, PerspectiveProtectedFormsTests.Reconcile_ADefaultChangedToPlaintext_ConvertsTheMember_QueuesItsRebuild_AndIsGuardedAsCiphertextAsync, PerspectiveProtectedFormsTests.Begin_ThenAWholeRebuild_SettlesTheMember_AndTheGuardsQueryItAsPlaintextAgainAsync}
+
+A change of storage, on the member or through `DefaultProjectionStorage`, changes only what is written next. Rows
+written before still hold the other form until they are rewritten. Reading a row whole is always right, because the
+reader accepts both forms, but the database cannot be trusted with the member in the meantime: projecting it would
+hand back an envelope as the value, and filtering or sorting on it would compare ciphertext. So the service records
+each protected member's stored form and rebuilds the perspective for you:
+
+1. **At start, before it serves a query**, each instance records the form it writes each protected member of each
+   perspective table in (the `PerspectiveProtectedForms` [startup step](../../operations/startup/startup-pipeline)).
+   A member whose form changed is **converting**.
+2. **A converting member is queried as ciphertext**, whatever its storage says: it is opened on read, never projected
+   by the database, and a filter or sort on it is [refused](#refused-queries). The EF Core driver's query guards apply it;
+   both Postgres drivers keep the record and queue the rebuild.
+3. **The service queues a blue-green rebuild** of each perspective over that table on its background rebuild queue,
+   recorded in the [operations ledger](../perspectives/rebuild#operations-ledger) as requested by `protected-storage`.
+   It survives a restart and runs on one instance.
+4. **The member settles** once a rebuild of every stream, begun after the change, has rewritten every row. From then
+   on it is queried as its storage says: a plaintext member is queryable again.
+
+```mermaid{caption="A protected member whose storage changed is queried as ciphertext from the moment the change is recorded until a whole rebuild begun after it has rewritten every row." tests=["PerspectiveProtectedFormsTests.Reconcile_ADefaultChangedToPlaintext_ConvertsTheMember_QueuesItsRebuild_AndIsGuardedAsCiphertextAsync", "PerspectiveProtectedFormsTests.Begin_ThenAWholeRebuild_SettlesTheMember_AndTheGuardsQueryItAsPlaintextAgainAsync", "ProtectedFormsSqlTests.Settle_SettlesOnlyTheGenerationTheRebuildBeganWith_InTheFormItWroteAsync"]}
+stateDiagram-v2
+    [*] --> settled: first record (empty table, or a ciphertext member)
+    [*] --> converting: first record of a plaintext member on a table with rows
+    settled --> converting: storage changed
+    converting --> converting: rebuild queued (protected-storage), retried 5 minutes after one ends unsettled
+    converting --> settled: a whole rebuild begun at this generation rewrote every row
+```
+
+**The rules, and why.**
+
+| Rule | Why | |
+|---|---|---|
+| A change toward ciphertext is recorded at once; a change toward plaintext waits until no other live instance writes ciphertext. | Sealing is the safe direction: every instance that reads the record stops querying the member in the database at once. | {verified: ProtectedFormsSqlTests.Reconcile_TowardPlaintext_WaitsForALiveCiphertextWriter_TowardCiphertext_NeverWaitsAsync} |
+| A rebuild is queued, and settles, only while every live instance writes the recorded form. Each instance declares the forms it writes; a live instance of a release that declares nothing holds both. | A rebuild done while another instance still writes the other form would be overwritten after it. | {verified: ProtectedFormsSqlTests.Reconcile_ALiveInstanceOfAnEarlierRelease_HoldsTheRebuildUntilItIsGoneAsync, ProtectedFormsSqlTests.Settle_WaitsWhileALiveInstanceWritesAnotherFormAsync, PerspectiveProtectedFormsTests.Begin_ByAnInstanceWritingAnotherForm_SettlesNothingAsync} |
+| Settlement is by generation, not time: the generation is read before a whole rebuild replays anything, and only that generation settles. | A change made during a rebuild is never taken as rewritten. | {verified: ProtectedFormsSqlTests.Settle_SettlesOnlyTheGenerationTheRebuildBeganWith_InTheFormItWroteAsync} |
+| One rebuild is queued however many instances reconcile; another is queued only once the last is no longer active and 5 minutes have passed since it was requested. | The rebuild is the one way to settle, so a rebuild that ended without settling is tried again, without a storm. | {verified: ProtectedFormsSqlTests.Reconcile_AChangedForm_IsConverting_AndQueuesOneRebuild_HoweverManyInstancesReconcileAsync, ProtectedFormsSqlTests.Reconcile_QueuesARebuildAgain_OnlyOnceTheLastIsNoLongerActiveAndTheRetryDelayPassedAsync} |
+| The reconcile also runs every 30 seconds while an instance runs, under the instance's run permit. | That is how a rebuild held by a mixed fleet starts once the fleet is uniform, and how an instance started before a change toward ciphertext learns of it. | {verified: PerspectiveProtectedFormsWorkerTests.TheWorker_ReconcilesEachInterval_UnderThePermit_LogsAFailedPass_AndStopsWithTheHostAsync, PerspectiveProtectedFormsTests.Refresh_AnInstanceStillWritingPlaintext_StopsQueryingTheMember_OnceAnotherRecordsCiphertextAsync} |
+| The first record of a plaintext member on a table that already holds rows is converting; on an empty table, or for a ciphertext member, it is settled. | Nothing recorded the form before, and rows an earlier storage sealed may still be there. | {verified: ProtectedFormsSqlTests.Reconcile_AFirstRecord_OfAPlaintextMemberOnATableWithRows_IsConvertingAndQueuesItsRebuildAsync, ProtectedFormsSqlTests.Reconcile_AFirstRecord_OnAnEmptyTable_OrOfACiphertextMember_IsSettledAsync} |
+
+A rebuild settles what waits on it only when it rewrote every row: a blue-green rebuild settles after its swap; a
+rebuild in place only when it refused no stream, since a refused (state-based) stream's row is left as it was. A rebuild
+of named streams, or one that fails, settles nothing; see [rebuild](../perspectives/rebuild#protected-storage-rebuilds).
+
+**On upgrade.** The release that adds the record (migration 1561) has nothing recorded, so every plaintext protected
+member on a table that already holds rows converts once: it is queried as ciphertext until one rebuild of its
+perspective, queued at the first start, rewrites the table. Plan for that rebuild, and for those members' filters and
+sorts being refused until it finishes ([upgrade guide](../../upgrading/upgrade-guide#protected-storage-record)).
+
+**Rolling deploys.** An instance of a release older than migration 1561 cannot read the record. While one is live after
+a change toward ciphertext, it may still project, filter or sort the member in the database, so its query results over
+that member can be wrong until it is replaced; its row reads stay correct. See
+[rolling upgrades](../../operations/startup/rolling-upgrades#protected-member-storage).
+
+The record is two framework tables, `wh_perspective_protected_forms` (each table and member's form, its generation and
+when it settled) and `wh_perspective_protected_form_declarations` (the forms each live instance writes); see
+[operational retention](../../operations/infrastructure/operational-retention#inventory).
 
 ### What a protected model member can be
 
@@ -417,7 +487,8 @@ joining on it, and anything but equality on an indexed one. Projecting it (`Sele
   needs `Storage = ProtectedStorage.Plaintext`, or `Indexed = true` for equality.
 - **At run time**, every lens query passes the guard before Entity Framework compiles it, so no query path bypasses it.
   It applies the resolved storage (under a plaintext service default, an unmarked member is queryable) and refuses the
-  rest with a `ProtectedDataException` naming the model, the member and the operator.
+  rest with a `ProtectedDataException` naming the model, the member and the operator. A member still
+  [converting](#changing-a-members-storage) after a change of storage is treated as sealed, whatever its storage says.
 
 ### Reading protected projections {#reading-protected-projections}
 
@@ -1029,7 +1100,7 @@ names its subjects again: the restore takes them back out of each event's metada
 | What the service holds | What the cascade does |
 |---|---|
 | Perspective snapshots of those rows | The erased members are removed first, so nothing is rebuilt or rewound from a snapshot that still holds them. A snapshot is never deleted: it may be the only copy of a truncated stream's early history, and what is not the subject's stays |
-| A Sourced projection whose model stores a member under an erased key as **plaintext** | Rebuilt from the events, which now read that member as its default |
+| A Sourced projection whose model stores a member under an erased key as **plaintext**, or holds one still [converting](#changing-a-members-storage) | Rebuilt from the events, which now read that member as its default. A converting member is erased like a plaintext one: rows written before a change toward ciphertext may still hold the value in the clear, which destroying the key does not erase {verified: SubjectErasureCascadeTests.AMemberConvertingFromPlaintext_IsRebuiltRedacted_ForItsOlderRowsMayStillHoldItInPlaintextAsync} |
 | The same, in a row keyed by a stream whose events do not name the subject | No rebuild reaches it, so the erased members are removed in place and read back as their defaults; the row's version moves, so a write prepared from the row before is refused |
 | A projection whose model only seals members under an erased key, with **hashed lookups** | The keyed hash is removed from each sealed member under an erased key, so no lookup can match the erased value; the sealed value needs no rewrite |
 | A projection of an **ephemeral** stream (state-based, so it cannot be rebuilt) | Its rows are purged |
