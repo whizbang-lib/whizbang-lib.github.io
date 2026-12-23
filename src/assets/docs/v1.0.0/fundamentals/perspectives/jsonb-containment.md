@@ -14,6 +14,9 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/JsonbContainmentRewriter.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/JsonbContainmentSwitch.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProviderCapabilities.cs
+  - src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/IEntityFrameworkCoreLine.cs
+  - src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore10/EntityFrameworkCore10Line.cs
+  - src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore11/EntityFrameworkCore11Line.cs
   - src/Whizbang.Data.EFCore.Postgres/Configuration/PerspectiveQueryTranslationOptions.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/PhysicalFieldQueryInterceptor.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/PhysicalJsonbContainmentRewriter.cs
@@ -29,6 +32,8 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveDocumentSerialization.cs
   - src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EntityFrameworkCoreLines/EFCore10/EntityFrameworkCore10LineTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EntityFrameworkCoreLines/EFCore11/EntityFrameworkCore11LineTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/PerspectiveIndexSetupTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CanonicalTemporalStorageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CanonicalTemporalConventionTests.cs
@@ -504,13 +509,30 @@ for emitting an arbitrary operator and the alternative is a full scan. It is als
 that breaks quietly on an upgrade.
 
 So the versions it was verified against are recorded, the loaded versions are readable at run time,
-and a test fails if they disagree.
+and a test fails if they disagree. Each EF Core line has its own verified range, and the library is
+compiled once per line ([EF Core version](../../data/efcore-integration#efcore-version)):
+
+| Target framework | EF Core verified | Npgsql provider verified |
+|---|---|---|
+| `net10.0` | [10.0.0, 11.0.0) | [10.0.0, 11.0.0) |
+| `net11.0` | [11.0.0, 12.0.0) | [11.0.0, 12.0.0) |
+
+{verified: EntityFrameworkCore10LineTests.VerifiedRanges_AreTheEfCore10LineAsync, EntityFrameworkCore11LineTests.VerifiedRanges_AreTheEfCore11LineAsync, EntityFrameworkCore10LineTests.IsValidated_IsTrueOnlyWhenBothVersionsAreInsideTheEfCore10RangesAsync, EntityFrameworkCore11LineTests.IsValidated_IsTrueOnlyWhenBothVersionsAreInsideTheEfCore11RangesAsync}
+
+The rewrite is required on both lines. The Npgsql provider 11 translates its own
+`EF.Functions.JsonContains` over a perspective's `data` column, but neither provider compiles an
+ordinary member comparison such as `r.Data.Status == "Open"` into containment, which is what the
+rewrite does.
 
 ```csharp{title="Ask what the loaded provider can do" description="Reports the loaded versions, the verified ranges, and whether the framework still has to do the rewrite itself." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["diagnostics", "versions", "provider", "query-translation"] tests=["ProviderCapabilitiesTests.Describe_NamesBothLoadedVersionsAsync", "ProviderCapabilitiesTests.Combination_IsReportedAsVerifiedAsync"]}
 logger.LogInformation("Perspective query translation: {Capabilities}",
   ProviderCapabilities.Describe());
 
-// EF Core 10.0.2 (verified [10.0.0, 11.0.0)), Npgsql 10.0.0 (verified [10.0.0, 11.0.0)),
+// On net10.0:
+// EF Core 10.0.16 (verified [10.0.0, 11.0.0)), Npgsql 10.0.0 (verified [10.0.0, 11.0.0)),
+// containment rewrite required, combination verified
+// On net11.0:
+// EF Core 11.0.1 (verified [11.0.0, 12.0.0)), Npgsql 11.0.0 (verified [11.0.0, 12.0.0)),
 // containment rewrite required, combination verified
 ```
 

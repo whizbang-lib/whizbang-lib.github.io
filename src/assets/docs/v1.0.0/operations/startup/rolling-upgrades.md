@@ -867,6 +867,30 @@ latch is one-way, and an instance of an earlier release that starts after it is 
 is replaced. See [origin version order](../../fundamentals/event-store/origin-version-order.md#the-rule-version).
 {verified: StreamOrderGateSqlTests.Gate_StaysClosedWhileALiveInstanceLacksTheMarker_AndOpensOnceItIsGoneOrStaleAsync, StreamOrderGateSqlTests.Gate_OnceOpen_StaysOpen_AndNamesHowManyLiveInstancesOfAnEarlierReleaseRemainAsync}
 
+## Protected member storage across a mixed fleet {#protected-member-storage}
+
+{verified: ProtectedStorageChangeTests.CiphertextToPlaintext_IsOpenedAndRefusedUntilTheRebuildRewroteTheRows_ThenQueryableAsync, ProtectedStorageChangeTests.PlaintextToCiphertext_TheOldInstanceStopsQueryingTheMemberInTheDatabase_AndReadsTheEnvelopeOpenedAsync, ProtectedFormsSqlTests.Reconcile_TowardPlaintext_WaitsForALiveCiphertextWriter_TowardCiphertext_NeverWaitsAsync, ProtectedFormsSqlTests.Reconcile_ALiveInstanceOfAnEarlierRelease_HoldsTheRebuildUntilItIsGoneAsync}
+
+A deploy that changes a `[Protected]` perspective member's storage, on the member or through
+`Whizbang:DataProtection:DefaultProjectionStorage`, runs a fleet in which some instances write the member as plaintext
+and others as ciphertext. Each instance declares the forms it writes, every live instance reads the recorded form, and
+the service rebuilds the perspective once the fleet agrees
+([changing a member's storage](../../fundamentals/security/subject-data-protection#changing-a-members-storage)):
+
+| During the deploy | What happens |
+|---|---|
+| The new release writes **ciphertext** where the old one wrote plaintext | The change is recorded at once, so every instance, old ones included, stops querying the member in the database within one reconcile (30 seconds) and opens it on read |
+| The new release writes **plaintext** where the old one wrote ciphertext | The change waits until no live instance writes ciphertext; until then the member stays sealed for queries everywhere |
+| A live instance writes another form, or runs a release that declares no forms | The rebuild is neither queued nor settled; the reconcile queues it once that instance is gone |
+| Every live instance writes the recorded form | One blue-green rebuild is queued (`protected-storage`) and the member settles when it has rewritten every row |
+
+Row reads are correct throughout: every reader accepts both forms.
+
+**Instances older than migration 1561 cannot read the record.** While such an instance is live after a change toward
+ciphertext, it may still project, filter or sort the member in the database, so its query results over that member can
+be wrong, until it is replaced. Its row reads stay correct, and it holds the rebuild until it is gone. Change a
+member's storage in a release after the one that adds 1561, or in a deploy without a mixed fleet.
+
 ## Verification
 
 The behaviour above is fleet behaviour, so its tests are multi-instance end-to-end tests: each simulated instance is its own coordinator over its own connection, against a real database. `StandbyHandshakeE2ETests` covers the four paths by name — commit (peers drain, acknowledge, shut down), rollback (peers revive by re-entering the pipeline), a dead migrator (strands nobody), and an unresponsive peer (evicted, and the handshake completes without it).

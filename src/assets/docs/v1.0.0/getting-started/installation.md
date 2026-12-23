@@ -84,6 +84,10 @@ dotnet add package SoftwareExtravaganza.Whizbang.Data.EFCore.Postgres
 dotnet add package SoftwareExtravaganza.Whizbang.Data.EFCore.Postgres.Generators
 ```
 
+The EF Core packages follow your target framework: a `net10.0` application gets EF Core 10 and the Npgsql provider 10,
+a `net11.0` application EF Core 11 and the Npgsql provider 11. You do not reference EF Core yourself to get them; see
+[EF Core version](../data/efcore-integration#efcore-version) for the exact versions.
+
 **SQLite** (development/testing):
 ```bash{title="Data Access Packages (3)" description="SQLite (development/testing):" category="Configuration" difficulty="BEGINNER" tags=["Getting-started", "Bash", "Data", "Access", "Packages"]}
 dotnet add package SoftwareExtravaganza.Whizbang.Data.Dapper.Sqlite

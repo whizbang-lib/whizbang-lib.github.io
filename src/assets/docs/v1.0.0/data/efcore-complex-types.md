@@ -7,7 +7,7 @@ version: 1.0.0
 category: Data Access
 order: 3
 description: >-
-  EF Core 10 ComplexProperty().ToJson() for perspective data, metadata, and
+  EF Core ComplexProperty().ToJson() for perspective data, metadata, and
   scope - the generated ConfigureWhizbang() configuration, the concrete store
   and scope-aware lens query, in-place updates, and index corruption prevention
 tags: >-
@@ -31,28 +31,37 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCorePostgresPerspectiveStoreTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCorePostgresLensQueryTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/BaseUpsertStrategyInPlaceUpdateTests.cs
-lastMaintainedCommit: '01f07906'
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRowSettableMembersTests.cs
+lastMaintainedCommit: 'a6a498c01'
 ---
 
 # EF Core Complex Types
 
-Whizbang perspective rows store three JSON columns: `data` (the read model), `metadata` (event information), and `scope` (multi-tenancy/security). EF Core 10's `ComplexProperty().ToJson()` maps these columns with full LINQ query support, but requires careful handling to avoid tracking index corruption.
+Whizbang perspective rows store three JSON columns: `data` (the read model), `metadata` (event information), and `scope` (multi-tenancy/security). EF Core's `ComplexProperty().ToJson()` (EF Core 10 on `net10.0`, EF Core 11 on `net11.0`; see [EF Core version](efcore-integration#efcore-version)) maps these columns with full LINQ query support, but requires careful handling to avoid tracking index corruption.
 
 ## PerspectiveRow Structure
 
 Every perspective table follows the same schema:
 
-```csharp{title="PerspectiveRow" description="Generic perspective row with JSON columns" category="Architecture" difficulty="BEGINNER" tags=["Data", "EF Core", "PerspectiveRow"] unverified="type-shape illustration of the PerspectiveRow of T columns; the generic row shape itself, no behavioral test"}
+```csharp{title="PerspectiveRow" description="Generic perspective row with JSON columns; every member is settable and none is required" category="Architecture" difficulty="BEGINNER" tags=["Data", "EF Core", "PerspectiveRow"] tests=["PerspectiveRowSettableMembersTests.EveryMember_HasAPublicSetter_ThatIsNotInitOnlyAsync", "PerspectiveRowSettableMembersTests.NoMember_IsRequiredAsync"]}
 public class PerspectiveRow<TModel> where TModel : class {
-  public required Guid Id { get; init; }
-  public required TModel Data { get; set; }
-  public required PerspectiveMetadata Metadata { get; set; }
-  public required PerspectiveScope Scope { get; set; }
-  public required DateTime CreatedAt { get; init; }
-  public required DateTime UpdatedAt { get; set; }
-  public required int Version { get; set; }
+  public Guid Id { get; set; }
+  public TModel Data { get; set; } = null!;
+  public PerspectiveMetadata Metadata { get; set; } = null!;
+  public PerspectiveScope Scope { get; set; } = null!;
+  public DateTime CreatedAt { get; set; }
+  public DateTime UpdatedAt { get; set; }
+  public int Version { get; set; }
+
+  // Soft delete: DeletedId reads and writes the row's deleted_id key, a mapped field
+  public Guid? DeletedId { get; set; }
+  public DateTimeOffset? DeletedAt { get; set; }
+  public bool IsDeleted => DeletedId.HasValue;
 }
 ```
+
+Every member is `{ get; set; }` and none is `required`, so EF Core's query precompiler can assign each one after it
+builds the row in a native AOT build ([Native AOT: models and queries](../operations/deployment/native-aot-models-and-queries#perspective-row)).
 
 ## ComplexProperty().ToJson() Configuration
 
@@ -139,7 +148,7 @@ modelBuilder.Entity<PerspectiveRow<OrderModel>>(entity => {
 });
 ```
 
-A renamed nested member such as `Extensions` (stored as `ex`) is read and queried under its declared name only from EF Core Relational 10.0.16, which the package references for that reason; see [EF Core version](efcore-integration#efcore-version).
+A renamed nested member such as `Extensions` (stored as `ex`) is read and queried under its declared name only from EF Core Relational 10.0.16 on the EF Core 10 line, which the package references for that reason; on the EF Core 11 line the package pins Relational 11.0.1, and the same renamed-member tests run there; see [EF Core version](efcore-integration#efcore-version).
 
 A context mapped by hand gets the same `ex` key without configuring it: the options extension (`UseWhizbangFunctions()`)
 gives every nested object and collection in a perspective document its `[JsonPropertyName]`, and a member the two
@@ -175,7 +184,7 @@ The DI registration is generated alongside the mapping: `IPerspectiveStore<TMode
 
 ## Type Design Rules
 
-EF Core 10's `ComplexProperty().ToJson()` has specific requirements for mapped types:
+EF Core's `ComplexProperty().ToJson()` has specific requirements for mapped types:
 
 ### Use Classes, Not Records
 
@@ -232,20 +241,22 @@ public class PerspectiveScope {
 
 ### Use `set`, Not `init`
 
-Properties mapped via `ComplexProperty` need `set` accessors for EF Core materialization:
+Properties mapped via `ComplexProperty` need `set` accessors for EF Core materialization, and a native AOT build needs
+one on every member of the row and on every collection in a perspective document, because precompiled code assigns
+them after the object is built:
 
-```csharp{title="Accessor Requirements" description="Use set accessors for EF Core ComplexProperty materialization" category="Architecture" difficulty="BEGINNER" tags=["Data", "EF Core", "ComplexProperty", "Accessors"] unverified="design guidance (set vs init accessor requirement for ComplexProperty materialization); type-shape illustration"}
-public class PerspectiveRow<TModel> where TModel : class {
-  // init is fine for non-complex columns
-  public required Guid Id { get; init; }
-  public required DateTime CreatedAt { get; init; }
+```csharp{title="Accessor Requirements" description="Use set accessors for EF Core ComplexProperty materialization and for collections a native AOT build reads through their properties" category="Architecture" difficulty="BEGINNER" tags=["Data", "EF Core", "ComplexProperty", "Accessors"] tests=["PerspectiveRowSettableMembersTests.EveryMember_HasAPublicSetter_ThatIsNotInitOnlyAsync", "PerspectiveModelCollectionSetterAnalyzerTests.AnInitOnlyList_IsReportedAtItsProperty_AdvisingASetterAsync"]}
+public sealed record OrderReadModel {
+  // init is fine for a scalar or a nested object in your model
+  public Guid OrderId { get; init; }
+  public string Status { get; init; } = "";
 
-  // set is REQUIRED for ComplexProperty mapped columns
-  public required TModel Data { get; set; }
-  public required PerspectiveMetadata Metadata { get; set; }
-  public required PerspectiveScope Scope { get; set; }
+  // set is needed for a collection: WHIZ206 reports an init-only one in a native AOT build
+  public List<LineItemReadModel> LineItems { get; set; } = [];
 }
 ```
+
+See [WHIZ206](../operations/diagnostics/whiz206).
 
 ## In-Place Updates
 
