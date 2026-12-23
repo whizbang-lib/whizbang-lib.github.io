@@ -17,6 +17,8 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Lenses/FactoryOwnedLensQueryTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EFCoreLensQueryFactoryTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/AbandonedLensReadTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OwnedLensContextTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -292,14 +294,11 @@ public sealed class EFCoreLensQueryFactory<TDbContext> : ILensQueryFactory
         _context, tableName, _scopeContextAccessor, _whizbangOptions);
   }
 
-  public void Dispose() { /* disposes _context once */ }
+  // Reports a release that failed; the generated registration sets it.
+  public ILoggerFactory? LoggerFactory { get; init; }
 
-  public async ValueTask DisposeAsync() {
-    if (!_disposed) {
-      await _context.DisposeAsync();
-      _disposed = true;
-    }
-  }
+  public void Dispose() { /* releases _context once */ }
+  public ValueTask DisposeAsync() { /* releases _context once */ }
 }
 ```
 
@@ -308,6 +307,18 @@ Key characteristics:
 - Multiple `GetQuery<T>()` calls return queries sharing that DbContext
 - Registered as **transient** - each injection gets fresh factory + DbContext
 - Table names come from source-generated dictionary (no reflection)
+
+#### Disposing a lens while it still reads {#disposing-a-lens-while-it-still-reads}
+
+A client that abandons its request ends the request's scope, and can do so while a read is still going on. Releasing the
+connection then fails, because its reader is still in use. Nothing is lost: the read only reads, and its caller has left.
+So the factory logs one warning naming the lens, its `DbContext` and the failure, instead of throwing out of the scope's
+disposal. The multi-model `ILensQuery<T1, T2, ...>` lenses do the same.
+
+The generated registrations set `LoggerFactory`. A factory you build yourself reports the failure only when you set it;
+without one the disposal throws, so the failure is never silent.
+
+{verified: AbandonedLensReadTests.ALensDisposedWhileItsReadIsStillGoingOn_DoesNotThrow_AndWarnsNamingWhatFailedAsync, AbandonedLensReadTests.AMultiModelLensDisposedWhileItsReadIsStillGoingOn_DoesNotThrow_AndWarnsNamingWhatFailedAsync, OwnedLensContextTests.AFailedRelease_WithNowhereToReportIt_IsThrownAsync}
 
 ### FactoryOwnedLensQuery
 
