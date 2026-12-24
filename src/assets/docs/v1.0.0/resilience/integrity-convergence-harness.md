@@ -167,6 +167,7 @@ stopped pair names its first blocker
 | LegacyChildPlacedUnderItsLegacyId | Placed at the origin's position, but a fold still hashes the legacy id: no origin id was recorded for the child, or the recorded placements do not explain the stored digest exactly. A stream they do explain is listed as known, not blocking. Accepted as a stop only while a side runs an earlier release: with both sides on this one the origin names the child's id and the consumer asks for it, so the pair must seal past it (round 11) {verified: ConvergenceVerdictTests.AStopAtALegacyChildPlacedUnderItsLegacyId_IsAcceptedOnlyWithAnEarlierReleaseOnASideAsync, ConvergenceVerdictTests.AStopAtAnotherNamedBlocker_IsStillAccepted_AndAnUnexplainedOneNeverAsync}. | #2991, #3035, #3067 |
 | PurgedBeforePositionsKeptUnplaced | An event of a stream the origin purged before it kept positions, neither positioned nor placed. | #2967, #2979 |
 | UnknownToOrigin | An event the origin never stored under any id the census can relate it to. | #2818 |
+| EpochAnswerOverOneChunk | No difference in the stores, and the sealed epoch the seal stands in holds more (tenant, type) buckets of the consumed types, counted from the origin's rows, than one manifest chunk carries, so its answer goes out in several chunks and only an answer assembled from all of them certifies it. The detail names the seal stop the engine recorded (`epoch_answer_over_one_chunk`). Accepted as a stop only from an origin on an earlier release, whose chunks name no answer {verified: ConvergenceChunkedEpochTests.AnEarlierOrigin_LeavesTheSealHeldAtTheEpochRicherThanOneChunk_WithItsStop_NeverCertifyingItAsync}. | #3293 |
 | Unexplained | No difference in the stores, yet the seal stopped short. Always a defect in the engine or the harness. | |
 
 <a id="liveness"></a>
@@ -294,11 +295,11 @@ upgraded, with an instance of this build live on each side, so the stream order 
 version first) and the origin stream version walk and the re-sequence by the rule in force meet the shape
 {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}.
 
-The set holds 35 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
+The set holds 36 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
 11, all 53 runs of the first 26 passed (each scenario under rule 1 and rule 2, and the never-sealed-past check); round 11
 adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-duplicate-not-yet-excluded`, for 65; round
 14 adds `legacy-children-placed-above-the-seal-beside-a-mismatch`, for 67; and round 16 adds the two
-`legacy-child-duplicate-with-a-different-body` scenarios, for 71.
+`legacy-child-duplicate-with-a-different-body` scenarios, for 71; and #3293 adds `sealed-epoch-richer-than-one-chunk`, for 73.
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -337,6 +338,7 @@ adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-du
 | `held-stream-starts-whose-epochs-differ` | The held starts of three streams belong to two epochs | #3075 | the window proof placed a bucket all or none in one epoch, so neither epoch was proven and the seal stopped at the first start |
 | `legacy-children-placed-before-their-origin-ids-were-kept` | Composites of three children the consumer holds under the ids it derived before #2266, placed at the origin's positions before origin ids were kept | #2991, #3067 | the re-ask probed the store per held child for a sibling under its composite prefix; on a store far larger than the origin's lane that read the whole lane per child and timed out (the pair is too small to show it; the [production-volume cell](#the-production-volume-cell) and the re-ask's plan-shape test do) |
 | `legacy-children-placed-before-their-origin-ids-were-kept-one-child-type-per-composite` | The same, the consumer consuming only the first child's type, so it holds one child per composite prefix | #2991, #3067 | the sibling probe never selected a child held alone: the stream stayed an identity difference and the seal stopped at the first child (`LegacyChildPlacedUnderItsLegacyId`) |
+| `sealed-epoch-richer-than-one-chunk` | A sealed epoch holding eight owned (tenant, type) buckets with the manifest chunk lowered to three digests; both sides agree on every event | #3293 | the seal stopped for good at the epoch's start: its answer went out in several chunks and the consumer certified only a one-chunk answer; now the chunks of one answer are assembled and certify it ([an answer in several chunks is assembled](/v1.0.0/resilience/stream-integrity#an-answer-in-several-chunks-is-assembled)) |
 
 The stream start shapes are also run as focused tests, one per tier of
 [telling a lost first event from a cut](/v1.0.0/resilience/stream-integrity#a-lost-first-event-is-told-from-a-cut)
