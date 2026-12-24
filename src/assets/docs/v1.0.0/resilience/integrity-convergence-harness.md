@@ -63,6 +63,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginUpgradeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceMessageSecurityTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceHeldSealTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceExclusionLifetimeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceReceivedDerivedIdTailTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginArchivedHeldHistoryTests.cs
 lastMaintainedCommit: '4bbbfc6f1'
@@ -454,6 +455,28 @@ them, the seal reaches the origin's sealable head within **N = 1** cycle of the 
 difference. N is one, not zero, because a cycle runs its audit before its position fill and its exclusion step: the
 cycle that settles the events audits the epoch as it was, and the next cycle's audit is the first to see it settled.
 
+### An exclusion's lifetime {#an-exclusions-lifetime}
+
+{verified: ConvergenceExclusionLifetimeTests.EventsTheOriginLostInASealedEpoch_OnceAnOperatorExcludesThem_AreNotHeldThere_AndThePairConvergesAsync, ConvergenceExclusionLifetimeTests.MarksRecordedHeldBeforeTheFix_AreRestatedOnDeploy_AndThePairConvergesAsync, ConvergenceExclusionLifetimeTests.AnExcludedEventsStream_PurgedOrArchivedByTheConsumer_KeepsItsMark_AndThePairConvergesAsync}
+
+What an [exclusion mark](integrity-exclusions#how-long-a-mark-lives) records of where the origin holds an event
+decides whether the pair converges, for as long as the mark lives. Each pair runs the engine to its fixed point before
+and after the change it is about, so its premise is the engine's own result, not a hand-written state:
+
+| Pair | Shape | Verdict |
+| --- | --- | --- |
+| `origin-lost-events-excluded` | The origin loses two events it delivered, inside an epoch it then seals without them. The engine finds the consumer's surplus, asks the origin, and records its answer: lost. The seal stands at the epoch. An operator excludes the two | **Sealed** at the origin's head: the marks say the origin does not hold the events (state 2), so they leave the consumer's fold only, which is all that ever counted them ([#3292](https://github.com/whizbang-lib/whizbang/issues/3292)) |
+| `origin-lost-events-excluded-before-1596-answer-kept` | As above, the operator's exclusion recorded the way a release before 1596 did: held (state 1). The pair stays stuck. The deploy's repair runs | **Sealed**: the repair restates each mark whose event the origin answered lost |
+| `origin-lost-events-excluded-before-1596-answer-let-go` | As above, and the earlier release ran on after the exclusion, so the surplus ask let go of the excluded events' answers. The deploy's repair runs | **Sealed**: with no answer left to read, the repair asks the origin again, and its answer restates the marks |
+| `excluded-event-stream-purged`, `excluded-event-stream-archived` | The consumer excludes an event its origin holds, as an operator does when its window will not seal, then purges or archives the stream that held it before the window is sealed | **Sealed**: the mark outlives the cut and keeps taking the event out of the origin's answer ([#3289](https://github.com/whizbang-lib/whizbang/issues/3289)) |
+
+Each fails without its fix: with the exclusion marking a lost event held, the first pair stops at the epoch; with the
+repair doing nothing, the two deploy pairs do; and with a mark removed when its event leaves the consumer's store, the
+cut pairs do. The census reads a stream the consumer purged whole as a cut, as it reads an archive: the purge carries
+the digest of what it removes, and a received event's purge keeps no position of its own. A window the pair sealed
+before a cut is not compared again within a run, which is why the cut pairs cut before their window is first compared:
+that is when a mark lost at the cut would show.
+
 ### A derived-id event at a received stream's tail {#a-derived-id-tail}
 
 {verified: ConvergenceReceivedDerivedIdTailTests.AReceivedStreamWithADerivedIdAtItsTail_ReachesAFixedPoint_WhereASecondResequencePassMarksNoStreamAsync}
@@ -668,6 +691,10 @@ climbs each cycle is still one warning
 allowlist is exempt, and each entry names its category, its message and why it repeats by design
 {verified: ConvergenceWarningsTests.EveryAllowlistEntry_SaysWhyItRepeatsByDesignAsync}. The allowlist is empty: no
 warning the engine logs says that repeating is expected.
+
+A pair run again, after a test changes it between runs (an operator's exclusion, a deploy's repair), numbers its cycles
+from one again, so the detector reads only the lines that run logged: reading the pair's whole log counted the first
+run's warnings, under the same cycle numbers, against the second.
 
 ## Exporting a snapshot {#exporting-a-snapshot}
 
