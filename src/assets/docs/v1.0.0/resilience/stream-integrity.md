@@ -7950,7 +7950,9 @@ and never asked, so the walk reported progress it never made. The walk now picks
 {verified: OriginPositionFillSqlTests.StreamVersions_ABatchOfOnlyVersionedRows_DoesNotEndThePassAsync, OriginPositionFillSqlTests.StreamVersions_AnOriginWithNoRequestTopic_IsNotCountedAsAskedAsync}
 
 **One failing ask source does not stop the fill (#3068).** A cycle asks its sources in turn (`exclusions`, `places`,
-`placed-children`, the position `walk`), then the `stream-versions`. An exception from one source used to end the whole
+`placed-children`, the position `walk`), then the `stream-versions`; before them it runs the
+[`twinned-children`](legacy-composite-children#the-re-ask-runs-in-bounded-batches) re-ask, which only makes children
+due (#3281). An exception from one source used to end the whole
 step, so on a shared dev deployment a re-ask that timed out every cycle stopped the position walk and the stream-version
 asks with it, for days, with one warning per cycle as the only trace. Each source now fails on its own: the failure is
 logged once per cycle with its exception (`Origin position fill: its {Source} ask failed, so this cycle asks nothing
@@ -7970,7 +7972,7 @@ A shutdown during an ask still ends the cycle and is no source failure.
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
 | `UnknownAnswersBeforeResolution` | `3` | Unknown answers after which an event is resolved: excluded by rule, or escalated to an operator once ([why](#an-event-the-origin-never-stored-is-resolved)). At least 1, checked at host start |
 | `UnknownRecheckBackoffFactor` | `2` | From the resolution bound on, the wait between asks grows by this factor with each unknown answer ([why](#an-event-the-origin-keeps-answering-unknown-backs-off)). Greater than 1 and finite, checked at host start |
-| `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize` |
+| `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize`. Also the most unknown rows one batch of the [twin re-ask](legacy-composite-children#the-re-ask-runs-in-bounded-batches) reads (#3281) |
 | `StreamVersionBatchesPerCycle` | `10` | Requests one maintenance cycle sends for the origin stream versions of received events stored without one, beside `MaxBatchesPerCycle` and never out of it. Zero or less asks for none ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)) |
 | `WalkBatchesPerTick` | `10` | The position walk's requests on every maintenance tick, ahead of the idle gate ([why](#the-walk-asks-on-every-tick)). Zero asks nothing on the tick; the pass still asks. At least 0, checked at host start |
 | `MaxOutstandingWalkAsks` | `200` | Walk requests whose answers may wait to be applied before a tick asks again. At least 1, checked at host start |
@@ -7989,7 +7991,7 @@ A shutdown during an ask still ends the cycle and is no source failure.
 | `whizbang.stream_integrity.duplicate_requests_dropped` | Counter, per `kind` | Asks dropped before they were sent, as repeats of one the same cycle sent ([one request per cycle](#one-request-per-cycle)) |
 | `whizbang.stream_integrity.origin_position_rewinds` | Counter | Perspective cursors newly flagged to rewind because a fill changed their own replay order; a cursor already flagged is not counted again |
 | `whizbang.stream_integrity.origin_position_rewinds_skipped` | Counter | Rewinds a fill asked for and skipped, because nothing at or after the changed version that the perspective reads still has a body ([the reap floor](#a-rewind-never-reaches-below-the-reap-floor)) |
-| `whizbang.stream_integrity.origin_position_fill_source_failures` | Counter, per `source` | Ask sources that failed in a cycle (`exclusions`, `places`, `placed-children`, `walk`, `stream-versions`); the others still ran (#3068) |
+| `whizbang.stream_integrity.origin_position_fill_source_failures` | Counter, per `source` | Ask sources that failed in a cycle (`twinned-children`, `exclusions`, `places`, `placed-children`, `walk`, `stream-versions`); the others still ran (#3068) |
 | `whizbang.stream_integrity.incompatible_answers` | Counter, per `kind` | Answers that were not evidence because the answering instance's level could not answer the question ([why](#an-answer-counts-only-for-the-questions-its-level-can-answer)) |
 
 Why each choice:
