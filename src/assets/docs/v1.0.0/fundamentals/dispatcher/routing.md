@@ -1841,51 +1841,59 @@ after the owned-domain subtraction, so absorbing a namespace also creates its br
 ## Transport Echo Suppression {#transport-echo-suppression}
 
 Because owned events are broadcast, the transport (RabbitMQ, Azure Service Bus, …) delivers a copy back
-to the **originating** service. The `TransportConsumerWorker` recognizes these echoes at the consumer
-layer, in `_ownedEchoDiscard`, and stores each one **settled**: the inbox row records the reason
-(`owned_echo` or `self_echo`) and is never claimed, copied into the event store or dispatched (see
-[skipped messages](../../messaging/transports/transport-consumer#skipped-messages)). The echo is kept as a
-row so the broker is settled only after something durable holds the message, not dropped unstored as it
-was before. Events and commands are suppressed by **different** rules:
+to the **originating** service. Both consumer workers, `TransportConsumerWorker` and `ServiceBusConsumerWorker` (#3295),
+recognize these echoes by one shared rule (`ReceiveConsumerGate.EchoOnReceipt`) and store each one **settled**: the
+inbox row records the reason (`owned_echo`, `returned_own_event` or `self_echo`) and is never claimed, copied into the
+event store or dispatched (see [skipped messages](../../messaging/transports/transport-consumer#skipped-messages)). The
+echo is kept as a row so the broker is settled only after something durable holds the message, not dropped unstored as
+it was before. Events and commands are suppressed by **different** rules:
 
 | Message | Owned namespace? | Echo detection | Stored settled, not processed? |
 |---------|:----------------:|----------------|:----------:|
-| Event   | Yes | **Unconditional** — an event in your owned namespace can only have been published by you | Always |
-| Event   | No  | None — it's from another service | Never |
-| Command | Yes | **Hop-based** — compare the last hop's service name to this service's name | Only on self-echo |
-| Command | No  | None — routed to this service intentionally | Never |
+| Event   | Yes | **Unconditional**: an event in your owned namespace can only have been published by you | Always (`owned_echo`; `returned_own_event` when another service sent it) |
+| Event   | No  | None: it's from another service | Never |
+| Command | Yes | **Hop-based**: compare the last hop's service name to this service's name | Only on self-echo |
+| Command | No  | None: routed to this service intentionally | Never |
 
-Two guard conditions come first: if the service declares **no owned domains**, or the incoming
-namespace is **not owned**, the message passes through untouched.
+Three guard conditions come first: if the service declares **no owned domains**, the incoming namespace is **not
+owned**, or the copy is a scheduled publish whose local handling was deferred to its delivery (#1401), the message passes
+through untouched.
 
 ### Events: always echo
 
 An event whose type lives in an owned namespace is suppressed **regardless of the hop's service name**,
 even if a hop claims the event came from another service. Only the namespace owner ever publishes events
-in that namespace, so any owned-namespace event arriving from the transport is a self-echo that was
-already processed locally.
+in that namespace, so any owned-namespace event arriving from the transport is this service's own: a loopback of an
+event it already stored and handled when it published it.
 
-The worker decides "is this an event?" from the `IEventTypeProvider` registry
-(`_isKnownEventType(envelopeType)`), **not** from `payload is IEvent` — over the wire the payload is a
-`JsonElement`, so a runtime type check would not work. This unconditional branch therefore
-depends on an `IEventTypeProvider` being registered (every running service registers one); if none is,
-`_isKnownEventType` returns `false` and the owned event falls through to the same hop-based self-echo
-check that commands use.
+The worker decides "is this an event?" from the event types this service knows (those it consumes and those its
+perspectives fold, from `IEventTypeProvider`), **not** from `payload is IEvent`: over the wire the payload is a
+`JsonElement`, so a runtime type check would not work. It reads the **payload's** type out of the envelope type the
+transport names (``MessageEnvelope`1[[Payload, Assembly]], ...``). Before #3295 it compared the envelope type itself, which
+matched only a bare payload name and never a real delivery: a loopback whose last hop named this service was still stored
+settled, but by the command rule, as `self_echo`, and an owned event whose last hop named another service was stored live.
+No loopback ran its handlers twice; the reason it recorded is what changed, along with the copies that were stored live.
+A service whose catalog knows no event falls through to the hop-based check commands use.
+{verified: TransportConsumerWorkerStoresBeforeSkippingTests.ALoopbackOfThisServicesOwnEvent_AsTheWireNamesIt_IsStoredSettledAsAnOwnedEchoAsync, TransportConsumerWorkerStoresBeforeSkippingTests.ALoopbackFromAProducerThatNamesNoSource_IsAnOwnedEchoTooAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AScheduledOwnEvent_DeliveredBackToBeHandledHere_IsStoredLiveAsync, ServiceBusConsumerWorkerEchoTests.WithNoEventCatalog_AnOwnEventLoopback_IsJudgedByItsLastHop_AsACommandIsAsync}
 
 ### An owned event under another service's name {#returned-own-event}
 
-The unconditional branch above compares the **envelope type** the transport names with the event types this service
-knows, which name the payload. A real delivery names the envelope (``MessageEnvelope`1[[Payload, Assembly]], ...``), so
-that comparison matches only a bare payload type name, and an owned event on the wire falls through to the hop check.
-
-One case is refused on the payload's type (#3246): an owned event **attributed to another service** (its envelope's
-source service is neither empty nor this service). Only this service writes its owned events, so such an event is its
-own, sent back by a service that only received it. It is stored settled with the reason `returned_own_event`, logged at
-Warning naming the event, the origin and the sending service, and counted under that reason. A loopback names this
-service as its source and is not this case; a command of an owned namespace from another service is not either. See
+An owned event **attributed to another service** (its envelope's source service is neither empty nor this service) was
+sent back by a service that only received it (#3246). It is stored settled with the reason `returned_own_event`, logged at
+Warning naming the event, the origin and the sending service, and counted under that reason. While this service's own id
+is not known it cannot be told from a loopback, and is stored settled as `owned_echo`. A command of an owned namespace
+from another service is not this case. See
 [an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back), which
 covers a composite's children too.
-{verified: TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToAnotherService_IsStoredSettled_AsReturned_AndLoggedNamingTheSenderAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToThisService_IsNotRefusedAsReturnedAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnCommandFromAnotherService_IsNotRefusedAsReturnedAsync}
+{verified: TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToAnotherService_IsStoredSettled_AsReturned_AndLoggedNamingTheSenderAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventFromAnotherService_WhenThisServicesIdIsUnknown_IsNotRefusedAsReturnedAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnCommandFromAnotherService_IsNotRefusedAsReturnedAsync}
+
+### The Service Bus consumer worker applies the same rules {#service-bus-consumer-worker-receive-rules}
+
+`ServiceBusConsumerWorker` is a worker a host registers itself. Since #3295 it applies the transport consumer's receive
+rules from the same gate: a message directed at another service is stored settled as `foreign_target`, and the echo rules
+above decide an owned event or command, with its owned domains taken from the host's `RoutingOptions`. A scheduled own
+event is handled at its delivery, and another service's command of an owned namespace is handled.
+{verified: ServiceBusConsumerWorkerEchoTests.ALoopbackOfThisServicesOwnEvent_IsStoredSettledAsAnOwnedEchoAsync, ServiceBusConsumerWorkerEchoTests.ThisServicesOwnEvent_AttributedToAnotherService_IsStoredSettledAsReturnedAsync, ServiceBusConsumerWorkerEchoTests.ThisServicesOwnCommand_SentBackToIt_IsStoredSettledAsASelfEchoAsync, ServiceBusConsumerWorkerEchoTests.AMessageDirectedAtAnotherService_IsStoredSettledAsAForeignTargetAsync, ServiceBusConsumerWorkerEchoTests.AScheduledOwnEvent_DeliveredBackToBeHandledHere_IsStoredLiveAsync, ServiceBusConsumerWorkerEchoTests.AnotherServicesCommand_OfThisServicesNamespace_IsStoredLiveAsync}
 
 ### Commands: hop-based self-echo
 
@@ -1896,7 +1904,7 @@ service-name check:
 - Last hop's service name **equals** this service → self-echo → stored settled, not processed.
 - Last hop's service name **differs** → legitimate cross-service command → process.
 
-```mermaid{caption="Transport echo suppression: an owned-namespace event echoed back to the originating service is stored settled and never processed, unconditionally, while an owned-namespace command is suppressed only on a self-echo (last hop equals this service); genuine cross-service commands pass through." tests=["TransportConsumerWorkerStoresBeforeSkippingTests.AnEchoOfThisServicesOwnEvent_IsHeldNotDroppedAsync", "TransportConsumerWorkerStoresBeforeSkippingTests.AnEchoOfThisServicesOwnCommand_IsStoredAsync"]}
+```mermaid{caption="Transport echo suppression: an owned-namespace event echoed back to the originating service is stored settled and never processed, unconditionally, while an owned-namespace command is suppressed only on a self-echo (last hop equals this service); genuine cross-service commands pass through." tests=["TransportConsumerWorkerStoresBeforeSkippingTests.ALoopbackOfThisServicesOwnEvent_AsTheWireNamesIt_IsStoredSettledAsAnOwnedEchoAsync", "TransportConsumerWorkerStoresBeforeSkippingTests.AnEchoOfThisServicesOwnCommand_IsStoredAsync"]}
 graph TB
     E["Event published by OrderService (owns &quot;App.Contracts.Orders&quot;)"]
     EL["Local fast path: OrderService processes immediately"]
@@ -1927,8 +1935,9 @@ graph TB
 Both paths log at `Debug`: an owned-event echo logs *"Owned event echo stored settled without
 processing: {MessageType} (owned events never arrive from external services)"*, and a command self-echo
 logs *"Self-echo stored settled without processing: {MessageType} from {ServiceName}"*. Each is counted
-by `whizbang.transport.inbox.messages_discarded` with `reason` = `owned_echo` or `self_echo`.
-{verified: TransportConsumerWorkerStoresBeforeSkippingTests.AnEchoOfThisServicesOwnEvent_IsHeldNotDroppedAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnEchoOfThisServicesOwnCommand_IsStoredAsync}
+by `whizbang.transport.inbox.messages_discarded` with `reason` = `owned_echo` or `self_echo`. A returned own event logs at
+`Warning` instead and counts under `returned_own_event`.
+{verified: TransportConsumerWorkerStoresBeforeSkippingTests.ALoopbackOfThisServicesOwnEvent_AsTheWireNamesIt_IsStoredSettledAsAnOwnedEchoAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnEchoOfThisServicesOwnCommand_IsStoredAsync}
 
 ### Explicit routing wrappers
 
