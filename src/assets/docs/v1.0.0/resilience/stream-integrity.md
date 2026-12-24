@@ -1497,12 +1497,14 @@ sequenceDiagram
   O->>O: fold the hinted width first (never past the cap)
 ```
 
-- **Why the origin and not the consumer.** Assembling chunks on the consumer would need per-request state that survives
-  restarts, replicas and the compare gate declining chunks. A shortened window needs no state on either side, and a lost
-  answer is simply asked again.
-- **Where it stops.** A window one position wide is answered as it is, in its chunks. An engine that cannot fold the
-  shorter window, or finds nothing settled in it, answers the window it had: that answer is still compared and its
-  deficits repaired, but it does not seal.
+- **Why the origin first.** Assembling chunks on the consumer needs state that survives restarts, replicas and the compare
+  gate declining chunks. A shortened window needs no state on either side, and a lost answer is simply asked again, so
+  the origin shortens whenever it can, and only a window it cannot shorten is
+  [assembled from its chunks](#an-answer-in-several-chunks-is-assembled).
+- **Where it stops.** A window one position wide, and on the epoch grid a window of one sealed epoch, is answered as it
+  is, in its chunks: each chunk names its answer, and the consumer certifies the window once every chunk of that answer
+  matched (#3293). An engine that cannot fold the shorter window, or finds nothing settled in it, answers the window it
+  had in chunks too.
 - **The next window is hinted.** After a shortened window the walk asks for the next one with
   `RequestIntegrityManifest.WindowWidthHint` set to twice the shortened width. The origin folds that width first (never
   past its cap), so a type-rich origin folds about what one chunk holds instead of its whole cap for every short window,
@@ -1522,6 +1524,72 @@ sequenceDiagram
 **Rolling deploys.** Both sides need the release. Until the origin has it, its type-rich windows still go out in
 several chunks and do not seal; lowering `Whizbang:StreamIntegrity:MaxAuditWindowSequences` on the origin works around
 it. A consumer that predates the fields sends no hint and no count, and is answered and walked as before.
+
+#### An answer in several chunks is assembled {#an-answer-in-several-chunks-is-assembled}
+{verified: TwoServiceChunkedEpochTests.AnEpochHoldingMoreBucketsThanOneChunk_IsCertifiedFromItsChunks_AndTheSealPassesItAsync, TwoServiceChunkedEpochTests.AnEpochUnderTheBound_SealsInOneChunk_AsBeforeAsync, TwoServiceChunkedEpochTests.AnOriginThatPredatesAssembly_LeavesTheSealAtTheEpoch_AndTheStopSaysWhyAsync, TwoServiceChunkedEpochTests.AChunkThatGenuinelyDiffers_KeepsTheEpochUncertified_UntilItIsRepairedAsync}
+
+On the epoch grid the origin shortens a type-level window [no further than one epoch](#a-window-over-cut-history-follows-the-epochs).
+An epoch holding more (tenant, type) buckets than one chunk carries (`MaxDigestsPerManifest`, 500 by default) was
+therefore answered in several chunks, and the consumer certified a window only from a one-chunk answer: its seal
+stopped at the start of the first such epoch for good, with no stop, pin or log line saying why
+([#3293](https://github.com/whizbang-lib/whizbang/issues/3293)).
+
+Each chunk of a windowed type-level answer in more than one chunk now names the answer (`IntegrityManifest.AnswerId`, one
+id per answer), its place in it (`ChunkIndex`, from 0) and how many digests the whole answer holds
+(`AnswerDigestCount`), beside the `ChunkCount` every chunk already carried. The consumer compares each chunk as before.
+A chunk in which every bucket matched is recorded under its answer (`IWorkCoordinator.IntegrityRecordAnswerChunkAsync`,
+`wh_integrity_record_answer_chunk`, migration 1640), and the call that records the answer's last chunk to match is told
+so, once: that chunk certifies the window, as a one-chunk answer does (the seal advances, or the window is
+[kept beside the seal](#an-audit-walks-past-a-window-it-cannot-seal) when it starts above it), and the walk goes on
+from it.
+
+```mermaid{caption="Chunks of one answer are recorded as they match, in any order; the last to match certifies the window and the walk goes on from it." tests=["IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerInSeveralChunks_WhoseEveryChunkMatched_IsCertifiedOnce_FromItsLastChunk_AndWalksOnAsync", "IntegrityAnswerChunkSqlTests.AnAnswer_CompletesOnce_OnItsLastDistinctChunk_InAnyOrderAsync"]}
+sequenceDiagram
+  participant C as Consumer
+  participant S as Consumer store
+  participant O as Origin
+  C->>O: type-level ask from the seal S
+  O->>O: one sealed epoch, more digests than one chunk
+  O-->>C: chunk 2 of 3 (answer A)
+  C->>S: chunk 2 of A matched
+  S-->>C: not complete
+  O-->>C: chunk 0 of 3 (answer A)
+  C->>S: chunk 0 of A matched
+  S-->>C: not complete
+  O-->>C: chunk 1 of 3 (answer A)
+  C->>S: chunk 1 of A matched
+  S-->>C: complete
+  C->>C: certify [S, epoch end): the seal advances, the walk goes on
+```
+
+| Choice | Why | Verified |
+|---|---|---|
+| Chunk assembly keyed by the answer, not a split of the ask by type subsets. | The origin and the window stay as they are, and the consumer keeps no plan of which type subsets it asked and which matched; a type with more tenants than one chunk holds, which no split by type can bring under the bound, is covered too. The same shape already judges a repair answer in several bundles ([a whole-type answer is judged once all of it is in](#a-whole-type-answer-is-judged-once-all-of-it-is-in)). | {verified: TwoServiceChunkedEpochTests.AnEpochHoldingMoreBucketsThanOneChunk_IsCertifiedFromItsChunks_AndTheSealPassesItAsync} |
+| An id per answer, not the request's id. | An ask the inbox delivers twice is answered twice, possibly from two folds (more history settled in between). Chunks of two answers never complete each other, so a set that covers neither fold whole never certifies. | {verified: IntegrityManifestReceptorTests.RequestReceptor_TheSameAskAnsweredTwice_NamesTwoAnswersAsync, IntegrityManifestReceptorTests.ManifestReceptor_ChunksOfTwoAnswersForOneWindow_NeverCompleteEachOther_AndTheLaterOneStopsTheSealAsync} |
+| Only a chunk that matched is recorded. | A chunk that differs is drilled into and repaired as before; its answer never completes, and the next audit's answer is assembled again. | {verified: IntegrityManifestReceptorTests.ManifestReceptor_AChunkThatDoesNotMatch_KeepsTheEpochUncertified_ThoughEveryOtherChunkMatchedAsync, TwoServiceChunkedEpochTests.AChunkThatGenuinelyDiffers_KeepsTheEpochUncertified_UntilItIsRepairedAsync} |
+| Recorded in the store, under the answer's row lock. | Chunks of one answer may be compared by different instances; of two recording an answer's last two chunks at once, exactly one completes it. A chunk delivered twice counts once. | {verified: IntegrityAnswerChunkSqlTests.RecordingAChunk_HoldsItsAnswersRowUntilItsTransactionEnds_SoTwoLastChunksCannotBothCompleteAsync, IntegrityAnswerChunkSqlTests.AnAnswer_CompletesOnce_OnItsLastDistinctChunk_InAnyOrderAsync, IntegrityManifestReceptorTests.ManifestReceptor_AChunkComparedTwice_DoesNotStandInForAMissingOneAsync} |
+| An answer is forgotten a day after its first chunk. | It bounds the record (an answer whose chunk was declined at the compare gate never completes) and keeps the chunks that certify a window compared close together. | {verified: IntegrityAnswerChunkSqlTests.AnAnswerWhoseFirstChunkIsADayOld_IsForgotten_AndNeverCompletesAsync} |
+| A part the transport limit split further names no answer. | Both halves would claim the chunk's place; neither can complete the answer, so the window records its stop instead ([integrity messages fit the transport](#integrity-messages-fit-the-transport)). | {verified: IntegrityWireRulesTests.ATypeLevelChunkThatNamesItsAnswer_IsHalvedIntoPartsThatNameNone_SoNoPartCompletesItAsync} |
+
+**A window that still cannot be certified says so.** A matched chunk that names no answer (an origin on an earlier
+release, or a part split to fit the transport), names a place outside its count, or finds an earlier answer for the same
+window that never completed (a chunk declined at the compare gate, or compared by an instance on an earlier release),
+records the [seal stop](#health-report-reasons) `epoch_answer_over_one_chunk` at the seal, when the window holds it, and
+logs the window, the chunk count and the answer's digest count. The [health report](#integrity-health-report) then names
+the real cause and the option to raise.
+{verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerFromAnOriginThatPredatesAssembly_IsNotCertified_AndStopsTheSealForItsOwnReasonAsync, IntegrityManifestReceptorTests.ManifestReceptor_AChunkPlacedOutsideItsCountOrNowhere_IsNotAssembled_AndStopsTheSealAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnUncertifiableAnswerAboveTheSeal_RecordsNoStopAsync, IntegrityManifestReceptorTests.ManifestReceptor_AnUncertifiableAnswerWhollyBelowTheSeal_RecordsNoStopAsync, IntegrityAnswerChunkSqlTests.AnEarlierAnswerADayOld_IsStillReportedOnce_ThenPrunedAsync}
+
+| Cost | |
+| --- | --- |
+| An answer in one chunk | Nothing: no chunk is recorded |
+| An answer in several chunks | One call per matched chunk, reading and writing the answer's row by primary key and pruning the origin's day-old rows |
+
+**Rolling deploys.** Every field is optional. An origin on an earlier release names no answer, and a consumer on an
+earlier release ignores the fields: either way the window is certified from one chunk only, as before, and the newer
+side records the stop. Until both sides run the release, the workaround is to raise
+`Whizbang:StreamIntegrity:MaxDigestsPerManifest` on the origin above the largest epoch's bucket count, for every consumer
+it answers, which helps only while one answer still fits a transport message.
+{verified: TwoServiceChunkedEpochTests.AnOriginThatPredatesAssembly_LeavesTheSealAtTheEpoch_AndTheStopSaysWhyAsync, IntegrityManifestReceptorTests.ManifestReceptor_AWindowUnderTheBound_InOneChunk_SealsAsBefore_AndRecordsNoChunkAsync, IntegrityManifestReceptorTests.RequestReceptor_AnAnswerInOneChunk_NamesNoAnswerAsync, IntegrityManifestReceptorTests.RequestReceptor_AStreamLevelPageInSeveralChunks_NamesNoAnswerAsync}
 
 #### A window over cut history follows the epochs {#a-window-over-cut-history-follows-the-epochs}
 
@@ -11112,7 +11180,7 @@ holder only, and withdrawn (no series, never a zero) by an instance that loses t
 | `origin_latest_sequence` | `origin_service_id` | The highest commit sequence the origin's checkpoints announced: what `sealed_through` is measured against. No series while none was announced |
 | `unverified_sequences` | `origin_service_id` | The sequences the origin announced that are not verified yet, `latest - min(max(sealed_through - 1, 0), latest)`, from the same two numbers as `verified_percent` and reported with it |
 | `seal_pinning_buckets` | `origin_service_id`, `state` | Per audited origin, the discrepancies repair gave up on at or above the seal, which pin it: `state` `unhealable` or `exhausted`, both reported for every pair, zero when none, so a pin that clears falls to zero |
-| `seal_stopped` | `origin_service_id`, `reason` | 1 per audited origin whose seal the audit found cannot advance, by `reason` (`sealed_epoch` or `held_events`), while the seal has not passed the stop |
+| `seal_stopped` | `origin_service_id`, `reason` | 1 per audited origin whose seal the audit found cannot advance, by `reason` (`sealed_epoch`, `held_events` or `epoch_answer_over_one_chunk`), while the seal has not passed the stop |
 | `health_facts` | `origin_service_id`, `fact` | Each [health fact](#health-facts) recorded, per origin and name; the empty `origin_service_id` is the whole service. Above zero needs attention |
 
 Integrity round 15 adds the sealed-epoch refold queue's drain, run on every instance and every maintenance tick
@@ -11212,10 +11280,14 @@ late. Between reports only changes of state are logged. Output is bounded whatev
 line per pair and one for the service per report. The 31640 line reads:
 
 ```text
-Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). The seal stops because {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator; a blank count was not read yet, never 0); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
+Integrity health: data from origin '{OriginServiceName}' ({OriginServiceId}) is not verified past its seal, which stands at {SealedThrough} against the origin's last checkpoint at {LatestCommitSequence}: {UnverifiedSequences} sequences unverified ({VerifiedPercent}% verified). {Verdict} {Reason}. Repair gave up on {UnhealableBuckets} unhealable and {ExhaustedBuckets} exhausted discrepancies at or above the seal; {UnplacedHeldEvents} events are held without the origin's position ({AwaitingOperator} awaiting an operator; a blank count was not read yet, never 0); the seal holds {StreamsHeld} streams from archiving (capped: {StreamsHeldCapped}); this service has {CoverageGapStreams} coverage-gap streams; facts: {Facts}. What to do: {DocsLink} (#3164)
 ```
 
 Each placeholder is a structured field, so a log query can filter or alert on the origin, the reason or any count.
+`{Verdict}` is "The seal stops because" only when the reason holds the seal (a pin or a recorded stop); for any other
+reason (events awaiting an operator, a health fact) it is "No recorded stop holds the seal; the pair is unhealthy
+because", so an operator does not chase a fact that stops nothing (#3293).
+{verified: IntegrityHealthLogTests.AFactAlone_IsNotCalledWhatStopsTheSeal_ARecordedStopIsAsync, IntegrityHealthLogTests.AnEpochAnswerOverOneChunkStop_IsNamedAsSuch_WithWhatToRaiseAsync}
 {verified: IntegrityHealthLogTests.AHeldEventsStop_IsNamedAsSuchAsync, IntegrityHealthLogTests.AServiceThatTurnsUnhealthy_IsLoggedAtOnceAsync, IntegrityHealthLogTests.AServiceThatRecovers_SaysSoAtOnce_AndAHealthyServiceRepeatsNothingWithinTheIntervalAsync, IntegrityHealthLogTests.WhileAnotherPairStaysUnhealthy_ARecoveryDoesNotClaimTheServiceHealthyAsync}
 
 **Who logs it.** Only the instance holding the maintainer duty reads the findings and logs, so a service logs its
@@ -11236,12 +11308,13 @@ fact recorded for it is above zero. Otherwise the line names the **first** reaso
 | --- | --- | --- |
 | `pinned` | Repair gave up on a discrepancy at or above the seal: a bucket marked unhealable, or one that spent its repair budget (`MaxRepairAttemptsPerBucket`). The seal cannot pass it. | Read the pin as [a seal repair gave up on](#a-seal-repair-gave-up-on) describes: which buckets, of which kind. Redeliver what the origin can still send ([operator redelivery](#operator-redelivery)); exclude what a defect made unresolvable ([`Unresolved = Unhealed`](integrity-exclusions#the-past-everything-unresolved-before-a-time)). |
 | `sealed_epoch` | The first unproven position lies inside one of the origin's sealed epochs, which no narrower window can compare, so the seal stays at the epoch's start until the whole epoch matches (#2927). | Usually a difference or held events inside that epoch: look for the same epoch in the pair's ledger rows and held events. See [a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs). When the pair's facts show `origin_lost_positioned_events`, the epoch holds events the origin lost, and the line says so: see [an event the origin lost](#an-event-the-origin-lost) (#3266). |
+| `epoch_answer_over_one_chunk` | The window the seal stands at matched, but the origin's answer for it came in more than one manifest chunk and could not be certified from them (#3293): the origin predates [answers assembled across chunks](#an-answer-in-several-chunks-is-assembled), a chunk was split further to fit the transport, or an earlier answer for the window never had every chunk compared. | Upgrade the origin. Until then, raise `Whizbang:StreamIntegrity:MaxDigestsPerManifest` on it above the epoch's digest count (the Information line logged with the stop names it) while one answer still fits a transport message. A stop that lasts on two current releases means chunks are being declined at the compare gate: see the `compares_declined` counter. |
 | `held_events` | The window above the seal matches only with events held without the origin's position that could not be placed in it (#3014). The seal stops before them until they are positioned, placed or excluded. | Let the position fill place them (`origin_positions_unfilled` falls as it does). Events the origin answers unknown are resolved on their own or escalated ([an event the origin never stored is resolved](#an-event-the-origin-never-stored-is-resolved)). If they are legacy composite children, see [legacy composite children](legacy-composite-children). |
 | `awaiting_operator` | Events held without the origin's position were escalated to an operator and are still unsettled. | Exclude them with the selection the escalation named ([events answered unknown wait for an operator](../operations/diagnostics/error-reference#unknown-answers-await-an-operator)), or repair the origin. |
 | a fact's name | A [health fact](#health-facts) recorded for the origin is above zero (the first by name, in ordinal order). | What the fact's own documentation says. |
 
 A seal that stops is recorded where the audit finds it (`wh_integrity_seal_stops`, one row per origin, the later
-replacing the earlier), as `sealed_epoch` or `held_events`, and it is stated only while the seal has not passed the
+replacing the earlier), as `sealed_epoch`, `held_events` or `epoch_answer_over_one_chunk`, and it is stated only while the seal has not passed the
 recorded position. Once `sealed_through` advances past `stop_from`, the resolved stop is pruned from `wh_integrity_seal_stops` (preserving `pinned_since` while a pin still stands); while pinned past `HealthLog:DegradedAfter` (default 24 hours), the `stream-integrity` host health component reports `Degraded` naming the pair and linking this section.
 
 **A pin's age counts from when repair gave up (migration 1532, #3220).** `pinned_since` is when repair gave up on the
