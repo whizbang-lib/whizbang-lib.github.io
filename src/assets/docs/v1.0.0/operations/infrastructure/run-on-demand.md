@@ -1,6 +1,6 @@
 ---
 title: Run Scheduled Work on Demand
-pageType: how-to
+pageType: guide
 version: 1.0.0
 category: Infrastructure
 order: 9
@@ -261,7 +261,13 @@ A request ends **Done** when every task ran or was skipped by its own preconditi
 [operational retention](operational-retention.md); Pending and Running rows are work and stay. The integrity exclusion
 and archive restore request tables are separate and unchanged.
 
-```sql
+```sql{
+title: "The latest run requests and how they ended"
+description: "Read the 20 most recent rows of wh_run_requests with each run's status, per-task results and error."
+category: "Operations"
+difficulty: "BEGINNER"
+tags: ["run-requests", "wh_run_requests", "maintenance", "on-demand", "sql"]
+}
 SELECT request_id, status, results, error
 FROM wh_run_requests
 ORDER BY requested_at DESC
