@@ -412,6 +412,16 @@ service owes 14 gaps. Under a cap of two rebuilds per audit (`MaxAutoRebuildsPer
 and reach zero within the bound the cap allows, `ceil(gaps / cap)` cycles (7), and stay there. The gaps are read from the
 store, not from the engine. The deleted stream's rebuilt record lives on as a deleted life, as its history says.
 
+**A backlog far over the cap is caught up in bulk** (#3294). A second run registers the two perspectives over 40
+streams, 80 gaps, under the same cap of two: on the per-audit path alone that is 40 cycles. Each perspective's gaps
+pass `CoverageCatchUpThreshold` (10 in the run), so the audit queues one
+[bulk catch-up](/v1.0.0/resilience/stream-integrity#a-large-backlog-is-caught-up-in-bulk) per perspective, and the
+host's rebuild queue worker, which the run drives after each audit as a host runs it, rebuilds them in batches of at
+most 16 streams. The gaps read 80, 0, 0, 0 over three cycles; every operation the ledger recorded succeeded, none is
+left queued or running, and no batch names more than 16 streams. With the catch-up bypassed in the code (the threshold
+the audit passes forced to zero), the same run reads 80, 78, 76, 74: the change converges with it and did not without it.
+{verified: ConvergenceLocalRebuildTests.ABacklogFarOverThePerAuditBudget_IsCaughtUpInBulk_AndReachesNoGapInTheFirstCycleAsync}
+
 ### An origin upgraded mid-run {#an-origin-upgraded-mid-run}
 
 {verified: ConvergenceOriginUpgradeTests.AnOriginUpgradedMidRun_ReAsksTheChildrenItAnsweredUnknown_PlacesEveryOne_AndNeverCountsTheOldAnswersAsync}
