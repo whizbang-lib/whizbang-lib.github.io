@@ -300,8 +300,8 @@ The set holds 36 scenarios. The last column is what each did before its fixes, a
 11, all 53 runs of the first 26 passed (each scenario under rule 1 and rule 2, and the never-sealed-past check); round 11
 adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-duplicate-not-yet-excluded`, for 65; round
 14 adds `legacy-children-placed-above-the-seal-beside-a-mismatch`, for 67; and round 16 adds the two
-`legacy-child-duplicate-with-a-different-body` scenarios, for 71; round 19 adds `legacy-children-sent-back-to-their-origin`,
-the first scenario that runs the wire in reverse, for 73.
+`legacy-child-duplicate-with-a-different-body` scenarios, for 71; and round 19 adds `legacy-children-sent-back-to-their-origin`,
+the first scenario that runs the wire in reverse, and `superseding-history-sealed-before-its-declaration`, for 75.
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -335,6 +335,7 @@ the first scenario that runs the wire in reverse, for 73.
 | `a-cut-neither-side-recorded-is-reported-for-an-operator` | A prefix both sides lost with no record | #3044 | nothing asked the origin; now it is reported once for an operator to settle |
 | `an-origin-that-predates-the-question-leaves-the-start-unknown` | The origin runs a release that cannot answer for a stream's start | #3044 | the start could not be classified; now it stays open and is reported once |
 | `archived-history-redelivered-past-the-deduplication-window` | A window's redelivery brings events the consumer archived, their deduplication rows past retention | #3044 | the inbox took them as new work instead of as events it holds |
+| `superseding-history-sealed-before-its-declaration` | A history of a type stored before it was declared superseding, sealed on both sides; the release that declares it stamps each event's key, then one entry of that epoch reaches the consumer late. The audit window is three epochs wide, so the origin answers the sealed epoch from its stored fold | #3236 | the stamp recorded no touch, so the origin's sealed fold kept counting the history as plain events while the consumer's late-refolded copy counted its keys: the type fold mismatched with every stream equal, the drill-down named no stream (DrillDownNamedNoStream, RepeatedAsk, WarnsWithoutProgress) and the seal stayed below the epoch. Without [migration 1620](stream-integrity#every-column-the-fold-reads) it still does {verified: ConvergenceSealedEpochFoldedColumnTests.SupersedingHistorySealedBeforeItsDeclaration_IsStampedIntoSealedEpochs_AndThePairConvergesAsync} |
 | `consumer-restored-from-an-earlier-backup` | The consumer's store restored from a backup taken partway through the origin's history, which the origin had already delivered once | #3044 | converged: everything written after the backup's point is re-sent and accepted |
 | `purged-whole-stream-held-unpositioned` | The consumer holds a stream the origin purged whole before it kept positions, every event without its position, beside another such event of the bucket in a later epoch | #3071 | verified placement needs positioned neighbors and the window proof needs every held event of the bucket, so no epoch was proven and the seal stopped at the first |
 | `purged-whole-stream-held-unpositioned-across-two-epochs` | The same, the stream's events spread across two epochs | #3071 | as above |
@@ -805,7 +806,17 @@ changes without the count being changed with it
 
 Every one of the 24 eras has a fixture, proven by its recognizer. The two declaration eras run against a declared
 catalog (a type declared ephemeral, and a type declared superseding by the engine's registry) that the harness gives
-the pair, since a store does not hold the catalog's declarations. Each era is also run through the whole engine, every
+the pair, since a store does not hold the catalog's declarations. The superseding one writes `ItemSettingChanged`, a
+contract of the origin's owned domain: until round 19 it wrote a type outside it, which the origin reported in no answer,
+so every run over the era converged without comparing it. Its history is sealed before the declaring release's reconcile
+stamps it, as old history is, one entry of that epoch is still in flight to the consumer, and its pair audits through
+windows three epochs wide, since a window one epoch wide never covers an epoch whole and so never reads a stored sealed
+fold. Without [migration 1620](stream-integrity#every-column-the-fold-reads) its lost-in-flight run stops with the
+drill-down naming no stream; with it, it converges
+{verified: ConvergenceMatrixLostInFlightTests.EachShape_WithMessagesLostInFlight_ReachesWhatItAcceptsAsync}. A pair whose
+consumer consumes a type the origin does not own is refused when it is created, naming the type
+{verified: ConvergencePairOwnershipTests.APair_WhoseConsumerConsumesATypeTheOriginDoesNotOwn_IsRefused_NamingTheTypeAsync}.
+Each era is also run through the whole engine, every
 mechanism at once, and must converge {verified: IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync};
 that run is the matrix's test for every cell that had no focused one. Each era runs a second time after the fleet has
 upgraded: the base pair and the era's fixture are written under stream order rule 1, then an instance of this build is

@@ -3445,7 +3445,7 @@ does not read. Rolling the migration back restores the full walk and keeps the i
 
 ### A removed count with no event behind it {#a-removed-count-with-no-event-behind-it}
 
-{verified: CutsCarryTheirDigestSqlTests.ARemovedCountForEventsHeldLive_IsReported_WithItsCandidateEpochsAsync, CutsCarryTheirDigestSqlTests.ARemovedRowNoBucketCarried_IsReportedAsync, CutsCarryTheirDigestSqlTests.LegitimateRemovals_RaiseNoFindingAsync, CutsCarryTheirDigestSqlTests.AGroupWhoseEpochsDecideByDigest_GivesEachEventBackWhereItsRemovalSits_AndVerifiesTheTotalAsync, CutsCarryTheirDigestSqlTests.AGroupItCannotDecide_IsRebuiltFromTheArchive_AndVerifiedBeforeItIsWrittenAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedAcrossTheCarryBoundary_GivesBackTheBucketsThatCarried_AndFoldsBackOnlyTheShortOneAsync, CutsCarryTheirDigestSqlTests.TheStep_ChecksEveryGroupOnce_GivesBackRebuildsAndReportsAsync}
+{verified: CutsCarryTheirDigestSqlTests.ARemovedCountForEventsHeldLive_IsReported_WithItsCandidateEpochsAsync, CutsCarryTheirDigestSqlTests.ARemovedRowNoBucketCarried_IsReportedAsync, CutsCarryTheirDigestSqlTests.LegitimateRemovals_RaiseNoFindingAsync, CutsCarryTheirDigestSqlTests.AGroupWhoseEpochsDecideByDigest_GivesEachEventBackWhereItsRemovalSits_AndVerifiesTheTotalAsync, CutsCarryTheirDigestSqlTests.AGroupItCannotDecide_IsRebuiltFromTheArchive_AndVerifiedBeforeItIsWrittenAsync, CutsCarryTheirDigestSqlTests.Restore_OfAStreamArchivedAcrossTheCarryBoundary_GivesBackTheBucketsThatCarried_AndFoldsBackOnlyTheShortOneAsync, CutsCarryTheirDigestSqlTests.TheStep_ChecksEveryGroupOnce_GivesBackRebuildsAndReportsAsync, CutsCarryTheirDigestSqlTests.ManyLocalGroupsWithNothingRemoved_DoNotHoldBackAReceivedGroupsFinding_PastOnePassAsync, CutsCarryTheirDigestSqlTests.ALargeStore_IsWalkedInPassesSetByTheRowsItChecks_AndEachPassReportsWhatIsLeftAsync, CutsCarryTheirDigestSqlTests.AGroupLargerThanTheBudget_IsCheckedWholeInOnePass_AndTheNextPassTakesTheNextAsync, CutsCarryTheirDigestSqlTests.AGroupKnownOnlyByItsRecordedEvents_IsCheckedAsync, CutsCarryTheirDigestSqlTests.AWalkAnotherInstanceHolds_ChecksNothing_AndLeavesTheGaugeUnknownAsync}
 
 A cut counts what it removes twice over: in the stream's bucket (its carried part, the bucket's count and digest less
 the events it still holds) and in the removed row of the epoch the event sat in (epoch -1 for a received event cut
@@ -3506,8 +3506,22 @@ flowchart TD
 
 Each group's outcome is counted in `whizbang.stream_integrity.removed_row_give_backs{outcome}`: `given-back` or `rebuilt`
 (written), `undecided` (queued for the rebuild), `reading` (its objects still to be read back), or `unbalanced` or
-`refused` (nothing written). The walk that checks every group once after the upgrade, the give-back and the rebuild each
-take at most `DoubledDigestBucketRepair:GroupsPerCycle` groups a cycle (default 4), from a cursor.
+`refused` (nothing written). The give-back and the rebuild each take at most `DoubledDigestBucketRepair:GroupsPerCycle`
+groups a cycle (default 4).
+
+**The walk's pace** (migration 1621, [#3237](https://github.com/whizbang-lib/whizbang/issues/3237)). The walk that checks
+every group once after the upgrade goes from a cursor, in (lane, tenant, type) order, over the groups a removed row or a
+recorded event names, and each cycle checks groups until their removed rows and recorded events reach
+`DoubledDigestBucketRepair:RemovedRowCheckRowsPerCycle` (default 10,000). A cycle always checks at least one group,
+whole, however large. Each cycle that checks a group logs its progress at Information (`Removed-row audit: ... group(s)
+left to check`), and `whizbang.stream_integrity.removed_row_check_groups_left` gauges the groups still to check (0 once
+done; no reading while another instance holds the walk).
+
+| Choice | Why |
+|---|---|
+| Only the groups something removed names. | Until 1621 the walk took the groups of every digest bucket, four a cycle. Almost all of a large store's groups never carried, so almost every check found nothing, and the local lane sorts first: on a consumer with many local groups the walk spent days there before it reached a received lane, and its findings arrived weeks late. A group with no removed row and no recorded event has nothing removed to explain ([ManyLocalGroupsWithNothingRemoved_DoNotHoldBackAReceivedGroupsFinding_PastOnePassAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)); a carried part with no removal anywhere is a damaged bucket, which [the doubled-bucket walk](#a-bucket-an-older-restore-counted-twice) finds from its own index. |
+| A budget in rows, not groups. | A group's check reads its removed rows and recorded events, and groups differ by orders of magnitude. A budget in rows makes the number of cycles a function of how much was removed, and a large store is fully walked in a number of cycles that budget sets ([ALargeStore_IsWalkedInPassesSetByTheRowsItChecks_AndEachPassReportsWhatIsLeftAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)). |
+| At least one group a cycle, whole. | A group larger than the budget is still checked, so the walk always moves ([AGroupLargerThanTheBudget_IsCheckedWholeInOnePass_AndTheNextPassTakesTheNextAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)). |
 
 **A restore decides per bucket** (migration 1321). A restore used to take the events back out of what their archive
 carried only when every bucket of the stream had carried them. One short bucket (a stream archived in parts across
@@ -3518,7 +3532,8 @@ nothing folds its events back in, keeping their placement records.
 
 | Setting (`Whizbang:StreamIntegrity:DoubledDigestBucketRepair:`) | Default | Meaning |
 |---|---|---|
-| `GroupsPerCycle` | `4` | The most (lane, tenant, type) groups each part of the removed-row work (the check, the give-back, the rebuild) takes per cycle. At least 1, checked at host start |
+| `GroupsPerCycle` | `4` | The most (lane, tenant, type) groups the give-back and the rebuild each take per cycle. At least 1, checked at host start |
+| `RemovedRowCheckRowsPerCycle` | `10000` | The walk's budget per cycle: it checks the groups a removed row or a recorded event names until their removed rows and recorded events reach it, at least one group. At least 1, checked at host start |
 
 **Cost.** Per group, one read of its buckets and of the events of its streams that carried, bounded per cycle; objects
 are read by the read-back's existing walk under its time budget. Never on the emit, claim, inbox or apply path.
@@ -6772,7 +6787,7 @@ this release do once per cycle. A coordinator without the substrate (the default
 blocked lane.
 
 ##### What keeps a seal true {#what-keeps-a-seal-true}
-{verified: SealedEpochLateWriteSqlTests.ABackfilledEvent_StoredByTheInboxChainInsideASealedEpoch_RefoldsItAsync, SealedEpochLateWriteSqlTests.ADirectInsert_IntoASealedEpochOfAReceivedLane_RefoldsItAsync, SealedEpochLateWriteSqlTests.AReattribution_MovingAPositionedEventBetweenLanes_RefoldsTheSealedEpochsOfBothAsync, SealedEpochLateWriteSqlTests.APositionWrittenByAnUpdate_IntoASealedEpoch_RefoldsItAsync, SealedEpochLateWriteSqlTests.AnEventMovedIntoASealedLocalEpoch_RefoldsIt_AndAdvancesTheOriginGenerationAsync, SealedEpochLateWriteSqlTests.AChangeThatLeavesTheFoldAsItWas_RewritesNothing_AndBumpsNothingAsync, SealedEpochLateWriteSqlTests.AnIneligibleEvent_IntoASealedEpoch_IsNotRecordedAsATouchAsync, SealedEpochLateWriteSqlTests.AnExplicitRefoldAfterTheChange_LeavesNothingForTheCommitAsync, SealedEpochLateWriteSqlTests.ATouchedEpochTheFrontierFellBelow_IsLeftForClosureAsync, SealedEpochLateWriteSqlTests.TwoTransactions_StoringIntoOneSealedEpoch_LeaveItsFoldCountingBothAsync, SealedEpochLateWriteSqlTests.ARefoldAtCommit_HoldsTheEpochsLockUntilItsTransactionEndsAsync}
+{verified: SealedEpochLateWriteSqlTests.ABackfilledEvent_StoredByTheInboxChainInsideASealedEpoch_RefoldsItAsync, SealedEpochLateWriteSqlTests.ADirectInsert_IntoASealedEpochOfAReceivedLane_RefoldsItAsync, SealedEpochLateWriteSqlTests.AReattribution_MovingAPositionedEventBetweenLanes_RefoldsTheSealedEpochsOfBothAsync, SealedEpochLateWriteSqlTests.APositionWrittenByAnUpdate_IntoASealedEpoch_RefoldsItAsync, SealedEpochLateWriteSqlTests.AnEventMovedIntoASealedLocalEpoch_RefoldsIt_AndAdvancesTheOriginGenerationAsync, SealedEpochLateWriteSqlTests.AChangeThatLeavesTheFoldAsItWas_RewritesNothing_AndBumpsNothingAsync, SealedEpochLateWriteSqlTests.AnIneligibleEvent_IntoASealedEpoch_IsNotRecordedAsATouchAsync, SealedEpochLateWriteSqlTests.AnExplicitRefoldAfterTheChange_LeavesNothingForTheCommitAsync, SealedEpochLateWriteSqlTests.ATouchedEpochTheFrontierFellBelow_IsLeftForClosureAsync, SealedEpochLateWriteSqlTests.TwoTransactions_StoringIntoOneSealedEpoch_LeaveItsFoldCountingBothAsync, SealedEpochLateWriteSqlTests.ARefoldAtCommit_HoldsTheEpochsLockUntilItsTransactionEndsAsync, SealedEpochLateWriteSqlTests.ASlotPlaceWritten_MovesTheEventIntoAnotherSealedEpoch_AndRefoldsBothAsync, SealedEpochLateWriteSqlTests.AKeyWritten_ChangesWhatTheEventIsCountedAs_AndRefoldsItsEpochAsync, SealedEpochLateWriteSqlTests.AFlagThatExcludesTheEvent_TakesItOutOfItsSealedEpochAsync, SealedEpochLateWriteSqlTests.AFlagCleared_BringsAStoredEventIntoItsSealedEpochAsync, SealedEpochLateWriteSqlTests.ATypeChange_MovesTheEventToAnotherTypesBucket_AndRefoldsItsEpochAsync, SealedEpochLateWriteSqlTests.AChangeToADigestExemptType_TakesTheEventOutOfItsSealedEpochAsync, SealedEpochLateWriteSqlTests.ATenantChange_MovesTheEventToAnotherTenantsBucket_AndRefoldsItsEpochAsync, SealedEpochLateWriteSqlTests.AGroupChangeOfAKeyedEvent_RefoldsItsEpochAsync, SealedEpochLateWriteSqlTests.ASlotTypeChangeOfAKeyedEvent_RefoldsItsEpochAsync, SealedEpochLateWriteSqlTests.ACommitSequenceChange_MovesALocalEventBetweenSealedEpochs_RefoldsBoth_AndAdvancesTheGenerationAsync, SealedEpochLateWriteSqlTests.AChangeToOneCopyOfAKey_RefoldsTheEpochItsOtherCopyIsCountedInAsync, SealedEpochLateWriteSqlTests.AKeyedEventRefiledToAnotherStream_RefoldsItsSealedEpochAsync, SealedEpochLateWriteSqlTests.TheStamp_NeverRunsTheTouch_WhileAPositionThatMovesDoesAsync, SealedEpochLateWriteSqlTests.TheUpdateTouch_FiresOnEveryColumnTheEpochFoldReadsAsync, SealedEpochLateWriteSqlTests.EveryUpdateOfTheEventStore_ThatSetsAColumnTheFoldReads_FiresTheTouchAsync, DapperEventTypeRenameToolSealedEpochTests.TheRenameTool_RunOnASealedEpoch_LeavesItEqualToAFreshFoldAsync}
 
 Answers and audits trust a sealed epoch's fold without re-reading the events behind it, so the fold must change
 whenever the events it covers do. Before #2572 each path that wrote into sealed history had to remember to refold what
@@ -6785,9 +6800,9 @@ Since migration 592 the event store does it, whichever path writes:
 
 - **Every write records the sealed epochs it changes.** An insert into `wh_event_store` is read once per statement (its
   transition table): each digest-eligible row with a position records the epoch it falls in, if that epoch is at or
-  below its lane's frontier. An update of `origin_service_id` or `origin_commit_sequence` records both the epoch the row
-  left and the one it joined. A row that inherited a superseding slot also records the slot's epoch. The record is one
-  row per transaction, lane and epoch in `wh_sealed_epoch_touches`.
+  below its lane's frontier. An update of any column the fold reads records both the epoch the row left and the one it
+  joined (see [every column the fold reads](#every-column-the-fold-reads)). A row that inherited a superseding slot also
+  records the slot's epoch. The record is one row per transaction, lane and epoch in `wh_sealed_epoch_touches`.
 - **The commit refolds each recorded epoch once.** A deferred trigger folds them at commit, in lane and epoch order,
   each under its own advisory lock, and rewrites an epoch only when its fold differs from the store. A refold of this
   service's own lane moves its [origin generation](#origin-generation), so its consumers lower their seals as far as
@@ -6802,7 +6817,8 @@ Since migration 592 the event store does it, whichever path writes:
 | Redelivery reconcile and the [position fill](#filling-missing-origin-positions) | An origin or origin position filled on a held event. Refolded by the path, and by the store if it missed one |
 | Origin adoption, correction and [re-attribution](#re-attribution) | An event moved between lanes. Refolded by the path, and by the store if it missed one |
 | Restore of an archived stream | Events back at their positions. Refolded by the path; the store finds the fold unchanged when the cut carried them |
-| Any direct `INSERT` or origin `UPDATE` | Whatever it writes. Refolded by the store |
+| Operator exclusion and its reversal, the superseding history apply, the origin place apply, the refile, the resequence, the slot hand-on, the type rename tool | An event's flags, key, group, slot, stream, version or type. Refolded by the store since 1620; before, only when the path refolded the range itself, and a slot below that range was missed |
+| Any direct `INSERT`, or an `UPDATE` of a column the fold reads | Whatever it writes. Refolded by the store |
 
 | Choice | Why |
 |---|---|
@@ -6811,6 +6827,32 @@ Since migration 592 the event store does it, whichever path writes:
 | Only when the fold differs. | A write that leaves the fold as it was rewrites nothing and moves no generation. |
 | A lock per epoch. | Two transactions writing into one sealed epoch fold one after the other, so the later fold counts the earlier one's event. |
 | The insert side reads the statement, not each row. | An outbox emit's rows carry no position yet and a received event positioned in an open epoch touches nothing sealed, so the ordinary write pays one scan of the rows it already wrote and nothing else. |
+
+###### Every column the fold reads {#every-column-the-fold-reads}
+
+Until migration 1620 (#3236) the update side fired only when an event's origin or origin position changed. The fold
+reads more of the row: the local `commit_sequence`, the place a superseding copy holds (`supersede_slot_at`), its
+`supersede_key`, `supersede_group` and `supersede_slot_type`, the `event_type` (its bucket, and whether it is an exempt
+audit record), the tenant in `scope`, and the `flags` that decide whether the event is counted at all. Through the rule
+that a key is counted once per lane, by its oldest copy, the `stream_id` and `version` of a keyed copy decide which copy
+is counted. An update of any of these left the sealed epoch's stored fold disagreeing with its rows, so a consumer
+comparing against it saw a deficit or a surplus the repair ladder cannot repair, and its seal stuck.
+
+Since 1620 the update trigger fires on every one of these columns, and its condition compares each, so the touch runs
+only when one changed. A change to a keyed copy also records the epochs the key's other copies in its lane are counted
+in, since the count can move to a copy the update never wrote.
+
+The [convergence harness](integrity-convergence-harness#the-scenario-set) holds the shape a deployed pair meets:
+superseding history sealed before its type was declared, stamped by the release that declares it, then a late entry into
+that epoch. Without 1620 the pair stops with the drill-down naming no stream; with it the pair converges
+{verified: ConvergenceSealedEpochFoldedColumnTests.SupersedingHistorySealedBeforeItsDeclaration_IsStampedIntoSealedEpochs_AndThePairConvergesAsync}.
+
+| Choice | Why |
+|---|---|
+| The trigger names every column the fold reads, enforced by a test. | The test reads the deployed fold and its anchor rule, takes the event-store columns they read, and fails when the trigger does not fire on one ([TheUpdateTouch_FiresOnEveryColumnTheEpochFoldReadsAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.FoldedColumns.cs)). A second test enumerates every `UPDATE` of `wh_event_store` in the deployed functions and the drivers' sources, and fails on one that sets a folded column the trigger does not fire on. A fold that later reads a new column cannot leave sealed epochs stale without failing the build. |
+| A first local position is skipped. | The stamp gives an unpositioned event its first position from the commit sequence, above every position any row holds, and the local frontier closes only epochs below the highest position, so that position is never in a sealed epoch. The stamp is the hot path that writes `commit_sequence`, and it never runs the touch ([TheStamp_NeverRunsTheTouch_WhileAPositionThatMovesDoesAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.FoldedColumns.cs) counts its calls). A position that moves does run it. |
+| A change of flags, type or tenant on a row with no position and no slot is skipped. | It is in no epoch, sealed or not. |
+| `created_at` is not watched. | The fold reads it only to say whether a range has settled enough to close, never to count an event. |
 
 An epoch above its lane's frontier is not sealed: closure folds it when it closes. One window remains: an event that
 commits into the very epoch a concurrent closure pass is closing, after that pass read the epoch, is not in its fold.
