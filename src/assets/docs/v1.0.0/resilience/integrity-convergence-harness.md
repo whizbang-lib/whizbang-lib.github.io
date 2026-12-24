@@ -777,7 +777,17 @@ changes without the count being changed with it
 
 Every one of the 24 eras has a fixture, proven by its recognizer. The two declaration eras run against a declared
 catalog (a type declared ephemeral, and a type declared superseding by the engine's registry) that the harness gives
-the pair, since a store does not hold the catalog's declarations. Each era is also run through the whole engine, every
+the pair, since a store does not hold the catalog's declarations. The superseding one writes `ItemSettingChanged`, a
+contract of the origin's owned domain: until round 19 it wrote a type outside it, which the origin reported in no answer,
+so every run over the era converged without comparing it. Its history is sealed before the declaring release's reconcile
+stamps it, as old history is, one entry of that epoch is still in flight to the consumer, and its pair audits through
+windows three epochs wide, since a window one epoch wide never covers an epoch whole and so never reads a stored sealed
+fold. Without [migration 1620](stream-integrity#every-column-the-fold-reads) its lost-in-flight run stops with the
+drill-down naming no stream; with it, it converges
+{verified: ConvergenceMatrixLostInFlightTests.EachShape_WithMessagesLostInFlight_ReachesWhatItAcceptsAsync}. A pair whose
+consumer consumes a type the origin does not own is refused when it is created, naming the type
+{verified: ConvergencePairOwnershipTests.APair_WhoseConsumerConsumesATypeTheOriginDoesNotOwn_IsRefused_NamingTheTypeAsync}.
+Each era is also run through the whole engine, every
 mechanism at once, and must converge {verified: IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync};
 that run is the matrix's test for every cell that had no focused one. Each era runs a second time after the fleet has
 upgraded: the base pair and the era's fixture are written under stream order rule 1, then an instance of this build is
