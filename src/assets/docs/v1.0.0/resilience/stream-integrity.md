@@ -3834,7 +3834,7 @@ after `Whizbang:Housekeeping:MaxDeferral` (see
 [integrity work runs on the maintainer](#integrity-work-runs-on-the-maintainer)). Everything is
 standard options-pattern configuration:
 
-```csharp{title="StreamIntegrityOptions" description="The shipped self-healing defaults and their storm caps" category="Configuration" difficulty="INTERMEDIATE" tags=["Resilience","StreamIntegrity"] tests=["StreamIntegrityOptionsDefaultsTests.Defaults_SelfHealingOutOfTheBoxAsync","StreamIntegrityOptionsDefaultsTests.Defaults_StormCapsBoundEveryRepairRungAsync"]}
+```csharp{title="StreamIntegrityOptions" description="The shipped defaults: detection on, repair report-only, and the storm caps" category="Configuration" difficulty="INTERMEDIATE" tags=["Resilience","StreamIntegrity"] tests=["StreamIntegrityOptionsDefaultsTests.SafeDefault_RepairModeIsReportOnlyAsync","StreamIntegrityOptionsDefaultsTests.Defaults_StormCapsBoundEveryRepairRungAsync"]}
 services.Configure<StreamIntegrityOptions>(o => {
   // Phase B — continuity checkpoints (fast drop detection)
   o.CheckpointsEnabled = true;               // ON by default
@@ -3850,7 +3850,8 @@ services.Configure<StreamIntegrityOptions>(o => {
   o.FullSweepEveryNthAudit = 7;              // trust-but-verify digest sweep (weekly at daily cadence)
 
   // Repair posture + storm caps (always enforced)
-  o.RepairMode = IntegrityRepairMode.AutoRepairCapped;  // ladder: ReportOnly is the opt-down/dry-run
+  o.RepairMode = IntegrityRepairMode.ReportOnly;  // the default: report, and an operator decides;
+                                                 // AutoRepairCapped is the opt-in (storm caps bound every rung)
   o.RepairTopic = null;                      // topic repair requests publish to AND bundles return on
                                              // (null = this service's own command inbox, else its first
                                              //  consumed destination; see Directed integrity traffic)
