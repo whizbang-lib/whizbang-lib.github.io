@@ -1929,6 +1929,20 @@ Operator rung of the row-retention override ladder. **Configure:** bound automat
 | `Partitioning.CreateAhead` | `int` | `3` | `Whizbang__Workers__Maintenance__Partitioning__CreateAhead` | Partition intervals past the current one each cycle makes sure exist; at least `1` |
 | `Partitioning.Strategy` | `PartitionManagementStrategy` | `Auto` | `Whizbang__Workers__Maintenance__Partitioning__Strategy` | Who creates partitions: `Auto` (pg_partman where it is already Ready, otherwise the built-in manager; never installs pg_partman), `BuiltIn`, or `PgPartman` (requires the extension, so start fails without it). Expired partitions are always dropped by the built-in manager ([pg_partman](../infrastructure/partitioned-ledgers#pg-partman)) {verified: PartitionManagementStrategyTests.Resolve_EachCellAsync, PartitionManagementStrategyTests.TheSetting_DefaultsToAuto_AndBindsFromConfigurationAsync} |
 
+
+### RunRequestOptions {#run-requests}
+
+**Configure:** bound automatically from `Whizbang:RunRequests`; no registration call needed. **Details:** [Run scheduled work on demand](../infrastructure/run-on-demand#configuration).
+
+| Property | Type | Default | Environment variable | Purpose |
+|----------|------|---------|--------------------|---------|
+| `Enabled` | `bool` | `true` | `Whizbang__RunRequests__Enabled` | Whether this service takes run requests (`RunMaintenanceNowCommand`, `RunIntegrityNowCommand`, `RunWorkerNowCommand`); while false every request is recorded refused with the reason {verified: RunRequestIntakeTests.WhileRunRequestsAreDisabled_EveryRequestIsRefusedAsync} |
+| `Lease` | `TimeSpan` | `00:15:00` | `Whizbang__RunRequests__Lease` | How long the duty holder's claim on a request holds before another instance may reclaim it (its holder died mid-run); renewed after each task {verified: RunRequestExecutorTests.AHolderThatDiesMidRun_HasItsRequestReclaimedOnceTheLeaseLapses_AndItsLateOutcomeIsDroppedAsync} |
+| `MaxRequestsPerTick` | `int` | `10` | `Whizbang__RunRequests__MaxRequestsPerTick` | The most requests one maintenance tick claims; the rest wait for the next tick {verified: RunRequestRegistrationTests.AddWhizbangRunRequests_RegistersEverythingOnce_AndBindsItsOptionsAsync} |
+| `MaxTargets` | `int` | `64` | `Whizbang__RunRequests__MaxTargets` | The most names one request may name; a request naming more is refused {verified: RunRequestIntakeTests.MoreNamesThanTheLimit_AreRefusedAsync} |
+| `MaintenanceWindowStart` | `TimeSpan?` | unset | `Whizbang__RunRequests__MaintenanceWindowStart` | The daily maintenance window's start, as a time of day in UTC (`02:00:00`). Only `table-rewrite` waits for it; unset refuses that request {verified: RunNowActionsTests.ATableRewrite_RunsOnlyInsideTheMaintenanceWindowAsync} |
+| `MaintenanceWindowDuration` | `TimeSpan` | `02:00:00` | `Whizbang__RunRequests__MaintenanceWindowDuration` | How long the window lasts; a window may cross midnight {verified: RunRequestRegistrationTests.TheMaintenanceWindow_HoldsFromItsStartForItsDuration_AcrossMidnightAsync} |
+
 ### HeavyWorkOptions
 
 The server-wide admission of heavy maintenance and integrity work (table rewrites, the misattributed-origin correction's re-walk, the coverage audit's walk of the store, the ephemeral reap scans), and how long heavy steps are put off after a start. **Configure:** bound automatically from `Whizbang:HeavyWork` by both Postgres drivers, validated at host start. **Details:** [Server-wide admission of heavy work](../infrastructure/storage-maintenance#server-wide-admission-of-heavy-work), [Heavy work after a start](../infrastructure/storage-maintenance#heavy-work-after-a-start). {verified: HeavyWorkOptionsTests.WithoutConfiguration_ThreeAtOnce_UnderFourFifthsOfTheConnections_WaitingUpToAMinuteAsync, HeavyWorkOptionsTests.EverySetting_BindsFromTheHeavyWorkSectionAsync, HeavyWorkOptionsTests.ASettingNoAdmissionCouldHonor_IsRefusedNamingItsKeyAsync}

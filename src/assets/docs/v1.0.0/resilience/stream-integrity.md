@@ -3834,7 +3834,7 @@ after `Whizbang:Housekeeping:MaxDeferral` (see
 [integrity work runs on the maintainer](#integrity-work-runs-on-the-maintainer)). Everything is
 standard options-pattern configuration:
 
-```csharp{title="StreamIntegrityOptions" description="The shipped self-healing defaults and their storm caps" category="Configuration" difficulty="INTERMEDIATE" tags=["Resilience","StreamIntegrity"] tests=["StreamIntegrityOptionsDefaultsTests.Defaults_SelfHealingOutOfTheBoxAsync","StreamIntegrityOptionsDefaultsTests.Defaults_StormCapsBoundEveryRepairRungAsync"]}
+```csharp{title="StreamIntegrityOptions" description="The shipped defaults: detection on, repair report-only, and the storm caps" category="Configuration" difficulty="INTERMEDIATE" tags=["Resilience","StreamIntegrity"] tests=["StreamIntegrityOptionsDefaultsTests.SafeDefault_RepairModeIsReportOnlyAsync","StreamIntegrityOptionsDefaultsTests.Defaults_StormCapsBoundEveryRepairRungAsync"]}
 services.Configure<StreamIntegrityOptions>(o => {
   // Phase B — continuity checkpoints (fast drop detection)
   o.CheckpointsEnabled = true;               // ON by default
@@ -3850,7 +3850,8 @@ services.Configure<StreamIntegrityOptions>(o => {
   o.FullSweepEveryNthAudit = 7;              // trust-but-verify digest sweep (weekly at daily cadence)
 
   // Repair posture + storm caps (always enforced)
-  o.RepairMode = IntegrityRepairMode.AutoRepairCapped;  // ladder: ReportOnly is the opt-down/dry-run
+  o.RepairMode = IntegrityRepairMode.ReportOnly;  // the default: report, and an operator decides;
+                                                 // AutoRepairCapped is the opt-in (storm caps bound every rung)
   o.RepairTopic = null;                      // topic repair requests publish to AND bundles return on
                                              // (null = this service's own command inbox, else its first
                                              //  consumed destination; see Directed integrity traffic)
@@ -8436,6 +8437,15 @@ and excludes nothing. List the lost events, then exclude them by id through
 [integrity exclusions](integrity-exclusions#the-api) (a dry run first; each exclusion is logged and reversed by its
 request id). Once they leave the fold the epoch matches, the seal passes it, and the fact falls back to zero; it also
 falls back once the origin answers it holds an event again.
+
+**The mark follows the origin's answer** ([#3292](https://github.com/whizbang-lib/whizbang/issues/3292), migration 1596).
+An excluded event the origin answered lost is marked **not held** at the origin, whatever position this service received
+it with, so the comparison takes it out of this side's fold and leaves the origin's answer alone: the origin never
+counted it. Before 1596 such an event was marked held because its copy carries a position, the comparison also subtracted
+it from the origin's answer, and the origin's adjusted count fell short by exactly the excluded number, so the epoch never
+matched. On deploy, 1596 re-states the held marks whose event the origin answered lost, asks the origin again about the
+held marks above its seal whose answer is no longer recorded (its answer settles each: held where it holds it, not held
+where it lost it), and refolds the epochs they cover. {verified: IntegrityExclusionAgreementTests.EventsTheOriginLost_AreMarkedNotHeldThere_SoTheirEpochComparesClean_AndTheSealPassesItAsync, IntegrityExclusionAgreementTests.PositiveControl_LostEventsMarkedHeld_LeaveTheWindowUnmatchedAsync}
 
 ```sql{title="The events an origin lost, by epoch" description="Positioned events of sealed epochs that their origin answered it no longer holds, still held here and not excluded: the ids to exclude once the loss is accepted." category="Operations" difficulty="INTERMEDIATE" tags=["stream-integrity", "health-facts", "sql", "operations"] tests=["OriginPositionFillSqlTests.Surplus_TheOriginsAnswers_ReportWhatItLost_AsAHealthFact_UntilAnOperatorExcludesItOrTheSealPassesAsync"]}
 SELECT c.origin_service_id, c.epoch_id, c.scope_tenant, c.event_type, count(*) AS lost,
