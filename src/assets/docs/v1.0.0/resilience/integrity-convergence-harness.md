@@ -167,6 +167,7 @@ stopped pair names its first blocker
 | LegacyChildPlacedUnderItsLegacyId | Placed at the origin's position, but a fold still hashes the legacy id: no origin id was recorded for the child, or the recorded placements do not explain the stored digest exactly. A stream they do explain is listed as known, not blocking. Accepted as a stop only while a side runs an earlier release: with both sides on this one the origin names the child's id and the consumer asks for it, so the pair must seal past it (round 11) {verified: ConvergenceVerdictTests.AStopAtALegacyChildPlacedUnderItsLegacyId_IsAcceptedOnlyWithAnEarlierReleaseOnASideAsync, ConvergenceVerdictTests.AStopAtAnotherNamedBlocker_IsStillAccepted_AndAnUnexplainedOneNeverAsync}. | #2991, #3035, #3067 |
 | PurgedBeforePositionsKeptUnplaced | An event of a stream the origin purged before it kept positions, neither positioned nor placed. | #2967, #2979 |
 | UnknownToOrigin | An event the origin never stored under any id the census can relate it to. | #2818 |
+| OwnEventHeldAsReceived | The origin holds an event of a type it owns as received from the consumer: its own history the consumer sent back. Read from the origin's rows, on a pair whose origin receives the reverse path on this release; unpositioned, so a sealed pair holding one is sealed over a difference. | #3246 |
 | Unexplained | No difference in the stores, yet the seal stopped short. Always a defect in the engine or the harness. | |
 
 <a id="liveness"></a>
@@ -294,11 +295,12 @@ upgraded, with an instance of this build live on each side, so the stream order 
 version first) and the origin stream version walk and the re-sequence by the rule in force meet the shape
 {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}.
 
-The set holds 35 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
+The set holds 36 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
 11, all 53 runs of the first 26 passed (each scenario under rule 1 and rule 2, and the never-sealed-past check); round 11
 adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-duplicate-not-yet-excluded`, for 65; round
 14 adds `legacy-children-placed-above-the-seal-beside-a-mismatch`, for 67; and round 16 adds the two
-`legacy-child-duplicate-with-a-different-body` scenarios, for 71.
+`legacy-child-duplicate-with-a-different-body` scenarios, for 71; round 19 adds `legacy-children-sent-back-to-their-origin`,
+the first scenario that runs the wire in reverse, for 73.
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -308,6 +310,7 @@ adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-du
 | `legacy-children-placed-then-archived` | The same children placed, then the consumer archives their stream | #2962, #2991, #3035 | the cut carried each child under its legacy id, so an epoch refolded after the archive disagreed and an unneeded redelivery followed |
 | `legacy-child-excluded-after-placement` | One placed child is then excluded from integrity | #2962, #2991, #3035 | the exclusion removed the child under its legacy id, which the origin never held, so every window holding it was reported |
 | `legacy-children-beside-a-duplicate-not-yet-excluded` | The children of the rows above, with the origin's copy of one delivered beside the consumer's legacy copy of it, as a repair delivers it, and that copy not excluded yet | #2818, #3184 | converged, slowly: nothing excluded the duplicate until the origin had answered it unknown three times, asked once a day. With the operator's [legacy duplicate cleanup](legacy-composite-children#clearing-the-duplicates) applied first, the first cycle's exclusion step excludes it and the rule's re-asks never happen {verified: LegacyDuplicateCleanupConvergenceTests.WithTheCleanupApplied_TheDuplicateIsExcludedOnTheFirstDay_WithoutTheRulesReAsks_AndThePairConvergesAsync, LegacyDuplicateCleanupConvergenceTests.WithoutIt_TheRuleExcludesTheDuplicate_OnlyOnceTheOriginHasAnsweredItUnknownThreeTimesAsync} |
+| `legacy-children-sent-back-to-their-origin` | The legacy children the consumer holds under the ids it derived are sent back to the origin as a consumer before #2032 answered a repair, all named as its own, and the origin receives the bundle through its own inbox dispatch | #3246 | sealed over a difference: the origin stored the three children, its own events, as received from the consumer (`OwnEventHeldAsReceived`) {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync} |
 | `legacy-children-placed-above-the-seal-beside-a-mismatch` | Placed composite children sit in the same window, tenant and type as another composite's unexcluded duplicate | #3200 | the type-level mismatch drilled down to stream level over the window, whose chunk fold omitted placed-child corrections, so the already-placed children were marked unhealable, re-armed and marked again |
 | `legacy-child-duplicate-with-a-different-body-beside-unplaced-siblings` | A composite's three children of three types held under legacy ids, the origin's copy of one delivered beside the consumer's legacy copy, whose body differs from the origin's in the fields the origin stamps at store time | #3242 | no rule recognized the duplicate, so it was escalated to an operator, and while it stayed held the origin could not place its two siblings by correspondence: the epoch they sit in never matched and the seal stayed inside it |
 | `legacy-child-duplicate-with-a-different-body-alone` | The same duplicate, on a consumer that consumes only its type | #3242 | the duplicate was escalated to an operator and never excluded, so the seal stopped before it |

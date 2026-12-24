@@ -9927,6 +9927,12 @@ what exclusions are for: whether the copies were already folded into the consume
 side, is known only to the operator.
 {verified: ReturnedOwnEventCleanupApiTests.Clear_ByDefault_ReportsThisServicesOwnEventsStoredAsReceived_PerOrigin_AndChangesNothingAsync, ReturnedOwnEventCleanupApiTests.Clear_WhenApplied_QueuesAnExclusion_ThatTheStepApplies_ToTheOwnEventsOfTheNamedOriginOnlyAsync, ReturnedOwnEventCleanupApiTests.Clear_WhenThisServiceOwnsNoDomain_SelectsNothing_EvenAskedToApplyAsync, ReturnedOwnEventCleanupApiTests.ThePostgresDriver_RegistersTheCleanupAsync, DapperReturnedOwnEventCleanupTests.TheRegisteredCleanup_ReportsThisServicesOwnEventsAConsumerSentBackAsync}
 
+The convergence harness runs this end to end: the scenario `legacy-children-sent-back-to-their-origin` sends the legacy
+children a consumer holds back to their origin through the origin's real inbox dispatch, and the pair converges only with
+the receive rule in place; without it the origin ends holding its own events as received from the consumer
+([the scenario set](./integrity-convergence-harness#the-scenario-set)).
+{verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}
+
 ```csharp{title="Clearing this service's own events a consumer sent back" description="A report first, then the same request applied; the request id reverses it." category="Operations" difficulty="INTERMEDIATE" tags=["Integrity", "Exclusions", "Operator"]}
 var cleanup = services.GetRequiredService<IReturnedOwnEventCleanup>();
 
