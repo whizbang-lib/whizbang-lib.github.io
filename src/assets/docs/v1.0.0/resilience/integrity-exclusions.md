@@ -57,6 +57,7 @@ Only **received history this service stores**. A mark is refused, with its reaso
 | `written_here` | The event is recorded under another origin, but its first hop names this service: it was written here. |
 | `not_stored` | This service does not store the event. Excluding events a service is missing is an open question, [#2616](https://github.com/whizbang-lib/whizbang/issues/2616); until it is decided, a missing event stays counted. |
 | `superseding` | A superseding event's digest counts its key, not the event, so the event alone cannot be removed from its origin's answer. |
+| `ephemeral` | Neither side counts an ephemeral event: the eligibility rule leaves it out of every fold. A mark on it would remove from the origin's answer an event the origin never counted, so the pair could never agree (#3289). |
 | `already_excluded` | Nothing to do. |
 
 A mark is local to the service that made it. An envelope's flags are not part of what goes on the wire, so a mark
@@ -83,9 +84,13 @@ Where the origin holds the event is one of three states:
 
 | State | Meaning | What the comparison does |
 | --- | --- | --- |
-| held | The row carries the origin's commit sequence. | Removes the event from the origin's answer. |
-| unknown | The origin answered that it never wrote the event, or no longer holds it (the shape of #2573). | Nothing to remove: the event is out of this side's folds and absent from the origin's. |
+| held | The row carries the origin's commit sequence, and the origin has not answered that it lost the event. | Removes the event from the origin's answer. |
+| unknown | The origin answered that it never wrote the event, or no longer holds it (the shape of #2573), or answered a [surplus check](/v1.0.0/resilience/stream-integrity#an-event-the-origin-lost) that it lost the event although this side received it with a position (#3292). | Nothing to remove: the event is out of this side's folds and absent from the origin's. |
 | pending | Neither yet. The mark is asked of the origin through the [origin-position exchange](/v1.0.0/resilience/stream-integrity#filling-missing-origin-positions), and the answer settles it. | The bucket is undecided: compared, never repaired, never sealed. |
+
+**The origin's answer decides the state, never this side's copy alone** (#3292). An event the origin lost still carries
+the position it was received with; marked held, it would be subtracted from an origin answer that never counted it, and
+its window could never match. {verified: IntegrityExclusionAgreementTests.EventsTheOriginLost_AreMarkedNotHeldThere_SoTheirEpochComparesClean_AndTheSealPassesItAsync}
 
 An origin's answer names the bucket it counts each event in (`OriginPosition`'s optional `TenantScope`, `EventType` and
 `StreamId`), so a mark is removed from the bucket the origin actually counts it in. An origin on a release before
@@ -100,6 +105,32 @@ epochs of its origin lane that counted it, records where the origin holds it, an
 
 Marking also removes the repair-ledger rows of the buckets it touched, so the repair drain never asks again for an
 excluded event; the next comparison records a divergence only if one remains after the adjustment.
+
+### How long a mark lives {#how-long-a-mark-lives}
+
+A mark lives exactly as long as the difference it records (#3289).
+
+- **An ordinary purge or reap leaves it.** When this service purges or reaps the stream of an excluded event, the
+  origin's sealed count still holds the event. The held mark is what keeps removing it from the origin's answer, so it
+  stays, and the window that held the event still compares clean and seals.
+- **A retired type ends it.** Once the retired-type purge has removed an excluded event of a
+  [retired type](/v1.0.0/fundamentals/events/retired-event-types), neither side counts the type any more, so the mark has
+  nothing left to remove. The purge removes those marks (`wh_integrity_exclusion_forget_retired`), logs them per origin
+  with the action `forget`, and rewrites the per-origin counts. A mark of a retired type whose event is still stored stays
+  until the purge reaches it.
+- **An operator's unexclude ends it**, as the exact inverse of the mark.
+
+A history-generation change at the origin re-verifies from the lowered seal, as for every comparison. Compacting old
+marks into one correction per type and epoch was considered and not taken: the digest lanes combine, but the by-stream
+drill-down still needs each event, so it saves little at operator-scale volumes. Because the comparison reads only the
+marks inside its window, the count of marks costs storage, not speed; its growth is visible as a [metric](#metrics).
+
+| Choice | Why | Locked by |
+| --- | --- | --- |
+| A held mark survives an ordinary purge | The origin still counts the event; without the mark the pair diverges | `IntegrityExclusionAgreementTests.AnExcludedEvent_WhoseStreamThisServicePurged_KeepsItsMark_AndThePairStillAgreesAsync`, `IntegrityExclusionsApiTests.AHeldMark_SurvivesAnOrdinaryPurgeOfItsEventsStreamAsync` |
+| A retired type's marks go with their purged events | Neither side counts the type, so the difference has ended | `IntegrityExclusionsApiTests.AMarkOfARetiredType_GoesOnceThePurgeRemovedItsEvent_AndEveryOtherMarkStaysAsync` |
+| An ephemeral event is refused | Neither side counts it, so a mark would make the pair disagree | `IntegrityExclusionsApiTests.Exclude_RefusesAnEphemeralEvent_WhichNeitherSideCountsAsync` |
+| The marks are a reading, never a health fault | Many exclusions point at an upstream defect to look at, not a broken pair | `IntegrityExclusionMarksReadingTests.TheHealthReport_StatesEachPairsMarks_ZeroForAnOriginWithNone_AndNotReadBeforeTheyAreReadAsync` |
 
 ## The API {#the-api}
 
@@ -142,6 +173,11 @@ Every condition given must hold. Selections never pick this service's own events
 A selection is walked by event id in bounded batches (`wh_integrity_exclusion_select`), and a flag the database function
 does not know picks nothing.
 {verified: IntegrityExclusionSqlTests.Select_ByOriginTypeAndTime_WalksInBoundedBatches_AndNeverPicksOwnEventsAsync, LegacyCompositeChildSqlTests.Select_AnEarlierReleasesKinds_PickAsBefore_AndABitItDoesNotKnowPicksNothingAsync}
+
+The [cleanup of this service's own events a consumer sent back](stream-integrity#an-event-this-service-wrote-comes-back)
+(`IReturnedOwnEventCleanup`, #3246) is a selection of this kind: the stored types whose namespace this service owns, of
+every origin or one, read from the store for the operator so the types need not be listed by hand.
+{verified: ReturnedOwnEventCleanupApiTests.Clear_ByDefault_ReportsThisServicesOwnEventsStoredAsReceived_PerOrigin_AndChangesNothingAsync}
 
 ### The past: everything unresolved before a time {#the-past-everything-unresolved-before-a-time}
 
@@ -215,6 +251,12 @@ their reasons. Exclusions are not emitted as audited system events.
 | `whizbang.stream_integrity.exclusions_pending` | Gauge, per `origin_service_id` | Marks whose place at the origin is not known yet; their buckets are undecided |
 | `whizbang.stream_integrity.exclusions_marked` | Counter, per `origin` | Events marked |
 | `whizbang.stream_integrity.exclusions_unmarked` | Counter, per `origin` | Marks reversed |
+| `whizbang.stream_integrity.exclusion_marks` | Gauge, per `origin_service_id` and `state` (`held`, `pending`, `unknown`) | The marks in each state, published by the exclusion step each cycle; an origin's three series sum to its marks. Growth points at an upstream defect (#3289) |
+
+The [integrity health report](/v1.0.0/resilience/stream-integrity#integrity-health-report) states each pair's marks the
+same way (`IntegrityPairReport.ExclusionMarks`, and "N exclusion marks (H held at the origin, P pending its answer, U
+unknown to it)" in an unhealthy pair's log line). It is information: marks never make a pair unhealthy. Before the
+exclusion step has read them, the report says they were not read yet, never 0.
 
 ## Cost {#cost}
 
