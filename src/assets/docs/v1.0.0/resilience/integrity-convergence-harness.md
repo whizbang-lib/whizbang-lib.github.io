@@ -294,11 +294,12 @@ upgraded, with an instance of this build live on each side, so the stream order 
 version first) and the origin stream version walk and the re-sequence by the rule in force meet the shape
 {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}.
 
-The set holds 35 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
+The set holds 36 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
 11, all 53 runs of the first 26 passed (each scenario under rule 1 and rule 2, and the never-sealed-past check); round 11
 adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-duplicate-not-yet-excluded`, for 65; round
 14 adds `legacy-children-placed-above-the-seal-beside-a-mismatch`, for 67; and round 16 adds the two
-`legacy-child-duplicate-with-a-different-body` scenarios, for 71.
+`legacy-child-duplicate-with-a-different-body` scenarios, for 71; and round 19 adds
+`superseding-history-sealed-before-its-declaration`, for 73.
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -331,6 +332,7 @@ adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-du
 | `a-cut-neither-side-recorded-is-reported-for-an-operator` | A prefix both sides lost with no record | #3044 | nothing asked the origin; now it is reported once for an operator to settle |
 | `an-origin-that-predates-the-question-leaves-the-start-unknown` | The origin runs a release that cannot answer for a stream's start | #3044 | the start could not be classified; now it stays open and is reported once |
 | `archived-history-redelivered-past-the-deduplication-window` | A window's redelivery brings events the consumer archived, their deduplication rows past retention | #3044 | the inbox took them as new work instead of as events it holds |
+| `superseding-history-sealed-before-its-declaration` | A history of a type stored before it was declared superseding, sealed on both sides; the release that declares it stamps each event's key, then one entry of that epoch reaches the consumer late. The audit window is three epochs wide, so the origin answers the sealed epoch from its stored fold | #3236 | the stamp recorded no touch, so the origin's sealed fold kept counting the history as plain events while the consumer's late-refolded copy counted its keys: the type fold mismatched with every stream equal, the drill-down named no stream (DrillDownNamedNoStream, RepeatedAsk, WarnsWithoutProgress) and the seal stayed below the epoch. Without [migration 1620](stream-integrity#every-column-the-fold-reads) it still does {verified: ConvergenceSealedEpochFoldedColumnTests.SupersedingHistorySealedBeforeItsDeclaration_IsStampedIntoSealedEpochs_AndThePairConvergesAsync} |
 | `consumer-restored-from-an-earlier-backup` | The consumer's store restored from a backup taken partway through the origin's history, which the origin had already delivered once | #3044 | converged: everything written after the backup's point is re-sent and accepted |
 | `purged-whole-stream-held-unpositioned` | The consumer holds a stream the origin purged whole before it kept positions, every event without its position, beside another such event of the bucket in a later epoch | #3071 | verified placement needs positioned neighbors and the window proof needs every held event of the bucket, so no epoch was proven and the seal stopped at the first |
 | `purged-whole-stream-held-unpositioned-across-two-epochs` | The same, the stream's events spread across two epochs | #3071 | as above |

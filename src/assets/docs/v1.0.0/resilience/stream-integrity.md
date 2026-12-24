@@ -6841,6 +6841,11 @@ Since 1620 the update trigger fires on every one of these columns, and its condi
 only when one changed. A change to a keyed copy also records the epochs the key's other copies in its lane are counted
 in, since the count can move to a copy the update never wrote.
 
+The [convergence harness](integrity-convergence-harness#the-scenario-set) holds the shape a deployed pair meets:
+superseding history sealed before its type was declared, stamped by the release that declares it, then a late entry into
+that epoch. Without 1620 the pair stops with the drill-down naming no stream; with it the pair converges
+{verified: ConvergenceSealedEpochFoldedColumnTests.SupersedingHistorySealedBeforeItsDeclaration_IsStampedIntoSealedEpochs_AndThePairConvergesAsync}.
+
 | Choice | Why |
 |---|---|
 | The trigger names every column the fold reads, enforced by a test. | The test reads the deployed fold and its anchor rule, takes the event-store columns they read, and fails when the trigger does not fire on one ([TheUpdateTouch_FiresOnEveryColumnTheEpochFoldReadsAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/SealedEpochLateWriteSqlTests.FoldedColumns.cs)). A second test enumerates every `UPDATE` of `wh_event_store` in the deployed functions and the drivers' sources, and fails on one that sets a folded column the trigger does not fire on. A fold that later reads a new column cannot leave sealed epochs stale without failing the build. |
