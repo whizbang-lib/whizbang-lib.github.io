@@ -1372,6 +1372,8 @@ Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 | `whizbang.stream_integrity.coverage_gaps_needing_operator` | Counter\<long\> | Local coverage gaps reported for an operator and not auto-rebuilt ([auto-repair spends its budget on gaps a rebuild can fix](../../resilience/stream-integrity#coverage-gaps-needing-an-operator)); tagged by `perspective` and `reason` (state_based \| unchanged_after_rebuild) |
 | `whizbang.stream_integrity.repairs_requested` | Counter\<long\> | Scoped re-delivery repair requests sent; tagged by `source` (checkpoint \| audit) + `origin` |
 | `whizbang.stream_integrity.rebuilds_requested` | Counter\<long\> | Local rebuilds dispatched for coverage gaps; tagged by `perspective` |
+| `whizbang.stream_integrity.coverage_catch_ups_requested` | Counter\<long\> | Bulk coverage catch-ups the audit queued for a perspective past `CoverageCatchUpThreshold` ([a large backlog is caught up in bulk](../../resilience/stream-integrity#a-large-backlog-is-caught-up-in-bulk)); tagged by `perspective` |
+| `whizbang.stream_integrity.coverage_catch_up_streams` | Counter\<long\> | Gap streams a bulk coverage catch-up handed to its batches' rebuilds: the catch-up's repair rate; tagged by `perspective` |
 | `whizbang.stream_integrity.manifests_requested` | Counter\<long\> | Manifest requests sent to origins; tagged by `origin` + `sweep` |
 | `whizbang.stream_integrity.manifest_chunks_sent` | Counter\<long\> | Manifest chunks answered as an origin; tagged by `level` |
 | `whizbang.stream_integrity.drill_downs_requested` | Counter\<long\> | Type-level mismatches escalated to stream-level requests; tagged by `origin` |
