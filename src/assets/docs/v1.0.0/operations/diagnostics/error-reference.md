@@ -1150,6 +1150,28 @@ Whizbang:StreamIntegrity:LegacyCompositeChildren:SampleSize must be from 0 to 10
 
 **Fix**: Set a value in range, or remove the key to take the default (10,000 and 5).
 
+### An epoch's answer came in more than one chunk {#epoch-answer-over-one-chunk}
+{verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerFromAnOriginThatPredatesAssembly_IsNotCertified_AndStopsTheSealForItsOwnReasonAsync, TwoServiceChunkedEpochTests.AnOriginThatPredatesAssembly_LeavesTheSealAtTheEpoch_AndTheStopSaysWhyAsync, IntegrityHealthLogTests.AnEpochAnswerOverOneChunkStop_IsNamedAsSuch_WithWhatToRaiseAsync}
+
+```text
+Integrity vs origin 'orders-svc': the window [100000, 200000) matched, but its answer came in 2 manifest chunks holding 640 digests (blank: the origin does not say) and cannot be certified from them: the origin predates answers assembled across chunks, a chunk was split further to fit the transport, or an earlier answer for the window never had every chunk compared. The seal stops there (epoch_answer_over_one_chunk); upgrade the origin, or raise Whizbang:StreamIntegrity:MaxDigestsPerManifest on it above the digest count while one answer still fits a transport message (#3293)
+```
+
+**Source**: `IntegrityManifestReceptor`, at Information, with the seal stop `epoch_answer_over_one_chunk` it records for the
+[integrity health report](../../resilience/stream-integrity#health-report-reasons) (whose line 31640 then reads "The seal
+stops because the window it stands at matched, but the origin's answer for it came in more than one manifest chunk ...").
+
+**Trigger**: A type-level audit window the seal stands at, one sealed epoch richer than one manifest chunk, matched in a
+chunk that cannot [complete its answer](../../resilience/stream-integrity#an-answer-in-several-chunks-is-assembled): the
+origin runs a release before #3293 and names no answer, a chunk was split further to fit the transport limit, or an
+earlier answer for the same window never had every chunk compared (declined at the compare gate, or compared by an
+instance on an earlier release).
+
+**Fix**: Upgrade the origin (and every instance of this service). Until then, raise
+`Whizbang:StreamIntegrity:MaxDigestsPerManifest` on the origin above the digest count the line names, for every consumer
+it answers; that helps only while one answer still fits a transport message. On two current releases a lasting stop
+means chunks are declined at the compare gate: read the `compares_declined` counter.
+
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}
 

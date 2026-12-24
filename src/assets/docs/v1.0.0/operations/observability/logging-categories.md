@@ -258,7 +258,7 @@ healthy case, so a log with no Warning here is evidence of health.
 
 | Category | EventId | Level | When |
 |---|---|---|---|
-| `Whizbang.Core.Observability.IntegrityHealthLog` | 31640 | `HealthLog:Level` (Warning) | An origin pair is not healthy: once per pair in each full report (every `HealthLog:Interval`, one hour by default), and at once when a pair turns unhealthy. Names the reason (`pinned`, `sealed_epoch`, `held_events`, `awaiting_operator`, or a health fact) and links what to do. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31640 | `HealthLog:Level` (Warning) | An origin pair is not healthy: once per pair in each full report (every `HealthLog:Interval`, one hour by default), and at once when a pair turns unhealthy. Names the reason (`pinned`, `sealed_epoch`, `held_events`, `epoch_answer_over_one_chunk`, `awaiting_operator`, or a health fact) and links what to do; "the seal stops because" introduces only a pin or a recorded stop (#3293). |
 | `Whizbang.Core.Observability.IntegrityHealthLog` | 31641 | `HealthLog:Level` (Warning) | The service's own findings: a service health fact, such as `coverage_gap_streams`, is above zero. |
 | `Whizbang.Core.Observability.IntegrityHealthLog` | 31642 | Information | Every origin pair and the service are healthy: in each full report, and at once when the last unhealthy one recovers. |
 | `Whizbang.Core.Observability.IntegrityHealthLog` | 31643 | Information | A pair that was not healthy is healthy again. |
