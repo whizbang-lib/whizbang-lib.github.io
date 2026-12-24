@@ -1872,6 +1872,21 @@ depends on an `IEventTypeProvider` being registered (every running service regis
 `_isKnownEventType` returns `false` and the owned event falls through to the same hop-based self-echo
 check that commands use.
 
+### An owned event under another service's name {#returned-own-event}
+
+The unconditional branch above compares the **envelope type** the transport names with the event types this service
+knows, which name the payload. A real delivery names the envelope (``MessageEnvelope`1[[Payload, Assembly]], ...``), so
+that comparison matches only a bare payload type name, and an owned event on the wire falls through to the hop check.
+
+One case is refused on the payload's type (#3246): an owned event **attributed to another service** (its envelope's
+source service is neither empty nor this service). Only this service writes its owned events, so such an event is its
+own, sent back by a service that only received it. It is stored settled with the reason `returned_own_event`, logged at
+Warning naming the event, the origin and the sending service, and counted under that reason. A loopback names this
+service as its source and is not this case; a command of an owned namespace from another service is not either. See
+[an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back), which
+covers a composite's children too.
+{verified: TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToAnotherService_IsStoredSettled_AsReturned_AndLoggedNamingTheSenderAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToThisService_IsNotRefusedAsReturnedAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnCommandFromAnotherService_IsNotRefusedAsReturnedAsync}
+
 ### Commands: hop-based self-echo
 
 A command in an owned namespace **may** legitimately arrive from another service (cross-service command

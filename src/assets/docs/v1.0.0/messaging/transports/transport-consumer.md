@@ -467,6 +467,7 @@ stores them already settled, with the reason in `InboxMessage.DiscardedOnReceive
 | `no_local_consumer` | No receptor, lifecycle receptor, perspective or runtime receptor on this service consumes the message's type. Offloaded bodies and composites are exempt, since their consumers are known only after rehydration or fan-out. Events in an [absorbed namespace](../../fundamentals/dispatcher/routing#absorbed-namespaces) are exempt too, since they are kept for the event store with no consumer (see [below](#absorbed-events-on-receive)). |
 | `foreign_target` | The envelope is directed at another service (its target names a different service). Framework traffic directed elsewhere is [discarded with no row](#framework-traffic-discarded-on-receipt). |
 | `owned_echo` | An event of a namespace this service owns, delivered back to it: its own event, already stored here (see [echo suppression](../../fundamentals/dispatcher/routing#transport-echo-suppression)). |
+| `returned_own_event` | An event of a namespace this service owns, attributed to another service: this service's own event, sent back by a service that only received it. Logged at Warning naming the sender (see [an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back), #3246). |
 | `self_echo` | A command of a namespace this service owns whose last hop is this service: its own send, delivered back. |
 | `unknown_event_type` | An event whose type was not among the event types this service knew when it started receiving. |
 
