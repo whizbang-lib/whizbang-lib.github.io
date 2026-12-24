@@ -63,6 +63,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginUpgradeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceMessageSecurityTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceHeldSealTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceExclusionLifetimeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceReceivedDerivedIdTailTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceOriginArchivedHeldHistoryTests.cs
 lastMaintainedCommit: '4bbbfc6f1'
@@ -167,6 +168,8 @@ stopped pair names its first blocker
 | LegacyChildPlacedUnderItsLegacyId | Placed at the origin's position, but a fold still hashes the legacy id: no origin id was recorded for the child, or the recorded placements do not explain the stored digest exactly. A stream they do explain is listed as known, not blocking. Accepted as a stop only while a side runs an earlier release: with both sides on this one the origin names the child's id and the consumer asks for it, so the pair must seal past it (round 11) {verified: ConvergenceVerdictTests.AStopAtALegacyChildPlacedUnderItsLegacyId_IsAcceptedOnlyWithAnEarlierReleaseOnASideAsync, ConvergenceVerdictTests.AStopAtAnotherNamedBlocker_IsStillAccepted_AndAnUnexplainedOneNeverAsync}. | #2991, #3035, #3067 |
 | PurgedBeforePositionsKeptUnplaced | An event of a stream the origin purged before it kept positions, neither positioned nor placed. | #2967, #2979 |
 | UnknownToOrigin | An event the origin never stored under any id the census can relate it to. | #2818 |
+| OwnEventHeldAsReceived | The origin holds an event of a type it owns as received from the consumer: its own history the consumer sent back. Read from the origin's rows, on a pair whose origin receives the reverse path on this release; unpositioned, so a sealed pair holding one is sealed over a difference. | #3246 |
+| EpochAnswerOverOneChunk | No difference in the stores, and the sealed epoch the seal stands in holds more (tenant, type) buckets of the consumed types, counted from the origin's rows, than one manifest chunk carries, so its answer goes out in several chunks and only an answer assembled from all of them certifies it. The detail names the seal stop the engine recorded (`epoch_answer_over_one_chunk`). Accepted as a stop only from an origin on an earlier release, whose chunks name no answer {verified: ConvergenceChunkedEpochTests.AnEarlierOrigin_LeavesTheSealHeldAtTheEpochRicherThanOneChunk_WithItsStop_NeverCertifyingItAsync}. | #3293 |
 | Unexplained | No difference in the stores, yet the seal stopped short. Always a defect in the engine or the harness. | |
 
 <a id="liveness"></a>
@@ -294,11 +297,13 @@ upgraded, with an instance of this build live on each side, so the stream order 
 version first) and the origin stream version walk and the re-sequence by the rule in force meet the shape
 {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}.
 
-The set holds 35 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
+The set holds 38 scenarios. The last column is what each did before its fixes, as the scenario records it. Before round
 11, all 53 runs of the first 26 passed (each scenario under rule 1 and rule 2, and the never-sealed-past check); round 11
 adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-duplicate-not-yet-excluded`, for 65; round
 14 adds `legacy-children-placed-above-the-seal-beside-a-mismatch`, for 67; and round 16 adds the two
-`legacy-child-duplicate-with-a-different-body` scenarios, for 71.
+`legacy-child-duplicate-with-a-different-body` scenarios, for 71; and round 19 adds `legacy-children-sent-back-to-their-origin`,
+the first scenario that runs the wire in reverse, `superseding-history-sealed-before-its-declaration` and
+`sealed-epoch-richer-than-one-chunk`, for 77.
 
 | Scenario | Shape | Fixed by | What it did before its fixes |
 |---|---|---|---|
@@ -308,6 +313,7 @@ adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-du
 | `legacy-children-placed-then-archived` | The same children placed, then the consumer archives their stream | #2962, #2991, #3035 | the cut carried each child under its legacy id, so an epoch refolded after the archive disagreed and an unneeded redelivery followed |
 | `legacy-child-excluded-after-placement` | One placed child is then excluded from integrity | #2962, #2991, #3035 | the exclusion removed the child under its legacy id, which the origin never held, so every window holding it was reported |
 | `legacy-children-beside-a-duplicate-not-yet-excluded` | The children of the rows above, with the origin's copy of one delivered beside the consumer's legacy copy of it, as a repair delivers it, and that copy not excluded yet | #2818, #3184 | converged, slowly: nothing excluded the duplicate until the origin had answered it unknown three times, asked once a day. With the operator's [legacy duplicate cleanup](legacy-composite-children#clearing-the-duplicates) applied first, the first cycle's exclusion step excludes it and the rule's re-asks never happen {verified: LegacyDuplicateCleanupConvergenceTests.WithTheCleanupApplied_TheDuplicateIsExcludedOnTheFirstDay_WithoutTheRulesReAsks_AndThePairConvergesAsync, LegacyDuplicateCleanupConvergenceTests.WithoutIt_TheRuleExcludesTheDuplicate_OnlyOnceTheOriginHasAnsweredItUnknownThreeTimesAsync} |
+| `legacy-children-sent-back-to-their-origin` | The legacy children the consumer holds under the ids it derived are sent back to the origin as a consumer before #2032 answered a repair, all named as its own, and the origin receives the bundle through its own inbox dispatch | #3246 | sealed over a difference: the origin stored the three children, its own events, as received from the consumer (`OwnEventHeldAsReceived`) {verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync} |
 | `legacy-children-placed-above-the-seal-beside-a-mismatch` | Placed composite children sit in the same window, tenant and type as another composite's unexcluded duplicate | #3200 | the type-level mismatch drilled down to stream level over the window, whose chunk fold omitted placed-child corrections, so the already-placed children were marked unhealable, re-armed and marked again |
 | `legacy-child-duplicate-with-a-different-body-beside-unplaced-siblings` | A composite's three children of three types held under legacy ids, the origin's copy of one delivered beside the consumer's legacy copy, whose body differs from the origin's in the fields the origin stamps at store time | #3242 | no rule recognized the duplicate, so it was escalated to an operator, and while it stayed held the origin could not place its two siblings by correspondence: the epoch they sit in never matched and the seal stayed inside it |
 | `legacy-child-duplicate-with-a-different-body-alone` | The same duplicate, on a consumer that consumes only its type | #3242 | the duplicate was escalated to an operator and never excluded, so the seal stopped before it |
@@ -331,12 +337,14 @@ adds the last five rows, for 63 runs; round 13 adds `legacy-children-beside-a-du
 | `a-cut-neither-side-recorded-is-reported-for-an-operator` | A prefix both sides lost with no record | #3044 | nothing asked the origin; now it is reported once for an operator to settle |
 | `an-origin-that-predates-the-question-leaves-the-start-unknown` | The origin runs a release that cannot answer for a stream's start | #3044 | the start could not be classified; now it stays open and is reported once |
 | `archived-history-redelivered-past-the-deduplication-window` | A window's redelivery brings events the consumer archived, their deduplication rows past retention | #3044 | the inbox took them as new work instead of as events it holds |
+| `superseding-history-sealed-before-its-declaration` | A history of a type stored before it was declared superseding, sealed on both sides; the release that declares it stamps each event's key, then one entry of that epoch reaches the consumer late. The audit window is three epochs wide, so the origin answers the sealed epoch from its stored fold | #3236 | the stamp recorded no touch, so the origin's sealed fold kept counting the history as plain events while the consumer's late-refolded copy counted its keys: the type fold mismatched with every stream equal, the drill-down named no stream (DrillDownNamedNoStream, RepeatedAsk, WarnsWithoutProgress) and the seal stayed below the epoch. Without [migration 1620](stream-integrity#every-column-the-fold-reads) it still does {verified: ConvergenceSealedEpochFoldedColumnTests.SupersedingHistorySealedBeforeItsDeclaration_IsStampedIntoSealedEpochs_AndThePairConvergesAsync} |
 | `consumer-restored-from-an-earlier-backup` | The consumer's store restored from a backup taken partway through the origin's history, which the origin had already delivered once | #3044 | converged: everything written after the backup's point is re-sent and accepted |
 | `purged-whole-stream-held-unpositioned` | The consumer holds a stream the origin purged whole before it kept positions, every event without its position, beside another such event of the bucket in a later epoch | #3071 | verified placement needs positioned neighbors and the window proof needs every held event of the bucket, so no epoch was proven and the seal stopped at the first |
 | `purged-whole-stream-held-unpositioned-across-two-epochs` | The same, the stream's events spread across two epochs | #3071 | as above |
 | `held-stream-starts-whose-epochs-differ` | The held starts of three streams belong to two epochs | #3075 | the window proof placed a bucket all or none in one epoch, so neither epoch was proven and the seal stopped at the first start |
 | `legacy-children-placed-before-their-origin-ids-were-kept` | Composites of three children the consumer holds under the ids it derived before #2266, placed at the origin's positions before origin ids were kept | #2991, #3067 | the re-ask probed the store per held child for a sibling under its composite prefix; on a store far larger than the origin's lane that read the whole lane per child and timed out (the pair is too small to show it; the [production-volume cell](#the-production-volume-cell) and the re-ask's plan-shape test do) |
 | `legacy-children-placed-before-their-origin-ids-were-kept-one-child-type-per-composite` | The same, the consumer consuming only the first child's type, so it holds one child per composite prefix | #2991, #3067 | the sibling probe never selected a child held alone: the stream stayed an identity difference and the seal stopped at the first child (`LegacyChildPlacedUnderItsLegacyId`) |
+| `sealed-epoch-richer-than-one-chunk` | A sealed epoch holding eight owned (tenant, type) buckets with the manifest chunk lowered to three digests; both sides agree on every event | #3293 | the seal stopped for good at the epoch's start: its answer went out in several chunks and the consumer certified only a one-chunk answer; now the chunks of one answer are assembled and certify it ([an answer in several chunks is assembled](/v1.0.0/resilience/stream-integrity#an-answer-in-several-chunks-is-assembled)) |
 
 The stream start shapes are also run as focused tests, one per tier of
 [telling a lost first event from a cut](/v1.0.0/resilience/stream-integrity#a-lost-first-event-is-told-from-a-cut)
@@ -412,6 +420,16 @@ service owes 14 gaps. Under a cap of two rebuilds per audit (`MaxAutoRebuildsPer
 and reach zero within the bound the cap allows, `ceil(gaps / cap)` cycles (7), and stay there. The gaps are read from the
 store, not from the engine. The deleted stream's rebuilt record lives on as a deleted life, as its history says.
 
+**A backlog far over the cap is caught up in bulk** (#3294). A second run registers the two perspectives over 40
+streams, 80 gaps, under the same cap of two: on the per-audit path alone that is 40 cycles. Each perspective's gaps
+pass `CoverageCatchUpThreshold` (10 in the run), so the audit queues one
+[bulk catch-up](/v1.0.0/resilience/stream-integrity#a-large-backlog-is-caught-up-in-bulk) per perspective, and the
+host's rebuild queue worker, which the run drives after each audit as a host runs it, rebuilds them in batches of at
+most 16 streams. The gaps read 80, 0, 0, 0 over three cycles; every operation the ledger recorded succeeded, none is
+left queued or running, and no batch names more than 16 streams. With the catch-up bypassed in the code (the threshold
+the audit passes forced to zero), the same run reads 80, 78, 76, 74: the change converges with it and did not without it.
+{verified: ConvergenceLocalRebuildTests.ABacklogFarOverThePerAuditBudget_IsCaughtUpInBulk_AndReachesNoGapInTheFirstCycleAsync}
+
 ### An origin upgraded mid-run {#an-origin-upgraded-mid-run}
 
 {verified: ConvergenceOriginUpgradeTests.AnOriginUpgradedMidRun_ReAsksTheChildrenItAnsweredUnknown_PlacesEveryOne_AndNeverCountsTheOldAnswersAsync}
@@ -453,6 +471,28 @@ events are settled, by either way the run tries, the origin's answer filling the
 them, the seal reaches the origin's sealable head within **N = 1** cycle of the cycle that settles them, and passes no
 difference. N is one, not zero, because a cycle runs its audit before its position fill and its exclusion step: the
 cycle that settles the events audits the epoch as it was, and the next cycle's audit is the first to see it settled.
+
+### An exclusion's lifetime {#an-exclusions-lifetime}
+
+{verified: ConvergenceExclusionLifetimeTests.EventsTheOriginLostInASealedEpoch_OnceAnOperatorExcludesThem_AreNotHeldThere_AndThePairConvergesAsync, ConvergenceExclusionLifetimeTests.MarksRecordedHeldBeforeTheFix_AreRestatedOnDeploy_AndThePairConvergesAsync, ConvergenceExclusionLifetimeTests.AnExcludedEventsStream_PurgedOrArchivedByTheConsumer_KeepsItsMark_AndThePairConvergesAsync}
+
+What an [exclusion mark](integrity-exclusions#how-long-a-mark-lives) records of where the origin holds an event
+decides whether the pair converges, for as long as the mark lives. Each pair runs the engine to its fixed point before
+and after the change it is about, so its premise is the engine's own result, not a hand-written state:
+
+| Pair | Shape | Verdict |
+| --- | --- | --- |
+| `origin-lost-events-excluded` | The origin loses two events it delivered, inside an epoch it then seals without them. The engine finds the consumer's surplus, asks the origin, and records its answer: lost. The seal stands at the epoch. An operator excludes the two | **Sealed** at the origin's head: the marks say the origin does not hold the events (state 2), so they leave the consumer's fold only, which is all that ever counted them ([#3292](https://github.com/whizbang-lib/whizbang/issues/3292)) |
+| `origin-lost-events-excluded-before-1596-answer-kept` | As above, the operator's exclusion recorded the way a release before 1596 did: held (state 1). The pair stays stuck. The deploy's repair runs | **Sealed**: the repair restates each mark whose event the origin answered lost |
+| `origin-lost-events-excluded-before-1596-answer-let-go` | As above, and the earlier release ran on after the exclusion, so the surplus ask let go of the excluded events' answers. The deploy's repair runs | **Sealed**: with no answer left to read, the repair asks the origin again, and its answer restates the marks |
+| `excluded-event-stream-purged`, `excluded-event-stream-archived` | The consumer excludes an event its origin holds, as an operator does when its window will not seal, then purges or archives the stream that held it before the window is sealed | **Sealed**: the mark outlives the cut and keeps taking the event out of the origin's answer ([#3289](https://github.com/whizbang-lib/whizbang/issues/3289)) |
+
+Each fails without its fix: with the exclusion marking a lost event held, the first pair stops at the epoch; with the
+repair doing nothing, the two deploy pairs do; and with a mark removed when its event leaves the consumer's store, the
+cut pairs do. The census reads a stream the consumer purged whole as a cut, as it reads an archive: the purge carries
+the digest of what it removes, and a received event's purge keeps no position of its own. A window the pair sealed
+before a cut is not compared again within a run, which is why the cut pairs cut before their window is first compared:
+that is when a mark lost at the cut would show.
 
 ### A derived-id event at a received stream's tail {#a-derived-id-tail}
 
@@ -669,6 +709,10 @@ allowlist is exempt, and each entry names its category, its message and why it r
 {verified: ConvergenceWarningsTests.EveryAllowlistEntry_SaysWhyItRepeatsByDesignAsync}. The allowlist is empty: no
 warning the engine logs says that repeating is expected.
 
+A pair run again, after a test changes it between runs (an operator's exclusion, a deploy's repair), numbers its cycles
+from one again, so the detector reads only the lines that run logged: reading the pair's whole log counted the first
+run's warnings, under the same cycle numbers, against the second.
+
 ## Exporting a snapshot {#exporting-a-snapshot}
 
 A snapshot is one service database's integrity state as JSON lines: event stores, archives and their position
@@ -775,7 +819,17 @@ changes without the count being changed with it
 
 Every one of the 24 eras has a fixture, proven by its recognizer. The two declaration eras run against a declared
 catalog (a type declared ephemeral, and a type declared superseding by the engine's registry) that the harness gives
-the pair, since a store does not hold the catalog's declarations. Each era is also run through the whole engine, every
+the pair, since a store does not hold the catalog's declarations. The superseding one writes `ItemSettingChanged`, a
+contract of the origin's owned domain: until round 19 it wrote a type outside it, which the origin reported in no answer,
+so every run over the era converged without comparing it. Its history is sealed before the declaring release's reconcile
+stamps it, as old history is, one entry of that epoch is still in flight to the consumer, and its pair audits through
+windows three epochs wide, since a window one epoch wide never covers an epoch whole and so never reads a stored sealed
+fold. Without [migration 1620](stream-integrity#every-column-the-fold-reads) its lost-in-flight run stops with the
+drill-down naming no stream; with it, it converges
+{verified: ConvergenceMatrixLostInFlightTests.EachShape_WithMessagesLostInFlight_ReachesWhatItAcceptsAsync}. A pair whose
+consumer consumes a type the origin does not own is refused when it is created, naming the type
+{verified: ConvergencePairOwnershipTests.APair_WhoseConsumerConsumesATypeTheOriginDoesNotOwn_IsRefused_NamingTheTypeAsync}.
+Each era is also run through the whole engine, every
 mechanism at once, and must converge {verified: IntegrityEraFixtureTests.EachEra_RunThroughTheWholeEngine_ConvergesAsync};
 that run is the matrix's test for every cell that had no focused one. Each era runs a second time after the fleet has
 upgraded: the base pair and the era's fixture are written under stream order rule 1, then an instance of this build is

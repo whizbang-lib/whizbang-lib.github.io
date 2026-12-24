@@ -216,10 +216,11 @@ The consumer now reads each answer by the level on it, [as it does for every cap
   that id, so its answers are evidence and it reaches the bound at which the [rule](#a-duplicate-is-recognized-by-structure)
   excludes it once its siblings are placed. Counting it apart from them is what keeps that exclusion from waiting on
   answers the origin can never change.
-- **The first answer at level 2 asks the composite again at once.** The consumer records the highest level each origin
-  answered at (`wh_origin_answers_ids.integrity_level`); the first answer at level 2 makes every child of a twinned
-  composite waiting on an unknown answer due at once and wakes the origin's position walk, so the next fill cycle asks
-  them under its own budget. Later answers find the level recorded and write nothing.
+- **The first answer at level 2 asks the composite again.** The consumer records the highest level each origin
+  answered at (`wh_origin_answers_ids.integrity_level`); the first answer at level 2 records that every child of a
+  twinned composite waiting on an unknown answer is to be asked again, and the next fill cycle makes them due at once,
+  in [bounded batches](#the-re-ask-runs-in-bounded-batches), and wakes the origin's position walk, which asks them under
+  its own budget. Later answers find the level recorded and write nothing.
 - **On upgrade, once.** Migration 1571 gives back the answers already counted for such siblings: they become unable
   answers, the escalation made on them is withdrawn, and the siblings are asked at once. The twin's own copy and every
   other child keep their counts. The setting `legacy_twin_siblings_answers_given_back` records how many rows it gave back.
@@ -238,11 +239,48 @@ sequenceDiagram
   R->>R: L0, L2 unable (not counted); L1, the twin's copy, counted
   R->>O2: ask L0, L2 at the recheck interval
   O2-->>R: L0, L2 placed, at level 2
-  R->>R: first answer at level 2: the composite is due at once; L1 due on placement
+  R->>R: first answer at level 2: the re-ask is due; the next fill cycle makes the composite due; L1 due on placement
   R->>O2: ask L1
   O2-->>R: L1 unknown
   R->>R: L1 excluded by rule; the epoch matches and the seal passes it
 ```
+
+## The re-ask runs in bounded batches {#the-re-ask-runs-in-bounded-batches}
+
+{verified: LegacyCompositeChildSqlTests.AFirstAnswerAtTheTwinLevel_FromAnOriginWithMoreUnknownsThanATimeoutAllows_IsApplied_AndTheReaskFinishesInBoundedBatchesAsync, LegacyCompositeChildSqlTests.TheTwinReask_ReadsAtMostItsBatchOfTheOriginsRows_FromItsCursor_AndEndsOnceAsync, ConvergenceOriginBeforeTwinSetAsideTests.AnOriginsFirstTwinLevelAnswer_WhoseReaskRunsPastItsTimeoutInOneStatement_IsApplied_AndSealsToTheHeadAsync}
+
+Finding which children to ask again costs one probe per unknown row the consumer holds for the origin: whether the row's
+composite holds a twin. The first answer at level 2 used to pay for all of them inside its own transaction (#3264). On a
+consumer holding thousands of unknown rows for an origin, that answer ran past its command timeout and rolled back,
+taking the recorded level with it. The origin stayed at level 1, so its next answer paid the same probes and timed out
+too: a one-time step done inside the work it gates never committed, and every answer from that origin was retried and
+dropped, its positions never filled (#3281).
+
+The answer now records only the level and that the re-ask is due, in the one write it already made, and reads none of
+the origin's unknown rows. Its cost no longer depends on how many the consumer holds. The re-ask runs at the start of
+each position fill cycle, before the walk, as the `twinned-children` source:
+
+- **In batches, each its own statement.** A batch (`wh_origin_position_twin_reask`, migration 1600) reads at most
+  `MaxRowsReadPerBatch` of one origin's unknown rows (default 2,000), probes only those, makes each child of a twinned
+  composite among them due at once and wakes the origin's walk. A cycle runs at most `MaxBatchesPerCycle` batches
+  (default 10).
+- **Resuming from a cursor.** The origin's row keeps the last unknown row a batch read
+  (`wh_origin_answers_ids.twin_reask_after`); the next batch starts after it. A batch that reads fewer rows than it may
+  ends the origin's pass, which is not run again.
+- **A failed batch costs only itself.** The level and the answers stay recorded, the failure is logged and counted as
+  `whizbang.stream_integrity.origin_position_fill_source_failures{source="twinned-children"}`, and the next cycle
+  resumes from the same cursor. Rows, a walk or an origin another statement holds are skipped, never waited on.
+
+A deployment whose origin is stuck at level 1 this way recovers on deploy: the next answer from the origin is applied,
+and the cycles that follow ask the children again. The excluding workaround (an operator exclusion of the origin's
+unresolved unknowns, which shrank the probe because excluded events are skipped) is no longer needed, and was right only
+where those events were really lost.
+
+The reason for the design: a step that must happen once must not be done inside the work it gates, or its failure keeps
+the gate shut. The test that fails if it flips is
+`LegacyCompositeChildSqlTests.AFirstAnswerAtTheTwinLevel_FromAnOriginWithMoreUnknownsThanATimeoutAllows_IsApplied_AndTheReaskFinishesInBoundedBatchesAsync`,
+which models the command timeout by the work one transaction does, so it is deterministic: run inside the answer, the
+re-ask fails it.
 
 ## Identifying them {#identifying-them}
 

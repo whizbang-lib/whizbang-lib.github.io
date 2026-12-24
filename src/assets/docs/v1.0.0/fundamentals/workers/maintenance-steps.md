@@ -223,6 +223,7 @@ The context is a record with init-only properties, so a test builds one with an 
 | `FirstAfterStart` | The first pass this process ran since the host started |
 | `Interval` | Every later pass, on the configured interval |
 | `Direct` | A step run directly, outside the cycle ([running a step directly](#running-a-step-directly)) |
+| `OnDemand` | A pass a run request asked for ([run scheduled work on demand](../../operations/infrastructure/run-on-demand#running-maintenance-now)): it runs only the tasks and steps the requests name, and is not one of the interval's passes, so `Pass` is the count of those so far {verified: MaintenanceRunRequestTests.APassOverTheGate_GivesItsStepsTheOnDemandTriggerAndThePassedOverAdmissionAsync} |
 
 A tick is a pass only when it runs the steps. A tick the idle gate deferred, or one that was another instance's turn
 under the maintainer duty, runs nothing and is not counted, so `FirstAfterStart` is the first pass that ran its steps,
@@ -252,6 +253,7 @@ server-wide admission of heavy work ([heavy work after a start](../../operations
 | `Unmeasured` | Settledness could not be measured (the backend does not report it, or the reading failed), so the pass ran as it would without the gate |
 | `ForcedAfterDeferrals` | The service did not settle once across the deferral window (`Whizbang:Housekeeping:MaxDeferral`), so the pass was [forced through](../../operations/workers/housekeeping-arbitration) |
 | `Ungated` | No gate was asked: the host registers no housekeeping coordinator, or the step was run directly |
+| `PassedOver` | A run request passed over the idle gate (`SkipIdleGate`): the service may be busy, so a step with heavy, optional work may leave it for a settled pass, as under `ForcedAfterDeferrals` {verified: MaintenanceRunRequestTests.APassOverTheGate_GivesItsStepsTheOnDemandTriggerAndThePassedOverAdmissionAsync} |
 
 A forced pass runs while the service is busy. A step whose work is heavy and can wait returns early on
 `ForcedAfterDeferrals` and does it on a settled pass; work that must not wait forever (space that has to be reclaimed)

@@ -244,6 +244,23 @@ A location written only in another case, with surrounding whitespace, a trailing
 
 **Fix**: Nothing. The line records a correction the framework made; it stops once the history an earlier release moved to the owner has gone back to its writers.
 
+### This service's own events refused {#returned-own-events-refused}
+
+{verified: InboxDispatchWorkerCompositeCommitTests.Redelivery_FromAConsumer_RefusesThisServicesOwnEvents_AChildUnderTheConsumersIdAndAPlainEventUnderItsOwnAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToAnotherService_IsStoredSettled_AsReturned_AndLoggedNamingTheSenderAsync}
+
+```text
+Composite {CompositeMessageId} carried {Count} event(s) of this service's own types attributed to origin {Origin}, which only received them (first {EventId}, {EventType}); they were refused and not stored: this service's own events are never stored as another service's (#3246)
+Received message {MessageId} ({MessageType}) is this service's own event attributed to origin {Origin}, sent by {SenderService}, which only received it; it was refused and stored settled, never handled or copied into the event store: this service's own events are never stored as another service's (#3246)
+```
+
+**Source**: The first form is the inbox dispatch worker (`InboxDispatchWorker`, log event 91) expanding a composite or a redelivery bundle; the second is the transport consumer (`TransportConsumerWorker`) receiving a single event. Both are Warnings.
+
+**Trigger**: An event of a type in this service's owned domains arrived attributed to another service: that service received the event from this one and sent it back, in a repair answer or a re-publish, naming itself as its origin ([an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back)).
+
+**What happens next**: Nothing is stored for a composite's refused children; a single event is stored settled with the reason `returned_own_event` and never handled. This service's own lane is unchanged.
+
+**Fix**: Find why the named service sends this service's events back: a release of it that answers repairs with events it only received (before #2032), or a receptor that re-publishes received events. Copies stored before this release are cleared with `IReturnedOwnEventCleanup`.
+
 ### Derived id is already stored for another emission {#derived-id-collision}
 
 {verified: DerivedIdCollisionSqlTests.Outbox_AnAwaitedCollision_RaisesNamingBothEmissions_AndStoresNothingOfTheWriteAsync, DerivedIdCollisionSqlTests.Outbox_ACollisionNobodyAwaits_IsDeadLettered_AndTheRestOfTheWriteIsStoredAsync, DerivedIdCollisionRefusalTests.RunAsync_TheStoreRefusesACollision_ThrowsWithTheIdBothTypesAndBothFingerprintsAsync, DapperDerivedIdCollisionTests.StoreOutboxMessagesAsync_AnAwaitedCollision_ThrowsNamingBothEmissionsAsync}
@@ -509,6 +526,45 @@ IClaimedEmissionStore is not registered. Call AddWhizbangClaimedEmissionStore()
 **Fix**: Exactly as stated — `AddWhizbangClaimedEmissionStore()` with the Postgres driver, or register a custom `IClaimedEmissionStore`.
 
 ---
+
+### Run request refused {#run-request-refused}
+{verified: RunRequestIntakeTests.UnknownNames_AreRefusedByName_AndTheRefusalIsRecordedAsync, RunRequestIntakeTests.AHaltedInstance_RefusesWithWhyAsync, RunRequestIntakeTests.AnAuthorizerThatRejects_RecordsTheRequestRefused_WithItsReasonAsync, RunNowActionsTests.ATableRewrite_RunsOnlyInsideTheMaintenanceWindowAsync}
+
+```text
+Run request {RequestId} ({Kind}) refused: {Reason} (#3290)
+```
+
+Where `{Reason}` is one of:
+
+```text
+run requests are disabled in this service (Whizbang:RunRequests:Enabled)
+processing is paused on this instance
+this instance stands down for a newer version
+this instance is stopping
+unknown {kind} name(s): {names}; registered: {names}
+a {kind} request names what to run; registered: {names}
+it names {count} tasks, more than Whizbang:RunRequests:MaxTargets ({max})
+no run request kind '{kind}' is registered in this service
+cannot be limited to an origin service: {names}
+a maintenance request cannot be limited to an origin service
+refused by the run request authorizer: {reason}
+```
+
+A task the holder refuses while running the request is recorded on its result instead:
+
+```text
+a table rewrite runs only inside the maintenance window, and none is configured (Whizbang:RunRequests:MaintenanceWindowStart)
+a table rewrite runs only inside the maintenance window, which opens daily at {start} UTC for {duration}
+no {kind} named '{name}' is registered in this host
+```
+
+**Source**: `RunRequestIntake` on the instance that receives a `RunMaintenanceNowCommand`, `RunIntegrityNowCommand` or `RunWorkerNowCommand` (logged as a Warning), and the duty holder's executor for a task-level refusal.
+
+**Trigger**: The request names something this service does not register, the service will not run requests now (disabled, paused, standing down, stopping), the authorizer rejects it, or a table rewrite is asked for outside the maintenance window.
+
+**What happens next**: The request is recorded in `wh_run_requests` with status `Refused` and the reason in `error`, and nothing runs. With `ReportBack`, `RunRequestCompleted` is published with the refusal. A redelivered command finds the refused row and records nothing new.
+
+**Fix**: Correct the names against the registered list the message gives (see [kinds and names](../infrastructure/run-on-demand#kinds-and-names)), resume the instance, configure the maintenance window, or send a new request with a new request id once the cause is gone.
 
 ## Perspectives & Rebuild
 
@@ -1149,6 +1205,28 @@ Whizbang:StreamIntegrity:LegacyCompositeChildren:SampleSize must be from 0 to 10
 **Trigger**: [`LegacyCompositeChildren:MaxRowsRead`](../../resilience/legacy-composite-children#configuration) set below 1, or `SampleSize` set below 0 or above 100.
 
 **Fix**: Set a value in range, or remove the key to take the default (10,000 and 5).
+
+### An epoch's answer came in more than one chunk {#epoch-answer-over-one-chunk}
+{verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerFromAnOriginThatPredatesAssembly_IsNotCertified_AndStopsTheSealForItsOwnReasonAsync, TwoServiceChunkedEpochTests.AnOriginThatPredatesAssembly_LeavesTheSealAtTheEpoch_AndTheStopSaysWhyAsync, IntegrityHealthLogTests.AnEpochAnswerOverOneChunkStop_IsNamedAsSuch_WithWhatToRaiseAsync}
+
+```text
+Integrity vs origin 'orders-svc': the window [100000, 200000) matched, but its answer came in 2 manifest chunks holding 640 digests (blank: the origin does not say) and cannot be certified from them: the origin predates answers assembled across chunks, a chunk was split further to fit the transport, or an earlier answer for the window never had every chunk compared. The seal stops there (epoch_answer_over_one_chunk); upgrade the origin, or raise Whizbang:StreamIntegrity:MaxDigestsPerManifest on it above the digest count while one answer still fits a transport message (#3293)
+```
+
+**Source**: `IntegrityManifestReceptor`, at Information, with the seal stop `epoch_answer_over_one_chunk` it records for the
+[integrity health report](../../resilience/stream-integrity#health-report-reasons) (whose line 31640 then reads "The seal
+stops because the window it stands at matched, but the origin's answer for it came in more than one manifest chunk ...").
+
+**Trigger**: A type-level audit window the seal stands at, one sealed epoch richer than one manifest chunk, matched in a
+chunk that cannot [complete its answer](../../resilience/stream-integrity#an-answer-in-several-chunks-is-assembled): the
+origin runs a release before #3293 and names no answer, a chunk was split further to fit the transport limit, or an
+earlier answer for the same window never had every chunk compared (declined at the compare gate, or compared by an
+instance on an earlier release).
+
+**Fix**: Upgrade the origin (and every instance of this service). Until then, raise
+`Whizbang:StreamIntegrity:MaxDigestsPerManifest` on the origin above the digest count the line names, for every consumer
+it answers; that helps only while one answer still fits a transport message. On two current releases a lasting stop
+means chunks are declined at the compare gate: read the `compares_declined` counter.
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}
