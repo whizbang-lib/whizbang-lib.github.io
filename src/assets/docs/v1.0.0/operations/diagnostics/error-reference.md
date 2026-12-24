@@ -244,6 +244,23 @@ A location written only in another case, with surrounding whitespace, a trailing
 
 **Fix**: Nothing. The line records a correction the framework made; it stops once the history an earlier release moved to the owner has gone back to its writers.
 
+### This service's own events refused {#returned-own-events-refused}
+
+{verified: InboxDispatchWorkerCompositeCommitTests.Redelivery_FromAConsumer_RefusesThisServicesOwnEvents_AChildUnderTheConsumersIdAndAPlainEventUnderItsOwnAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToAnotherService_IsStoredSettled_AsReturned_AndLoggedNamingTheSenderAsync}
+
+```text
+Composite {CompositeMessageId} carried {Count} event(s) of this service's own types attributed to origin {Origin}, which only received them (first {EventId}, {EventType}); they were refused and not stored: this service's own events are never stored as another service's (#3246)
+Received message {MessageId} ({MessageType}) is this service's own event attributed to origin {Origin}, sent by {SenderService}, which only received it; it was refused and stored settled, never handled or copied into the event store: this service's own events are never stored as another service's (#3246)
+```
+
+**Source**: The first form is the inbox dispatch worker (`InboxDispatchWorker`, log event 91) expanding a composite or a redelivery bundle; the second is the transport consumer (`TransportConsumerWorker`) receiving a single event. Both are Warnings.
+
+**Trigger**: An event of a type in this service's owned domains arrived attributed to another service: that service received the event from this one and sent it back, in a repair answer or a re-publish, naming itself as its origin ([an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back)).
+
+**What happens next**: Nothing is stored for a composite's refused children; a single event is stored settled with the reason `returned_own_event` and never handled. This service's own lane is unchanged.
+
+**Fix**: Find why the named service sends this service's events back: a release of it that answers repairs with events it only received (before #2032), or a receptor that re-publishes received events. Copies stored before this release are cleared with `IReturnedOwnEventCleanup`.
+
 ### Derived id is already stored for another emission {#derived-id-collision}
 
 {verified: DerivedIdCollisionSqlTests.Outbox_AnAwaitedCollision_RaisesNamingBothEmissions_AndStoresNothingOfTheWriteAsync, DerivedIdCollisionSqlTests.Outbox_ACollisionNobodyAwaits_IsDeadLettered_AndTheRestOfTheWriteIsStoredAsync, DerivedIdCollisionRefusalTests.RunAsync_TheStoreRefusesACollision_ThrowsWithTheIdBothTypesAndBothFingerprintsAsync, DapperDerivedIdCollisionTests.StoreOutboxMessagesAsync_AnAwaitedCollision_ThrowsNamingBothEmissionsAsync}

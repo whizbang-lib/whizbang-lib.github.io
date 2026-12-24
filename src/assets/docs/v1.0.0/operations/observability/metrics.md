@@ -444,7 +444,7 @@ Instruments covering the inbox receive pipeline, outbox publish pipeline, transp
 | `whizbang.transport.inbox.messages_received` | Counter\<long\> | Messages received from transport |
 | `whizbang.transport.inbox.messages_processed` | Counter\<long\> | Successfully processed |
 | `whizbang.transport.inbox.messages_deduplicated` | Counter\<long\> | Rejected as duplicates |
-| `whizbang.transport.inbox.messages_discarded` | Counter\<long\> | Stored and settled without processing on receive, tagged `reason` (`no_local_consumer`, `foreign_target`, `owned_echo`, `self_echo`, `unknown_event_type`) and `message_type`. See [skipped messages](../../messaging/transports/transport-consumer#skipped-messages) |
+| `whizbang.transport.inbox.messages_discarded` | Counter\<long\> | Stored and settled without processing on receive, tagged `reason` (`no_local_consumer`, `foreign_target`, `owned_echo`, `returned_own_event`, `self_echo`, `unknown_event_type`) and `message_type`. See [skipped messages](../../messaging/transports/transport-consumer#skipped-messages) |
 | `whizbang.transport.inbox.messages_failed` | Counter\<long\> | Processing failures. The ones tagged `reason=InboxStoreFailed` count the messages the inbox store refused and the consumer dead-lettered, so the rest of their delivery was stored. See [a message the store refuses](../../messaging/transports/transport-consumer#a-message-the-store-refuses) |
 | `whizbang.transport.inbox.subscription_retries` | Counter\<long\> | Transport subscription retry attempts |
 | `whizbang.transport.inbox.batch.flushes` | Counter\<long\> | Total inbox batch flushes |
@@ -975,6 +975,7 @@ A composite disappears once it is expanded (its row is completed and only its ch
 | `whizbang.composites.children_created` | Counter\<long\> | Child inbox rows produced by expansions |
 | `whizbang.composites.children_unsubscribed` | Counter\<long\> | Children dropped at expansion because this consumer has no subscription for their type; they are never stored |
 | `whizbang.composites.children_refused` | Counter\<long\> | Children refused by the consumer's expansion budget (`MaxCompositeChildrenPerExpansion`) |
+| `whizbang.composites.children_returned_own` | Counter\<long\> | Children refused at expansion as this service's own events: of a type this service owns, attributed to another service that sent them back; they are never stored (see [an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back), #3246) |
 | `whizbang.composites.dead_lettered` | Counter\<long\> | Composite rows moved to the dead-letter store instead of being expanded |
 | `whizbang.composites.commit_failures` | Counter\<long\> | Expansions whose synchronous commit failed; the row is failed, retried with backoff, and dead-lettered once its attempts pass `MaxInboxAttempts` (see [transactional expansion](../../fundamentals/messaging/composite-events#transactional-expansion)) |
 | `whizbang.collectives.received` | Counter\<long\> | Collective events the collective sink took up from a leased sink row |

@@ -174,6 +174,11 @@ A selection is walked by event id in bounded batches (`wh_integrity_exclusion_se
 does not know picks nothing.
 {verified: IntegrityExclusionSqlTests.Select_ByOriginTypeAndTime_WalksInBoundedBatches_AndNeverPicksOwnEventsAsync, LegacyCompositeChildSqlTests.Select_AnEarlierReleasesKinds_PickAsBefore_AndABitItDoesNotKnowPicksNothingAsync}
 
+The [cleanup of this service's own events a consumer sent back](stream-integrity#an-event-this-service-wrote-comes-back)
+(`IReturnedOwnEventCleanup`, #3246) is a selection of this kind: the stored types whose namespace this service owns, of
+every origin or one, read from the store for the operator so the types need not be listed by hand.
+{verified: ReturnedOwnEventCleanupApiTests.Clear_ByDefault_ReportsThisServicesOwnEventsStoredAsReceived_PerOrigin_AndChangesNothingAsync}
+
 ### The past: everything unresolved before a time {#the-past-everything-unresolved-before-a-time}
 
 `Unresolved` selects what the engine currently cannot resolve, before `Until`:

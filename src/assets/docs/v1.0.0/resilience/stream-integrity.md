@@ -9868,7 +9868,8 @@ The child keeps the bundle's origin when:
 - **its type has no known owner**: there is nothing better to record, and the correction below moves it once an owner
   announces the domain;
 - **its domain is contested** by two services: the map uses neither claimant, as everywhere else;
-- **this service owns the type**: its own events are not this check's to change;
+- **this service owns the type**: the ownership map does not move it, and it is not stored at all: it is this service's
+  own event, delivered back ([an event this service wrote comes back](#an-event-this-service-wrote-comes-back));
 - or the bundle's origin is the owner.
 
 The map is read once per bundle, which is repair traffic and not the ordinary receive path. If it cannot be read, every
@@ -9882,6 +9883,82 @@ announced by the owner itself, so one rule decides who vouches for a type everyw
 receive path and the correction, so they can never disagree. Ownership is the fallback, not the first question: a
 child whose stored first hop names a known origin keeps that origin
 ([the first hop names the origin](#the-first-hop-names-the-origin), #2867).
+
+#### An event this service wrote comes back {#an-event-this-service-wrote-comes-back}
+{verified: ReturnedOwnEventsTests.IsReturned_AnOwnEventUnderAnotherOrigin_IsRefusedAsync, ReturnedOwnEventsTests.IsReturned_AnOwnEventAttributedToThisService_IsNotRefusedAsync, ReturnedOwnEventsTests.IsReturned_AnotherServicesEvent_OrAnUnknownLocalId_IsNotRefusedAsync, ReturnedOwnEventsTests.IsOwnType_ATypeOfAnOwnedNamespace_InEveryFormTheFrameworkWrites_IsOwnAsync, InboxDispatchWorkerCompositeCommitTests.Redelivery_FromAConsumer_RefusesThisServicesOwnEvents_AChildUnderTheConsumersIdAndAPlainEventUnderItsOwnAsync, InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_FromAnotherService_RefusesItsChildrenOfThisServicesTypesAsync, InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_AttributedToThisService_KeepsEveryChildAsync, InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_WhenThisServicesIdIsUnknown_KeepsEveryChild_AndTheIdIsAskedOnlyForAnOwnTypeAsync, InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_OfOtherServicesTypesOnly_NeverAsksForThisServicesIdAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToAnotherService_IsStoredSettled_AsReturned_AndLoggedNamingTheSenderAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToThisService_IsNotRefusedAsReturnedAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnCommandFromAnotherService_IsNotRefusedAsReturnedAsync, TransportConsumerWorkerStoresBeforeSkippingTests.ThisServicesId_OnceKnown_IsAskedOnce_ForEveryReturnedEventAsync, InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_ACommandOfThisServicesNamespace_FromAnotherService_IsKeptAsync, InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_AServiceThatOwnsNoDomain_KeepsEveryChild_AndNeverAsksForItsIdAsync, InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_WithNoOrigin_IsThisServicesOwn_AndNeverAsksForItsIdAsync}
+
+The section above is about another service's events filed under the wrong service. This one is about **this service's
+own events filed under another service** (#3246).
+
+**The failure mode.** A consumer that answered a repair, or re-published, with events it had only received named
+itself as every event's origin. When those events were the origin's own, the origin stored them as received from the
+consumer: a second copy of its own history, in the consumer's lane. Two shapes were seen:
+
+- **A composite's children under ids only the consumer derived** ([legacy child ids](#composite-children-derived-before-2266)).
+  The origin's own copies sat beside them under the origin's ids.
+- **Plain events under the origin's own ids**, after the origin had removed its copies (they were ephemeral). With the id
+  free, the returned copy was stored as the consumer's.
+
+Either way the id looked known to the origin, though its own lane did not hold it: a consumer asking the origin about it
+was answered *unknown*, correctly for the origin's lane, and an operator reading the store saw an id "the origin holds".
+And every comparison of the consumer's lane counted the copies.
+
+**The rule.** Only the owning service writes the events of the namespaces it owns
+([owned domains](../fundamentals/dispatcher/routing#transport-echo-suppression)). So an event of a type this service owns
+that arrives attributed to **another** service is this service's own, delivered back, and the receive boundary refuses
+it (`ReturnedOwnEvents`). The rule reads the type's namespace and the origin the event arrives under, never the id: the
+id of a returned event can be one only a consumer derived, or this service's own id whose copy is gone, and neither is
+in this store to compare with.
+
+- **A composite's children**, a redelivery bundle's and an ordinary composite's alike, are refused at expansion: not
+  stored, not reconciled under the bundle's origin, counted on `whizbang.composites.children_returned_own`, and logged at
+  Warning naming the composite, the origin, the count and the first event refused
+  ([this service's own events refused](../operations/diagnostics/error-reference#returned-own-events-refused)).
+- **A plain event** delivered on its own is stored settled with the reason `returned_own_event`, never handled or copied
+  into the event store, counted on `whizbang.transport.inbox.messages_discarded`, and logged at Warning naming the event,
+  the origin and the sending service.
+
+**What it never refuses.** An event attributed to this service itself (a loopback on a shared topic, or a scheduled
+publish delivered back to be handled here) is this service's by its origin, and passes as before. A command of an owned
+namespace from another service passes: another service may send this service its commands. A service that owns no domain
+cannot tell its own events, and while its own service id is not known it cannot tell a loopback from another service's
+delivery; in both cases nothing is refused. The id is read from the store only when an event of an owned type arrives
+under an origin, and kept once known, so the ordinary receive path pays nothing.
+
+**Why refuse rather than re-file under this service.** A returned copy can be a duplicate of an event this service's lane
+already holds under another id (the composite-child shape), so moving it into the local lane would count this service's
+own history twice, the history every consumer compares against. Refusing keeps the local lane what this service wrote.
+
+**Copies already stored** are left as they are by the framework and cleared by an operator, through
+`IReturnedOwnEventCleanup` (registered by both Postgres drivers). It selects the received events of the stored types this
+service owns, per origin, and goes through [integrity exclusions](./integrity-exclusions): report-only by default (a dry
+run counting what would be excluded, per origin), and asked to apply, an exclusion request the maintenance step applies
+in bounded batches, recorded in the audit log and reversed by its request id. Nothing is deleted, and this service's own
+lane is never selected. It is an operator's step, never the framework's, because drawing a line under a store's history is
+what exclusions are for: whether the copies were already folded into the consumer's seal, or settled on the consumer's
+side, is known only to the operator.
+{verified: ReturnedOwnEventCleanupApiTests.Clear_ByDefault_ReportsThisServicesOwnEventsStoredAsReceived_PerOrigin_AndChangesNothingAsync, ReturnedOwnEventCleanupApiTests.Clear_WhenApplied_QueuesAnExclusion_ThatTheStepApplies_ToTheOwnEventsOfTheNamedOriginOnlyAsync, ReturnedOwnEventCleanupApiTests.Clear_WhenThisServiceOwnsNoDomain_SelectsNothing_EvenAskedToApplyAsync, ReturnedOwnEventCleanupApiTests.ThePostgresDriver_RegistersTheCleanupAsync, DapperReturnedOwnEventCleanupTests.TheRegisteredCleanup_ReportsThisServicesOwnEventsAConsumerSentBackAsync}
+
+The convergence harness runs this end to end: the scenario `legacy-children-sent-back-to-their-origin` sends the legacy
+children a consumer holds back to their origin through the origin's real inbox dispatch, and the pair converges only with
+the receive rule in place; without it the origin ends holding its own events as received from the consumer
+([the scenario set](./integrity-convergence-harness#the-scenario-set)).
+{verified: ConvergenceScenarioTests.Scenario_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync, ConvergenceScenarioTests.Scenario_AfterTheFleetOrdersByOriginStreamVersion_RunToItsFixedPoint_ReachesTheVerdictItRecordsAsync}
+
+```csharp{title="Clearing this service's own events a consumer sent back" description="A report first, then the same request applied; the request id reverses it." category="Operations" difficulty="INTERMEDIATE" tags=["Integrity", "Exclusions", "Operator"]}
+var cleanup = services.GetRequiredService<IReturnedOwnEventCleanup>();
+
+// Report only: which own types, and how many received copies per origin.
+var report = await cleanup.ClearAsync(new ReturnedOwnEventCleanupRequest { RequestedBy = "operator-a" });
+
+// Apply: queues an integrity exclusion of them; the maintenance step applies it in bounded batches.
+var applied = await cleanup.ClearAsync(new ReturnedOwnEventCleanupRequest {
+  RequestedBy = "operator-a",
+  OriginServiceId = report.Outcomes[0].OriginServiceId,
+  Apply = true,
+});
+// To reverse: IIntegrityExclusions.UnexcludeAsync(new() { RequestId = applied.RequestId, ... }).
+```
 
 #### Correcting history already stored {#misattributed-origin-correction}
 {verified: MisattributedOriginCorrectionSqlTests.Window_IsTheNextBatchByCommitSequence_WithTheTypesRecordedUnderAnOriginAsync, MisattributedOriginCorrectionSqlTests.Window_WithAChangedFingerprint_RewalksFromTheStartAsync, MisattributedOriginCorrectionSqlTests.Correct_ARowUnderAnOriginThatDoesNotOwnItsType_TakesTheOwner_AndItsDigestMovesLanesAsync, MisattributedOriginCorrectionSqlTests.Correct_LeavesTheOwnersRows_AndTypesNotListedAsync, MisattributedOriginCorrectionSqlTests.Correct_AnOwnerThatIsThisService_IsLeftAsync, MisattributedOriginCorrectionSqlTests.Correct_RefoldsTheWrongOriginsSealedEpoch_AndReArmsBothLanesAsync, MisattributedOriginCorrectionSqlTests.Correct_FromAStaleCursor_ChangesNothingAndReportsNotAdvancedAsync, MisattributedOriginCorrectionSqlTests.WindowAndCorrection_UnderAGenericPlan_RangeScanTheCommitSequenceIndexAsync, MisattributedOriginCorrectionSqlTests.Step_CorrectsInBoundedBatches_AndResumesFromItsCursorAsync, MisattributedOriginCorrectionSqlTests.Step_ATypeThisServiceOwns_IsLeft_AndTheWalkStillAdvancesAsync, MisattributedOriginCorrectionSqlTests.Step_WithNoKnownOwner_OrSwitchedOff_TouchesNothingAsync, MisattributedOriginCorrectionSqlTests.ThePostgresDriver_RegistersTheStepAsync, DapperMisattributedOriginCorrectionTests.AnEventUnderAnOriginThatDoesNotOwnItsType_IsReattributedByTheRegisteredStepAsync}
