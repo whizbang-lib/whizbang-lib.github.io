@@ -219,6 +219,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1323_AWalkStepWithMoreLeftIsAskedOnAtOnce.sql
   - src/Whizbang.Data.Postgres/Migrations/1660_TheRemovedRowWalkKeepsItsProgressGroupByGroup.sql
   - src/Whizbang.Data.Postgres/Migrations/1662_ARemovedRowCheckReadsOnlyItsOwnStreams.sql
+  - src/Whizbang.Data.Postgres/Migrations/1680_AnAnswerThatLeftSomethingOutGivesUpOnNoType.sql
+  - src/Whizbang.Core/Messaging/RedeliveryAnswerPublication.cs
   - src/Whizbang.Data.Postgres/Migrations/1324_AnAnswerSettlesOnlyTheRequestItAnswers.sql
   - src/Whizbang.Data.Postgres/Migrations/1325_AnOriginCorrectionBatchReadsItsFirstHopsTogether.sql
   - src/Whizbang.Data.Postgres/Migrations/1326_AWrittenHereRestoreBatchReadsItsRowsTogether.sql
@@ -559,6 +561,11 @@ verifiedDate: 2026-08-04
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkProgress.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkRetry.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowCheckCost.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ThreeServiceArchivedEdgeCaseTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityTypeLaneAnswerSqlTests.MoreRemains.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/RedeliveryPumpWindowTests.MoreRemains.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/VerifiedPlacementSqlTests.Excluded.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.ExcludedEvents.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityLedgerRetentionSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerLedgerBackpressureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LaneReturnWriterSqlTests.Page.cs
@@ -1000,7 +1007,9 @@ serving live traffic. The backfill is now a walk the requester paces:
    type is asked for only once the previous one has been answered.
 3. **The owner answers the window and then says where it stopped.** It ships the window's events in as few bundles as
    its size bounds allow, then sends a `BackfillWindowAnswer` with the last commit sequence the window covered and
-   whether more remains. Repair answers are bundled the same way, across streams by scope
+   whether more remains. Each answer also says how far the type's history reaches at the origin
+   (`HeadCommitSequence`), live or archived, which is what
+   [the estimate of what remains](#watching-a-backfill) is measured against. Repair answers are bundled the same way, across streams by scope
    ([repair answers bundle across streams](#repair-answers-bundle-across-streams)). The window's pages are one
    answer: each page's last bundle is held back until the next page or the end, so the window's very last bundle,
    sent just before the `BackfillWindowAnswer`, is the only one that says the answer ends
@@ -1116,7 +1125,13 @@ than the cap.
 {verified: PacedBackfillIndexTests.AWindowRead_UsesTheTypeCommitSequenceIndex_InOrderAsync, PacedBackfillIndexTests.TheHeadRead_UsesTheTypeCommitSequenceIndexAsync, PacedBackfillIndexTests.BeforeTheBuild_AWindowRead_AnswersWithoutTheIndexAsync, PacedBackfillIndexTests.AProbeThatNamesNoType_IsNotOfferedTheIndexAsync}
 
 A window reads one type's stamped events in commit order from a position, under a limit, and the answer reads the
-type's head. Both go through `idx_event_store_type_commit_sequence` on `(event_type, commit_sequence)`. Its predicate
+type's head. Both go through `idx_event_store_type_commit_sequence` on `(event_type, commit_sequence)`. The head also
+counts the history the owner archived, with one more probe per type in each of the archive's two type indexes
+([repair reads the archive through](#repair-reads-the-archive-through)); before #2977 it read the live store only, so it was
+too low, or missing, when the owner's newest events of a type were archived.
+{verified: ThreeServiceArchivedEdgeCaseTests.AWindowAnswersHead_CountsTheHistoryTheOriginArchivedAsync, SelectRedeliveryEventsTests.HeadCommitSequence_CountsTheHistoryArchivedToTheTableAsync}
+
+The live store's index is partial. Its predicate
 also names `event_type IS NOT NULL`, which every row satisfies but only a query filtering on a type implies, so the
 planner never offers it to a commit-sequence probe that names no type, which has its own index.
 
@@ -5482,6 +5497,11 @@ seals over it. An object that no manifest row names any more was restored or del
 are live again or gone for good, and are not reported. An object still awaiting the read-back of its positions cannot
 be selected yet; its stream is named partial when the request named it.
 
+**A stream archived in part.** A stream whose earlier history is archived and whose latest events are still live is
+carried by two kinds of bundle: the archived part first, then the live part. Each names the stream as carried only in
+part, so neither alone gives up on it.
+{verified: ThreeServiceArchivedEdgeCaseTests.AStreamWhosePrefixIsArchivedAndTailIsLive_IsNeverGivenUpOnFromItsArchivedPartAsync, RedeliveryArchiveReadThroughTests.Ordinary_AStreamAlsoHeldLive_IsNamedPartialOnItsArchivedBundle_AndAStreamArchivedWholeIsNotAsync}
+
 **Four indexes**, [built concurrently after the migrations](../operations/infrastructure/migrations#indexes-built-after-the-migrations),
 serve the selection. Until they are built the same read answers, more slowly.
 
@@ -5516,8 +5536,8 @@ serve the selection. Until they are built the same read answers, more slowly.
 }
 ```
 
-**Rolling deploys.** Nothing on the wire changes: a consumer on any release receives the archived events as ordinary
-repair bundles. An origin on an earlier release still answers from its live store only.
+**Rolling deploys.** A consumer on any release receives the archived events as ordinary repair bundles. The one field
+that says [an answer left something out](#an-answer-that-left-something-out) is additive. An origin on an earlier release still answers from its live store only.
 
 ### An answer marks only what it covered {#an-answer-marks-only-what-it-covered}
 
@@ -5836,7 +5856,8 @@ once). Only when every bundle is in does it judge the type lanes the answer carr
 A lane is marked as one repair cannot change only when all of the following hold:
 
 - no bundle of the answer brought anything for that type;
-- the answer's last bundle carried every stream of the type whole;
+- the answer's last bundle carried every stream of the type whole, and did not say that
+  [the answer left something out](#an-answer-that-left-something-out);
 - the lane was still waiting for this answer;
 - the bundles' windows together cover the window the request asked for.
 
@@ -5856,6 +5877,28 @@ Why each choice:
   costs one more request after the timeout.
 - **Progress is kept a day, not forever.** An answer whose bundles never all arrive would otherwise leave its row for
   good. A day is well past the default three-hour answer timeout, by which the lanes have been asked for again.
+
+### An answer that left something out gives up on nothing {#an-answer-that-left-something-out}
+{verified: ThreeServiceArchivedEdgeCaseTests.AnAnswerTheArchiveBudgetCut_NeverGivesUpOnTheType_AndTheSealPassesItAsync, ThreeServiceArchivedEdgeCaseTests.AnAnswerThatSkippedAnUnreadableObject_NeverGivesUpOnTheType_AndRepairsItOnceReadableAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatLeftSomethingOut_SettlesTheTypeLane_AndNeverMarksItAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerToNamedStreamsThatLeftSomethingOut_KeepsNoStateAsync, RedeliveryArchiveReadThroughTests.Ordinary_TheAnswersLastBundle_SaysWhetherItLeftSomethingBehindAsync, RedeliveryArchiveReadThroughTests.Window_ThatPassedAnEventItCouldNotCarry_SaysItLeftSomethingBehindAsync, RedeliveryPumpWindowTests.CompleteWhole_SaysOnTheLastBundleOnlyWhetherTheAnswerLeftSomethingBehindAsync, RedeliveryPumpWindowTests.AnswerMoreRemains_RoundTripsOnTheWire_AndIsFalseFromAnOlderOriginAsync}
+
+An answer to a whole-type request that brings nothing new normally marks the type as one repair cannot change: the origin
+sent everything it has, and it was all here. That holds only for an answer that carried everything
+([#2977](https://github.com/whizbang-lib/whizbang/issues/2977)). An answer also ends early or incomplete:
+
+- it reached the origin's event cap (`Whizbang:Redelivery:MaxEventsPerRequest`);
+- it reached the origin's [archive read budget](#repair-reads-the-archive-through) (`MaxArchiveObjectsPerAnswer`,
+  `MaxArchiveBytesPerAnswer`);
+- an archive object could not be read, or its events' positions are not recorded yet;
+- an event is over the transport's message size limit and
+  [no body store takes it](#a-repair-answer-fits-the-transport).
+
+The last bundle of such an answer says so (`RedeliveryComposite.AnswerMoreRemains`). The consumer counts the type as
+answered and does not mark it (migration 1680): what the answer brought says nothing of what it left. The type is asked
+for again on its back-off, within its repair budget, and the audits meanwhile compare its streams and ask for the ones
+that differ by name, which reads only the archive objects that hold them.
+
+**Rolling deploys.** The field is additive. A consumer on an earlier release ignores it, and an origin on an earlier
+release never sets it, so answers between mixed releases are judged as before.
 
 ### Only a whole-type answer marks the type lane {#only-a-whole-type-answer-marks-the-type-lane}
 {verified: IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_ANamedStreamAnswerThatChangedNothing_LeavesAWaitingWholeTypeLaneUnmarkedAndWaitingAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_ANamedStreamAnswerThatBroughtSomething_LeavesAWaitingWholeTypeLaneWaitingAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AMultiBundleNamedStreamAnswerThatChangedNothing_NeverMarksTheTypeLaneAsync, RedeliveryPumpWindowTests.BeginAnswer_ForNamedStreams_SaysOnEveryBundleThatItIsNotAWholeTypeAnswerAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForNamedStreams_SaysItsAnswerIsNotForTheWholeTypeAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForNamedEvents_SaysItsAnswerIsNotForTheWholeTypeAsync, RedeliveryRequestReceptorTests.Receptor_ARequestWithEmptyStreamAndEventLists_IsAWholeTypeRequestAsync, RedeliveryWindowAnswerTests.Window_ThatNamesStreams_IsNotAWholeTypeAnswerAsync}
