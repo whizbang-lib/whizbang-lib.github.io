@@ -7293,6 +7293,15 @@ sharing one database server does not run in unison. On a host without the tempor
 failed, each enabled check runs on every `FullSweepEveryNthAudit`-th audit cycle instead (default 7); once a check's
 schedule is registered, the counter stands down for that check only.
 
+Every instance registers the checks at every start, under one principal of the framework's own, so a start that changes
+no cron writes nothing and moves no fire ([registering a schedule again](../fundamentals/temporal/temporal-engine#registering-a-schedule-again)).
+The occurrences are [ephemeral](../fundamentals/temporal/temporal-engine#ephemeral-occurrences), removed once handled, on
+a control stream of the framework's own. They are on a new one since #3282: the control stream used before holds the
+permanent occurrences of every earlier release, and a stream holds one kind of event. Those stay where they are and
+nothing is written there again once every instance is upgraded. An operator who pauses a check's schedule keeps it
+paused across restarts; turning the check off in configuration cancels it.
+{verified: ScheduleRegistrationTests.TheIntegritySweep_RegisteredByEachInstanceInTurn_IsWrittenOnceAsync, EphemeralScheduleTests.TheIntegrityChecks_FireEphemeralTicks_OnANewControlStream_ThroughARollingDeployAsync}
+
 A check that is off, or on with an empty `Schedule`, has no schedule: at every start the scheduler cancels the one
 stored under its key (`IScheduleManager.CancelByKeyAsync`, #2586) and logs an Information line when one was actually
 canceled. Without this, a schedule registered while the check was on a cron kept firing after the check was turned off
