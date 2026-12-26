@@ -50,6 +50,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
   - src/Whizbang.Data.Postgres/Migrations/1141_AnInboxRowNamesItsIntakeOwner.sql
   - src/Whizbang.Data.Postgres/Migrations/1143_OutboxAndPerspectiveRowsNameTheirIntakeOwner.sql
+  - src/Whizbang.Data.Postgres/Migrations/1713_BulkWritersLockTheirRowsInOrder.sql
   - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LivenessRuleReadersSqlTests.cs
@@ -96,6 +97,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerQueuesSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerCharacterizationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/BulkWriterLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MapModeStarvationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimIntakeIndexSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseSqlTests.cs
@@ -573,8 +575,12 @@ owner read about 1,500 rows instead of 50,929, and a claim beside a peer's 6,000
 entries instead of 2,069.
 
 **Flips rewrite it.** A handover's acknowledgement and its deadline sweep rewrite the intake owner of every pending row
-of the partitions they flip, leased or not (a leased row released later must land in the new owner's window), in the
-flip's transaction, and record the flip in `wh_partition_flips` (one row per former owner, with when it flipped). A store
+of the partitions they flip, leased or not (a leased row released later must land in the new owner's window), and record
+the flip in `wh_partition_flips` (one row per former owner, with when it flipped). The first batch of rows is rewritten in
+the flip's transaction and the rest right after it, [a batch a transaction](failure-and-recovery.md#bulk-writers);
+`rewrite_pending` on the flip's row is true until the rewrite is finished.
+{verified: BulkWriterLockOrderSqlTests.AcknowledgeHandover_ThroughTheCoordinator_FinishesTheRewriteOfALargeFlipAsync, BulkWriterLockOrderSqlTests.Ack_OfMoreRowsThanABatch_RewritesABatch_AndTheRestFollowsInBatchesOfItsOwnAsync}
+A store
 that read the old owner and committed after the flip leaves its row under the old owner; the maintainer's
 [safety sweep](claim-loop.md#the-safety-sweep) re-stamps those, reading only rows received since ten minutes before a
 flip away from their owner, and only within two of its graces after that flip.
@@ -590,7 +596,7 @@ flip away from their owner, and only within two of its graces after that flip.
 
 **Rolling deploy.** An older writer stores NULL, which every claimer reads; an older claim ignores the column. No
 function signature changes. **Cost:** one read per store call in map mode (the owners of its partitions), nothing
-written that was not written before; a flip writes the rows of the partitions it moves, which it already locks.
+written that was not written before; a flip writes the rows of the partitions it moves, in bounded batches.
 
 ## Fencing {#fencing}
 {verified: OwnershipFencingSqlTests.HeldEpoch_IsTheOwnersEpochInEitherState_AndMinusOneForAnyoneElseAsync, OwnershipFencingSqlTests.EpochIsCurrent_OnlyForThePartitionsCurrentEpoch_AndAlwaysForAWriteThatNamesNoneAsync, OwnershipFencingSqlTests.Flush_AnOutboxCompletionUnderAStaleEpoch_AffectsNoRow_AndIsReportedFencedAsync, OwnershipFencingSqlTests.Flush_AnOutboxCompletionUnderTheCurrentEpoch_CompletesAsBeforeAsync, OwnershipFencingSqlTests.Flush_APerspectiveEventCompletionUnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.Flush_ACursorAdvanceUnderAStaleEpoch_LeavesTheCursorAsItWasAsync, OwnershipFencingSqlTests.Flush_AFailureUnderAStaleEpoch_IsNotRecordedAsync, OwnershipFencingSqlTests.ReportedFailure_UnderAStaleEpoch_IsNotRecorded_AndOneThatNamesNoEpochIsAsync, OwnershipFencingSqlTests.PublishMark_UnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.CompletePerspective_UnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.HandlerCommit_UnderAStaleEpoch_CommitsNothing_NeitherTheCompletionNorWhatTheHandlerEmittedAsync, OwnershipFencingSqlTests.HandlerBatch_AStaleItemIsReturnedFenced_AndTheRestCommitAsync, OwnershipFencingSqlTests.SwitchOff_AnEpochIsIgnored_AndTheWriteLandsAsBeforeAsync, OwnershipFencingSqlTests.MapMode_AWriteThatNamesNoEpoch_LandsAsBeforeAsync}
@@ -774,11 +780,12 @@ implements `CompleteExpiredHandoversAsync`. `IWorkCoordinator` gains `GetPartiti
 ### Releasing a holder's leases {#releasing-a-holders-leases}
 {verified: HolderReleaseSqlTests.EveryWholeHolderRelease_GoesThroughTheOneReleaseFunction_AndWritesNoLeaseOfItsOwnAsync, HolderReleaseSqlTests.Ack_ARowRefundedBackToNoClaim_UnrecordsItsDerivationSchemeAsync, HolderReleaseSqlTests.DeadlineSweep_AnInboxRowWhoseLeaseRanOut_IsStampedAs740sLapsedLaneStampsItAsync, HolderReleaseSqlTests.Reap_AnInboxRowWhoseLeaseRanOut_IsStamped_AndOneStillLeasedIsNotAsync, HolderReleaseSqlTests.Ack_RingsTheNewOwnerOnce_AndNeverTheOldOwnerAsync, HolderReleaseSqlTests.Ack_WithNothingHeld_StillRingsTheNewOwner_ForWhatArrivedWhileNobodyCouldClaimAsync, HolderReleaseSqlTests.DeadlineSweep_RingsTheNewOwnerOnceAsync, HolderReleaseSqlTests.Deregister_RingsTheLiveOwnerOfWhatItReleased_AndNotItselfAsync, HolderReleaseCharacterizationSqlTests.Reap_WakesEveryLiveInstanceItself_AndQueuesNoDoorbellAsync, HolderReleaseCoordinatorTests.AcknowledgeHandover_ThroughTheCoordinator_TheNewOwnerHearsItAsync, HolderReleaseCoordinatorTests.CompleteExpiredHandovers_ThroughTheAssignerStore_TheNewOwnerHearsItAsync, DapperHolderReleaseTests.Deregister_ThroughTheCoordinator_TheOwnerOfWhatItReleasedHearsItAsync}
 
-Every release that hands a holder's leases back goes through one function, `wh_release_holder_leases(holder,
+Every release that hands a whole holder's leases back goes through one function, `wh_release_holder_leases(holder,
 partitions or all, refund, stamp, expired before, ring)` (migration 1140): the heartbeat's reap of a dead instance
-(`cleanup_stale_instances`), a graceful deregistration, a handover's acknowledgement, the deadline sweep, and the
-[safety sweep](claim-loop.md#the-safety-sweep). It keeps the filters and lock order of the release it generalizes (the
-outbox in stream, created, id order), and rows go back unowned.
+(`cleanup_stale_instances`), a graceful deregistration, a handover's acknowledgement and the deadline sweep. The
+[safety sweep](claim-loop.md#the-safety-sweep) releases every holder's lapsed leases at once, so it writes them itself, by
+the same rules (migration 1714). Rows are locked in [each table's one order](failure-and-recovery.md#one-lock-order-per-work-table)
+and go back unowned.
 
 | Rule | Why | Verified |
 |---|---|---|
