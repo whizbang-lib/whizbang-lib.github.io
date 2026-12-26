@@ -575,6 +575,25 @@ flowchart LR
     O --> C
 ```
 
+**What a batch holds is bounded.** Each folded row holds its stream's events, and the
+[collectives folded among them](../messaging/collective-events#replays-hold-one-copy-of-each-collective), until it is
+written. So once the rows folded so far hold `Whizbang:Perspectives:Rebuild:MaxFoldedEventsHeld` events (default 20,000)
+they are written, and the batch goes on with the rest. A row that alone folds more is written on its own. Zero or less
+writes every batch's rows together. The rows, cursors and counts are the same either way.
+{verified: PerspectiveRebuilderBatchedWriteTests.Rebuild_InPlace_WritesTheRowsItFolded_OnceTheyHoldTheMostEventsAsync, PerspectiveRebuilderBatchedWriteTests.Rebuild_InPlace_InAHostWithNoRebuildOptions_WritesItsRowsTogetherUnderTheDefaultsAsync}
+
+```json{title="Bound the folded events a rebuild holds" description="Writes the rows a rebuild in place has folded once they hold 5,000 events, instead of the default 20,000." category="Configuration" difficulty="INTERMEDIATE" tags=["Perspectives", "Rebuild", "Memory", "Configuration"] tests=["PerspectiveRebuilderBatchedWriteTests.Rebuild_InPlace_WritesTheRowsItFolded_OnceTheyHoldTheMostEventsAsync"]}
+{
+  "Whizbang": {
+    "Perspectives": {
+      "Rebuild": {
+        "MaxFoldedEventsHeld": 5000
+      }
+    }
+  }
+}
+```
+
 **Each row ends as the per-row write left it.** The fold, the stamp, the cursor, the counts and the progress are the
 same as a rebuild that writes each row on its own:
 
@@ -614,7 +633,8 @@ of 4, 8 and 12 selected streams, each in two batches, counting every statement t
 | 12 | 22 (calculated) | 13 |
 
 Before, every stream added a write of its own. Now each batch writes its rows with one statement per write shape (one
-for the batch's new rows and one for its existing ones), at most two per batch whatever the batch holds, so a rebuild's
+for the batch's new rows and one for its existing ones), at most two per batch unless its rows fold more than
+`MaxFoldedEventsHeld` events between them, so a rebuild's
 statements grow with its batches, not its streams, as a blue-green rebuild's already do.
 
 ## Archived data {#archived-data}
