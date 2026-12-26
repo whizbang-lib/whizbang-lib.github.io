@@ -217,6 +217,11 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1321_ARestoreGivesBackEveryBucketThatCarriedAndFoldsBackOnlyTheShortOne.sql
   - src/Whizbang.Data.Postgres/Migrations/1322_AnObjectsCarriedEventsAreRecordedAfterTheDetailRolledOff.sql
   - src/Whizbang.Data.Postgres/Migrations/1323_AWalkStepWithMoreLeftIsAskedOnAtOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1660_TheRemovedRowWalkKeepsItsProgressGroupByGroup.sql
+  - src/Whizbang.Data.Postgres/Migrations/1662_ARemovedRowCheckReadsOnlyItsOwnStreams.sql
+  - src/Whizbang.Data.Postgres/Migrations/1671_TheExcludedEventsAnEpochStillCountsAreFoundByDigest.sql
+  - src/Whizbang.Data.Postgres/Migrations/1680_AnAnswerThatLeftSomethingOutGivesUpOnNoType.sql
+  - src/Whizbang.Core/Messaging/RedeliveryAnswerPublication.cs
   - src/Whizbang.Data.Postgres/Migrations/1324_AnAnswerSettlesOnlyTheRequestItAnswers.sql
   - src/Whizbang.Data.Postgres/Migrations/1325_AnOriginCorrectionBatchReadsItsFirstHopsTogether.sql
   - src/Whizbang.Data.Postgres/Migrations/1326_AWrittenHereRestoreBatchReadsItsRowsTogether.sql
@@ -553,6 +558,15 @@ verifiedDate: 2026-08-04
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.DoubledBucketRepairStep.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.UnreturnedRemovals.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowStep.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkProgress.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkRetry.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowCheckCost.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/ThreeServiceArchivedEdgeCaseTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityTypeLaneAnswerSqlTests.MoreRemains.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/RedeliveryPumpWindowTests.MoreRemains.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/VerifiedPlacementSqlTests.Excluded.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.ExcludedEvents.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityLedgerRetentionSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerLedgerBackpressureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LaneReturnWriterSqlTests.Page.cs
@@ -994,7 +1008,9 @@ serving live traffic. The backfill is now a walk the requester paces:
    type is asked for only once the previous one has been answered.
 3. **The owner answers the window and then says where it stopped.** It ships the window's events in as few bundles as
    its size bounds allow, then sends a `BackfillWindowAnswer` with the last commit sequence the window covered and
-   whether more remains. Repair answers are bundled the same way, across streams by scope
+   whether more remains. Each answer also says how far the type's history reaches at the origin
+   (`HeadCommitSequence`), live or archived, which is what
+   [the estimate of what remains](#watching-a-backfill) is measured against. Repair answers are bundled the same way, across streams by scope
    ([repair answers bundle across streams](#repair-answers-bundle-across-streams)). The window's pages are one
    answer: each page's last bundle is held back until the next page or the end, so the window's very last bundle,
    sent just before the `BackfillWindowAnswer`, is the only one that says the answer ends
@@ -1110,7 +1126,13 @@ than the cap.
 {verified: PacedBackfillIndexTests.AWindowRead_UsesTheTypeCommitSequenceIndex_InOrderAsync, PacedBackfillIndexTests.TheHeadRead_UsesTheTypeCommitSequenceIndexAsync, PacedBackfillIndexTests.BeforeTheBuild_AWindowRead_AnswersWithoutTheIndexAsync, PacedBackfillIndexTests.AProbeThatNamesNoType_IsNotOfferedTheIndexAsync}
 
 A window reads one type's stamped events in commit order from a position, under a limit, and the answer reads the
-type's head. Both go through `idx_event_store_type_commit_sequence` on `(event_type, commit_sequence)`. Its predicate
+type's head. Both go through `idx_event_store_type_commit_sequence` on `(event_type, commit_sequence)`. The head also
+counts the history the owner archived, with one more probe per type in each of the archive's two type indexes
+([repair reads the archive through](#repair-reads-the-archive-through)); before #2977 it read the live store only, so it was
+too low, or missing, when the owner's newest events of a type were archived.
+{verified: ThreeServiceArchivedEdgeCaseTests.AWindowAnswersHead_CountsTheHistoryTheOriginArchivedAsync, SelectRedeliveryEventsTests.HeadCommitSequence_CountsTheHistoryArchivedToTheTableAsync}
+
+The live store's index is partial. Its predicate
 also names `event_type IS NOT NULL`, which every row satisfies but only a query filtering on a type implies, so the
 planner never offers it to a commit-sequence probe that names no type, which has its own index.
 
@@ -3649,19 +3671,64 @@ Each group's outcome is counted in `whizbang.stream_integrity.removed_row_give_b
 `refused` (nothing written). The give-back and the rebuild each take at most `DoubledDigestBucketRepair:GroupsPerCycle`
 groups a cycle (default 4).
 
-**The walk's pace** (migration 1621, [#3237](https://github.com/whizbang-lib/whizbang/issues/3237)). The walk that checks
-every group once after the upgrade goes from a cursor, in (lane, tenant, type) order, over the groups a removed row or a
-recorded event names, and each cycle checks groups until their removed rows and recorded events reach
-`DoubledDigestBucketRepair:RemovedRowCheckRowsPerCycle` (default 10,000). A cycle always checks at least one group,
-whole, however large. Each cycle that checks a group logs its progress at Information (`Removed-row audit: ... group(s)
-left to check`), and `whizbang.stream_integrity.removed_row_check_groups_left` gauges the groups still to check (0 once
-done; no reading while another instance holds the walk).
+**The walk's pace** (migrations 1621 and 1660, [#3237](https://github.com/whizbang-lib/whizbang/issues/3237),
+[#3312](https://github.com/whizbang-lib/whizbang/issues/3312)). The walk that checks every group once after the upgrade goes
+from a cursor, in (lane, tenant, type) order, over the groups a removed row or a recorded event names. It checks one
+group per statement and saves its place with each one, so a pass keeps everything it did whatever a group costs. A pass
+checks at least one group, whole, and starts no further group once either budget is spent:
+
+| Setting (`Whizbang:StreamIntegrity:DoubledDigestBucketRepair:`) | Default | Bounds |
+|---|---|---|
+| `RemovedRowCheckRowsPerCycle` | `10000` | The removed rows and recorded events of the groups checked |
+| `RemovedRowCheckMaxDuration` | `00:00:10` | The time the pass runs for, read between groups |
+
+What a group costs is set by its digest buckets and the events of its streams, not by its removed rows, which is why
+time is a budget of its own. One group, once started, runs to its end or to the connection's command timeout (30 seconds
+by default).
+{verified: CutsCarryTheirDigestSqlTests.APass_StartsNoFurtherGroup_OnceItHasRunForItsTimeBound_AndTheNextGoesOnFromThereAsync}
+
+Each cycle that checks a group logs its progress at Information (`Removed-row audit: ... group(s) left to check`), and
+`whizbang.stream_integrity.removed_row_check_groups_left` gauges the groups still to check (0 once done; no reading while
+another instance holds the walk).
+
+**A group that cannot be checked in time.** A group whose check reaches the command timeout as the first of a pass is set
+aside: the walk goes on behind it, a Warning names the group as not checked, once, and `wh_removed_row_findings` keeps a
+row for it with the shape `unchecked`. It means that whether the group's removed counts have events behind them is not
+known, so it is not in the `removed_row_findings` gauge, which counts findings. A group that times out later in a pass
+is tried first in the next pass, with the whole pass to itself.
+{verified: CutsCarryTheirDigestSqlTests.AGroupThatRunsOutOfTime_LosesNoProgress_AndCannotHoldTheWalkInPlaceAsync, CutsCarryTheirDigestSqlTests.AGroupThatOutrunsTheCommandTimeout_IsSetAsideAsync}
+
+**A failed walk does not skip the repairs.** If the walk fails for any reason but a shutdown, the give-back and the rebuild
+of the same cycle still run. The step then fails with the walk's error, so the maintenance worker logs and counts it.
+{verified: CutsCarryTheirDigestSqlTests.AWalkThatFails_StillGivesBackAndRebuilds_AndThenFailsTheStepAsync, CutsCarryTheirDigestSqlTests.AWalkThatLosesItsConnection_StillGivesBackAndRebuildsAsync}
+
+**A group set aside is tried again on its own.** The walk visits every group once. When it has, each following pass laps
+over the groups still marked `unchecked`, starting no further try once `RemovedRowCheckMaxDuration` is spent, and tries
+each of them once per lap. When a try finishes, what it finds replaces the `unchecked` row, or removes it when the group
+balances. When it runs out of time again, the group waits for the next lap: the try is logged at Information, there is no
+second Warning, and the step does not fail.
+{verified: CutsCarryTheirDigestSqlTests.AGroupSetAside_IsCheckedOnTheNextLap_OnceItsCheckFinishesInTimeAsync, CutsCarryTheirDigestSqlTests.AGroupThatStaysTooSlow_IsTriedOncePerLap_WithoutAnotherWarning_OrAFailedStepAsync, CutsCarryTheirDigestSqlTests.ALap_StopsAtTheTimeBound_AndTheNextPassGoesOnFromThereAsync}
+
+A lap can follow the last one in the next maintenance pass, so a group that never finishes in time costs up to one command
+timeout per lap. A group that stays `unchecked` is worth a look: raise the maintenance connection's command timeout, or
+check it once by hand, at any time, on a session with a longer one:
+
+```sql{title="Check one removed-row group by hand" description="Runs the removed-row check of one (lane, tenant, type) group, which replaces or removes its finding, on a session with no statement timeout" category="Operations" difficulty="ADVANCED" tags=["Stream Integrity", "Sql", "Operations"]}
+SELECT origin_service_id, scope_tenant, event_type, updated_at
+FROM wh_removed_row_findings
+WHERE shape = 'unchecked';
+
+SET statement_timeout = 0;
+SELECT * FROM wh_check_removed_row_group('<origin service id>', '<tenant>', '<event type>', now());
+```
 
 | Choice | Why |
 |---|---|
 | Only the groups something removed names. | Until 1621 the walk took the groups of every digest bucket, four a cycle. Almost all of a large store's groups never carried, so almost every check found nothing, and the local lane sorts first: on a consumer with many local groups the walk spent days there before it reached a received lane, and its findings arrived weeks late. A group with no removed row and no recorded event has nothing removed to explain ([ManyLocalGroupsWithNothingRemoved_DoNotHoldBackAReceivedGroupsFinding_PastOnePassAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)); a carried part with no removal anywhere is a damaged bucket, which [the doubled-bucket walk](#a-bucket-an-older-restore-counted-twice) finds from its own index. |
 | A budget in rows, not groups. | A group's check reads its removed rows and recorded events, and groups differ by orders of magnitude. A budget in rows makes the number of cycles a function of how much was removed, and a large store is fully walked in a number of cycles that budget sets ([ALargeStore_IsWalkedInPassesSetByTheRowsItChecks_AndEachPassReportsWhatIsLeftAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)). |
 | At least one group a cycle, whole. | A group larger than the budget is still checked, so the walk always moves ([AGroupLargerThanTheBudget_IsCheckedWholeInOnePass_AndTheNextPassTakesTheNextAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)). |
+| One group a statement, its place saved with it. | One statement used to check every group the row budget allowed and save its place at the end. On a store with few removed rows and costly groups the budget never stopped it: it ran into the command timeout, lost everything, and did the same in every cycle. {verified: CutsCarryTheirDigestSqlTests.AGroupThatRunsOutOfTime_LosesNoProgress_AndCannotHoldTheWalkInPlaceAsync} |
+| Only a group that had a pass to itself is set aside. | A group that times out behind others may have had little of the pass left, or met a busy server; tried first in the next pass, its result says something about the group. {verified: CutsCarryTheirDigestSqlTests.AGroupThatRunsOutOfTime_LosesNoProgress_AndCannotHoldTheWalkInPlaceAsync} |
 
 **A restore decides per bucket** (migration 1321). A restore used to take the events back out of what their archive
 carried only when every bucket of the stream had carried them. One short bucket (a stream archived in parts across
@@ -3674,9 +3741,16 @@ nothing folds its events back in, keeping their placement records.
 |---|---|---|
 | `GroupsPerCycle` | `4` | The most (lane, tenant, type) groups the give-back and the rebuild each take per cycle. At least 1, checked at host start |
 | `RemovedRowCheckRowsPerCycle` | `10000` | The walk's budget per cycle: it checks the groups a removed row or a recorded event names until their removed rows and recorded events reach it, at least one group. At least 1, checked at host start |
+| `RemovedRowCheckMaxDuration` | `00:00:10` | The time one cycle's walk runs for, read between groups, and the bound on a lap over the groups it set aside. Must be positive, checked at host start |
 
-**Cost.** Per group, one read of its buckets and of the events of its streams that carried, bounded per cycle; objects
-are read by the read-back's existing walk under its time budget. Never on the emit, claim, inbox or apply path.
+**Cost.** Per group, one read of its carried buckets and of the events of their streams, bounded per cycle; objects
+are read by the read-back's existing walk under its time budget. Never on the emit, claim, inbox or apply path. Since
+migration 1662 ([#3312](https://github.com/whizbang-lib/whizbang/issues/3312)) a group whose events are held live reads only its
+own streams instead of the whole event store, and `idx_stream_digests_carried`,
+[built after the migrations](../operations/infrastructure/migrations#indexes-built-after-the-migrations), finds a group's
+carried buckets; until it is built the check reads every bucket of the group. On 2,000,000 buckets and 2,000,000 events,
+a group of 1,000,000 buckets of which 200 carried went from 7,100 ms to 5 ms.
+{verified: CutsCarryTheirDigestSqlTests.AGroupsCheck_ReadsItsCarriedBucketsAndTheirStreams_NotTheStoreAsync}
 **Rolling deploys.** The functions and tables are new, and only this release's step calls them; the give-back takes the
 group's removed rows under the lock every writer of them takes. The per-bucket restore is one definition for every
 instance.
@@ -5424,6 +5498,11 @@ seals over it. An object that no manifest row names any more was restored or del
 are live again or gone for good, and are not reported. An object still awaiting the read-back of its positions cannot
 be selected yet; its stream is named partial when the request named it.
 
+**A stream archived in part.** A stream whose earlier history is archived and whose latest events are still live is
+carried by two kinds of bundle: the archived part first, then the live part. Each names the stream as carried only in
+part, so neither alone gives up on it.
+{verified: ThreeServiceArchivedEdgeCaseTests.AStreamWhosePrefixIsArchivedAndTailIsLive_IsNeverGivenUpOnFromItsArchivedPartAsync, RedeliveryArchiveReadThroughTests.Ordinary_AStreamAlsoHeldLive_IsNamedPartialOnItsArchivedBundle_AndAStreamArchivedWholeIsNotAsync}
+
 **Four indexes**, [built concurrently after the migrations](../operations/infrastructure/migrations#indexes-built-after-the-migrations),
 serve the selection. Until they are built the same read answers, more slowly.
 
@@ -5458,8 +5537,8 @@ serve the selection. Until they are built the same read answers, more slowly.
 }
 ```
 
-**Rolling deploys.** Nothing on the wire changes: a consumer on any release receives the archived events as ordinary
-repair bundles. An origin on an earlier release still answers from its live store only.
+**Rolling deploys.** A consumer on any release receives the archived events as ordinary repair bundles. The one field
+that says [an answer left something out](#an-answer-that-left-something-out) is additive. An origin on an earlier release still answers from its live store only.
 
 ### An answer marks only what it covered {#an-answer-marks-only-what-it-covered}
 
@@ -5778,7 +5857,8 @@ once). Only when every bundle is in does it judge the type lanes the answer carr
 A lane is marked as one repair cannot change only when all of the following hold:
 
 - no bundle of the answer brought anything for that type;
-- the answer's last bundle carried every stream of the type whole;
+- the answer's last bundle carried every stream of the type whole, and did not say that
+  [the answer left something out](#an-answer-that-left-something-out);
 - the lane was still waiting for this answer;
 - the bundles' windows together cover the window the request asked for.
 
@@ -5798,6 +5878,28 @@ Why each choice:
   costs one more request after the timeout.
 - **Progress is kept a day, not forever.** An answer whose bundles never all arrive would otherwise leave its row for
   good. A day is well past the default three-hour answer timeout, by which the lanes have been asked for again.
+
+### An answer that left something out gives up on nothing {#an-answer-that-left-something-out}
+{verified: ThreeServiceArchivedEdgeCaseTests.AnAnswerTheArchiveBudgetCut_NeverGivesUpOnTheType_AndTheSealPassesItAsync, ThreeServiceArchivedEdgeCaseTests.AnAnswerThatSkippedAnUnreadableObject_NeverGivesUpOnTheType_AndRepairsItOnceReadableAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerThatLeftSomethingOut_SettlesTheTypeLane_AndNeverMarksItAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AnAnswerToNamedStreamsThatLeftSomethingOut_KeepsNoStateAsync, RedeliveryArchiveReadThroughTests.Ordinary_TheAnswersLastBundle_SaysWhetherItLeftSomethingBehindAsync, RedeliveryArchiveReadThroughTests.Window_ThatPassedAnEventItCouldNotCarry_SaysItLeftSomethingBehindAsync, RedeliveryPumpWindowTests.CompleteWhole_SaysOnTheLastBundleOnlyWhetherTheAnswerLeftSomethingBehindAsync, RedeliveryPumpWindowTests.AnswerMoreRemains_RoundTripsOnTheWire_AndIsFalseFromAnOlderOriginAsync}
+
+An answer to a whole-type request that brings nothing new normally marks the type as one repair cannot change: the origin
+sent everything it has, and it was all here. That holds only for an answer that carried everything
+([#2977](https://github.com/whizbang-lib/whizbang/issues/2977)). An answer also ends early or incomplete:
+
+- it reached the origin's event cap (`Whizbang:Redelivery:MaxEventsPerRequest`);
+- it reached the origin's [archive read budget](#repair-reads-the-archive-through) (`MaxArchiveObjectsPerAnswer`,
+  `MaxArchiveBytesPerAnswer`);
+- an archive object could not be read, or its events' positions are not recorded yet;
+- an event is over the transport's message size limit and
+  [no body store takes it](#a-repair-answer-fits-the-transport).
+
+The last bundle of such an answer says so (`RedeliveryComposite.AnswerMoreRemains`). The consumer counts the type as
+answered and does not mark it (migration 1680): what the answer brought says nothing of what it left. The type is asked
+for again on its back-off, within its repair budget, and the audits meanwhile compare its streams and ask for the ones
+that differ by name, which reads only the archive objects that hold them.
+
+**Rolling deploys.** The field is additive. A consumer on an earlier release ignores it, and an origin on an earlier
+release never sets it, so answers between mixed releases are judged as before.
 
 ### Only a whole-type answer marks the type lane {#only-a-whole-type-answer-marks-the-type-lane}
 {verified: IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_ANamedStreamAnswerThatChangedNothing_LeavesAWaitingWholeTypeLaneUnmarkedAndWaitingAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_ANamedStreamAnswerThatBroughtSomething_LeavesAWaitingWholeTypeLaneWaitingAsync, IntegrityTypeLaneAnswerSqlTests.RecordBundleAnswer_AMultiBundleNamedStreamAnswerThatChangedNothing_NeverMarksTheTypeLaneAsync, RedeliveryPumpWindowTests.BeginAnswer_ForNamedStreams_SaysOnEveryBundleThatItIsNotAWholeTypeAnswerAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForNamedStreams_SaysItsAnswerIsNotForTheWholeTypeAsync, RedeliveryRequestReceptorTests.Receptor_ARequestForNamedEvents_SaysItsAnswerIsNotForTheWholeTypeAsync, RedeliveryRequestReceptorTests.Receptor_ARequestWithEmptyStreamAndEventLists_IsAWholeTypeRequestAsync, RedeliveryWindowAnswerTests.Window_ThatNamesStreams_IsNotAWholeTypeAnswerAsync}
@@ -9190,6 +9292,10 @@ Only a unique match is placed, through the same proof as every placement here: i
 and more than one records `ambiguous`; neither falls back to the O(N) checks, which could only find a subset the search
 already ruled on. A subset larger than four either way, or a search past `HeldSubsetMaxPairs`, goes on to them.
 
+A bucket still short after its held and carried events is searched once more with the events an operator excluded that
+the origin answered unknown ([why](integrity-exclusions#an-excluded-event-the-origin-still-counts), migration 1671).
+{verified: VerifiedPlacementSqlTests.Subset_AHeldEventAndAnExcludedOne_TheDifferenceNamesBoth_AreEachSettledTheirWayAsync, IntegrityManifestReceptorTests.WindowedType_WhenTheEpochStaysUnmatched_TheStopNamesTheExcludedEventsAsync}
+
 The audit compares epochs from the seal upward, so a type's epochs are resolved in seal order, and each placement leaves
 the held set the next epoch's search reads. Each search records the epoch's deficit and the candidates it searched in
 `wh_verified_placement_subset_outcomes` (a `deficit` column since 1560).
@@ -11377,13 +11483,14 @@ fact recorded for it is above zero. Otherwise the line names the **first** reaso
 | --- | --- | --- |
 | `pinned` | Repair gave up on a discrepancy at or above the seal: a bucket marked unhealable, or one that spent its repair budget (`MaxRepairAttemptsPerBucket`). The seal cannot pass it. | Read the pin as [a seal repair gave up on](#a-seal-repair-gave-up-on) describes: which buckets, of which kind. Redeliver what the origin can still send ([operator redelivery](#operator-redelivery)); exclude what a defect made unresolvable ([`Unresolved = Unhealed`](integrity-exclusions#the-past-everything-unresolved-before-a-time)). |
 | `sealed_epoch` | The first unproven position lies inside one of the origin's sealed epochs, which no narrower window can compare, so the seal stays at the epoch's start until the whole epoch matches (#2927). | Usually a difference or held events inside that epoch: look for the same epoch in the pair's ledger rows and held events. See [a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs). When the pair's facts show `origin_lost_positioned_events`, the epoch holds events the origin lost, and the line says so: see [an event the origin lost](#an-event-the-origin-lost) (#3266). |
+| `excluded_events` | The sealed epoch the seal stands at is short, and events an operator excluded as unknown to the origin are among what it lacks (#3321): digests proved some counted there (now taken out of the origin's answer) while something else keeps the epoch unmatched, or the search over them stopped at `HeldSubsetMaxPairs`. | Look for the rest of the difference as for `sealed_epoch`. When `held_subset_search_over_bound` counts the epoch, raise `Whizbang:StreamIntegrity:OriginPositionFill:HeldSubsetMaxPairs`. See [an excluded event the origin still counts](integrity-exclusions#an-excluded-event-the-origin-still-counts). |
 | `epoch_answer_over_one_chunk` | The window the seal stands at matched, but the origin's answer for it came in more than one manifest chunk and could not be certified from them (#3293): the origin predates [answers assembled across chunks](#an-answer-in-several-chunks-is-assembled), a chunk was split further to fit the transport, or an earlier answer for the window never had every chunk compared. | Upgrade the origin. Until then, raise `Whizbang:StreamIntegrity:MaxDigestsPerManifest` on it above the epoch's digest count (the Information line logged with the stop names it) while one answer still fits a transport message. A stop that lasts on two current releases means chunks are being declined at the compare gate: see the `compares_declined` counter. |
 | `held_events` | The window above the seal matches only with events held without the origin's position that could not be placed in it (#3014). The seal stops before them until they are positioned, placed or excluded. | Let the position fill place them (`origin_positions_unfilled` falls as it does). Events the origin answers unknown are resolved on their own or escalated ([an event the origin never stored is resolved](#an-event-the-origin-never-stored-is-resolved)). If they are legacy composite children, see [legacy composite children](legacy-composite-children). |
 | `awaiting_operator` | Events held without the origin's position were escalated to an operator and are still unsettled. | Exclude them with the selection the escalation named ([events answered unknown wait for an operator](../operations/diagnostics/error-reference#unknown-answers-await-an-operator)), or repair the origin. |
 | a fact's name | A [health fact](#health-facts) recorded for the origin is above zero (the first by name, in ordinal order). | What the fact's own documentation says. |
 
 A seal that stops is recorded where the audit finds it (`wh_integrity_seal_stops`, one row per origin, the later
-replacing the earlier), as `sealed_epoch`, `held_events` or `epoch_answer_over_one_chunk`, and it is stated only while the seal has not passed the
+replacing the earlier), as `sealed_epoch`, `excluded_events`, `held_events` or `epoch_answer_over_one_chunk`, and it is stated only while the seal has not passed the
 recorded position. Once `sealed_through` advances past `stop_from`, the resolved stop is pruned from `wh_integrity_seal_stops` (preserving `pinned_since` while a pin still stands); while pinned past `HealthLog:DegradedAfter` (default 24 hours), the `stream-integrity` host health component reports `Degraded` naming the pair and linking this section.
 
 **A pin's age counts from when repair gave up (migration 1532, #3220).** `pinned_since` is when repair gave up on the
