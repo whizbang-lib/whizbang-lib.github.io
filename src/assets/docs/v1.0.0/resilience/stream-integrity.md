@@ -219,6 +219,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1323_AWalkStepWithMoreLeftIsAskedOnAtOnce.sql
   - src/Whizbang.Data.Postgres/Migrations/1660_TheRemovedRowWalkKeepsItsProgressGroupByGroup.sql
   - src/Whizbang.Data.Postgres/Migrations/1662_ARemovedRowCheckReadsOnlyItsOwnStreams.sql
+  - src/Whizbang.Data.Postgres/Migrations/1671_TheExcludedEventsAnEpochStillCountsAreFoundByDigest.sql
   - src/Whizbang.Data.Postgres/Migrations/1680_AnAnswerThatLeftSomethingOutGivesUpOnNoType.sql
   - src/Whizbang.Core/Messaging/RedeliveryAnswerPublication.cs
   - src/Whizbang.Data.Postgres/Migrations/1324_AnAnswerSettlesOnlyTheRequestItAnswers.sql
@@ -9291,6 +9292,10 @@ Only a unique match is placed, through the same proof as every placement here: i
 and more than one records `ambiguous`; neither falls back to the O(N) checks, which could only find a subset the search
 already ruled on. A subset larger than four either way, or a search past `HeldSubsetMaxPairs`, goes on to them.
 
+A bucket still short after its held and carried events is searched once more with the events an operator excluded that
+the origin answered unknown ([why](integrity-exclusions#an-excluded-event-the-origin-still-counts), migration 1671).
+{verified: VerifiedPlacementSqlTests.Subset_AHeldEventAndAnExcludedOne_TheDifferenceNamesBoth_AreEachSettledTheirWayAsync, IntegrityManifestReceptorTests.WindowedType_WhenTheEpochStaysUnmatched_TheStopNamesTheExcludedEventsAsync}
+
 The audit compares epochs from the seal upward, so a type's epochs are resolved in seal order, and each placement leaves
 the held set the next epoch's search reads. Each search records the epoch's deficit and the candidates it searched in
 `wh_verified_placement_subset_outcomes` (a `deficit` column since 1560).
@@ -11478,13 +11483,14 @@ fact recorded for it is above zero. Otherwise the line names the **first** reaso
 | --- | --- | --- |
 | `pinned` | Repair gave up on a discrepancy at or above the seal: a bucket marked unhealable, or one that spent its repair budget (`MaxRepairAttemptsPerBucket`). The seal cannot pass it. | Read the pin as [a seal repair gave up on](#a-seal-repair-gave-up-on) describes: which buckets, of which kind. Redeliver what the origin can still send ([operator redelivery](#operator-redelivery)); exclude what a defect made unresolvable ([`Unresolved = Unhealed`](integrity-exclusions#the-past-everything-unresolved-before-a-time)). |
 | `sealed_epoch` | The first unproven position lies inside one of the origin's sealed epochs, which no narrower window can compare, so the seal stays at the epoch's start until the whole epoch matches (#2927). | Usually a difference or held events inside that epoch: look for the same epoch in the pair's ledger rows and held events. See [a window over cut history follows the epochs](#a-window-over-cut-history-follows-the-epochs). When the pair's facts show `origin_lost_positioned_events`, the epoch holds events the origin lost, and the line says so: see [an event the origin lost](#an-event-the-origin-lost) (#3266). |
+| `excluded_events` | The sealed epoch the seal stands at is short, and events an operator excluded as unknown to the origin are among what it lacks (#3321): digests proved some counted there (now taken out of the origin's answer) while something else keeps the epoch unmatched, or the search over them stopped at `HeldSubsetMaxPairs`. | Look for the rest of the difference as for `sealed_epoch`. When `held_subset_search_over_bound` counts the epoch, raise `Whizbang:StreamIntegrity:OriginPositionFill:HeldSubsetMaxPairs`. See [an excluded event the origin still counts](integrity-exclusions#an-excluded-event-the-origin-still-counts). |
 | `epoch_answer_over_one_chunk` | The window the seal stands at matched, but the origin's answer for it came in more than one manifest chunk and could not be certified from them (#3293): the origin predates [answers assembled across chunks](#an-answer-in-several-chunks-is-assembled), a chunk was split further to fit the transport, or an earlier answer for the window never had every chunk compared. | Upgrade the origin. Until then, raise `Whizbang:StreamIntegrity:MaxDigestsPerManifest` on it above the epoch's digest count (the Information line logged with the stop names it) while one answer still fits a transport message. A stop that lasts on two current releases means chunks are being declined at the compare gate: see the `compares_declined` counter. |
 | `held_events` | The window above the seal matches only with events held without the origin's position that could not be placed in it (#3014). The seal stops before them until they are positioned, placed or excluded. | Let the position fill place them (`origin_positions_unfilled` falls as it does). Events the origin answers unknown are resolved on their own or escalated ([an event the origin never stored is resolved](#an-event-the-origin-never-stored-is-resolved)). If they are legacy composite children, see [legacy composite children](legacy-composite-children). |
 | `awaiting_operator` | Events held without the origin's position were escalated to an operator and are still unsettled. | Exclude them with the selection the escalation named ([events answered unknown wait for an operator](../operations/diagnostics/error-reference#unknown-answers-await-an-operator)), or repair the origin. |
 | a fact's name | A [health fact](#health-facts) recorded for the origin is above zero (the first by name, in ordinal order). | What the fact's own documentation says. |
 
 A seal that stops is recorded where the audit finds it (`wh_integrity_seal_stops`, one row per origin, the later
-replacing the earlier), as `sealed_epoch`, `held_events` or `epoch_answer_over_one_chunk`, and it is stated only while the seal has not passed the
+replacing the earlier), as `sealed_epoch`, `excluded_events`, `held_events` or `epoch_answer_over_one_chunk`, and it is stated only while the seal has not passed the
 recorded position. Once `sealed_through` advances past `stop_from`, the resolved stop is pruned from `wh_integrity_seal_stops` (preserving `pinned_since` while a pin still stands); while pinned past `HealthLog:DegradedAfter` (default 24 hours), the `stream-integrity` host health component reports `Degraded` naming the pair and linking this section.
 
 **A pin's age counts from when repair gave up (migration 1532, #3220).** `pinned_since` is when repair gave up on the
