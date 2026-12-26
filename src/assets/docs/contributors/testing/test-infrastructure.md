@@ -65,6 +65,14 @@ wait goes through `Scale`, so no test carries a number of its own.
 The e-commerce suites' counted perspective wait names the streams, how many of their events were applied ("N of M"),
 and what each perspective applied.
 
+## The last tests of a long run {#the-last-tests-of-a-long-run}
+
+A class that passes alone but times out on ordinary statements in a full run, or ends the test process with exit code
+137, and is always the class that runs last, is usually paying for what the earlier tests left in memory. Look for what
+the process still holds rather than raising the timeout. Pattern 13 of `ai-docs/flaky-tests.md` in the library repository,
+"The Last Tests of a Long Run Pay for What the First Ones Left in Memory", shows how to find the holder: a live heap
+reading taken twice during the run, then `gcroot` on a type whose count tracks the finished tests.
+
 ## Service Bus failure diagnostics {#servicebus-failure-diagnostics}
 
 The test report keeps only the last megabyte of a test's output, and a broker error storm can fill that on its own. So a
