@@ -588,13 +588,16 @@ worker.SubscriptionStatusChanged += (_, e) => {
 ### Unavailable topics and subscriptions {#unavailable-entities}
 
 A processor whose topic or subscription does not exist (`MessagingEntityNotFound`) or is disabled
-(`MessagingEntityDisabled`) fails every receive at once. The SDK retries such a receive with no delay of its own and
-calls the error handler for every attempt on every receive slot, so a subscription missing from the broker (on the
-emulator, or with [auto-provisioning](#auto-provisioning) off) used to produce thousands of Error lines a second for as
-long as the host ran ([#3118](https://github.com/whizbang-lib/whizbang/issues/3118)).
+(`MessagingEntityDisabled`), or whose identity may not receive from it (an `UnauthorizedAccessException`, reported as
+`Unauthorized`), fails every receive at once. The SDK retries such a receive for as long as the processor runs and calls
+the error handler for every attempt on every receive slot, so a subscription missing from the broker (on the emulator, or
+with [auto-provisioning](#auto-provisioning) off) or a removed role assignment used to produce an Error line for each
+attempt, for as long as the host ran ([#3118](https://github.com/whizbang-lib/whizbang/issues/3118),
+[#3147](https://github.com/whizbang-lib/whizbang/issues/3147)). SDK versions before 7.20.2 had no delay between attempts,
+which made it thousands of lines a second; later ones wait a few seconds per slot.
 
-The transport now answers such a failure, when it comes from receiving or accepting a session and is not marked
-transient, the same way for every subscription, whoever subscribed:
+The transport now answers such a failure, when it comes from receiving or accepting a session and, for a Service Bus
+error, is not marked transient, the same way for every subscription, whoever subscribed:
 
 - **Reported once.** The first failure writes one Error naming the topic and subscription and the reason, with the
   exception attached:
@@ -606,6 +609,10 @@ transient, the same way for every subscription, whoever subscribed:
 - **Cleared when it delivers again.** The first message received from the entity afterward writes
   `Service Bus entity {TopicName}/{SubscriptionName} is delivering again after it was reported unavailable` at
   Information level and resets the backoff. If the entity goes away again later, that is reported afresh.
+- **Lost rights recover the same way.** Once the role assignment is back, the next restart receives again, at most 60
+  seconds later plus the time Azure takes to apply the assignment. Nothing needs restarting. The provisioned topic and
+  subscription are kept, since the entity still exists.
+  {verified: AzureServiceBusUnavailableEntityBackoffTests.Unauthorized_ManyFailedReceives_IsReportedOnceNamingTheReasonAsync, AzureServiceBusUnavailableEntityBackoffTests.Unauthorized_RightsReturn_TheProcessorIsRestartedAndDeliversAgainAsync, AzureServiceBusUnavailableEntityBackoffTests.Unauthorized_OnSettlement_IsLoggedAndLeavesTheProcessorRunningAsync}
 
 The report and the backoff are kept per topic and subscription, not per subscription object, so a caller that replaces
 the subscription (the [transport consumer's reconnect](#processor-stops)) continues the backoff instead of starting
@@ -1657,7 +1664,7 @@ services.AddWhizbang()
 
 **Causes**:
 1. Correlation filter misconfiguration
-2. Subscription doesn't exist: the transport logs one Error, `Service Bus entity {TopicName}/{SubscriptionName} is unavailable (MessagingEntityNotFound)`, and retries it with backoff (see [Unavailable topics and subscriptions](#unavailable-entities))
+2. Subscription doesn't exist: the transport logs one Error, `Service Bus entity {TopicName}/{SubscriptionName} is unavailable (MessagingEntityNotFound)`, and retries it with backoff (see [Unavailable topics and subscriptions](#unavailable-entities)). The same line with `(Unauthorized)` means the host's identity lost its Listen right (Azure Service Bus Data Receiver)
 3. Destination property mismatch
 
 **Solution**:

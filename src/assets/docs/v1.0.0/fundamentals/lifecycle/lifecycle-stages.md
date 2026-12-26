@@ -1080,6 +1080,22 @@ began, so a `PostLifecycle` or `PostAllPerspectives` detached receptor could sto
 deploy ([#2683](https://github.com/whizbang-lib/whizbang/issues/2683)).
 :::
 
+**The terminal stages of a perspective batch.** `PostAllPerspectives` and `PostLifecycle` run in the background after a
+batch is applied, so the next batch is applied without waiting for their receptors. A stopping host waits for those of
+every batch, and of the [write-behind](../perspectives/write-modes#write-behind) flush the stop itself makes, for as long
+as its shutdown timeout (`HostOptions.ShutdownTimeout`) allows. The stop also cancels the token a batch's inline stages run
+on, so a receptor that watches it ends early.
+{verified: PerspectiveWorkerDrainModeLifecycleTests.Stop_WaitsForTheTerminalStagesOfEveryBatch_NotOnlyTheLastStartedAsync, PerspectiveWorkerDrainModeLifecycleTests.Stop_WaitsForTerminalStagesStartedOutsideTheConsumerLoopsAsync, PerspectiveWorkerDrainModeLifecycleTests.Stop_WithATerminalStageThatOutlastsTheShutdownLimit_EndsAtTheLimitAsync}
+
+**What becomes of an event whose stages were cut short.** Its completion marker is written only after
+`PostLifecycleInline`, so it has none, and the next start of an instance that hosts the perspectives replays its
+`PostAllPerspectives` and `PostLifecycle` stages from the first one: a receptor that had already run runs again. The
+replay looks back 30 minutes from the start, by when the event was stored, and replays at most 2,000 events per start,
+oldest first. An event stored earlier than that is not replayed, and its cut stages are lost. A detached stage or a tag
+handler cut short after its grace period is not replayed either once the event's inline stages finished: the marker does
+not wait for it. The log names the stage and the message.
+{verified: PerspectiveWorkerStartupAndMaintenanceTests.Startup_OrphanedLifecycles_ReplaysTerminalStagesAndRecordsCompletionAsync, EFCoreWorkCoordinatorLifecycleAndJanitorTests.GetOrphanedLifecycleEventsAsync_AllPerspectivesCaughtUpNoCompletionMarker_ReturnsEventAsync, EFCoreWorkCoordinatorLifecycleAndJanitorTests.GetOrphanedLifecycleEventsAsync_CompletionMarkerExists_ReturnsEmptyAsync}
+
 A detached receptor that throws `OperationCanceledException` itself (its own timeout, say) did not finish either. That is
 logged at Warning with the stage and the message id (`... was canceled by its receptor before it finished`), and a tag
 handler that is canceled after its stage returned is logged at Information with the message type and the stage.

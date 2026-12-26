@@ -30,10 +30,15 @@ pass, never by timing and never by reading the heap. The library's own loops are
 | `CountingTimeProvider(inner)` | Over a fake clock: `LiveTimers`, `ArmedTimers` (given a due time and neither fired, stopped nor disposed), `CreatedTimers`, `TimesArmed`, and the signals `Created(n)` and `Armed(n)`. A losing delay left running is an armed timer; a loop on a `WakeSet` re-arms one timer, so step it with `Armed(n)`. |
 | `LoopWaitBudget` | `.AtMost(name, count, k)` for any number of counters, then `RunAsync(passes, pass)`: drives the passes, checks every counter after each, throws `LoopWaitBudgetExceededException` naming the counter and pass, and returns each counter's highest count. |
 | `ReleaseCheck.IsReleased(abandon)` | Makes and drops an object in a frame of its own and runs a full collection: whether anything still keeps it. For holders no seam can count, such as token registrations and task continuations. |
+| `ReleaseCheck.WaitUntilReleasedAsync(abandon, token)` | The same, for a release that finishes on the thread pool: completes once the object is collected. An object still kept when `token` is canceled ends the wait with an `OperationCanceledException`, so pass the test's timeout token. |
 
-Every released case needs a kept control under the same helpers, and a release has to be complete when `abandon`
-returns: a completion that finishes on the thread pool reads as kept for a moment. Make it synchronous (a channel with
-`AllowSynchronousContinuations`, a `Cancel` rather than a `CancelAsync`), or wait on the work's own signal first.
+Every released case needs a kept control under the same helpers. `IsReleased` looks once, so use it to expect release
+only when the release is complete by the time `abandon` returns, and as the positive control that something is kept. When
+the release finishes on the thread pool, await `WaitUntilReleasedAsync`: it collects until the object is gone, and ends on
+that or on its token, never on elapsed time. A canceled channel wait is one of these: a channel takes the canceled waiter
+off its queue in a thread-pool work item, even with `AllowSynchronousContinuations`, and on .NET 10 the waiter still holds
+the wait's task until that item runs.
+{verified: LoopWaitProbeTests.ReleaseCheck_AWaitWhoseTokenIsCanceled_IsReleasedAsync, LoopWaitProbeTests.ReleaseCheck_AnObjectPendingWorkHolds_IsWaitedForAsync, LoopWaitProbeTests.ReleaseCheck_AnObjectKeptForGood_IsWaitedForUntilTheTokenIsCanceledAsync, LoopWaitProbeTests.ReleaseCheck_AnAbandonedWait_IsKeptByTheChannelAsync}
 
 ## On a hosted service of your own
 
