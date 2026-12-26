@@ -407,7 +407,13 @@ Before migration 897 the deadline was a gap, so rows 3 and 4 waited the three da
 `scheduled_for` to the backoff and releases the rest of its run behind it. That row already had its turn in the
 stream's order, so it still holds every row after it until the retry goes out, and the stream stays in order through a
 transient failure. "Scheduled for later" is therefore `scheduled_for` in the future on a row that has never failed; a
-deferred retry, and a terminally parked at-most-once schedule occurrence, keep holding their stream.
+deferred retry keeps holding its stream
+([until it is sent or dead-lettered](../work-coordinator/per-stream-drain#a-message-that-can-never-be-sent-holds-its-stream)).
+
+**A row parked for good is not a retry.** An at-most-once schedule occurrence whose publish failed is never sent again
+(`scheduled_for` is `infinity`), so since migrations 1690 to 1692 it holds back nothing. Before them it held the rest of
+its stream forever.
+{verified: OutboxDrainPrefixSqlTests.Claim_ARowParkedForever_HoldsBackNothingAsync, OutboxDrainPrefixSqlTests.Fetch_ARowParkedForever_HoldsBackNothingAsync, OutboxDrainPrefixSqlTests.Continue_ARowParkedForever_HoldsBackNothingAsync}
 
 **What a consumer sees.** A scheduled message can reach a receiver after messages its producer emitted later on the
 same stream. That is what scheduling it means; a message that must not be overtaken should not be scheduled ahead on

@@ -26,7 +26,8 @@ description: >-
   from one release function and a slow safety sweep, and how fresh and
   re-taken inbox work each get a share of every claim, and how the outbox
   acquisition locks its rows in one sequence in stream order while overlapping
-  claimers settle each stream by a token and move on.
+  claimers settle each stream by a token and move on, and why a claim leases an
+  outbox stream only from its first row.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1430_APerspectiveClaimKeepsTheStreamOrderWithoutItsIndexes.sql
@@ -74,6 +75,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1122_AnUnownedOutboxRowIsFoundByWhenItIsDue.sql
   - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
+  - src/Whizbang.Data.Postgres/Migrations/1690_AClaimLeasesAStreamOnlyFromItsFirstRow.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
   - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
   - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
@@ -134,6 +136,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxHeadOverfetchClaimSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamPrefixClaimSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Performance/OutboxClaimLockPassCostScenarioTests.cs
 ---
 
@@ -1201,10 +1204,12 @@ What the claim and the drain do now:
 1. **A claim leases a run of each stream.** The oldest claimable rows still choose which streams move
    (at most the stream window of them); each chosen stream then leases up to `OutboxRunLength` of its
    next consecutive rows, as an even share of `MaxOutboxRowsPerBatch` when the chosen streams cannot
-   all have a full run. A run is a prefix: it stops at the first row it may not take (another
+   all have a full run, or as many rows as the stream has among the oldest claimable ones when that is
+   more. A run is a prefix: it stops at the first row it may not take (another
    instance's live lease, a retry deferred into the future) and at a row another session holds
-   locked, so a stream is never leased with a gap. Ordering holds because one instance holds the
-   stream's lease for the whole run and the drain publishes a stream's rows in order.
+   locked, so a stream is never leased with a gap
+   ([a stream moves from its first row](#a-stream-moves-from-its-first-row)). Ordering holds because one
+   instance holds the stream's lease for the whole run and the drain publishes a stream's rows in order.
 2. **The drain continues a stream from its lease.** After a drain cycle publishes a stream's rows
    without a failure, `IWorkCoordinator.ContinueOutboxStreamsAsync` leases that stream's next page
    (`OutboxDrainWorkerOptions.MaxPerStream`) under the lease it already holds and returns only the
@@ -1271,8 +1276,9 @@ Since migration 1340 the outbox acquisition (`claim_orphaned_outbox`) works in t
    has its heads ([below](#outbox-stream-tokens)). With ownership by map on, no token is taken and the oldest
    candidates are the heads.
 3. **It locks in one sequence.** The streams it took are visited in `(stream_id, created_at, message_id)` order. For
-   each, the stream's first row (its gate) is locked, and only once the gate is held is the rest of what it may lease
-   (its other heads and its run) locked, sorted the same way. A stream whose gate another session holds (a completion,
+   each, the first row it may lease (its gate) is locked, and only once the gate is held is the rest of what it may
+   lease locked, sorted the same way. Since migration 1690 what it may lease of a stream is its run alone; a head
+   chooses the stream and is never leased on its own ([below](#a-stream-moves-from-its-first-row)). A stream whose gate another session holds (a completion,
    a failure release, the drain's continuation) is skipped whole. The `UPDATE` that leases writes only rows the
    sequence locked.
 
@@ -1379,6 +1385,43 @@ flight. In map mode none of this applies.
 | A stream's first row is locked before the rest, not all rows in one sorted step. | One step cannot hold back a stream's run when its head is skipped, so the run would stay locked, unleased, until the claim committed. | {verified: OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AHeadAnotherTransactionHolds_LeavesNoneOfItsStreamsRowsLockedAsync} |
 | Overlapping claimers settle streams by token, oldest first, rather than replacing a lost head from the rows near it. | A token keeps oldest-first with no bias by stream id and leaves the whole candidate set to move on to; it never waits and writes nothing. | {verified: OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_AStreamAnotherClaimHolds_IsReplacedByTheNextStreamWithinTheCallAsync} |
 | No token in map mode. | Only a partition's owner claims it, so there is nothing to settle, and a token per stream would only fill the lock table. | {verified: OutboxStreamRunDeadlockSqlTests.ClaimOrphanedOutbox_InMapMode_TakesNoStreamTokensAsync} |
+
+## A stream moves from its first row {#a-stream-moves-from-its-first-row}
+{verified: OutboxStreamPrefixClaimSqlTests.Claim_AStreamWhoseFirstRowAnotherSessionHolds_IsNotClaimedPastItAsync, OutboxStreamPrefixClaimSqlTests.Claim_AStreamWhoseFirstRowAnotherInstanceStillLeases_IsNotClaimedPastItAsync, OutboxStreamPrefixClaimSqlTests.Claim_ARowAnotherSessionHoldsBetweenTwoHeads_EndsTheStreamThereAsync, OutboxStreamPrefixClaimSqlTests.Claim_AHeldFirstRow_OnceReleased_TheStreamMovesFromIt_InOrderAsync, OutboxStreamPrefixClaimSqlTests.TwoClaimsInFlight_NeverLeaseARowTwice_AndNothingIsStrandedAsync}
+
+A claim reads the oldest claimable outbox rows to choose which streams move. What it then leases of each stream is a
+**prefix**: the stream's pending rows in [emission order](../event-store/version-ordering#outbox-dispatch-order),
+starting at the first one this instance does not already have in flight and ending at the first one it cannot take. A
+row is never leased because it is old; it is leased because everything before it in its stream is published, in flight
+here, or leased by the same claim.
+
+What stands in front of a row decides whether it can move:
+
+| An earlier pending row of the stream | Does it hold the rows behind it? |
+|---|---|
+| Locked by another session (a completion, a failure release, another claim) | Yes, for this claim |
+| Still leased by another instance, whether that instance is alive or not | Yes, until the lease lapses or is released |
+| Waiting for its retry after a failure | Yes, until the retry goes out or the row is dead-lettered ([a message that can never be sent](per-stream-drain#a-message-that-can-never-be-sent-holds-its-stream)) |
+| Already in flight in this instance | No: the rows behind it join its run |
+| Scheduled for later and never failed | No: it is not part of its stream's order until it comes due ([scheduled messages](../event-store/version-ordering#scheduled-messages)) |
+| Parked for good: an at-most-once occurrence whose publish failed | No: it will never be retried, so nothing waits for it |
+
+Rows with no stream are independent, and each is claimed on its own.
+
+An instance that stops beating keeps its leases until they lapse or are released. Until then, the streams whose first
+pending row it holds wait. With [ownership by map](#claims-in-map-mode) off, the claim passes over them to the next
+streams that can move, so they never take every place in a claim.
+{verified: OutboxStreamPrefixClaimSqlTests.Claim_StreamsHeldByAVanishedInstance_DoNotKeepTheClaimFromTheStreamsBehindThemAsync, OutboxStreamPrefixClaimSqlTests.Claim_AVanishedInstancesLeaseBehindAFreeRow_HoldsBackOnlyWhatFollowsItAsync}
+
+| Choice | Why | Verified |
+|---|---|---|
+| A claim leases a prefix, never an old row on its own. | Order across instances. If one instance could lease a stream's third row while another still held the second, the two would publish them in whichever order they got there ([#2995](https://github.com/whizbang-lib/whizbang/issues/2995), migration 1690). | {verified: OutboxStreamPrefixClaimSqlTests.Claim_ARunRowAnotherSessionHolds_EndsTheRunBeforeIt_AndTheRestIsTakenLaterInOrderAsync, OutboxStreamPrefixClaimSqlTests.Claim_InMapMode_AFirstRowUnderAnotherHoldersLapsedLease_GoesFirstAsync} |
+| First means first emitted, not first to arrive. | Producers' clocks can disagree, so a stream's first row can carry a later arrival time than the row behind it. | {verified: OutboxStreamPrefixClaimSqlTests.Claim_AFirstRowThatArrivedLast_IsNotPassedWhileAnotherSessionHoldsItAsync} |
+| A row parked for good holds back nothing. | Its retry never comes, so a stream waiting for it would wait forever. | {verified: OutboxDrainPrefixSqlTests.Claim_ARowParkedForever_HoldsBackNothingAsync} |
+| Rows with no stream are each their own unit. | They have no order to keep, so one that is held blocks no other. | {verified: OutboxStreamPrefixClaimSqlTests.Claim_SingletonsAndTheEmptyStreamId_AreTakenEachOnItsOwn_AHeldOneBlocksNoOtherAsync} |
+
+The drain keeps the same rule when it publishes:
+[a stream is published only as a prefix](per-stream-drain#a-stream-is-published-only-as-a-prefix).
 
 ## The command lane
 {verified: BoundedAcquisitionRewriteSqlTests.ClaimOrphanedInbox_PicksAPendingCommandBeforeAnyEventWhateverTheBacklogAsync, BoundedAcquisitionRewriteSqlTests.ClaimWork_ReemitsCommandsAheadOfEventsAsync}
@@ -1728,7 +1771,7 @@ The claim loop does not wait for the `AcceptingCommands` write to land before it
 | `PollingMaxIntervalMilliseconds` | 10 000 | Adaptive backoff cap. Clamped to ≤ stale-threshold/3. |
 | `MaxStreamsPerBatch` | 1000 | Cap on what one call hands back: streams for inbox and perspective work, rows for outbox and receptor work. Acquisition has its own row bound (`MaxOutstandingInboxRows`, below). |
 | `MaxOutboxRowsPerBatch` | 1000 | Outbox acquisition row bound per claim, independent of the stream window. A claim that fills it is followed at once by another. `0` restores the previous bound (the stream window). |
-| `OutboxRunLength` | 100 | Consecutive rows of one outbox stream a claim may lease. `1` is one row per chosen stream. |
+| `OutboxRunLength` | 100 | Consecutive rows of one outbox stream a claim may lease. At any value a claim leases [only a prefix of a stream](#a-stream-moves-from-its-first-row). With `1`, a stream moves by as many rows as it has among the claim's oldest rows, usually one. |
 | `OutboxHeadOverfetch` | 3 | Candidate outbox heads a claim reads per head it may take, so a claimer that finds a stream taken by an overlapping claim moves on to the next. Only with ownership by map off; below 1 is 1, and above 8 reads no more than 8. See [overlapping claimers settle a stream by token](#outbox-stream-tokens). |
 | `MaxOutstandingOutboxRows` | 10 000 | Ceiling on outbox rows held; once holdings are measured the outbox bound is the headroom under it. |
 | `PartitionCount` | 10 000 | The number of partitions `compute_partition` hashes a stream id into. The [partition map](partition-assignment.md#incremental-map) has a fixed 10,000 entries; a partition number past it wraps to its remainder. |

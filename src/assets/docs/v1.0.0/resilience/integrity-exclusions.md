@@ -20,11 +20,15 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/662_TheEligibilityRuleLeavesOutExcludedEvents.sql
   - src/Whizbang.Data.Postgres/Migrations/663_AnOperatorCanExcludeReceivedEventsFromIntegrity.sql
   - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
+  - src/Whizbang.Data.Postgres/Migrations/1670_AnExcludedEventTheOriginStillCountsIsMarkedInItsEpoch.sql
+  - src/Whizbang.Data.Postgres/Migrations/1671_TheExcludedEventsAnEpochStillCountsAreFoundByDigest.sql
   - src/Whizbang.Rules/RuleNegotiation.cs
   - src/Whizbang.Rules/rule-versions.txt
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityExclusionSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LegacyCompositeChildSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/VerifiedPlacementSqlTests.Excluded.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceHeldSealTests.ExcludedEvents.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
 ---
 
@@ -80,12 +84,13 @@ sides of every comparison itself:
 
 ### Where the origin holds it {#where-the-origin-holds-it}
 
-Where the origin holds the event is one of three states:
+Where the origin holds the event is one of four states:
 
 | State | Meaning | What the comparison does |
 | --- | --- | --- |
 | held | The row carries the origin's commit sequence, and the origin has not answered that it lost the event. | Removes the event from the origin's answer. |
-| unknown | The origin answered that it never wrote the event, or no longer holds it (the shape of #2573), or answered a [surplus check](/v1.0.0/resilience/stream-integrity#an-event-the-origin-lost) that it lost the event although this side received it with a position (#3292). | Nothing to remove: the event is out of this side's folds and absent from the origin's. |
+| unknown | The origin answered that it does not know the event (the shape of #2573), or answered a [surplus check](/v1.0.0/resilience/stream-integrity#an-event-the-origin-lost) that it lost the event although this side received it with a position (#3292), and nothing shows that it counts it. | Nothing is removed. |
+| counted | The origin answered unknown, but a digest proved that its sealed epoch [still counts the event](#an-excluded-event-the-origin-still-counts) (#3321). The mark records the epoch, never a position. | Removes the event from every type window that holds the epoch whole, and from the whole history. |
 | pending | Neither yet. The mark is asked of the origin through the [origin-position exchange](/v1.0.0/resilience/stream-integrity#filling-missing-origin-positions), and the answer settles it. | The bucket is undecided: compared, never repaired, never sealed. |
 
 **The origin's answer decides the state, never this side's copy alone** (#3292). An event the origin lost still carries
@@ -97,11 +102,72 @@ An origin's answer names the bucket it counts each event in (`OriginPosition`'s 
 these fields leaves them out, and the mark takes the bucket of the stored row. An excluded event's own position is not
 filled by the answer, because a fill can reorder a stream and rewind its perspectives.
 
+In `wh_integrity_exclusions.origin_state` the states are 0 (pending), 1 (held), 2 (unknown) and 3 (counted).
+
+### An excluded event the origin still counts {#an-excluded-event-the-origin-still-counts}
+
+{verified: ConvergenceHeldSealTests.ASealHeldByExcludedEventsTheOriginStillCounts_ProvesThemByDigest_LeavesTheNeverCountedOnesUnknown_AndReachesTheHeadAsync, VerifiedPlacementSqlTests.Subset_ExcludedEventsTheOriginStillCounts_AreFoundByDigest_AndMarkedCountedInTheEpochAsync, VerifiedPlacementSqlTests.Subset_AnExcludedEventTheOriginNeverCounted_StaysUnknown_BesideOneItCountsAsync, VerifiedPlacementSqlTests.Adjustment_RemovesACountedMark_FromAWindowHoldingItsEpochWhole_AndFromTheWholeHistory_ButNoWindowedStreamAsync}
+
+An origin answers unknown for two different kinds of event: one it never counted, and one it purged before it kept
+per-event positions ([#3321](https://github.com/whizbang-lib/whizbang/issues/3321)). A purge never changes a sealed epoch's
+digest, so the origin still counts the second kind. Excluding it takes it out of this side's fold only, which on its own
+would leave the epoch short by it.
+
+The two cannot be told apart by the answer, but the origin's digest tells them apart. When the audit compares a sealed
+epoch and finds a bucket short, the
+[held-subset search](/v1.0.0/resilience/stream-integrity#a-held-subset-is-found-by-its-digest-past-the-caps) looks for the
+missing events among those held without a position first, then with the bucket's unknown marks beside them. The marks
+whose count and 128-bit digest are exactly the epoch's difference are proven counted there: they become `counted`, the
+audit log gets a `counted` entry, and the epoch matches in the same comparison. The events stay excluded. A mark no
+digest names stays unknown, and nothing is removed for it.
+
+```mermaid{caption="How the audit tells an excluded event the origin still counts from one it never counted: only an exact, unique digest match changes a mark." tests=["VerifiedPlacementSqlTests.Subset_ExcludedEventsTheOriginStillCounts_AreFoundByDigest_AndMarkedCountedInTheEpochAsync", "VerifiedPlacementSqlTests.Subset_AHeldEventThatIsTheDifference_IsPlaced_WithoutReadingTheExcludedOnesAsync", "VerifiedPlacementSqlTests.Subset_AnExcludedEventTheOriginNeverCounted_StaysUnknown_BesideOneItCountsAsync"]}
+flowchart TD
+  A[A sealed epoch's bucket is short] --> B{Do held or carried events<br/>explain the difference?}
+  B -- yes --> C[Placed as before;<br/>the marks are not read]
+  B -- no --> D{Do unknown marks, beside them,<br/>explain it exactly?}
+  D -- one match --> E[Those marks become counted in the epoch,<br/>and it matches in the same comparison]
+  D -- none, or more than one --> F[Every mark stays unknown;<br/>the difference is reported]
+```
+
+This also corrects marks made before this release. No ids are needed and nothing has to be run: the audit finds them at
+the epoch the seal stands at.
+
+An event already placed by verification when it is excluded is marked counted at once, in the epoch of its placement.
+{verified: VerifiedPlacementSqlTests.Exclude_AnEventPlacedByVerification_IsMarkedCountedInItsEpoch_AndUnexcludePlacesItBackAsync}
+
+**Bounds.** One or two missing events are found among any number of marks. Three or four read pairs, at most
+`Whizbang:StreamIntegrity:OriginPositionFill:HeldSubsetMaxPairs`; past it, as many marks as the bound allows are searched,
+those nearest the epoch in id order, which is time order. If they hold no match, the seal's stop says so
+([`excluded_events`](/v1.0.0/resilience/stream-integrity#health-report-reasons)) and the `held_subset_search_over_bound`
+[health fact](/v1.0.0/resilience/stream-integrity#health-facts) counts the epoch: raise the setting. More than four
+missing events are found only when they are all of the bucket's candidates, all but four or fewer of them, one stream's,
+or the oldest or newest of them.
+{verified: VerifiedPlacementSqlTests.Subset_MoreExcludedEventsThanThePairBound_AreSearchedNearestTheEpochFirst_AndSayWhenNoneOfThoseMatchAsync}
+
+| Choice | Why | Locked by |
+| --- | --- | --- |
+| A mark becomes counted only by a digest proof | The origin's answer is the same for both kinds, and removing an event the origin never counted would break an epoch that matched | `VerifiedPlacementSqlTests.Subset_AnExcludedEventTheOriginNeverCounted_StaysUnknown_BesideOneItCountsAsync` |
+| The mark records the epoch, never a position | Only the epoch is proven, so a window that cuts through it cannot say which side the event is on | `VerifiedPlacementSqlTests.Adjustment_RemovesACountedMark_FromAWindowHoldingItsEpochWhole_AndFromTheWholeHistory_ButNoWindowedStreamAsync` |
+| Held events are tried before the marks | A held event that explains the difference is placed as it always was; a mark is an operator's decision and is looked at only when nothing else explains it | `VerifiedPlacementSqlTests.Subset_AHeldEventThatIsTheDifference_IsPlaced_WithoutReadingTheExcludedOnesAsync` |
+
+**Rolling deploys.** The answer and the request do not change, so any origin release will do. An instance of the previous
+release compares through the same functions and removes a counted mark too.
+
 ### Marking and unmarking {#marking-and-unmarking}
 
 Marking sets the flag, takes the event out of its stream digest (an emptied bucket is removed), refolds the sealed
 epochs of its origin lane that counted it, records where the origin holds it, and removes its recorded unknown answer
-(the event is resolved by decision). Unmarking is the exact inverse. Both run under the streams' append locks.
+(the event is resolved by decision). Both marking and unmarking run under the streams' append locks.
+
+**Unmarking is the exact inverse.** An event whose mark was `counted` is placed by verification in the epoch the mark
+records, at once, so the epoch stays matched (if the origin's epoch width has changed since, it is held like the others).
+Any other event without a position is held again and resolved from scratch: it is asked of its origin again within a lap
+of the position walk (`OriginPositionFill:LapPause`, 30 minutes), and it becomes a candidate for placement only after
+`OriginPositionFill:UnknownAnswersBeforeResolution` (3) unknown answers, `OriginPositionFill:UnknownRecheckAfter` (one day)
+apart. The next audit (`AuditIntervalMinutes`, one day) then places it. With the defaults that is two to three days, and
+the seal stays below the event until then.
+{verified: VerifiedPlacementSqlTests.Exclude_AnEventPlacedByVerification_IsMarkedCountedInItsEpoch_AndUnexcludePlacesItBackAsync, VerifiedPlacementSqlTests.Unexclude_ACountedMark_WhoseLanesEpochWidthChanged_LeavesTheEventHeldAsync}
 
 Marking also removes the repair-ledger rows of the buckets it touched, so the repair drain never asks again for an
 excluded event; the next comparison records a divergence only if one remains after the adjustment.
@@ -205,7 +271,8 @@ reads the selection (bounded windows of the store, as the step does) and stops a
 ### The summary {#the-summary}
 
 `SummarizeAsync` (and `GET {prefix}`) answers, per origin with any mark, how many events are excluded, how many are
-pending an answer from the origin, how many the origin does not know, when the last mark was made, and how many
+pending an answer from the origin, how many the origin does not know (`UnknownToOrigin`), how many it still counts though
+it cannot name them (`CountedWithoutPosition`), when the last mark was made, and how many
 requests are still queued.
 
 ## The operator endpoints {#the-operator-endpoints}
@@ -243,6 +310,8 @@ reason and who asked, per origin and batch. It is append-only; rows older than `
 Each batch also logs a **Warning** per origin naming the count, the reason and who asked; refusals are logged with
 their reasons. Exclusions are not emitted as audited system events.
 
+A search that proves excluded events counted at their origin writes a `counted` entry, asked by `held-subset-search`.
+
 ## Metrics {#metrics}
 
 | Instrument | Kind | Meaning |
@@ -251,7 +320,7 @@ their reasons. Exclusions are not emitted as audited system events.
 | `whizbang.stream_integrity.exclusions_pending` | Gauge, per `origin_service_id` | Marks whose place at the origin is not known yet; their buckets are undecided |
 | `whizbang.stream_integrity.exclusions_marked` | Counter, per `origin` | Events marked |
 | `whizbang.stream_integrity.exclusions_unmarked` | Counter, per `origin` | Marks reversed |
-| `whizbang.stream_integrity.exclusion_marks` | Gauge, per `origin_service_id` and `state` (`held`, `pending`, `unknown`) | The marks in each state, published by the exclusion step each cycle; an origin's three series sum to its marks. Growth points at an upstream defect (#3289) |
+| `whizbang.stream_integrity.exclusion_marks` | Gauge, per `origin_service_id` and `state` (`held`, `pending`, `unknown`) | The marks in each state, published by the exclusion step each cycle; an origin's three series sum to its marks. `held` includes the marks counted in a proven epoch (#3321). Growth points at an upstream defect (#3289) |
 
 The [integrity health report](/v1.0.0/resilience/stream-integrity#integrity-health-report) states each pair's marks the
 same way (`IntegrityPairReport.ExclusionMarks`, and "N exclusion marks (H held at the origin, P pending its answer, U
@@ -263,6 +332,8 @@ exclusion step has read them, the report says they were not read yet, never 0.
 - **Folds** pay one more bit test inside the eligibility expression they already evaluate. No index changed, no join.
 - **Comparisons** issue one indexed read of the marks per origin answer; for an origin with no marks it is one index
   probe that returns nothing.
+- **A comparison of one sealed epoch** probes one index per short bucket for an unknown mark. Only a bucket that has one
+  is searched again.
 - **Marking** is batched, bounded and idle-gated.
 
 ## Services on different rules versions {#the-mixed-version-pause}
