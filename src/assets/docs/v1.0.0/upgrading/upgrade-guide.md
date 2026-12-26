@@ -1375,3 +1375,19 @@ SELECT wh_append_event(
   [compiled models compile and load](../operations/deployment/native-aot.md#compiled-model).
 
 {verified: CompiledModelCompilationTests.GeneratedContext_CompiledModel_CompilesAsync, CompiledModelCompilationTests.GeneratedContext_CompiledModel_NamesTheReaderWriterByItsInstanceAsync, CompiledModelLoadTests.GeneratedContext_CompiledModel_LoadsInAProcessOfItsOwnAsync}
+
+### `JsonbContainmentSql.TryBuild` takes the provider's expression factory {#jsonb-containment-trybuild}
+
+*[#3317](https://github.com/whizbang-lib/whizbang/issues/3317)*
+
+- **What changed:** every jsonb containment test a perspective filter compiles to is built by the Npgsql provider's
+  public `NpgsqlSqlExpressionFactory.Contains`, so `JsonbContainmentSql.TryBuild` now takes that factory as its first
+  argument. The SQL is the same statement with the same plan; the only textual change is that a containment test inside
+  `AND` or `OR` is no longer wrapped in its own parentheses.
+- **Who is affected:** code that calls `JsonbContainmentSql.TryBuild` directly, and tests that compare generated SQL
+  text exactly.
+- **What to do:** pass the factory first,
+  `TryBuild((NpgsqlSqlExpressionFactory)sqlExpressionFactory, member, value)`, and drop the extra parentheses from
+  expected SQL. See [JSONB containment](../fundamentals/perspectives/jsonb-containment.md#provider-versions).
+
+{verified: ContainmentOperatorConstructionTests.EveryContainmentBuilder_CallsThePublicFactoryAsync}
