@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "51948297739",
-    "sha": "9b3b1f19afb41d63e57e47034171a8b01599b824",
+    "runId": "51996214483",
+    "sha": "f3ecf834d39979351786235aeb7a25a5fe76e70d",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.3964",
-    "completedAt": "2026-12-26T12:46:04.687Z"
+    "libraryVersion": "0.4522.0-alpha.4020",
+    "completedAt": "2026-12-26T19:37:04.845Z"
   },
   "total": {
-    "passed": 56953,
+    "passed": 57106,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7177,
+      "passed": 7181,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 33090,
+      "passed": 33298,
       "failed": 0,
       "skipped": 0
     },
@@ -83,7 +83,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 29249,
+      "passed": 29294,
       "failed": 0,
       "skipped": 8
     }
@@ -223,7 +223,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5630,
+      "passed": 5634,
       "failed": 0,
       "skipped": 0
     },
@@ -235,7 +235,7 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4867,
+      "passed": 4868,
       "failed": 0,
       "skipped": 0
     },
@@ -253,13 +253,13 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 4389,
+      "passed": 4394,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2766,
+      "passed": 2805,
       "failed": 0,
       "skipped": 0
     },
@@ -283,7 +283,7 @@
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 16531,
+      "passed": 16635,
       "failed": 0,
       "skipped": 0
     },
