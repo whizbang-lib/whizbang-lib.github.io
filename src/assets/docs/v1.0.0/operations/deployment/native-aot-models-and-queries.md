@@ -40,9 +40,8 @@ runs, and the EF Core and Npgsql defects that still stand in the way, each linke
 :::warning
 The EF Core stores do not run as a native AOT executable yet. The queries inside Whizbang's own assemblies, lens queries
 and GraphQL filters are not precompiled
-([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design), and a native read of a perspective
-row on the mapped path is blocked by [dotnet/efcore#40026](#limitations). The rules on this page keep your models ready
-for it, and they apply today to the queries EF Core precompiles in your own project. See
+([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). The rules on this page keep your
+models ready for it, and they apply today to the queries EF Core precompiles in your own project. See
 [Native AOT](native-aot#efcore) for the overall status.
 :::
 
@@ -142,19 +141,19 @@ Core driver stores it as one opaque document, as it does a recursive model or an
 inside an opaque document: it is one converted value, so its collections need no setter, and WHIZ206 never reports them.
 The row around it still uses the settable members above, so a polymorphic model's row precompiles the same way.
 
-An opaque row also converts its scope, so the JSON complex collection defect below
-([dotnet/efcore#40026](#limitations)) does not affect reading it.
+Every row, opaque or mapped, stores its scope as one converted value, so the JSON complex collection defect below
+([dotnet/efcore#40026](#limitations)) does not affect reading it ([the converted scope](native-aot#converted-scope)).
 
 ## How Whizbang does it {#how-whizbang-does-it}
 
-{verified: PerspectivePropertyAccessGenerationTests.TheRowsScalarMembers_UseTheirPropertiesAsync, PerspectivePropertyAccessGenerationTests.TheRowsDocuments_UseTheirProperties_AndTheScopesCollectionsDoTooAsync, PerspectivePropertyAccessGenerationTests.NothingIsSetModelWideAsync, PerspectivePropertyAccessTests.EveryMemberOfTheRow_UsesItsPropertyAsync, PerspectivePropertyAccessTests.EveryCollectionWithASetter_UsesItsProperty_AtAnyDepthAsync, PerspectivePropertyAccessTests.EverythingElse_KeepsEntityFrameworksDefaultAsync}
+{verified: PerspectivePropertyAccessGenerationTests.TheRowsScalarMembers_UseTheirPropertiesAsync, PerspectivePropertyAccessGenerationTests.TheRowsDocuments_UseTheirPropertiesAsync, PerspectivePropertyAccessGenerationTests.TheRowsScope_IsMappedByTheLibraryAsOneConvertedValueAsync, PerspectivePropertyAccessGenerationTests.NothingIsSetModelWideAsync, PerspectivePropertyAccessTests.EveryMemberOfTheRow_UsesItsPropertyAsync, PerspectivePropertyAccessTests.EveryCollectionWithASetter_UsesItsProperty_AtAnyDepthAsync, PerspectivePropertyAccessTests.EverythingElse_KeepsEntityFrameworksDefaultAsync}
 
 The generated EF Core configuration sets `PropertyAccessMode.Property` on each member that needs it, and on nothing else:
 
-- every member of the perspective row (`Id`, `Data`, `Metadata`, `Scope`, `CreatedAt`, `UpdatedAt`, `Version` and the
-  soft-delete time), so the precompiler declares no accessor named after the generic row type, which would not compile
+- every member of the perspective row (`Id`, `Data`, `Metadata`, `Scope`, `CreatedAt`, `UpdatedAt`, `Version`, the
+  soft-delete time and the soft-delete key), so the precompiler declares no accessor named after the generic row type, which would not compile
   ([dotnet/efcore#40022](https://github.com/dotnet/efcore/issues/40022));
-- every collection with a setter in the document and in the scope, at any depth, found by the same discovery WHIZ206
+- every collection with a setter in the document, at any depth, found by the same discovery WHIZ206
   uses, so a collection the configuration covers is never reported and one it cannot cover always is
   ([dotnet/efcore#40023](https://github.com/dotnet/efcore/issues/40023)).
 
@@ -174,9 +173,9 @@ carries none of the precompiler fixes, so the same limits apply on both target f
 
 | Upstream issue | What fails | Where it stands |
 |---|---|---|
-| [dotnet/efcore#40022](https://github.com/dotnet/efcore/issues/40022) | An entity type that is generic, or derives from a generic class, gets accessor names with a backtick, and the precompiled code does not compile (CS1056) | Worked around for every property of the row ([above](#how-whizbang-does-it)). The soft-delete key is a mapped field of the row, not a property, so property access cannot reach it, and a native publish still produces the backtick accessor for it. How the key is mapped under native AOT is an open decision on [whizbang#3176](https://github.com/whizbang-lib/whizbang/issues/3176) |
+| [dotnet/efcore#40022](https://github.com/dotnet/efcore/issues/40022) | An entity type that is generic, or derives from a generic class, gets accessor names with a backtick, and the precompiled code does not compile (CS1056) | Worked around for every member of the row ([above](#how-whizbang-does-it)). The soft-delete key, once a private field that property access could not reach, is now a hidden, storage-only property, `PerspectiveRow.StorageOnlyLifeKey`, mapped as the same `deleted_id` column ([soft delete](../../fundamentals/perspectives/perspectives-with-actions#soft-delete)) |
 | [dotnet/efcore#40023](https://github.com/dotnet/efcore/issues/40023) | A `List<T>` reached through its backing field gets an accessor that throws `BadImageFormatException` on the first read | Worked around: each collection with a setter is reached through its property, and [WHIZ206](../diagnostics/whiz206) asks for a setter where there is none |
-| [dotnet/efcore#40026](https://github.com/dotnet/efcore/issues/40026) | Reading an entity with a JSON complex collection natively throws `Model building is not supported when publishing with NativeAOT` | Not worked around. The perspective row on the mapped path always has one, the scope's extensions (stored as `ex`), so a native executable cannot read a mapped row until this is fixed. A row stored as one opaque document ([polymorphic models](#polymorphic-models)) is not affected |
+| [dotnet/efcore#40026](https://github.com/dotnet/efcore/issues/40026) | Reading an entity with a JSON complex collection natively throws `Model building is not supported when publishing with NativeAOT` | Worked around. The perspective row always had one, the scope's extensions (stored as `ex`), so the scope is now mapped as one converted value on every build and EF Core line, with the same stored document and the same query results ([the converted scope](native-aot#converted-scope)) |
 | [dotnet/efcore#33541](https://github.com/dotnet/efcore/issues/33541) | `Contains` (or `Any` with an equality) on a primitive collection whose element has a value converter, such as an enum or a strongly typed id, does not precompile | Not worked around. Keep such a query out of a precompiled chain, or compare a column whose element needs no converter |
 | [dotnet/efcore#39271](https://github.com/dotnet/efcore/issues/39271) | A precompiled `ExecuteUpdate` whose setter takes a captured value-type variable fails in the precompiler | Use the value-lambda form of the setter ([example](#execute-update-value-lambda)). A fix is in review upstream ([dotnet/efcore#39307](https://github.com/dotnet/efcore/pull/39307)) |
 | [npgsql/efcore.pg#3104](https://github.com/npgsql/efcore.pg/issues/3104) | Compiled-model generation fails (CS0832, CS0834) for an array column whose elements need a value converter, and for a column declared as `IList<T>` or `IReadOnlyList<T>` | Not worked around. Declare such a column of your own as an array or `List<T>` of an element that needs no converter |

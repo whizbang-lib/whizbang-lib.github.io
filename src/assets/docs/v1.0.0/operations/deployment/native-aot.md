@@ -30,6 +30,14 @@ codeReferences:
   - src/Whizbang.Generators.Shared/Models/CollectionMemberDiscovery.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectivePropertyAccess.cs
   - src/Whizbang.Generators/PerspectiveModelCollectionSetterAnalyzer.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveScopeMapping.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveScopeStorage.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveScopeTables.cs
+  - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ConvertedScopeQueryRewriter.cs
+  - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ConvertedScopeMembers.cs
+  - src/Whizbang.Data.Postgres/Migrations/1660_AConvertedPerspectiveScopeIsQueriedThroughItsTableFunctions.sql
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/CanonicalTemporalJsonReaderWriters.cs
+  - src/Whizbang.Data.EFCore.Postgres/Configuration/WhizbangModelBuilderExtensions.cs
 testReferences:
   - tests/Whizbang.Core.Tests/JsonContextRegistryTests.cs
   - tests/Whizbang.Generators.Tests/MessageJsonContextGeneratorTests.cs
@@ -41,6 +49,12 @@ testReferences:
   - tests/Whizbang.Data.Tests/DbStatementTests.cs
   - tests/Whizbang.NativeAot.GraphQL.Tests/ValueTypeFilterKnownFailureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/PerspectivePropertyAccessTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveScopeStorageRoundTripTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/ConvertedScopeQueryParityTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/ConvertedScopeIndexUseTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/ScopeTableFunctionsSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/CompiledModelCompilationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/CompiledModelLoadTests.cs
 lastMaintainedCommit: 'a6a498c01'
 ---
 
@@ -60,7 +74,7 @@ Microsoft's guide is the reference for the feature itself: [Native AOT deploymen
 | Area | Trimmed publish (`PublishTrimmed`) | Native AOT (`PublishAot`) |
 |---|---|---|
 | Messaging, dispatch, JSON | Supported | Supported: generated dispatch and JSON contexts, no reflection (below). A received message is read and stored without building code at run time, and registering a tag hook draws no trim warning |
-| EF Core stores | Supported | **Not yet.** The compiled model works (`dotnet ef dbcontext optimize`), the generated registration no longer needs dynamic JSON, and perspective rows and models are shaped for EF Core's query precompiler ([models and queries](native-aot-models-and-queries)), but queries can't run natively yet: EF Core precompiles only the queries written in your own project. Whizbang will generate its queries into your project ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
+| EF Core stores | Supported | **Not yet.** The compiled model generates, compiles and loads (`dotnet ef dbcontext optimize`; [below](#compiled-model)), a perspective row's scope is stored in a form a native executable can read ([below](#converted-scope)), the generated registration no longer needs dynamic JSON, and perspective rows and models are shaped for EF Core's query precompiler ([models and queries](native-aot-models-and-queries)), but queries can't run natively yet: EF Core precompiles only the queries written in your own project. Whizbang will generate its queries into your project ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design). See [EF Core integration](../../data/efcore-integration#trimming-and-aot) |
 | Dapper PostgreSQL driver (`Whizbang.Data.Dapper.Postgres`) | Supported | Supported: its Dapper calls are generated at build time by Dapper.AOT, and the few Dapper.AOT cannot generate run as plain Npgsql commands. Nothing to configure (below) |
 | Dapper SQLite driver (`Whizbang.Data.Dapper.Sqlite`) and the custom Dapper base stores (`Whizbang.Data.Dapper.Custom`) | Supported | Supported: every statement runs as a plain ADO.NET command, with no runtime mapper. Nothing to configure; a custom driver built on the base stores runs natively too (below) |
 | GraphQL (`Whizbang.Transports.HotChocolate`, HotChocolate 16) | Supported, with the trimming roots the package ships | **Partly.** The schema, Whizbang's generated fields and mutations, string filters and sorts, `[WhizbangId]` equality and DataLoaders run natively; HotChocolate's filters and sorts over value types do not yet, and a lens over the EF Core stores waits on [whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105). See [GraphQL and Native AOT](../../apis/graphql/native-aot.md) |
@@ -353,19 +367,22 @@ builder.Services.AddReceptors();           // every discovered receptor, registe
 The EF Core stores do not run under native AOT yet. EF Core's own native AOT support needs two things: a compiled model
 (`dotnet ef dbcontext optimize`) and queries precompiled at build time (`--precompile-queries`).
 
-- **Compiled model: works.** A generated Whizbang context can be optimized into a compiled model, and the generated
-  registration no longer calls `NpgsqlDataSourceBuilder.EnableDynamicJson()`.
+- **Compiled model: works.** A generated Whizbang context can be optimized into a compiled model that compiles and
+  loads ([below](#compiled-model)), and the generated registration no longer calls
+  `NpgsqlDataSourceBuilder.EnableDynamicJson()`.
 - **Models and rows: ready for the precompiler.** `PerspectiveRow<TModel>` members are settable, and the generated
-  configuration has EF Core reach each row member, and each collection with a setter in a perspective document, through
-  its property, which works around two precompiler defects (dotnet/efcore#40022 and #40023). In a native AOT build,
+  configuration has EF Core reach each row member, the soft-delete key included, and each collection with a setter in a
+  perspective document, through its property, which works around two precompiler defects (dotnet/efcore#40022 and
+  #40023). In a native AOT build,
   [WHIZ206](../diagnostics/whiz206) reports a get-only or init-only collection in a perspective model. A polymorphic
   model is stored as one document and needs nothing. See [Native AOT: models and queries](native-aot-models-and-queries).
 - **Precompiled queries: not yet.** EF Core precompiles only the queries written in the project it optimizes, so the
   queries inside Whizbang's own assemblies are never precompiled, and lens and GraphQL queries are composed at run time.
   Whizbang will generate its queries into your project instead
   ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105), in design).
-- **Upstream defects that remain.** A JSON complex collection blocks a native read of a perspective row on the mapped
-  path (dotnet/efcore#40026), and other EF Core and Npgsql precompiler and compiled-model defects limit what your own
+- **The scope: one converted value.** A perspective row's scope is mapped so a native executable can read it,
+  working around dotnet/efcore#40026 ([below](#converted-scope)).
+- **Upstream defects that remain.** Other EF Core and Npgsql precompiler and compiled-model defects limit what your own
   queries can do. Each is listed, with its workaround where there is one, under
   [limitations](native-aot-models-and-queries#limitations).
 
@@ -375,6 +392,85 @@ EF Core 11.0.1 carries none of the precompiler fixes, so the status is the same 
 Until then, a service using the EF Core stores can publish trimmed; see
 [EF Core integration](../../data/efcore-integration#trimming-and-aot). EF Core's own guide is
 [Native AOT support and precompiled queries](https://learn.microsoft.com/ef/core/performance/nativeaot-and-precompiled-queries).
+
+### A perspective row's scope is one converted value {#converted-scope}
+
+{verified: PerspectiveScopeStorageRoundTripTests.BothMappings_StoreTheSameDocumentAsync, PerspectiveScopeStorageRoundTripTests.ARowTheComplexMappingWrote_ReadsThroughTheConverterAsync, PerspectiveScopeStorageRoundTripTests.ARowTheConverterWrote_ReadsThroughTheComplexMappingAsync, ConvertedScopeQueryParityTests.ScalarMembers_SelectTheSameRowsAsync, ConvertedScopeQueryParityTests.PrincipalFilters_SelectTheSameRowsAsync, ConvertedScopeQueryParityTests.ExtensionMatches_SelectTheSameRowsAsync, ConvertedScopeQueryParityTests.AnyExtensionPredicate_SelectsTheSameRowsAsync, ConvertedScopeQueryParityTests.ProjectionsOfTheCollections_ReturnTheSameValuesAsync, ConvertedScopeIndexUseTests.ATenantFilter_StillReachesTheScopeIndexesAsync, ConvertedScopeIndexUseTests.TheConvertedScopesCollectionOperators_ReachTheIndexAsync, ScopeTableFunctionsSqlTests.TheExtensionsFunction_OfAScopeWithoutAnArray_ReturnsNoRowsAsync}
+
+EF Core before 12 cannot read an entity that holds a JSON complex collection in a native AOT executable: the read
+throws `Model building is not supported when publishing with NativeAOT`
+([dotnet/efcore#40026](https://github.com/dotnet/efcore/issues/40026), measured on EF Core 10 and 11). A perspective
+row's scope holds one, its extensions, so with the scope mapped as a complex property no perspective row could be read
+natively. The EF Core driver therefore maps the scope column as one converted `jsonb` value, the way a
+row stored as one opaque document always mapped it.
+
+- **One shape for native and JIT, on every EF Core line.** There is no switch by publish mode or by EF Core line. The
+  stored scope, the column and its indexes are the same whether a service runs native or just-in-time, so a service can
+  move between the two without touching its data, and the JIT tests exercise the same model a native executable runs (a
+  compiled model is generated from the JIT model).
+- **The stored document is unchanged.** The converted value writes every key the complex mapping wrote, nulls and
+  `false` included, so no data changes, raw SQL over the column reads the same document, and instances of the previous
+  release and this one read each other's rows during a rolling deploy.
+- **Writes are unchanged.** A change made in place to a tracked row's scope is still saved, and an update that does not
+  change the scope still leaves the scope column out of its `SET` list.
+- **Every query over the scope translates, with the same rows.**
+  - A filter, ordering or projection on a scalar member (`TenantId`, `UserId`, `OrganizationId`, `CustomerId`,
+    `IsSystem`) reads it out of the document, as before. A tenant filter is still the containment test
+    `scope @> jsonb_build_object('t', ...)` that the scope's GIN index answers.
+  - An allowed-principal test (`AllowedPrincipals.Contains(x)`) and an extension matched by key, value or both
+    (`Extensions.Any(e => e.Key == k && e.Value == v)`) compile to containment of the scope, which its GIN index
+    answers. A test for any of several principals (`FilterByPrincipals`, `FilterByUserOrPrincipals`,
+    `EF.Functions.AllowedPrincipalsContainsAny`) compiles to `?|` over the principals. `Count`, `Count()` and
+    `Any()` on either collection compile to `jsonb_array_length`.
+  - Anything else over either collection (another operator, an inequality, alternatives, `All`, `Where`, `Select`, a
+    projection of the collection) reads the collection's rows through one of two table functions,
+    `wh_scope_extensions(scope)` and `wh_scope_allowed_principals(scope)`, in the array's order. Migration 1660 adds
+    them. They are SQL functions of one `SELECT` that the planner inlines into the calling query, and a scope with no
+    such array yields no rows, as the complex mapping read it.
+  - The rewrite runs as a query expression interceptor that every generated context carries, so it also runs for a query
+    precompiled for a native build.
+
+**Limitations.**
+
+- **This is a workaround, not EF Core's own translation.** Whizbang rewrites the collection queries it knows and routes
+  the rest through the table functions. When every EF Core line Whizbang supports reads complex collections natively
+  (EF Core 12), mapping the scope as a complex property again is re-evaluated. The stored document is identical either
+  way, so that would be a mapping change, not a data change.
+- **The table functions are new database objects.** Migration 1660 adds them and changes nothing else, so a service on
+  the previous release never calls them and is unaffected during a rolling deploy.
+- **The EF Core stores still do not run natively.** A native read, filter and insert of a perspective row with the
+  converted scope was proven with a published native executable on EF Core 10 and 11, but no CI check runs the EF Core
+  stores natively until Whizbang's own queries can be precompiled
+  ([whizbang#3105](https://github.com/whizbang-lib/whizbang/issues/3105)).
+
+### Compiled models compile and load {#compiled-model}
+
+{verified: CompiledModelCompilationTests.GeneratedContext_CompiledModel_CompilesAsync, CompiledModelCompilationTests.GeneratedContext_CompiledModel_NamesTheReaderWriterByItsInstanceAsync, CompiledModelCompilationTests.RunTimeModel_RequiredJsonElement_HasASentinelTheProviderRendersAsJsonAsync, CompiledModelLoadTests.GeneratedContext_CompiledModel_LoadsInAProcessOfItsOwnAsync}
+
+The compiled model `dotnet ef dbcontext optimize` generates for a Whizbang context compiles and loads, on EF Core 10 and
+11 alike ([generating a compiled model](../../data/efcore-integration#compiled-model)). Two defects stood in the way:
+
+- **The generated code did not compile (CS1729)** for any perspective row. EF Core writes a JSON reader/writer it
+  cannot name as a public top-level type as `new Type()`, and Whizbang's canonical temporal reader/writers were nested
+  types with private constructors. They are now top-level types, which the compiled model reuses through their
+  `Instance`. Reported upstream as [dotnet/efcore#40188](https://github.com/dotnet/efcore/issues/40188). The stored form
+  of every date, time and duration is unchanged.
+- **The compiled model threw `JsonReaderException` while it initialized**, on a thread of its own, which ended the
+  process. The Npgsql provider writes the sentinel of a required `JsonElement` property as
+  `JsonDocument.Parse(element.ToString())`, which for the default element is `JsonDocument.Parse("")`. The event body's
+  `EventData` now has a sentinel the provider renders as valid JSON. What is stored and read is unchanged. Reported
+  upstream as [npgsql/efcore.pg#4213](https://github.com/npgsql/efcore.pg/issues/4213).
+
+Whizbang's tests compile the generated compiled model and load it in a child process, so a model that generates but
+does not compile, or that crashes while it initializes, fails a test.
+
+:::warning
+**Regenerate a compiled model made before this release.** A model generated by an earlier release still names the old
+reader/writer types and the old sentinel, so it does not compile or crashes on load.
+:::
+
+Code that named a canonical temporal reader/writer directly changes; see the
+[upgrade guide](../../upgrading/upgrade-guide#canonical-temporal-reader-writers).
 
 ---
 
