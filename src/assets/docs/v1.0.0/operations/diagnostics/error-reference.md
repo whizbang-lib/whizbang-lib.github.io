@@ -1312,6 +1312,72 @@ Whizbang:StreamLifecycle:SweepBatchSize is '{value}'; it must be a whole number 
 
 ---
 
+### A storage change watch its source cannot serve {#storage-change-watch-refused}
+{verified: StorageChangeOptionsTests.Refusal_AWatchForWhatTheSourceCannotReport_NamesTheProviderTheGapAndTheFixAsync, StorageChangeOptionsTests.Refusal_AWatchWithNoSourceRegistered_SaysWhatToReferenceAsync, StorageChangeOptionsTests.Refusal_AWatchThatNamesNoSource_AmongSeveral_IsAskedToNameOneAsync, StorageChangeOptionsTests.Refusal_AWatchThatNamesAnUnknownSource_ListsTheRegisteredOnesAsync, StorageChangeOptionsTests.Refusal_TwoWatchesThatWantOneWriteAsDifferentEvents_NamesBothAsync, StorageChangeOptionsTests.Refusal_WrittenOnAWatchThatDoesNotAskForWrites_SaysWhatToAskForAsync, StorageChangeRegistrationTests.AConfiguredWatch_IsBound_AndRefusedAtStartWhenNoSourceCanServeItAsync}
+
+```text
+Whizbang:StorageChanges:Watches:{Name} asks for {Missing}, which the storage change source '{Source}' (provider {Provider}, account {Account}) cannot report. {Fix}
+Whizbang:StorageChanges:Watches:{Name} watches for storage changes, and no storage change source is registered. Reference a storage provider that reports changes (Whizbang.Storage.AzureBlob, with Whizbang:Storage:AzureBlob:Changes:Source set), or register an IStorageChangeSource. Not active: {Reasons}.
+Whizbang:StorageChanges:Watches:{Name} names no Source, and {Count} storage change sources are registered ({Names}). Set Whizbang:StorageChanges:Watches:{Name}:Source to one of them.
+Whizbang:StorageChanges:Watches:{Name}:Source is '{Value}', and no storage change source of that name is registered (registered: {Names}).
+Whizbang:StorageChanges:Watches:{Name} and Whizbang:StorageChanges:Watches:{Other} both match some of the same writes of the storage change source '{Source}', and one wants them as StorageObjectWritten while the other wants StorageObjectCreated or StorageObjectContentUpdated. A write is dispatched once, as one event: give both watches the same Writes setting, or containers and prefixes that do not overlap.
+Whizbang:StorageChanges:Watches:{Name}:Writes is Written, and the watch's Kinds do not include ObjectWritten, so it asks for no StorageObjectWritten. Add ObjectWritten to its Kinds, or remove Writes.
+Whizbang:StorageChanges:{Key} is '{Value}', which is not a positive {count or time span}.
+```
+
+**Source**: the start validation of `StorageChangeOptions` (`ValidateOnStart`, registered by `AddWhizbang()`), through
+`StorageChangeOptions.Refusal`. The fix is the source's own `IStorageChangeSource.DescribeFix`. A value configuration
+cannot read (`Whizbang:StorageChanges:Watches:{Name}:Kinds is '{Value}'; it is a comma-separated list of ...`,
+or `...:Writes is '{Value}'; it is Specific or Written.`) is refused the same way when the options are bound.
+
+**Trigger**: a watch asks for a kind of change, or a delivery capability (`Ordered`, `Replayable`, `Push`), its source does
+not declare; it can be served by no source; or two watches that can match the same write want it as different events.
+
+**What happens next**: the host does not start. Nothing is read.
+
+**Fix**: do what the message's fix says: enable the account feature it names and declare it (for Azure Blob Storage,
+`BlobVersioning` or `HierarchicalNamespace`), switch the source (`Whizbang:Storage:AzureBlob:Changes:Source`), or ask for less:
+a service that does not need to tell a new object from an overwrite watches `ObjectWritten`, which every source that reports
+writes serves ([watching for writes](../../fundamentals/storage/storage-change-events#watching-for-writes)). See [Capabilities](../../fundamentals/storage/storage-change-events#capabilities) and
+[Choosing a source](../../fundamentals/storage/azure-blob-change-events#choosing-a-source).
+
+### An Azure Blob change source setting it cannot run {#azure-blob-change-source-refused}
+{verified: AzureBlobChangeConfigurationTests.AValueThatCannotBeRead_IsRefused_NamingTheKeyAsync, AzureBlobChangeConfigurationTests.AnEventGridSourceWithNoQueue_OrAWaitThatIsNotPositive_IsRefusedAtStartAsync, AzureBlobChangeConfigurationTests.TheEventGridSource_WithNoServiceBusClient_SaysToRegisterTheTransportAsync}
+
+```text
+Whizbang:Storage:AzureBlob:Changes:Source is '{Value}'; it is ChangeFeed or EventGrid.
+Whizbang:Storage:AzureBlob:Changes:StartFrom is '{Value}'; it is Now or Beginning.
+Whizbang:Storage:AzureBlob:Changes:Source is EventGrid, and Whizbang:Storage:AzureBlob:Changes:QueueName is not set. Name the Service Bus queue the Event Grid subscription delivers the account's blob events to.
+Whizbang:Storage:AzureBlob:Changes:ReceiveWaitTime is '{Value}', which is not a positive time span.
+Whizbang:Storage:AzureBlob:Changes:Source is EventGrid, which reads the Event Grid subscription's Service Bus queue with the Azure Service Bus transport's client, and no ServiceBusClient is registered. Reference Whizbang.Transports.AzureServiceBus and register the transport.
+```
+
+**Source**: `Whizbang.Storage.AzureBlob`'s binding and start validation of `Whizbang:Storage:AzureBlob:Changes`, and the
+selection of the account's storage change source when the container is built.
+
+**What happens next**: the host does not start.
+
+**Fix**: correct the named key, or register the Azure Service Bus transport for the Event Grid source. See
+[Azure Blob change events](../../fundamentals/storage/azure-blob-change-events#configuration).
+
+### A delivery on the Event Grid queue is not a storage event {#storage-change-delivery-dead-lettered}
+{verified: AzureBlobEventGridSourceTests.ADeliveryThatIsNotAStorageEvent_IsDeadLetteredWithTheReasonAsync}
+
+```text
+Storage changes: delivery {MessageId} on queue {Queue} is not an Event Grid storage event and was dead-lettered: {Reason}
+```
+
+**Source**: `AzureBlobEventGridSource`, logged at `Warning`; the delivery is dead-lettered with reason `NotAStorageEvent`
+and the description `{Reason}` (the body is not JSON, or an event in it has no type, id, time or topic).
+
+**Trigger**: something other than the Event Grid subscription sends to the queue, or the subscription uses a schema the
+source does not read (it reads the Event Grid and CloudEvents 1.0 schemas).
+
+**What happens next**: the rest of the batch is dispatched; the delivery waits in the queue's dead-letter subqueue.
+
+**Fix**: send only the subscription's deliveries to the queue, in one of the two schemas. Inspect the dead-lettered
+message to see what sent it.
+
 ## Build-time diagnostics (WHIZ###)
 
 Compile-time errors, warnings and notices from Whizbang's source generators and analyzers use `WHIZ###` IDs and surface in build output and the IDE, not at runtime. Every ID has its own page; each ID means one thing. WHIZ060 to WHIZ063 are also covered together on the [Serializable Property Analyzer](serializable-property-analyzer.md) page. Thirteen IDs are **retired** and never reused. Ten (WHIZ003, WHIZ005, WHIZ020, WHIZ023, WHIZ042, WHIZ050, WHIZ051, WHIZ052, WHIZ057 and WHIZ803) were declared but never reported and are no longer in the generator package. WHIZ017 was reported until #1905 made the case it warned about impossible, and is no longer reported. WHIZ810 was reported until dictionary members became supported ([Dictionary Members](../../fundamentals/perspectives/dictionary-members.md)), and its analyzer is removed. WHIZ611, a repository check on channel waits raced in `Task.WhenAny`, was folded into WHIZ612, which covers every wait. Their pages explain what each described; delete any suppression of them.

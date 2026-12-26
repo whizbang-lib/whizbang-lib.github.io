@@ -1121,6 +1121,12 @@
     "symbol": "WorkCoordinatorPumpAdapter",
     "docs": "fundamentals/work-coordinator/claim-loop"
   },
+  "InMemoryStorageChangeSource": {
+    "file": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
+    "line": 20,
+    "symbol": "InMemoryStorageChangeSource",
+    "docs": "fundamentals/storage/storage-change-events#testing-with-the-in-memory-source"
+  },
   "TestHandling": {
     "file": "src/Whizbang.Testing/Receptors/TestHandling.cs",
     "line": 33,
@@ -1204,6 +1210,18 @@
     "line": 18,
     "symbol": "LockStoreContractTests",
     "docs": "fundamentals/locks/named-locks"
+  },
+  "StorageChangeSourceScenario": {
+    "file": "src/Whizbang.Testing/Contracts/StorageChangeSourceContractTests.cs",
+    "line": 16,
+    "symbol": "StorageChangeSourceScenario",
+    "docs": "fundamentals/storage/storage-change-events#the-provider-contract"
+  },
+  "StorageChangeSourceContractTests": {
+    "file": "src/Whizbang.Testing/Contracts/StorageChangeSourceContractTests.cs",
+    "line": 28,
+    "symbol": "StorageChangeSourceContractTests",
+    "docs": "fundamentals/storage/storage-change-events#the-provider-contract"
   },
   "SubjectKeyStoreContractTests": {
     "file": "src/Whizbang.Testing/Contracts/SubjectKeyStoreContractTests.cs",
@@ -1357,19 +1375,19 @@
   },
   "AzureBlobStorageOptions": {
     "file": "src/Whizbang.Storage.AzureBlob/AzureBlobStorageOptions.cs",
-    "line": 28,
+    "line": 29,
     "symbol": "AzureBlobStorageOptions",
     "docs": "fundamentals/storage/azure-blob#configuration"
   },
   "AzureBlobStorageServiceCollectionExtensions": {
     "file": "src/Whizbang.Storage.AzureBlob/AzureBlobStorageServiceCollectionExtensions.cs",
-    "line": 23,
+    "line": 26,
     "symbol": "AzureBlobStorageServiceCollectionExtensions",
     "docs": "fundamentals/storage/azure-blob#turnkey-activation"
   },
   "AzureBlobStorageStartupNotices": {
     "file": "src/Whizbang.Storage.AzureBlob/AzureBlobStorageServiceCollectionExtensions.cs",
-    "line": 202,
+    "line": 234,
     "symbol": "AzureBlobStorageStartupNotices",
     "docs": "fundamentals/storage/azure-blob#migrating-from-the-earlier-packages"
   },
@@ -1378,6 +1396,54 @@
     "line": 18,
     "symbol": "AzureBlobStorageTurnkey",
     "docs": "fundamentals/storage/azure-blob#turnkey-activation"
+  },
+  "AzureBlobChangeFeedMapping": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
+    "line": 14,
+    "symbol": "AzureBlobChangeFeedMapping",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-change-feed-source"
+  },
+  "AzureBlobChangeSubjects": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
+    "line": 72,
+    "symbol": "AzureBlobChangeSubjects",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-events-each-source-reports"
+  },
+  "AzureBlobChangeFeedSource": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+    "line": 16,
+    "symbol": "AzureBlobChangeFeedSource",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-change-feed-source"
+  },
+  "AzureBlobChangeSource": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
+    "line": 9,
+    "symbol": "AzureBlobChangeSource",
+    "docs": "fundamentals/storage/azure-blob-change-events#choosing-a-source"
+  },
+  "AzureBlobChangeFeedStart": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
+    "line": 29,
+    "symbol": "AzureBlobChangeFeedStart",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-change-feed-source"
+  },
+  "AzureBlobChangeOptions": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
+    "line": 44,
+    "symbol": "AzureBlobChangeOptions",
+    "docs": "fundamentals/storage/azure-blob-change-events#configuration"
+  },
+  "AzureBlobEventGridMapping": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridMapping.cs",
+    "line": 17,
+    "symbol": "AzureBlobEventGridMapping",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-event-grid-source"
+  },
+  "AzureBlobEventGridSource": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridSource.cs",
+    "line": 19,
+    "symbol": "AzureBlobEventGridSource",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-event-grid-source"
   },
   "SignalRTokenRefreshNotifier": {
     "file": "src/Whizbang.SignalR/SignalRTokenRefreshNotifier.cs",
@@ -2561,12 +2627,6 @@
     "symbol": "CircularReferenceDiscovery",
     "docs": "operations/diagnostics/whiz201"
   },
-  "CollectionMemberDiscovery": {
-    "file": "src/Whizbang.Generators.Shared/Models/CollectionMemberDiscovery.cs",
-    "line": 35,
-    "symbol": "CollectionMemberDiscovery",
-    "docs": "operations/deployment/native-aot"
-  },
   "TableStorageInfo": {
     "file": "src/Whizbang.Generators.Shared/Models/ColumnStorageSql.cs",
     "line": 24,
@@ -3346,18 +3406,6 @@
     "line": 32,
     "symbol": "PerspectiveModelCircularReferenceAnalyzer",
     "docs": "operations/diagnostics/whiz201"
-  },
-  "PerspectiveModelCollectionSetterAnalyzer": {
-    "file": "src/Whizbang.Generators/PerspectiveModelCollectionSetterAnalyzer.cs",
-    "line": 41,
-    "symbol": "PerspectiveModelCollectionSetterAnalyzer",
-    "docs": "operations/diagnostics/whiz206"
-  },
-  "do": {
-    "file": "src/Whizbang.Generators/PerspectiveModelCollectionSetterAnalyzer.cs",
-    "line": 56,
-    "symbol": "do",
-    "docs": "operations/diagnostics/whiz206"
   },
   "pure": {
     "file": "src/Whizbang.Generators/PerspectivePurityAnalyzer.cs",
@@ -5945,6 +5993,12 @@
     "symbol": "WrittenHereOriginRestorationStep",
     "docs": "resilience/stream-integrity#events-written-here-returned"
   },
+  "PgStorageChangeLedger": {
+    "file": "src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs",
+    "line": 21,
+    "symbol": "PgStorageChangeLedger",
+    "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
+  },
   "ManagedSchemaCatalog": {
     "file": "src/Whizbang.Data.Postgres/Schema/ManagedSchemaCatalog.cs",
     "line": 17,
@@ -6565,7 +6619,7 @@
   },
   "DriverConnectionStringFallback": {
     "file": "src/Whizbang.Data.Postgres/Notifications/PostgresCoordinationRegistration.cs",
-    "line": 120,
+    "line": 128,
     "symbol": "DriverConnectionStringFallback",
     "docs": "fundamentals/work-coordinator/partition-assignment"
   },
@@ -6658,30 +6712,6 @@
     "line": 19,
     "symbol": "PgMultiStreamCommandStore",
     "docs": "fundamentals/dispatcher/multi-stream-commands#storage"
-  },
-  "PerspectiveProtectedForms": {
-    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedForms.cs",
-    "line": 38,
-    "symbol": "PerspectiveProtectedForms",
-    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
-  },
-  "PerspectiveProtectedFormsRegistration": {
-    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsRegistration.cs",
-    "line": 22,
-    "symbol": "PerspectiveProtectedFormsRegistration",
-    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
-  },
-  "PerspectiveProtectedFormsStartupStep": {
-    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsStartupStep.cs",
-    "line": 14,
-    "symbol": "PerspectiveProtectedFormsStartupStep",
-    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
-  },
-  "PerspectiveProtectedFormsWorker": {
-    "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedFormsWorker.cs",
-    "line": 22,
-    "symbol": "PerspectiveProtectedFormsWorker",
-    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
   },
   "PerspectiveSubjectIds": {
     "file": "src/Whizbang.Data.Postgres/DataProtection/PerspectiveSubjectIds.cs",
@@ -8395,7 +8425,7 @@
   },
   "ProviderCapabilities": {
     "file": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProviderCapabilities.cs",
-    "line": 37,
+    "line": 36,
     "symbol": "ProviderCapabilities",
     "docs": "fundamentals/perspectives/jsonb-containment"
   },
@@ -8687,12 +8717,6 @@
     "symbol": "PerspectiveLivesDisagreeException",
     "docs": "operations/infrastructure/migrations#perspective-record-lives"
   },
-  "PerspectivePropertyAccess": {
-    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectivePropertyAccess.cs",
-    "line": 33,
-    "symbol": "PerspectivePropertyAccess",
-    "docs": "operations/deployment/native-aot"
-  },
   "ProtectedDocumentMembers": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/ProtectedDocumentMembers.cs",
     "line": 39,
@@ -8908,24 +8932,6 @@
     "line": 15,
     "symbol": "WhizbangSearchDbFunctions",
     "docs": "fundamentals/perspectives/physical-fields#search"
-  },
-  "IEntityFrameworkCoreLine": {
-    "file": "src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/IEntityFrameworkCoreLine.cs",
-    "line": 24,
-    "symbol": "IEntityFrameworkCoreLine",
-    "docs": "fundamentals/perspectives/jsonb-containment"
-  },
-  "EntityFrameworkCore11Line": {
-    "file": "src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore11/EntityFrameworkCore11Line.cs",
-    "line": 10,
-    "symbol": "EntityFrameworkCore11Line",
-    "docs": "fundamentals/perspectives/jsonb-containment"
-  },
-  "EntityFrameworkCore10Line": {
-    "file": "src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore10/EntityFrameworkCore10Line.cs",
-    "line": 10,
-    "symbol": "EntityFrameworkCore10Line",
-    "docs": "fundamentals/perspectives/jsonb-containment"
   },
   "EFCoreClaimedEmissionStore": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Dispatch/EFCoreClaimedEmissionStore.cs",
@@ -10015,13 +10021,13 @@
   },
   "_withArchive": {
     "file": "src/Whizbang.Core/ServiceCollectionExtensions.cs",
-    "line": 629,
+    "line": 633,
     "symbol": "_withArchive",
     "docs": "fundamentals/events/archive-store#read-through"
   },
   "AddWhizbangPriority": {
     "file": "src/Whizbang.Core/ServiceCollectionExtensions.cs",
-    "line": 804,
+    "line": 808,
     "symbol": "AddWhizbangPriority",
     "docs": "fundamentals/messaging/message-priority#hooks"
   },
@@ -14135,6 +14141,180 @@
     "symbol": "AuditEventProjection",
     "docs": "fundamentals/events/system-events#audit-projection"
   },
+  "IStorageChangeLedger": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs",
+    "line": 14,
+    "symbol": "IStorageChangeLedger",
+    "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
+  },
+  "InMemoryStorageChangeLedger": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs",
+    "line": 57,
+    "symbol": "InMemoryStorageChangeLedger",
+    "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
+  },
+  "IStorageChangeSource": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeSource.cs",
+    "line": 15,
+    "symbol": "IStorageChangeSource",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeKind": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChange.cs",
+    "line": 10,
+    "symbol": "StorageChangeKind",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChange": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChange.cs",
+    "line": 40,
+    "symbol": "StorageChange",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeBatch": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChange.cs",
+    "line": 181,
+    "symbol": "StorageChangeBatch",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeCapabilities": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeCapabilities.cs",
+    "line": 12,
+    "symbol": "StorageChangeCapabilities",
+    "docs": "fundamentals/storage/storage-change-events#capabilities"
+  },
+  "StorageChangeCapabilityNames": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeCapabilities.cs",
+    "line": 54,
+    "symbol": "StorageChangeCapabilityNames",
+    "docs": "fundamentals/storage/storage-change-events#capabilities"
+  },
+  "IStorageChangeEvent": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 13,
+    "symbol": "IStorageChangeEvent",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StoragePropertyChange": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 39,
+    "symbol": "StoragePropertyChange",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectCreated": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 56,
+    "symbol": "StorageObjectCreated",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectContentUpdated": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 93,
+    "symbol": "StorageObjectContentUpdated",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectPropertiesChanged": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 130,
+    "symbol": "StorageObjectPropertiesChanged",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectDeleted": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 170,
+    "symbol": "StorageObjectDeleted",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectRenamed": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 207,
+    "symbol": "StorageObjectRenamed",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageContainerCreated": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 241,
+    "symbol": "StorageContainerCreated",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageContainerDeleted": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 269,
+    "symbol": "StorageContainerDeleted",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageChangeWatch": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeOptions.cs",
+    "line": 14,
+    "symbol": "StorageChangeWatch",
+    "docs": "fundamentals/storage/storage-change-events#watching-for-changes"
+  },
+  "StorageChangeOptions": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeOptions.cs",
+    "line": 80,
+    "symbol": "StorageChangeOptions",
+    "docs": "fundamentals/storage/storage-change-events#configuration"
+  },
+  "IStorageChangePublisher": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 9,
+    "symbol": "IStorageChangePublisher",
+    "docs": "fundamentals/storage/storage-change-events#how-a-change-becomes-an-event"
+  },
+  "DispatcherStorageChangePublisher": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 25,
+    "symbol": "DispatcherStorageChangePublisher",
+    "docs": "fundamentals/storage/storage-change-events#how-a-change-becomes-an-event"
+  },
+  "StorageChangePass": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 61,
+    "symbol": "StorageChangePass",
+    "docs": "fundamentals/storage/storage-change-events#monitoring"
+  },
+  "StorageChangeReader": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 71,
+    "symbol": "StorageChangeReader",
+    "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
+  },
+  "StorageChangeServiceCollectionExtensions": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeServiceCollectionExtensions.cs",
+    "line": 18,
+    "symbol": "StorageChangeServiceCollectionExtensions",
+    "docs": "fundamentals/storage/storage-change-events#configuration"
+  },
+  "StorageChangeSourceSelection": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeSourceSelection.cs",
+    "line": 15,
+    "symbol": "StorageChangeSourceSelection",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeReaderLock": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
+    "line": 17,
+    "symbol": "StorageChangeReaderLock",
+    "docs": "fundamentals/storage/storage-change-events#one-reader-per-source"
+  },
+  "StorageChangeWorker": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
+    "line": 42,
+    "symbol": "StorageChangeWorker",
+    "docs": "fundamentals/storage/storage-change-events#one-reader-per-source"
+  },
+  "StorageObjectLocation": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageObjectLocation.cs",
+    "line": 16,
+    "symbol": "StorageObjectLocation",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageChangeStreams": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageObjectLocation.cs",
+    "line": 34,
+    "symbol": "StorageChangeStreams",
+    "docs": "fundamentals/storage/storage-change-events#one-stream-per-object"
+  },
   "StartupVerdict": {
     "file": "src/Whizbang.Core/Startup/AssessStartupStep.cs",
     "line": 14,
@@ -17441,12 +17621,6 @@
     "symbol": "IPerspectiveReplayReader",
     "docs": "operations/workers/perspective-worker#rewind-replay"
   },
-  "IPerspectiveRewriteSettlement": {
-    "file": "src/Whizbang.Core/Perspectives/IPerspectiveRewriteSettlement.cs",
-    "line": 17,
-    "symbol": "IPerspectiveRewriteSettlement",
-    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
-  },
   "IPerspectiveRowDigest": {
     "file": "src/Whizbang.Core/Perspectives/IPerspectiveRowDigest.cs",
     "line": 36,
@@ -19219,43 +19393,43 @@
   },
   "OperationKinds": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 119,
+    "line": 113,
     "symbol": "OperationKinds",
     "docs": "fundamentals/perspectives/rebuild#operations-ledger"
   },
   "OperationOutcome": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 136,
+    "line": 130,
     "symbol": "OperationOutcome",
     "docs": "fundamentals/perspectives/rebuild#reading-an-operation"
   },
   "OperationRecord": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 183,
+    "line": 177,
     "symbol": "OperationRecord",
     "docs": "fundamentals/perspectives/rebuild#reading-an-operation"
   },
   "StreamRebuildRecord": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 205,
+    "line": 199,
     "symbol": "StreamRebuildRecord",
     "docs": "fundamentals/perspectives/rebuild#the-last-rebuild-of-a-stream"
   },
   "OperationIds": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 210,
+    "line": 204,
     "symbol": "OperationIds",
     "docs": "fundamentals/perspectives/rebuild#reading-an-operation"
   },
   "OperationLedgerOptions": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 232,
+    "line": 226,
     "symbol": "OperationLedgerOptions",
     "docs": "fundamentals/perspectives/rebuild#ledger-retention"
   },
   "ConfigureOperationLedgerOptions": {
     "file": "src/Whizbang.Core/Operations/IOperationLedger.cs",
-    "line": 255,
+    "line": 249,
     "symbol": "ConfigureOperationLedgerOptions",
     "docs": "operations/configuration/configuration-reference#operation-ledger-options"
   },
@@ -27001,7 +27175,7 @@
   },
   "expiry": {
     "file": "src/Whizbang.Core/Lenses/PerspectiveRow.cs",
-    "line": 145,
+    "line": 139,
     "symbol": "expiry",
     "docs": "fundamentals/perspectives/perspectives-with-actions#soft-delete"
   },
@@ -27865,7 +28039,7 @@
   },
   "AddWhizbangSubjectRetention": {
     "file": "src/Whizbang.Core/DataProtection/DataProtectionServiceCollectionExtensions.cs",
-    "line": 67,
+    "line": 66,
     "symbol": "AddWhizbangSubjectRetention",
     "docs": "fundamentals/security/subject-data-protection#retention"
   },
@@ -28109,29 +28283,17 @@
     "symbol": "ProtectedPayloadLeases",
     "docs": "fundamentals/security/subject-data-protection#how-it-works"
   },
-  "Conversions": {
-    "file": "src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs",
-    "line": 50,
-    "symbol": "Conversions",
-    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
-  },
   "PrefetchModelKeysAsync": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs",
-    "line": 275,
+    "line": 267,
     "symbol": "PrefetchModelKeysAsync",
     "docs": "fundamentals/security/subject-data-protection#reading-protected-projections"
   },
   "ProtectedPayloadLease": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedPayloadLeases.cs",
-    "line": 413,
+    "line": 405,
     "symbol": "ProtectedPayloadLease",
     "docs": "fundamentals/security/subject-data-protection#how-it-works"
-  },
-  "ProtectedStorageConversions": {
-    "file": "src/Whizbang.Core/DataProtection/ProtectedStorageConversions.cs",
-    "line": 22,
-    "symbol": "ProtectedStorageConversions",
-    "docs": "fundamentals/security/subject-data-protection#changing-a-members-storage"
   },
   "ProtectedMember": {
     "file": "src/Whizbang.Core/DataProtection/ProtectedTypes.cs",
@@ -28189,13 +28351,13 @@
   },
   "SubjectErasureCascade": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureCascade.cs",
-    "line": 40,
+    "line": 38,
     "symbol": "SubjectErasureCascade",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
   "SubjectErasureCascadeException": {
     "file": "src/Whizbang.Core/DataProtection/SubjectErasureCascade.cs",
-    "line": 202,
+    "line": 196,
     "symbol": "SubjectErasureCascadeException",
     "docs": "fundamentals/security/subject-data-protection#the-erasure-cascade"
   },
