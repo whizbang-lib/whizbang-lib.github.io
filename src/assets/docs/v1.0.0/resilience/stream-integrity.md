@@ -217,6 +217,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1321_ARestoreGivesBackEveryBucketThatCarriedAndFoldsBackOnlyTheShortOne.sql
   - src/Whizbang.Data.Postgres/Migrations/1322_AnObjectsCarriedEventsAreRecordedAfterTheDetailRolledOff.sql
   - src/Whizbang.Data.Postgres/Migrations/1323_AWalkStepWithMoreLeftIsAskedOnAtOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1660_TheRemovedRowWalkKeepsItsProgressGroupByGroup.sql
+  - src/Whizbang.Data.Postgres/Migrations/1662_ARemovedRowCheckReadsOnlyItsOwnStreams.sql
   - src/Whizbang.Data.Postgres/Migrations/1324_AnAnswerSettlesOnlyTheRequestItAnswers.sql
   - src/Whizbang.Data.Postgres/Migrations/1325_AnOriginCorrectionBatchReadsItsFirstHopsTogether.sql
   - src/Whizbang.Data.Postgres/Migrations/1326_AWrittenHereRestoreBatchReadsItsRowsTogether.sql
@@ -553,6 +555,10 @@ verifiedDate: 2026-08-04
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.DoubledBucketRepairStep.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.UnreturnedRemovals.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowStep.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkProgress.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkRetry.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowCheckCost.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityLedgerRetentionSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerLedgerBackpressureTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LaneReturnWriterSqlTests.Page.cs
@@ -3649,19 +3655,64 @@ Each group's outcome is counted in `whizbang.stream_integrity.removed_row_give_b
 `refused` (nothing written). The give-back and the rebuild each take at most `DoubledDigestBucketRepair:GroupsPerCycle`
 groups a cycle (default 4).
 
-**The walk's pace** (migration 1621, [#3237](https://github.com/whizbang-lib/whizbang/issues/3237)). The walk that checks
-every group once after the upgrade goes from a cursor, in (lane, tenant, type) order, over the groups a removed row or a
-recorded event names, and each cycle checks groups until their removed rows and recorded events reach
-`DoubledDigestBucketRepair:RemovedRowCheckRowsPerCycle` (default 10,000). A cycle always checks at least one group,
-whole, however large. Each cycle that checks a group logs its progress at Information (`Removed-row audit: ... group(s)
-left to check`), and `whizbang.stream_integrity.removed_row_check_groups_left` gauges the groups still to check (0 once
-done; no reading while another instance holds the walk).
+**The walk's pace** (migrations 1621 and 1660, [#3237](https://github.com/whizbang-lib/whizbang/issues/3237),
+[#3312](https://github.com/whizbang-lib/whizbang/issues/3312)). The walk that checks every group once after the upgrade goes
+from a cursor, in (lane, tenant, type) order, over the groups a removed row or a recorded event names. It checks one
+group per statement and saves its place with each one, so a pass keeps everything it did whatever a group costs. A pass
+checks at least one group, whole, and starts no further group once either budget is spent:
+
+| Setting (`Whizbang:StreamIntegrity:DoubledDigestBucketRepair:`) | Default | Bounds |
+|---|---|---|
+| `RemovedRowCheckRowsPerCycle` | `10000` | The removed rows and recorded events of the groups checked |
+| `RemovedRowCheckMaxDuration` | `00:00:10` | The time the pass runs for, read between groups |
+
+What a group costs is set by its digest buckets and the events of its streams, not by its removed rows, which is why
+time is a budget of its own. One group, once started, runs to its end or to the connection's command timeout (30 seconds
+by default).
+{verified: CutsCarryTheirDigestSqlTests.APass_StartsNoFurtherGroup_OnceItHasRunForItsTimeBound_AndTheNextGoesOnFromThereAsync}
+
+Each cycle that checks a group logs its progress at Information (`Removed-row audit: ... group(s) left to check`), and
+`whizbang.stream_integrity.removed_row_check_groups_left` gauges the groups still to check (0 once done; no reading while
+another instance holds the walk).
+
+**A group that cannot be checked in time.** A group whose check reaches the command timeout as the first of a pass is set
+aside: the walk goes on behind it, a Warning names the group as not checked, once, and `wh_removed_row_findings` keeps a
+row for it with the shape `unchecked`. It means that whether the group's removed counts have events behind them is not
+known, so it is not in the `removed_row_findings` gauge, which counts findings. A group that times out later in a pass
+is tried first in the next pass, with the whole pass to itself.
+{verified: CutsCarryTheirDigestSqlTests.AGroupThatRunsOutOfTime_LosesNoProgress_AndCannotHoldTheWalkInPlaceAsync, CutsCarryTheirDigestSqlTests.AGroupThatOutrunsTheCommandTimeout_IsSetAsideAsync}
+
+**A failed walk does not skip the repairs.** If the walk fails for any reason but a shutdown, the give-back and the rebuild
+of the same cycle still run. The step then fails with the walk's error, so the maintenance worker logs and counts it.
+{verified: CutsCarryTheirDigestSqlTests.AWalkThatFails_StillGivesBackAndRebuilds_AndThenFailsTheStepAsync, CutsCarryTheirDigestSqlTests.AWalkThatLosesItsConnection_StillGivesBackAndRebuildsAsync}
+
+**A group set aside is tried again on its own.** The walk visits every group once. When it has, each following pass laps
+over the groups still marked `unchecked`, starting no further try once `RemovedRowCheckMaxDuration` is spent, and tries
+each of them once per lap. When a try finishes, what it finds replaces the `unchecked` row, or removes it when the group
+balances. When it runs out of time again, the group waits for the next lap: the try is logged at Information, there is no
+second Warning, and the step does not fail.
+{verified: CutsCarryTheirDigestSqlTests.AGroupSetAside_IsCheckedOnTheNextLap_OnceItsCheckFinishesInTimeAsync, CutsCarryTheirDigestSqlTests.AGroupThatStaysTooSlow_IsTriedOncePerLap_WithoutAnotherWarning_OrAFailedStepAsync, CutsCarryTheirDigestSqlTests.ALap_StopsAtTheTimeBound_AndTheNextPassGoesOnFromThereAsync}
+
+A lap can follow the last one in the next maintenance pass, so a group that never finishes in time costs up to one command
+timeout per lap. A group that stays `unchecked` is worth a look: raise the maintenance connection's command timeout, or
+check it once by hand, at any time, on a session with a longer one:
+
+```sql{title="Check one removed-row group by hand" description="Runs the removed-row check of one (lane, tenant, type) group, which replaces or removes its finding, on a session with no statement timeout" category="Operations" difficulty="ADVANCED" tags=["Stream Integrity", "Sql", "Operations"]}
+SELECT origin_service_id, scope_tenant, event_type, updated_at
+FROM wh_removed_row_findings
+WHERE shape = 'unchecked';
+
+SET statement_timeout = 0;
+SELECT * FROM wh_check_removed_row_group('<origin service id>', '<tenant>', '<event type>', now());
+```
 
 | Choice | Why |
 |---|---|
 | Only the groups something removed names. | Until 1621 the walk took the groups of every digest bucket, four a cycle. Almost all of a large store's groups never carried, so almost every check found nothing, and the local lane sorts first: on a consumer with many local groups the walk spent days there before it reached a received lane, and its findings arrived weeks late. A group with no removed row and no recorded event has nothing removed to explain ([ManyLocalGroupsWithNothingRemoved_DoNotHoldBackAReceivedGroupsFinding_PastOnePassAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)); a carried part with no removal anywhere is a damaged bucket, which [the doubled-bucket walk](#a-bucket-an-older-restore-counted-twice) finds from its own index. |
 | A budget in rows, not groups. | A group's check reads its removed rows and recorded events, and groups differ by orders of magnitude. A budget in rows makes the number of cycles a function of how much was removed, and a large store is fully walked in a number of cycles that budget sets ([ALargeStore_IsWalkedInPassesSetByTheRowsItChecks_AndEachPassReportsWhatIsLeftAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)). |
 | At least one group a cycle, whole. | A group larger than the budget is still checked, so the walk always moves ([AGroupLargerThanTheBudget_IsCheckedWholeInOnePass_AndTheNextPassTakesTheNextAsync](https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.RemovedRowWalkPace.cs)). |
+| One group a statement, its place saved with it. | One statement used to check every group the row budget allowed and save its place at the end. On a store with few removed rows and costly groups the budget never stopped it: it ran into the command timeout, lost everything, and did the same in every cycle. {verified: CutsCarryTheirDigestSqlTests.AGroupThatRunsOutOfTime_LosesNoProgress_AndCannotHoldTheWalkInPlaceAsync} |
+| Only a group that had a pass to itself is set aside. | A group that times out behind others may have had little of the pass left, or met a busy server; tried first in the next pass, its result says something about the group. {verified: CutsCarryTheirDigestSqlTests.AGroupThatRunsOutOfTime_LosesNoProgress_AndCannotHoldTheWalkInPlaceAsync} |
 
 **A restore decides per bucket** (migration 1321). A restore used to take the events back out of what their archive
 carried only when every bucket of the stream had carried them. One short bucket (a stream archived in parts across
@@ -3674,9 +3725,16 @@ nothing folds its events back in, keeping their placement records.
 |---|---|---|
 | `GroupsPerCycle` | `4` | The most (lane, tenant, type) groups the give-back and the rebuild each take per cycle. At least 1, checked at host start |
 | `RemovedRowCheckRowsPerCycle` | `10000` | The walk's budget per cycle: it checks the groups a removed row or a recorded event names until their removed rows and recorded events reach it, at least one group. At least 1, checked at host start |
+| `RemovedRowCheckMaxDuration` | `00:00:10` | The time one cycle's walk runs for, read between groups, and the bound on a lap over the groups it set aside. Must be positive, checked at host start |
 
-**Cost.** Per group, one read of its buckets and of the events of its streams that carried, bounded per cycle; objects
-are read by the read-back's existing walk under its time budget. Never on the emit, claim, inbox or apply path.
+**Cost.** Per group, one read of its carried buckets and of the events of their streams, bounded per cycle; objects
+are read by the read-back's existing walk under its time budget. Never on the emit, claim, inbox or apply path. Since
+migration 1662 ([#3312](https://github.com/whizbang-lib/whizbang/issues/3312)) a group whose events are held live reads only its
+own streams instead of the whole event store, and `idx_stream_digests_carried`,
+[built after the migrations](../operations/infrastructure/migrations#indexes-built-after-the-migrations), finds a group's
+carried buckets; until it is built the check reads every bucket of the group. On 2,000,000 buckets and 2,000,000 events,
+a group of 1,000,000 buckets of which 200 carried went from 7,100 ms to 5 ms.
+{verified: CutsCarryTheirDigestSqlTests.AGroupsCheck_ReadsItsCarriedBucketsAndTheirStreams_NotTheStoreAsync}
 **Rolling deploys.** The functions and tables are new, and only this release's step calls them; the give-back takes the
 group's removed rows under the lock every writer of them takes. The per-bucket restore is one definition for every
 instance.

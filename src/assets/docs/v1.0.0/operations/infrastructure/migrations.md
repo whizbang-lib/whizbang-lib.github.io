@@ -1442,6 +1442,7 @@ driver registers. Among them:
 | `idx_inbox_lock_carriers` | `wh_inbox` | The named-lock reaper's [carried check](../../fundamentals/locks/named-locks#how-carrying-work-is-found), walking the inbox rows that arrived since a grant, by `arrival_position`. Partial: only rows whose metadata carries a named-lock grant are entries, so any other write evaluates the predicate and adds nothing (#3185) |
 | `idx_outbox_lock_carriers` | `wh_outbox` | The same check over the outbox rows written since a grant, by `emission_position`; partial in the same way (#3185) |
 | `idx_stream_digests_rolled_off` | `wh_stream_digests` | The walk that finds the [digest buckets a restore before migration 1255 counted twice](../../resilience/stream-integrity#a-bucket-an-older-restore-counted-twice), by `stream_id`. Partial: only buckets whose cut's carried detail rolled off (`carried_at` set, `carried_lo` null) are entries, and a doubled bucket is always one of them, so the walk visits only the streams that hold one (#3223, migration 1520) |
+| `idx_stream_digests_carried` | `wh_stream_digests` | The check of one group for a [removed count with no event behind it](../../resilience/stream-integrity#a-removed-count-with-no-event-behind-it), by `(origin_service_id, scope_tenant, event_type, stream_id)`. Partial: only buckets a cut ever carried into (`carried_at` set) are entries, so the check reads a group's carried buckets alone (#3312, migration 1662) |
 
 Each index that replaces another is built first and the one it replaces is dropped only once it is valid, so the queue
 keeps its index count and a read always has an index to use. The perspective claim takes each stream's work in its
@@ -1465,6 +1466,9 @@ unknown (no `unwalked` reading), since counting them would read the whole store.
 next streams after its cursor that hold a rolled-off bucket, so a pass is set by how many buckets rolled off, not by
 the size of the store. A walk the upgrade started goes on from its cursor either way.
 {verified: CutsCarryTheirDigestSqlTests.TheDetection_VisitsOnlyRolledOffBuckets_SoADoubledBucketPastAnyNumberOfOrdinaryStreamsIsReachedAsync, CutsCarryTheirDigestSqlTests.TheDetection_BeforeTheIndexIsBuilt_WalksEveryStreamAsBeforeAsync, CutsCarryTheirDigestSqlTests.TheCounts_SayHowManyRolledOffBucketsTheWalkHasLeft_OnceTheIndexIsBuiltAsync, CutsCarryTheirDigestSqlTests.TheStep_BeforeTheIndexIsBuilt_SaysItReadsEveryStream_AndPublishesNoUnwalkedReadingAsync}
+
+Until `idx_stream_digests_carried` is valid, the check of a group answers the same and reads every digest bucket of the
+group, as it did before migration 1662.
 
 | What the step finds | What it does |
 | --- | --- |
