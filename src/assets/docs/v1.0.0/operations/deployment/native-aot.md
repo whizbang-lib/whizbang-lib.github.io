@@ -35,7 +35,7 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveScopeTables.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ConvertedScopeQueryRewriter.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ConvertedScopeMembers.cs
-  - src/Whizbang.Data.Postgres/Migrations/1660_AConvertedPerspectiveScopeIsQueriedThroughItsTableFunctions.sql
+  - src/Whizbang.Data.Postgres/Migrations/1716_AConvertedPerspectiveScopeIsQueriedThroughItsTableFunctions.sql
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/CanonicalTemporalJsonReaderWriters.cs
   - src/Whizbang.Data.EFCore.Postgres/Configuration/WhizbangModelBuilderExtensions.cs
 testReferences:
@@ -424,7 +424,7 @@ row stored as one opaque document always mapped it.
     `Any()` on either collection compile to `jsonb_array_length`.
   - Anything else over either collection (another operator, an inequality, alternatives, `All`, `Where`, `Select`, a
     projection of the collection) reads the collection's rows through one of two table functions,
-    `wh_scope_extensions(scope)` and `wh_scope_allowed_principals(scope)`, in the array's order. Migration 1660 adds
+    `wh_scope_extensions(scope)` and `wh_scope_allowed_principals(scope)`, in the array's order. Migration 1716 adds
     them. They are SQL functions of one `SELECT` that the planner inlines into the calling query, and a scope with no
     such array yields no rows, as the complex mapping read it.
   - The rewrite runs as a query expression interceptor that every generated context carries, so it also runs for a query
@@ -436,7 +436,7 @@ row stored as one opaque document always mapped it.
   the rest through the table functions. When every EF Core line Whizbang supports reads complex collections natively
   (EF Core 12), mapping the scope as a complex property again is re-evaluated. The stored document is identical either
   way, so that would be a mapping change, not a data change.
-- **The table functions are new database objects.** Migration 1660 adds them and changes nothing else, so a service on
+- **The table functions are new database objects.** Migration 1716 adds them and changes nothing else, so a service on
   the previous release never calls them and is unaffected during a rolling deploy.
 - **The EF Core stores still do not run natively.** A native read, filter and insert of a perspective row with the
   converted scope was proven with a published native executable on EF Core 10 and 11, but no CI check runs the EF Core
