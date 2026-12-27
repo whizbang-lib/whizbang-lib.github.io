@@ -743,6 +743,12 @@ The rows that triggered a rewind stay pending until the completion flush deletes
 
 The worker now remembers which events a completed rewind was run for, per stream and perspective. When any of them comes back, it is taken out of the batch before the inversion check: its rows are completed and its lifecycle signaled with nothing applied, and the worker logs that the events were already replayed. Only those events are covered. An event the rewind was not run for keeps its own inversion check, even when it sorts below where the rewind left the stream. The memory is bounded per stream and perspective, and forgotten with the stream's other cached state.
 
+**An event stored while the rewind ran still fires its stage.** {verified: PerspectiveWorkerDeepPathDrainTests.DrainMode_AnEventStoredWhileARewindRan_StillFiresPostPerspectiveInline_OnceAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AReceptorThatThrowsForAnEventStoredWhileARewindRan_FailsItsRowForRetry_AndTheRetryFiresTheStageAsync}
+A rewind reads its stream to the end, so it also applies an event stored after it started. When that event's own row is
+drained there is nothing left to apply, but no drain has handled the event yet, so `PostPerspectiveInline` fires for it
+once and its row then completes. If a receptor throws there, the row fails and is retried with backoff. Which events are
+owed the stage is held in memory: after a restart between the rewind and the event's drain, the row completes without it.
+
 ### A repeated rewind is settled {#a-repeated-rewind-is-settled}
 
 {verified: PerspectiveWorkerDeepPathChannelTests.Rewind_AskedAgainOnAnUnchangedStream_IsSettledWithoutReplaying_CountedAndWarnedOnceAsync, PerspectiveWorkerDeepPathChannelTests.Rewind_AskedAgainAfterAnEventWasStored_ReplaysAgainAsync, PerspectiveWorkerDeepPathChannelTests.Rewind_OnAStreamWhoseVersionIsUnknown_AlwaysReplaysAsync, PerspectiveWorkerDeepPathChannelTests.Rewind_ThatDidNotComplete_IsNotRememberedAsAnOutcomeAsync, RewindRepeatGuardTests}
