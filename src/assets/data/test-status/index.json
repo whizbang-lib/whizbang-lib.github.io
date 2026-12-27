@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "52015638905",
-    "sha": "dc1db797dba88b4b5114fbe11cb47cbd689e7af0",
+    "runId": "52104617283",
+    "sha": "84034a456d459e96736e78ef0f68bcfa7091e9e2",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.4027",
-    "completedAt": "2026-12-26T22:20:32.341Z"
+    "libraryVersion": "0.4522.0-alpha.4103",
+    "completedAt": "2026-12-27T12:10:42.702Z"
   },
   "total": {
-    "passed": 57106,
+    "passed": 57305,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7181,
+      "passed": 7200,
       "failed": 0,
       "skipped": 0
     },
@@ -28,7 +28,7 @@
       "skipped": 0
     },
     "integration": {
-      "passed": 739,
+      "passed": 771,
       "failed": 0,
       "skipped": 3
     },
@@ -48,7 +48,7 @@
       "skipped": 0
     },
     "postgres-dapper": {
-      "passed": 2421,
+      "passed": 2435,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 33298,
+      "passed": 33566,
       "failed": 0,
       "skipped": 0
     },
@@ -73,7 +73,7 @@
       "skipped": 0
     },
     "servicebus-ecommerce": {
-      "passed": 103,
+      "passed": 91,
       "failed": 0,
       "skipped": 0
     },
@@ -83,7 +83,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 29294,
+      "passed": 29306,
       "failed": 0,
       "skipped": 8
     }
@@ -97,7 +97,7 @@
     },
     "ECommerce.AzureServiceBus.Integration.Tests": {
       "file": "ECommerce.AzureServiceBus.Integration.Tests.json",
-      "passed": 103,
+      "passed": 91,
       "failed": 0,
       "skipped": 0
     },
@@ -223,13 +223,13 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5634,
+      "passed": 5640,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Integration.Tests": {
       "file": "Whizbang.Core.Integration.Tests.json",
-      "passed": 219,
+      "passed": 222,
       "failed": 0,
       "skipped": 3
     },
@@ -271,7 +271,7 @@
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 2421,
+      "passed": 2435,
       "failed": 0,
       "skipped": 0
     },
@@ -283,7 +283,7 @@
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 16635,
+      "passed": 16769,
       "failed": 0,
       "skipped": 0
     },
@@ -427,7 +427,7 @@
     },
     "Whizbang.Packages.Component.Tests": {
       "file": "Whizbang.Packages.Component.Tests.json",
-      "passed": 5,
+      "passed": 7,
       "failed": 0,
       "skipped": 0
     },
@@ -493,7 +493,7 @@
     },
     "Whizbang.TestAnalyzers.Tests": {
       "file": "Whizbang.TestAnalyzers.Tests.json",
-      "passed": 65,
+      "passed": 74,
       "failed": 0,
       "skipped": 0
     },
@@ -505,19 +505,19 @@
     },
     "Whizbang.Testing.Integration.Tests": {
       "file": "Whizbang.Testing.Integration.Tests.json",
-      "passed": 40,
+      "passed": 69,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Testing.Tests": {
       "file": "Whizbang.Testing.Tests.json",
-      "passed": 334,
+      "passed": 337,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.AzureServiceBus.Component.Tests": {
       "file": "Whizbang.Transports.AzureServiceBus.Component.Tests.json",
-      "passed": 225,
+      "passed": 236,
       "failed": 0,
       "skipped": 0
     },
