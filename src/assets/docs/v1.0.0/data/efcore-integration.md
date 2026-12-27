@@ -909,16 +909,19 @@ Whizbang's EF Core schema setup needs no reflection: source generators emit all 
 |---|---|
 | JIT | Supported |
 | Trimmed (`PublishTrimmed=true`) | Supported. The query and migration services Whizbang swaps into EF Core keep their constructors through the trimmer {verified: ReplaceServiceTrimRootsTests.ReplaceServiceCallers_EveryReplacement_KeepsItsConstructorsForTheTrimmerAsync} |
-| Native AOT (`PublishAot=true`) | **Not yet.** The compiled model works and perspective rows are shaped for the query precompiler; Whizbang's queries can't be precompiled yet (below) |
+| Native AOT (`PublishAot=true`) | **Not yet.** The compiled model compiles and loads, and perspective rows are shaped for the query precompiler and stored in a form a native executable can read; Whizbang's queries can't be precompiled yet (below) |
 
 Native AOT under EF Core needs a compiled model and precompiled queries. Without a compiled model the service stops at
 startup with `Model building is not supported when publishing with NativeAOT. Use a compiled model.`
 
 - **Compiled model: works.** `dotnet ef dbcontext optimize` turns a generated Whizbang context into a compiled model
-  (steps below). {verified: CompiledModelGenerationTests.GeneratedContext_CompiledModel_GeneratesAsync}
+  that compiles and loads (steps below). {verified: CompiledModelGenerationTests.GeneratedContext_CompiledModel_GeneratesAsync, CompiledModelCompilationTests.GeneratedContext_CompiledModel_CompilesAsync, CompiledModelLoadTests.GeneratedContext_CompiledModel_LoadsInAProcessOfItsOwnAsync}
 - **Models and rows: ready for the precompiler.** Perspective rows are settable and the generated configuration
   avoids two precompiler defects; a collection in a perspective model needs a public setter
   ([WHIZ206](../operations/diagnostics/whiz206)). See [Native AOT: models and queries](../operations/deployment/native-aot-models-and-queries).
+- **The scope: readable natively.** A perspective row's scope is mapped as one converted `jsonb` value on every build,
+  because EF Core before 12 cannot read a JSON complex collection natively. The stored document and query results are
+  unchanged. See [the converted scope](../operations/deployment/native-aot#converted-scope).
 - **Precompiled queries: not yet.** EF Core precompiles only the LINQ queries written in the project it optimizes.
   The queries inside Whizbang's own assemblies are outside your project, so they are never precompiled, and under
   native AOT a query that was not precompiled throws. Lens queries are composed on an `IQueryable` returned from a
@@ -949,6 +952,10 @@ Regenerate it after any change to the model: a new perspective, a changed perspe
 Whizbang upgrade that changes the infrastructure tables. A stale compiled model does not match the schema Whizbang
 creates.
 
+A compiled model generated before the release that made it compile and load (the canonical temporal reader/writers
+became top-level types, and the event body's `EventData` gained a sentinel the provider can render) does not compile or
+crashes while it initializes: regenerate it. See [compiled models compile and load](../operations/deployment/native-aot#compiled-model).
+
 The jsonb containment rewrite ([JSONB containment](../fundamentals/perspectives/jsonb-containment)) keeps working
 under a compiled model. The generated `OnModelCreating` opts the model in with `modelBuilder.UseWhizbangJsonbContainment()`,
 which now sets a model annotation rather than registering functions with custom
@@ -962,8 +969,9 @@ registration calls. The SQL is unchanged.
 The generated registration no longer calls `NpgsqlDataSourceBuilder.EnableDynamicJson()`, which raised `IL2026` and
 `IL3050` in every trimmed or native AOT publish and cannot run under native AOT. Whizbang's own `jsonb` columns
 (envelope metadata, inbox and outbox message data, service instance metadata) are written and read through value
-converters over the same source-generated options, and the event store's scope column is mapped as complex JSON, as a
-perspective row's already was. What is stored does not change.
+converters over the same source-generated options. The scope column of the event store, inbox and outbox is a
+converted value too, and so is a perspective row's ([the converted scope](../operations/deployment/native-aot#converted-scope)).
+What is stored does not change.
 {verified: EFCoreNativeAotDataSourceGenerationTests.GeneratedRegistration_NeverEnablesDynamicJsonAsync}
 
 :::breaking

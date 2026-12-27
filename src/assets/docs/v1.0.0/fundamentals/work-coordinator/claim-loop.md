@@ -30,6 +30,7 @@ description: >-
   outbox stream only from its first row.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
+  - src/Whizbang.Core/Workers/StreamsOwedAClaim.cs
   - src/Whizbang.Data.Postgres/Migrations/1430_APerspectiveClaimKeepsTheStreamOrderWithoutItsIndexes.sql
   - src/Whizbang.Data.Postgres/PerspectiveClaimIndexNotices.cs
   - src/Whizbang.Core/Workers/ClaimWorker.cs
@@ -83,6 +84,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
   - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
 testReferences:
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerDoorbellInFlightTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveClaimIndexNoticesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoalesceFoldCoordinatorSqlTests.cs
@@ -364,6 +366,29 @@ the linger cadence on every host.
 | A repeat claim does not linger. | The spacing nap damps re-offer spin; lingering would undo it. | {verified: ClaimWorkerBusWiredLingerTests.AfterARepeatClaim_TheWakeWaitIsTheBackstopAsync} |
 | The linger never lengthens a wait. | A backstop configured shorter than 500 ms is kept: the backstop is the longest wait, never the shortest. | {verified: ClaimWorkerBusWiredLingerTests.ABackstopShorterThanTheLingerCadence_IsKeptAsync} |
 | `NotifyDrainLingerSeconds = 0` turns the linger off. | The loop then waits for the backstop after fresh work, as with no linger; set the SQL debounce window to 0 with it. | {verified: ClaimWorkerBusWiredLingerTests.WithTheLingerOff_AfterFreshWork_TheWakeWaitIsTheBackstopAsync} |
+
+### A doorbell whose stream is in flight is answered when the drain ends {#a-doorbell-whose-stream-is-in-flight}
+{verified: ClaimWorkerDoorbellInFlightTests.ADoorbellWhoseStreamIsInFlight_IsAnsweredWhenTheDrainEndsAsync, ClaimWorkerDoorbellInFlightTests.ADrainThatEndsBeforeTheDoorbellsClaimIsJudged_IsStillAnsweredAsync, ClaimWorkerDoorbellInFlightTests.ADoorbellOwedTwice_IsAnsweredOnceAsync, ClaimWorkerDoorbellInFlightTests.ADrainWhoseMarkerLapses_AnswersTheDoorbellAsync, ClaimWorkerDoorbellInFlightTests.ADrainEnd_NoDoorbellPassedOver_StartsNoClaimAsync}
+
+A claim does not re-offer a stream whose drain is [in flight](#a-stream-in-flight-is-passed-over-in-one-probe). That
+drain may have read the stream before the work a doorbell announced was visible: an event committed while an older
+transaction in the same database was still open becomes visible only when that transaction ends
+([the ordering fence](commit-sequence#fenced-retry)), so the drain found nothing, ended with nothing to complete, and
+the claim the doorbell started passed the stream over. The event then waited for the
+[drain linger](#the-drain-linger) or the backstop poll (5 to 10 seconds) to reach its perspectives and outbox.
+
+Now the claim loop records each stream a doorbell's claim passed over because its drain was in flight, on the
+perspective, outbox and inbox lanes, and claims again as soon as that drain ends.
+
+| Behavior | Why |
+|---|---|
+| The owed claim is asked for once, whether the drain ends before or after the claim that passed the stream over is recorded. | Both sides remove the stream from the owed set, and only the side that removes it wakes the loop. |
+| An owed claim is paid once: a later drain of the same stream ends owing nothing. | The stream leaves the owed set when its claim is asked for, so a drain end never wakes the loop twice for one doorbell. |
+| A drain whose in-flight marker lapses, rather than being cleared, also answers the doorbell. | A lapsed marker is a drain end too. |
+| A drain end with no doorbell passed over starts no claim. | Nothing is owed, so the loop is not woken for nothing. |
+
+The drain channels report a drain end through their `StreamDrained` event. A custom drain channel that does not raise
+it keeps the earlier behavior: such a doorbell waits for the next claim.
 
 ### A doorbell is spent by the claim it brings {#a-doorbell-is-spent-by-the-claim-it-brings}
 {verified: ClaimWorkerReemissionBackoffTests.AKeptDoorbell_IsSpentByTheClaimItBrings_SoTheNextRepeatIsSpacedOutAsync, ClaimWorkerReemissionBackoffTests.RepeatedWorkSet_DoorbellDuringTheRepeatClaim_IsKeptForTheNextClaim_WhichSkipsTheNapAsync}

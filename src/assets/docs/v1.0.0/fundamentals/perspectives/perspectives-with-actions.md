@@ -31,6 +31,7 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/PerspectiveLifeLedger.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRunnerBase.cs
   - src/Whizbang.Core/Lenses/PerspectiveRow.cs
+  - src/Whizbang.Transports.HotChocolate/Types/PerspectiveRowStorageKeyTypeInterceptor.cs
   - src/Whizbang.Core/Lenses/IScopedLensAccess.cs
   - src/Whizbang.Core/Perspectives/PerspectiveSoftDeleteOptions.cs
   - src/Whizbang.Core/Attributes/SoftDeleteMarkerAttribute.cs
@@ -49,6 +50,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectivePurgeMarkerStoreTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/DeclinedStreamLeavesNoRowTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRowWriteGuardTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRowStorageKeyTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRowStorageKeyMappingTests.cs
+  - tests/Whizbang.Transports.HotChocolate.Tests/Unit/PerspectiveRowStorageKeySchemaTests.cs
   - tests/Whizbang.Generators.Tests/PerspectiveRunnerTemplateInvariantTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/ApplyContextTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/FirstEventInStreamTests.cs
@@ -474,6 +478,30 @@ id is a UUIDv7. Each record's metadata also carries `LifeId`, the id of the even
 first event, or a `Resurrect`); it is the same before a delete and after an undelete, and is empty on a record written
 before life ids existed.
 {verified: PerspectiveLivesTests.ToDeletedId_AndToKey_RoundTrip_AndTheSentinelIsNeverADeletedIdAsync, SoftDeleteStoreSqlTests.TheTable_IsKeyedByTheStreamAndItsLife_AndItsChecksKeepTheColumnsInAgreementAsync, SoftDeleteStoreSqlTests.TheUpsert_LandsOnTheLiveRecord_AndNeverTouchesADeletedOneAsync}
+
+#### The key on the row is storage only {#storage-only-life-key}
+
+{verified: PerspectiveRowStorageKeyTests.TheKey_IsHiddenFromIntelliSenseAsync, PerspectiveRowStorageKeyTests.TheKey_IsAlwaysIgnoredBySystemTextJsonAsync, PerspectiveRowStorageKeyTests.TheKey_IsNotMappedByConvention_SoAHandConfiguredContextGainsNoColumnAsync, PerspectiveRowStorageKeyTests.DeletedId_AndTheKey_AreOneValue_TheSentinelShownAsNoDeletedIdAsync, PerspectiveRowStorageKeyMappingTests.TheGeneratedConfiguration_MapsTheKeyProperty_AsTheDeletedIdKeyColumnAsync, PerspectiveRowStorageKeyMappingTests.AHandConfiguredContext_MapsNoKeyProperty_AndItsTableHasNoDeletedIdColumnAsync, PerspectiveRowStorageKeySchemaTests.TheSchema_NamesNoStorageKey_InAnyOutputFilterOrSortTypeAsync, PerspectiveRowStorageKeySchemaTests.AQueryResult_CarriesNoSentinel_ALiveRowShowsNoDeletedIdAsync}
+
+On `PerspectiveRow<TModel>`, the `deleted_id` key is held by `StorageOnlyLifeKey`: the all-zero id on a live record, the
+deleting event's id on a deleted one. **Application code must not read or set it.** Read `DeletedId`, `DeletedAt` and
+`IsDeleted`, which behave exactly as before: `DeletedId` is `null` on a live record and the deleting event's id on a
+deleted one.
+
+The key is a public settable property only so EF Core can reach it through its accessor, which a native AOT build needs
+([dotnet/efcore#40022](https://github.com/dotnet/efcore/issues/40022); see
+[Native AOT: models and queries](../../operations/deployment/native-aot-models-and-queries#limitations)). Otherwise it
+never surfaces:
+
+- it is hidden from IntelliSense;
+- System.Text.Json never writes or reads it, so a serialized row carries no sentinel, and a key in incoming JSON is
+  ignored;
+- it is not mapped by convention: only the generated EF Core configuration maps it, as the same `deleted_id` key
+  column, so a hand-configured context's model is unchanged;
+- no GraphQL object, filter or sort type offers a field for it.
+
+It was a private field before, mapped to the same column, so there is no migration, and instances of the previous release
+and this one read each other's rows.
 
 ```mermaid{caption="The lives of one stream's record: a delete moves the live record aside, an undelete brings the most recent deleted record back, a resurrect starts a new life beside the deleted ones, and a purge removes every life." tests=["SoftDeleteRunnerTests.Delete_MovesTheLiveRecordAside_KeyedByTheDeletingEvent_AndDatedAtItsTimeAsync", "SoftDeleteRunnerTests.Undelete_RestoresTheDeletedRecord_AndKeepsFoldingFromItAsync", "SoftDeleteRunnerTests.Resurrect_AfterDelete_StartsANewLife_BesideTheDeletedRecordAsync", "SoftDeleteRunnerTests.Undelete_OnALiveStream_IsAReportedConflict_AndChangesNothingAsync", "SoftDeleteRunnerTests.Purge_AfterSeveralLives_RemovesEveryLifeAsync"]}
 stateDiagram-v2
