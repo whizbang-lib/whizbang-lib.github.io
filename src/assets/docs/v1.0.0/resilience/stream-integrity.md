@@ -8285,6 +8285,7 @@ A shutdown during an ask still ends the cycle and is no source failure.
 | `LapPause` | `00:30:00` | The wait before a finished walk starts over, and before an origin of an earlier release is asked for its stream versions again |
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
 | `UnknownAnswersBeforeResolution` | `3` | Unknown answers after which an event is resolved: excluded by rule, or escalated to an operator once ([why](#an-event-the-origin-never-stored-is-resolved)). At least 1, checked at host start |
+| `UnknownAnswersBeforePlacement` | `1` | Unknown answers after which an audit may place a held event in the epoch its digest proves ([why](#a-digest-places-a-held-event-after-one-unknown-answer)). At least 1, checked at host start |
 | `UnknownRecheckBackoffFactor` | `2` | From the resolution bound on, the wait between asks grows by this factor with each unknown answer ([why](#an-event-the-origin-keeps-answering-unknown-backs-off)). Greater than 1 and finite, checked at host start |
 | `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize`. Also the most unknown rows one batch of the [twin re-ask](legacy-composite-children#the-re-ask-runs-in-bounded-batches) reads (#3281) |
 | `StreamVersionBatchesPerCycle` | `10` | Requests one maintenance cycle sends for the origin stream versions of received events stored without one, beside `MaxBatchesPerCycle` and never out of it. Zero or less asks for none ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)) |
@@ -9150,9 +9151,10 @@ held events counted in seals only once they are placed in it:
   checks it again in one transaction, bucket by bucket, and records the placements with their epoch and reason, as
   [above](#an-event-purged-before-its-position-was-kept-is-placed-by-verification). The window then folds the origin's
   digest on its own evidence and seals.
-- **Only events the origin can no longer position.** Every held event of the bucket must have been answered unknown
-  `UnknownAnswersBeforeResolution` times. One the origin may still position is left to the origin-position fill, since a
-  placement would stop the fill asking for its real position; until then the window waits.
+- **Only events the origin has said it cannot position.** Every held event of the bucket must have been answered unknown
+  `UnknownAnswersBeforePlacement` times, once by default ([why once](#a-digest-places-a-held-event-after-one-unknown-answer)).
+  One the origin was never asked about, or has not answered, is left to the origin-position fill; until then the window
+  waits.
 - **All or nothing.** A window wider than one epoch, a bucket that does not verify, or a held set that is not wholly in
   the window places nothing. The window is undecided and [narrows](#a-seal-advances-through-the-proven-prefix)
   toward the epoch the held events complete. Since migration 1311 such a bucket is then searched for the subset of
@@ -9173,6 +9175,25 @@ partial index and the one epoch's window fold, and runs only when a window match
 
 **Rolling deploys.** One function definition serves every instance. An instance of an earlier release never calls it and
 seals a held-only window as before; the origin is not changed.
+
+##### A digest places a held event after one unknown answer {#a-digest-places-a-held-event-after-one-unknown-answer}
+{verified: ConvergenceHeldSealTests.ASealHeldByEventsTheirDigestPlaces_AnsweredUnknownOnce_ReachesTheHeadWithoutASecondAnswerAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ArePlacedInIt_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_AHeldSubsetTheDifferenceNames_IsPlacedInTheEpoch_AndTheSealAdvancesAsync}
+
+Until [#3343](https://github.com/whizbang-lib/whizbang/issues/3343) both placements in this section and the next waited
+for `UnknownAnswersBeforeResolution` answers, three by default and a day apart. A seal then stood for days at an epoch
+that lacked exactly the events held here, although the count and the 128-bit digest already proved they belong there. The
+search did not consider them until the third answer, so it recorded `no-match` as if nothing held could be the difference.
+
+The two decisions now have a setting each:
+
+| Decision | Setting | Default | Why |
+|---|---|---|---|
+| Place a held event in the epoch its digest proves | `OriginPositionFill:UnknownAnswersBeforePlacement` | `1` | The proof does not change with later answers. One answer still matters: until the origin has said it cannot place the event, it may be about to position it. |
+| Exclude the event, or escalate it to an operator | `OriginPositionFill:UnknownAnswersBeforeResolution` | `3` | Nothing proves this one, so the origin gets time to come to know the event. |
+
+**What a placement gives up.** It names the event's epoch, not its exact position, and a placed event is not asked about
+again. An origin that would have learned the position later, for example once it indexed the archive object that holds the
+event, is no longer asked. Set `UnknownAnswersBeforePlacement` higher to give such an origin more days first.
 
 ##### A held subset the digest difference names is placed {#a-held-subset-the-digest-difference-names-is-placed}
 
@@ -9197,8 +9218,8 @@ bucket by bucket:
    XOR this epoch's fold. A subset can explain the epoch only if its size is the deficit and its digest is the
    difference: the count is part of the proof, so a digest match of another size is rejected.
 2. **The candidates.** Only the bucket's held events the origin answered unknown at least
-   `UnknownAnswersBeforeResolution` times, and none with a superseding key; the position fill can still position the
-   others. A bucket holding more than `HeldSubsetMaxCandidates` (default 24) is searched by digest instead
+   `UnknownAnswersBeforePlacement` times (once by default), and none with a superseding key; the position fill can still
+   position the others. A bucket holding more than `HeldSubsetMaxCandidates` (default 24) is searched by digest instead
    ([below](#a-held-subset-is-found-by-its-digest-past-the-caps)). Since migration 1574 the bucket's carried, unplaced
    events (cut here before their positions were known) are candidates too, under the same rule
    ([below](#a-carried-event-the-origin-cannot-position-is-placed-by-its-digest)).
@@ -9342,7 +9363,7 @@ events, the held-subset search read only the events the store still held, and th
 Since migration 1574, the held-subset search reads a bucket's carried, unplaced events beside its held ones:
 
 - **The same candidates.** A carried event is a candidate when the origin answered unknown for it at least
-  `UnknownAnswersBeforeResolution` times and it was received before the settle window, as a held one is. It is hashed by
+  `UnknownAnswersBeforePlacement` times and it was received before the settle window, as a held one is. It is hashed by
   the id its removal counts.
 - **The same proof.** Only the one subset whose size is the deficit and whose 128-bit digest is the difference is
   placed; no match, or more than one, places nothing. Held and carried events are searched together, so a subset can
