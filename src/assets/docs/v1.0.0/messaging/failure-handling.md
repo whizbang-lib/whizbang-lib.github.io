@@ -109,9 +109,10 @@ public enum MessageFailureReason {
 }
 ```
 
-`AwaitingStreamHead` (30) is a waiting state, not a failure. An inbox row shows it while it is held back behind an
+`AwaitingStreamHead` (30) is a waiting state, not a failure. An inbox row an instance leases shows it while it is held back behind an
 earlier event of its stream that is not yet stored; it costs no attempt, never dead-letters the row, and clears when
-the row is stored. See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
+the row is stored. Most waiting rows are not leased and are listed by `wh_report_inbox_rows_awaiting_head()` instead.
+See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 {verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync}
 
 `SecurityContextRequired` (35) and `SecurityContextEstablishmentFailure` (10) are different failures. Reason 35 is a
@@ -152,6 +153,9 @@ Attempts at failure time:
 Note: the failure functions record the error and release the lease but do **not** increment `attempts` — attempt counting happens solely at claim time (`claim_orphaned_outbox` / `claim_orphaned_inbox` set `attempts = attempts + 1`), so each claim-process-fail cycle counts exactly once.
 
 One exception to the backoff schedule: a failing temporal-schedule occurrence whose schedule declares an at-most-once delivery guarantee is parked terminally (`scheduled_for = 'infinity'`, never claimable again) instead of retried, with the failure durably recorded in `wh_schedule_runs`. A parked row holds back nothing on its stream. All other messages take the exponential-backoff path above.
+
+A failed message that waits for its retry holds back the later messages of its stream until it succeeds or is dead-lettered. In the inbox that applies to a stream's commands and events separately. See [a stream moves from its first row](../fundamentals/work-coordinator/claim-loop.md#a-stream-moves-from-its-first-row).
+{verified: InboxStreamPrefixClaimSqlTests.Claim_ARetryOnItsWay_HoldsTheRowsAfterItAsync, InboxStreamPrefixClaimSqlTests.Claim_ACommandAndAnEventOfOneStream_NeverWaitForEachOtherAsync}
 
 ## Failure Processing Flow {#failure-flow}
 

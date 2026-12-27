@@ -1226,6 +1226,12 @@ Hosted signal bus wire-route self-test and doorbell liveness. **Configure:** bou
 | `EnableFirstChanceExceptionLogging` | `bool` | `false` | `Whizbang__UnobservedExceptionDiagnostics__EnableFirstChanceExceptionLogging` | Log `AppDomain.FirstChanceException` at Debug (high volume; short diagnostic deploys only) |
 | `FirstChanceExceptionTypeAllowList` | `IReadOnlyList<string>?` | `null` (all non-OCE) | `Whizbang__UnobservedExceptionDiagnostics__FirstChanceExceptionTypeAllowList` | Allow-list of exception type full names to log |
 
+**What it logs.** A task that failed and whose exception nobody observed is logged at Error when the runtime reports it,
+through the host's own logger. In a process with several hosts, every live host logs every such exception, because the
+runtime reports them for the whole process and does not say which host started the task. Disposing one host ends only its
+own logging. Both options above are each host's own settings.
+{verified: UnobservedExceptionDiagnosticsTests.UnobservedTaskException_WithTwoLiveHosts_IsLoggedByEachOnceAsync, UnobservedExceptionDiagnosticsTests.Dispose_OfTheFirstHost_LeavesTheOthersLoggingAsync, UnobservedExceptionDiagnosticsTests.FirstChanceException_IsLoggedByTheHostThatEnabledIt_WhicheverStartedFirstAsync}
+
 ### DebuggerAwareClockOptions
 
 **Configure:** bound automatically from `Whizbang:DebuggerAwareClock`; `services.Configure<DebuggerAwareClockOptions>(…)` also applies. The `IDebuggerAwareClock` that `AddWhizbang` registers reads it. **Details:** no dedicated page yet.

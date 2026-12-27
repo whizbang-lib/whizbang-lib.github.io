@@ -1454,22 +1454,36 @@ An earlier release mapped an unconfigured id as a complex type of its own, insid
 context without the Whizbang extension, so its column was the one its `Value` had: `Depot_DepotId_Value`, or
 `OrderId_Value`. Run `migrations add`: it scaffolds the move as a rename, never a drop and an add, so the values stay
 {verified: WhizbangIdEntityColumnTests.MigrationsAdd_FromAnEarlierModel_RenamesTheValueColumn_AndKeepsItsDataAsync, WhizbangIdEntityColumnTests.MigrationsAdd_OnAContextWithoutTheExtension_RenamesTooAsync}.
-Whizbang's migrations model differ pairs each `<column>_Value` with `<column>` by name, before anything else. Entity
-Framework alone pairs them by shape, since the old column belongs to a property named `Value`, and pairs columns of one
-shape in name order: two ids of one shape (`Route.From` and `Route.FromHub`) would swap their values, and a new id
+Whizbang's migrations model differ pairs an id's old column with its new one before anything else: by member
+(`Route.Ta` before and after), whatever either column is named, and, where no member matches, `<column>_Value` with
+`<column>`
+{verified: WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AnIdInAColumnTheApplicationNamed_GoesToItsOwnMembersColumnAsync}.
+Entity Framework alone pairs them by shape, since the old column belongs to a property named `Value`, and pairs columns
+of one shape in name order: two ids of one shape (`Route.From` and `Route.FromHub`) would swap their values, and a new id
 beside an existing one of the same type (`Route.To` added beside `Route.Ta`) would take the existing id's values while
 the existing id's column was added empty, with no error either way. A pair whose type or nullability changed is
 renamed, then altered
 {verified: WhizbangIdEntityColumnTests.MigrationsAdd_PairsEachValueColumnWithItsOwnId_NeverSwappingTwoOfOneShapeAsync, WhizbangIdEntityColumnTests.MigrationsAdd_ANewIdOfAnExistingIdsType_IsAdded_AndTheExistingIdKeepsItsValuesAsync, WhizbangIdEntityColumnTests.MigrationsAdd_PairsByNameAcrossANullabilityChange_AndAltersEachColumnAsync}.
-A `<column>_Value` with no `<column>` to go to, which Entity Framework would rename to another id's column, fails
-`migrations add`, naming both; write that migration's renames by hand
-{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RefusesToMoveAnIdsValuesToAnotherIdAsync}.
+
+An id's old column with no column of its own to go to, which Entity Framework would rename to another column, fails
+`migrations add`, naming both. That holds for a column you named with `HasColumnName` too
+{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RefusesToMoveAnIdsValuesToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_AnIdInAColumnTheApplicationNamed_IsRefused_NotMovedToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AnIdInAColumnTheApplicationNamed_IsRefused_NotMovedToAnotherIdAsync}.
+To proceed:
+
+- If the new column is the same member under a new name, keep the old column with `HasColumnName("<old column>")`, or
+  rename it by hand in a migration of its own
+  {verified: WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_ARenamedMemberKeptInItsOldColumn_IsNotRefused_AndMovesNothingAsync}.
+- If the old member is gone, scaffold its removal first, and add the new member in a second migration.
+
 Only a strong id's column counts: a value object of your own with a `Value` member, such as `Money { Value, Currency }`,
 is renamed as Entity Framework pairs it. In the compiled model snapshot `dotnet ef` diffs against, a complex type is
 known only by the name of a type that may since have been renamed or deleted, so there the differ knows an id by its
-shape: `Value` alone, stored as `uuid`. An id whose type is gone is still paired by name, or refused, and a
-`{ string Value }` that shares an id's name is renamed like any value object
-{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_ANewIdOfAnExistingIdsType_IsAdded_AndTheExistingIdKeepsItsColumnAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RefusesToMoveAnIdsValuesToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AnIdWhoseTypeWasDeleted_IsRefused_NotMovedToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_IdsWhoseTypeWasRenamed_ArePairedByName_NeverSwappedAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AValueObjectNamedLikeAnId_IsRenamed_NotRefusedAsync}.
+shape: `Value` alone, stored as `uuid`. An id whose type is gone is still paired, or refused, and a
+`{ string Value }` that shares an id's name is renamed like any value object. A value object of your own that holds only
+`{ Guid Value }` cannot be told from an id in a snapshot: changing its column's name is a rename, and renaming its member
+is refused, as an id's is
+{verified: WhizbangIdEntityColumnTests.MigrationsAdd_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RenamingAValueObjectWithAValueMember_IsARenameOfItsColumnsAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_ANewIdOfAnExistingIdsType_IsAdded_AndTheExistingIdKeepsItsColumnAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RefusesToMoveAnIdsValuesToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AnIdWhoseTypeWasDeleted_IsRefused_NotMovedToAnotherIdAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_IdsWhoseTypeWasRenamed_ArePairedByName_NeverSwappedAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AValueObjectNamedLikeAnId_IsRenamed_NotRefusedAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_AValueObjectStoredAsAnId_WhoseColumnNameChanges_IsRenamedAsync, WhizbangIdEntityColumnTests.MigrationsAdd_FromASnapshot_RenamingAValueObjectStoredAsAnId_IsRefused_InWordsThatFitItAsync}.
+
 `UseWhizbangFunctions()` and the generated `OnConfiguring` register the differ, unless your options replace it:
 
 ```csharp{title="The migration for an id's column" description="migrations add scaffolds the move from the complex id's Value column as a rename" category="Implementation" difficulty="INTERMEDIATE" tags=["Fundamentals", "Identity", "WhizbangId", "EF Core", "Migrations"] tests=["WhizbangIdEntityColumnTests.MigrationsAdd_FromAnEarlierModel_RenamesTheValueColumn_AndKeepsItsDataAsync"]}
