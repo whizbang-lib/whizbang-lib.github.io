@@ -770,6 +770,7 @@ the prefix:
 
 - owes the stream work, or has not read an event of a type it handles;
 - has a collective in flight, so its row cannot be snapshotted yet;
+- had its snapshot refused by its runner, so nothing was written;
 - had its stream appended to while the snapshot was taken. That snapshot is removed again, because the row may already have
   held the new event.
 
