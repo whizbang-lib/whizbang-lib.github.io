@@ -890,6 +890,31 @@ overload to sweep.
 
 {verified: ArchivedRunStreamSqlTests.TheCandidateFunction_HasOneOverload_AndAnInstanceBeforeThisVersion_StillCallsItWithSevenArgumentsAsync, ArchivedRunStreamSqlTests.AnInstanceOfTheVersionBefore_StillCallsTheCandidatesWithOnePrefixPerPolicy_AndGetsWhatItAlwaysGotAsync}
 
+### A run that ended before closed claims {#a-run-that-ended-before-closed-claims}
+
+{verified: EndedRunWithoutClaimSqlTests.ARunWhoseStreamShowsItEnded_WithNoClosedClaim_IsArchivedOncePastItsIdleTime_AndNotBeforeAsync, EndedRunWithoutClaimSqlTests.ARunWithNoEnding_OrOpenedAgainSince_IsOpenAsync, EndedRunWithoutClaimSqlTests.ARunThatEnded_WithAMessageStillWaiting_IsNotEndedEarly_AndIsOnceItLandedAsync, EndedRunWithoutClaimSqlTests.AnOldMisfiledRun_ThatEndedWithNoClaim_IsCorrected_HeldADay_ThenArchivedByItsOwnPolicy_NeverPurgedAsync, EndedRunWithoutClaimSqlTests.HoweverManyRunsAreUnclosed_OneCallReadsNoMoreStreamsThanItsLimitAsync}
+
+This is about the service that runs the saga. A service that only receives a run's stream registers no closed claim prefix
+for it, and its policy ends the stream with no claim, as before.
+
+A run stream is ended by its policy once the run's closed claim exists. A run that finished before the framework took closed
+claims has none. Its stream answers instead. The run is ended when all of these hold:
+
+- the newest deciding event on the stream ends the run (completed, canceled, abandoned or closed), and nothing opened the run
+  again after it (initiated, or an item reset);
+- the stream has been quiet for `Whizbang:StreamLifecycle:EndedRunGrace` (default 7 days, above zero);
+- no message of the stream waits in the outbox or the inbox;
+- the policy's own trigger (`IdleTtl`, `MaxAge`, `TenantByteCap`) picks it, and the usual readiness checks pass.
+
+A run that never ended stays, however old, and is asked about once a day. A stall or an outcome signal alone does not end a
+run. A run that the ledger recorded under another event's type is first
+[corrected and held for a day](stream-end-of-life#runs-typed-as-something-else), then ended this way. The check is part of the
+disposition step's batch, so one cycle still takes at most `SweepBatchSize` streams.
+
+Design choice, with its lock: no closed claim is written for such a run. A closed claim also arms the run's reclaim, by an
+event appended to its stream, and refuses new work on the run. Locked by
+`EndedRunWithoutClaimSqlTests.ARunWhoseStreamShowsItEnded_WithNoClosedClaim_IsArchivedOncePastItsIdleTime_AndNotBeforeAsync`.
+
 ### What the append policy costs {#what-the-append-policy-costs}
 
 {verified: ArchivedStreamEmitCostScenarioTests.EmitChain_With266sProbeAndWith271s_ReportAsync}

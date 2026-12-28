@@ -1357,6 +1357,14 @@ public sealed class ArchiveReindexStep(IArchiveReindexer reindexer) : IHeavyMain
 }
 ```
 
+### The work runs on its lease's connection {#work-runs-on-its-leases-connection}
+
+A lease that opened a connection of its own lends it to the work it admits (`IHeavyWorkLease.Connection`), so the work takes
+one connection from the pool and not two. The [coverage walk](/v1.0.0/resilience/stream-integrity#the-walk-is-bounded-by-events-and-runs-one-at-a-time)
+and the [pointer prune](/v1.0.0/fundamentals/events/ephemeral-events#a-drain-is-many-short-calls) run on it. A lease on the
+maintenance lane lends nothing, because the lane's slot owns the connection.
+{verified: HeavyWorkAdmissionTests.ALease_LendsTheConnectionItOpened_AndNeverALaneSlotsAsync}
+
 ## Heavy work after a start {#heavy-work-after-a-start}
 {verified: HeavyStepStartupDeferralTests.AHeavyStep_FirstRunsOnTheDrawnPass_AndEveryPassAfterAsync, HeavyStepStartupDeferralTests.WithNoDeferral_AHeavyStepRunsFromTheFirstPassAsync, HeavyStepStartupDeferralTests.TheDefault_IsUpToThreePasses_AndANegativeCountIsRefusedAsync, WorkTableVacuumTests.AVacuumIsRemembered_WhenTheStatisticsAreLostAsync}
 

@@ -84,13 +84,14 @@ sides of every comparison itself:
 
 ### Where the origin holds it {#where-the-origin-holds-it}
 
-Where the origin holds the event is one of four states:
+Where the origin holds the event is one of five states:
 
 | State | Meaning | What the comparison does |
 | --- | --- | --- |
 | held | The row carries the origin's commit sequence, and the origin has not answered that it lost the event. | Removes the event from the origin's answer. |
 | unknown | The origin answered that it does not know the event (the shape of #2573), or answered a [surplus check](/v1.0.0/resilience/stream-integrity#an-event-the-origin-lost) that it lost the event although this side received it with a position (#3292), and nothing shows that it counts it. | Nothing is removed. |
 | counted | The origin answered unknown, but a digest proved that its sealed epoch [still counts the event](#an-excluded-event-the-origin-still-counts) (#3321). The mark records the epoch, never a position. | Removes the event from every type window that holds the epoch whole, and from the whole history. |
+| purged | The origin proved that it [purged the event with its whole stream](/v1.0.0/resilience/stream-integrity#an-event-of-a-stream-the-origin-purged) and no longer counts it (#3345). | Nothing is removed, as for unknown, and the search for excluded events a short epoch still counts never reads it. The summary counts it with the unknown ones. |
 | pending | Neither yet. The mark is asked of the origin through the [origin-position exchange](/v1.0.0/resilience/stream-integrity#filling-missing-origin-positions), and the answer settles it. | The bucket is undecided: compared, never repaired, never sealed. |
 
 **The origin's answer decides the state, never this side's copy alone** (#3292). An event the origin lost still carries
@@ -102,7 +103,8 @@ An origin's answer names the bucket it counts each event in (`OriginPosition`'s 
 these fields leaves them out, and the mark takes the bucket of the stored row. An excluded event's own position is not
 filled by the answer, because a fill can reorder a stream and rewind its perspectives.
 
-In `wh_integrity_exclusions.origin_state` the states are 0 (pending), 1 (held), 2 (unknown) and 3 (counted).
+In `wh_integrity_exclusions.origin_state` the states are 0 (pending), 1 (held), 2 (unknown), 3 (counted) and
+4 (purged).
 
 ### An excluded event the origin still counts {#an-excluded-event-the-origin-still-counts}
 
@@ -153,6 +155,19 @@ or the oldest or newest of them.
 
 **Rolling deploys.** The answer and the request do not change, so any origin release will do. An instance of the previous
 release compares through the same functions and removes a counted mark too.
+
+### Excluded by rule {#excluded-by-rule}
+
+{verified: ConvergencePurgedSurplusTests.AStreamTheOriginPurged_WhoseEventsItNoLongerCounts_IsExcludedByRule_AndTheSealReachesTheHeadAsync, ConvergencePurgedSurplusTests.AnEventAnOperatorUnexcludes_IsNotExcludedByTheRuleAgainAsync}
+
+Two rules exclude an event without an operator, both marked `integrity (by rule)`:
+
+- a duplicate whose stream holds the origin's copy (#2818);
+- an event its origin [purged with its whole stream](/v1.0.0/resilience/stream-integrity#an-event-of-a-stream-the-origin-purged) (#3345).
+
+Both are in the exclusion log and are undone like any other mark. The purge rule decides an event once
+(`wh_origin_purge_exclusions`): after an operator unexcludes the event, the rule never excludes it again. The event is
+counted again, its epoch no longer matches, and it is reported for the operator as `origin_lost_positioned_events`.
 
 ### Marking and unmarking {#marking-and-unmarking}
 

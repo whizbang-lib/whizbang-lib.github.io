@@ -2352,6 +2352,61 @@ While a lap is in progress the count is a floor. The audit records it, with `cov
 "at least N coverage-gap streams". A completed lap records the flag at 0. The lap is held in memory, like the back-off:
 after a restart the first lap reports a floor until it completes.
 
+#### The walk is bounded by events and runs one at a time {#the-walk-is-bounded-by-events-and-runs-one-at-a-time}
+
+{verified: PerspectiveCoverageWalkBoundedWorkTests.OnePage_ReadsNoMoreEventsThanItsBound_WhateverItsStreamsHoldAsync, PerspectiveCoverageWalkBoundedWorkTests.AStreamReadOverManyPages_IsJudgedOverAllItsEventsAsync, PerspectiveCoverageWalkBoundedWorkTests.AStreamLargerThanAPage_WithAGap_IsReportedOnce_WithAllItsEventsAsync, PerspectiveCoverageWalkBoundedWorkTests.CatchUpsOfSeveralPerspectives_OnSeveralInstances_WaitForTheServicesOneWalk_HoldingNoConnectionAsync, PerspectiveCoverageWalkBoundedWorkTests.WithAPoolOfTwoConnections_AMessageIsStored_WhileACatchUpWalkIsRunningAsync}
+
+The audit and every bulk catch-up find coverage gaps with the same walk of the event store. The walk runs many short
+queries, never one long one:
+
+- One query visits at most `MaxCoverageWalkStreamsPerQuery` streams and reads at most `MaxCoverageWalkEventsPerQuery`
+  events. The second bound counts every event read, including ephemeral events, which owe no perspective a row.
+- A stream with more events than that is read over several queries. The walk carries what it has found in the stream so
+  far, per event type, and judges the stream once, with the query that reaches its end. The gap is reported once, and its
+  event count covers the whole stream.
+- A service runs `MaxConcurrentCoverageWalks` of these queries at a time, counted across all its instances. A query takes
+  a transaction-scoped advisory lock for as long as it runs. If none is free it reads nothing, and the walk waits and asks
+  again.
+- A walk that waits holds no connection. After `CoverageWalkQueriesPerTurn` queries a walk rests, so one that waits
+  gets its turn.
+- An admitted walk runs on the connection that holds its heavy work slot, so it takes one connection from the pool.
+
+The lock is transaction-scoped, so it works behind a transaction pooler such as PgBouncer. A stopped instance leaves
+nothing to clean up.
+
+If the database server becomes too busy for heavy work while a walk rests, the walk ends early. The audit reports the gaps
+it found, and the next audit goes on from the same position. A catch-up rebuilds the gaps it found, and the audit queues
+another on a later lap if the perspective is still past the threshold.
+
+| Setting (`Whizbang:StreamIntegrity`) | Default | Meaning |
+| --- | --- | --- |
+| `MaxCoverageWalkEventsPerQuery` | 2000 | Events one query reads. Lower it for shorter queries, and more of them. |
+| `MaxConcurrentCoverageWalks` | 1 | Walk queries the service runs at once, across its instances. |
+| `CoverageWalkQueriesPerTurn` | 20 | Queries a walk runs before it rests. |
+| `CoverageWalkTurnWait` | 00:00:00.250 | Average rest after a turn, and average wait before a refused walk asks again. |
+
+Each setting must be at least 1 (the wait more than zero), or the host does not start.
+
+> Behind a transaction pooler, keep `MaxConcurrentCoverageWalks` below the number of server connections the pooler gives
+> the service. At the default of 1, two server connections are enough for messages to be stored while a walk runs.
+
+**Why this design.** An index that knows which events are durable would shorten the read of an all-ephemeral stream, but
+every event appended would pay for it. Bounding the query costs the write path nothing, and also covers a large stream of
+durable events, which such an index would not.
+
+Measured on PostgreSQL 17 with a store of 1,000,000 events, one stream of it holding 120,000 ephemeral events, and no gap
+to find (buffers are 8 KB blocks touched):
+
+| | Queries for the whole store | Buffers, whole store | Buffers, largest query | Largest query |
+| --- | --- | --- | --- | --- |
+| Before | 1,761 | 5,227,874 | 20,928 | 92 ms |
+| 1,000 events per query | 1,880 | 6,083,054 | 3,364 | 51 ms |
+| 2,000 events per query (default) | 1,820 | 6,082,334 | 4,277 | 20 ms |
+| 5,000 events per query | 1,784 | 6,081,911 | 10,319 | 55 ms |
+
+The store was fully cached and its table small, so the times are lower bounds. The whole walk touches 16% more buffers,
+because each query counts what fits before it reads it. Its total time did not change (17.8 seconds before, 17.1 after).
+
 #### One line per perspective per page {#coverage-gaps-are-logged-per-perspective}
 
 {verified: IntegrityAuditWorkerCoverageBacklogTests.EachPage_LogsOneLinePerPerspective_WithASampleOfItsStreams_NotOneLinePerGapAsync}
@@ -8780,6 +8835,48 @@ budget; an answer updates only the checks it names, by primary key, and writes t
 
 **Rolling deploys.** New objects only. An origin of an earlier release answers the ask as any position ask; its unknown
 answers are not counted as lost until it answers at the level that names composite children's ids.
+
+##### An event of a stream the origin purged is excluded by rule {#an-event-of-a-stream-the-origin-purged}
+
+{verified: ConvergencePurgedSurplusTests.AStreamTheOriginPurged_WhoseEventsItNoLongerCounts_IsExcludedByRule_AndTheSealReachesTheHeadAsync, ConvergencePurgedSurplusTests.WithoutTheRuleOrThePurgeRecord_TheEventsWaitForAnOperatorAsync, ConvergencePurgedSurplusTests.AStreamPurgedAndWrittenAgain_OnlyTheEventsThePurgeCoveredAreExcludedAsync, ConvergencePurgedSurplusTests.AStreamTheOriginArchived_IsNeverExcludedAsync, ConvergencePurgedSurplusTests.AnEventPurgedButStillCountedByTheOrigin_BesideALostOne_IsNotExcludedAsync, ConvergencePurgedSurplusTests.AnOlderOrigin_ProvesNothing_AndOnceUpgradedThePairConvergesAsync}
+
+A surplus in a sealed epoch is not always a loss. An origin can have purged the whole stream on purpose. A purge today carries
+the stream's digest, so the origin's epochs still count the events and nothing disagrees. A purge made before purges carried
+it (a release before migration 460) left only the stream's purge marker: the origin's epoch no longer counts the events, and a
+consumer that still holds them has more than the origin, for good.
+
+When the consumer asks about such a surplus, it says where it holds each event: its stream and its position at the origin
+(`RequestOriginPositions.HeldPositions`). The origin answers each event it does not hold as unknown, as before, and names in
+`OriginPositionsAnswer.Purged` those it proves it purged. Every one of these must hold:
+
+- The stream has a whole-stream purge marker (perspective `*`). A single perspective's purge is not evidence.
+- The purge covered the event's position. A stream can be written to again after a purge, so the marker alone proves nothing
+  about one event. The origin finds the next event it still holds after the asked position. Positions follow commit order, so
+  when that event was stored at least `PurgeEvidenceMargin` before the purge, the asked one was stored before the purge too.
+  The margin rules out a transaction open across the purge and clock differences between instances.
+- The event the origin holds before the position, if any, is as old. An event restored from an archive that kept its time and
+  not its position (a release before migration 262) gets a new position, so it can stand after events stored later than it was.
+- The position is empty. An event held there under another id is held, not purged.
+- The origin no longer counts the event: the stream carries no digest from a cut, and no purge kept its positions.
+- The stream is not archived. An archived event can come back.
+
+The consumer excludes exactly those events, marked `integrity (by rule)`, through the reversible exclusion. The epoch then
+matches and the seal passes it with no operator step. Nothing is deleted. It never excludes more of a bucket than it holds over
+the origin's count: if the origin names more than that, it still counts some of them, so none is excluded.
+
+Everything else waits for an operator as `origin_lost_positioned_events`, because an event that vanished without a purge record
+can be real data loss: an event written after the purge, one stored too close to it to prove, a stream whose marker was cleared
+by a resurrect, and any event when the origin has nothing left that it stored between the event and the purge.
+
+Rolling deploys: an older consumer does not say where it holds the events, and an older origin answers no purge. Either way
+the events wait, and are settled at the next daily re-ask (`UnknownRecheckAfter`) once both sides are upgraded.
+
+A surplus is asked about when the origin counts nothing at all in the epoch, too. Its answer then names no type, and every
+event held there of the types the origin reports is a surplus over a count of zero. When the answer names some types and
+not another, the unnamed type is not compared and does not stop the seal.
+{verified: ConvergencePurgedSurplusTests.APurgeThatEmptiedTheOriginsEpoch_IsAskedAbout_AndTheSealReachesTheHeadAsync, ConvergencePurgedSurplusTests.APurgeThatEmptiedOneTypeOfTheEpoch_StillReachesTheHeadAsync}
+
+The counter `whizbang.stream_integrity.purged_surplus_excluded` (tag `origin`) counts the events excluded this way.
 
 ##### An event the origin keeps answering unknown backs off {#an-event-the-origin-keeps-answering-unknown-backs-off}
 
