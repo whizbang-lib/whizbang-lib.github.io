@@ -2352,6 +2352,61 @@ While a lap is in progress the count is a floor. The audit records it, with `cov
 "at least N coverage-gap streams". A completed lap records the flag at 0. The lap is held in memory, like the back-off:
 after a restart the first lap reports a floor until it completes.
 
+#### The walk is bounded by events and runs one at a time {#the-walk-is-bounded-by-events-and-runs-one-at-a-time}
+
+{verified: PerspectiveCoverageWalkBoundedWorkTests.OnePage_ReadsNoMoreEventsThanItsBound_WhateverItsStreamsHoldAsync, PerspectiveCoverageWalkBoundedWorkTests.AStreamReadOverManyPages_IsJudgedOverAllItsEventsAsync, PerspectiveCoverageWalkBoundedWorkTests.AStreamLargerThanAPage_WithAGap_IsReportedOnce_WithAllItsEventsAsync, PerspectiveCoverageWalkBoundedWorkTests.CatchUpsOfSeveralPerspectives_OnSeveralInstances_WaitForTheServicesOneWalk_HoldingNoConnectionAsync, PerspectiveCoverageWalkBoundedWorkTests.WithAPoolOfTwoConnections_AMessageIsStored_WhileACatchUpWalkIsRunningAsync}
+
+The audit and every bulk catch-up find coverage gaps with the same walk of the event store. The walk runs many short
+queries, never one long one:
+
+- One query visits at most `MaxCoverageWalkStreamsPerQuery` streams and reads at most `MaxCoverageWalkEventsPerQuery`
+  events. The second bound counts every event read, including ephemeral events, which owe no perspective a row.
+- A stream with more events than that is read over several queries. The walk carries what it has found in the stream so
+  far, per event type, and judges the stream once, with the query that reaches its end. The gap is reported once, and its
+  event count covers the whole stream.
+- A service runs `MaxConcurrentCoverageWalks` of these queries at a time, counted across all its instances. A query takes
+  a transaction-scoped advisory lock for as long as it runs. If none is free it reads nothing, and the walk waits and asks
+  again.
+- A walk that waits holds no connection. After `CoverageWalkQueriesPerTurn` queries a walk rests, so one that waits
+  gets its turn.
+- An admitted walk runs on the connection that holds its heavy work slot, so it takes one connection from the pool.
+
+The lock is transaction-scoped, so it works behind a transaction pooler such as PgBouncer. A stopped instance leaves
+nothing to clean up.
+
+If the database server becomes too busy for heavy work while a walk rests, the walk ends early. The audit reports the gaps
+it found, and the next audit goes on from the same position. A catch-up rebuilds the gaps it found, and the audit queues
+another on a later lap if the perspective is still past the threshold.
+
+| Setting (`Whizbang:StreamIntegrity`) | Default | Meaning |
+| --- | --- | --- |
+| `MaxCoverageWalkEventsPerQuery` | 2000 | Events one query reads. Lower it for shorter queries, and more of them. |
+| `MaxConcurrentCoverageWalks` | 1 | Walk queries the service runs at once, across its instances. |
+| `CoverageWalkQueriesPerTurn` | 20 | Queries a walk runs before it rests. |
+| `CoverageWalkTurnWait` | 00:00:00.250 | Average rest after a turn, and average wait before a refused walk asks again. |
+
+Each setting must be at least 1 (the wait more than zero), or the host does not start.
+
+> Behind a transaction pooler, keep `MaxConcurrentCoverageWalks` below the number of server connections the pooler gives
+> the service. At the default of 1, two server connections are enough for messages to be stored while a walk runs.
+
+**Why this design.** An index that knows which events are durable would shorten the read of an all-ephemeral stream, but
+every event appended would pay for it. Bounding the query costs the write path nothing, and also covers a large stream of
+durable events, which such an index would not.
+
+Measured on PostgreSQL 17 with a store of 1,000,000 events, one stream of it holding 120,000 ephemeral events, and no gap
+to find (buffers are 8 KB blocks touched):
+
+| | Queries for the whole store | Buffers, whole store | Buffers, largest query | Largest query |
+| --- | --- | --- | --- | --- |
+| Before | 1,761 | 5,227,874 | 20,928 | 92 ms |
+| 1,000 events per query | 1,880 | 6,083,054 | 3,364 | 51 ms |
+| 2,000 events per query (default) | 1,820 | 6,082,334 | 4,277 | 20 ms |
+| 5,000 events per query | 1,784 | 6,081,911 | 10,319 | 55 ms |
+
+The store was fully cached and its table small, so the times are lower bounds. The whole walk touches 16% more buffers,
+because each query counts what fits before it reads it. Its total time did not change (17.8 seconds before, 17.1 after).
+
 #### One line per perspective per page {#coverage-gaps-are-logged-per-perspective}
 
 {verified: IntegrityAuditWorkerCoverageBacklogTests.EachPage_LogsOneLinePerPerspective_WithASampleOfItsStreams_NotOneLinePerGapAsync}
@@ -8285,6 +8340,7 @@ A shutdown during an ask still ends the cycle and is no source failure.
 | `LapPause` | `00:30:00` | The wait before a finished walk starts over, and before an origin of an earlier release is asked for its stream versions again |
 | `UnknownRecheckAfter` | `1.00:00:00` | How long an unknown answer stands before the event is asked once more; asking again restarts the wait ([why](#an-unknown-answer-is-asked-again)) |
 | `UnknownAnswersBeforeResolution` | `3` | Unknown answers after which an event is resolved: excluded by rule, or escalated to an operator once ([why](#an-event-the-origin-never-stored-is-resolved)). At least 1, checked at host start |
+| `UnknownAnswersBeforePlacement` | `1` | Unknown answers after which an audit may place a held event in the epoch its digest proves ([why](#a-digest-places-a-held-event-after-one-unknown-answer)). At least 1, checked at host start |
 | `UnknownRecheckBackoffFactor` | `2` | From the resolution bound on, the wait between asks grows by this factor with each unknown answer ([why](#an-event-the-origin-keeps-answering-unknown-backs-off)). Greater than 1 and finite, checked at host start |
 | `MaxRowsReadPerBatch` | `2000` | The most held rows one request's batch reads to fill its `BatchSize`, passing rows it does not ask about. At least 1, checked at host start; never fewer than `BatchSize`. Also the most unknown rows one batch of the [twin re-ask](legacy-composite-children#the-re-ask-runs-in-bounded-batches) reads (#3281) |
 | `StreamVersionBatchesPerCycle` | `10` | Requests one maintenance cycle sends for the origin stream versions of received events stored without one, beside `MaxBatchesPerCycle` and never out of it. Zero or less asks for none ([history is given its versions](../fundamentals/event-store/origin-version-order#history-is-given-its-versions)) |
@@ -8780,6 +8836,48 @@ budget; an answer updates only the checks it names, by primary key, and writes t
 **Rolling deploys.** New objects only. An origin of an earlier release answers the ask as any position ask; its unknown
 answers are not counted as lost until it answers at the level that names composite children's ids.
 
+##### An event of a stream the origin purged is excluded by rule {#an-event-of-a-stream-the-origin-purged}
+
+{verified: ConvergencePurgedSurplusTests.AStreamTheOriginPurged_WhoseEventsItNoLongerCounts_IsExcludedByRule_AndTheSealReachesTheHeadAsync, ConvergencePurgedSurplusTests.WithoutTheRuleOrThePurgeRecord_TheEventsWaitForAnOperatorAsync, ConvergencePurgedSurplusTests.AStreamPurgedAndWrittenAgain_OnlyTheEventsThePurgeCoveredAreExcludedAsync, ConvergencePurgedSurplusTests.AStreamTheOriginArchived_IsNeverExcludedAsync, ConvergencePurgedSurplusTests.AnEventPurgedButStillCountedByTheOrigin_BesideALostOne_IsNotExcludedAsync, ConvergencePurgedSurplusTests.AnOlderOrigin_ProvesNothing_AndOnceUpgradedThePairConvergesAsync}
+
+A surplus in a sealed epoch is not always a loss. An origin can have purged the whole stream on purpose. A purge today carries
+the stream's digest, so the origin's epochs still count the events and nothing disagrees. A purge made before purges carried
+it (a release before migration 460) left only the stream's purge marker: the origin's epoch no longer counts the events, and a
+consumer that still holds them has more than the origin, for good.
+
+When the consumer asks about such a surplus, it says where it holds each event: its stream and its position at the origin
+(`RequestOriginPositions.HeldPositions`). The origin answers each event it does not hold as unknown, as before, and names in
+`OriginPositionsAnswer.Purged` those it proves it purged. Every one of these must hold:
+
+- The stream has a whole-stream purge marker (perspective `*`). A single perspective's purge is not evidence.
+- The purge covered the event's position. A stream can be written to again after a purge, so the marker alone proves nothing
+  about one event. The origin finds the next event it still holds after the asked position. Positions follow commit order, so
+  when that event was stored at least `PurgeEvidenceMargin` before the purge, the asked one was stored before the purge too.
+  The margin rules out a transaction open across the purge and clock differences between instances.
+- The event the origin holds before the position, if any, is as old. An event restored from an archive that kept its time and
+  not its position (a release before migration 262) gets a new position, so it can stand after events stored later than it was.
+- The position is empty. An event held there under another id is held, not purged.
+- The origin no longer counts the event: the stream carries no digest from a cut, and no purge kept its positions.
+- The stream is not archived. An archived event can come back.
+
+The consumer excludes exactly those events, marked `integrity (by rule)`, through the reversible exclusion. The epoch then
+matches and the seal passes it with no operator step. Nothing is deleted. It never excludes more of a bucket than it holds over
+the origin's count: if the origin names more than that, it still counts some of them, so none is excluded.
+
+Everything else waits for an operator as `origin_lost_positioned_events`, because an event that vanished without a purge record
+can be real data loss: an event written after the purge, one stored too close to it to prove, a stream whose marker was cleared
+by a resurrect, and any event when the origin has nothing left that it stored between the event and the purge.
+
+Rolling deploys: an older consumer does not say where it holds the events, and an older origin answers no purge. Either way
+the events wait, and are settled at the next daily re-ask (`UnknownRecheckAfter`) once both sides are upgraded.
+
+A surplus is asked about when the origin counts nothing at all in the epoch, too. Its answer then names no type, and every
+event held there of the types the origin reports is a surplus over a count of zero. When the answer names some types and
+not another, the unnamed type is not compared and does not stop the seal.
+{verified: ConvergencePurgedSurplusTests.APurgeThatEmptiedTheOriginsEpoch_IsAskedAbout_AndTheSealReachesTheHeadAsync, ConvergencePurgedSurplusTests.APurgeThatEmptiedOneTypeOfTheEpoch_StillReachesTheHeadAsync}
+
+The counter `whizbang.stream_integrity.purged_surplus_excluded` (tag `origin`) counts the events excluded this way.
+
 ##### An event the origin keeps answering unknown backs off {#an-event-the-origin-keeps-answering-unknown-backs-off}
 
 {verified: OriginPositionUnknownBackoffTests.AnEventTheOriginKeepsAnsweringUnknown_IsAskedOnABackoff_AndEscalatedOnce_FromWhatTheStoreKeepsAsync, OriginPositionFillSqlTests.Ask_PastTheBound_WaitsTheRecheckTimesTheFactorToThePowerOfTheAnswersPastIt_AndWithoutTheBoundAsBeforeAsync, OriginPositionFillSqlTests.Backoff_IsOneBelowTheBound_TheFactorToThePowerPastIt_AndCappedAsync, OriginPositionFillSqlTests.Resolve_EscalatesAnEventLeftForAnOperatorOnce_AndAgainOnlyOnceItsRowIsGoneAsync, OriginPositionFillSqlTests.AnswerReceptor_EscalatesAnEventOnce_WithOneWarningAndOneCount_HoweverOftenItIsAnsweredAsync}
@@ -9150,9 +9248,10 @@ held events counted in seals only once they are placed in it:
   checks it again in one transaction, bucket by bucket, and records the placements with their epoch and reason, as
   [above](#an-event-purged-before-its-position-was-kept-is-placed-by-verification). The window then folds the origin's
   digest on its own evidence and seals.
-- **Only events the origin can no longer position.** Every held event of the bucket must have been answered unknown
-  `UnknownAnswersBeforeResolution` times. One the origin may still position is left to the origin-position fill, since a
-  placement would stop the fill asking for its real position; until then the window waits.
+- **Only events the origin has said it cannot position.** Every held event of the bucket must have been answered unknown
+  `UnknownAnswersBeforePlacement` times, once by default ([why once](#a-digest-places-a-held-event-after-one-unknown-answer)).
+  One the origin was never asked about, or has not answered, is left to the origin-position fill; until then the window
+  waits.
 - **All or nothing.** A window wider than one epoch, a bucket that does not verify, or a held set that is not wholly in
   the window places nothing. The window is undecided and [narrows](#a-seal-advances-through-the-proven-prefix)
   toward the epoch the held events complete. Since migration 1311 such a bucket is then searched for the subset of
@@ -9173,6 +9272,25 @@ partial index and the one epoch's window fold, and runs only when a window match
 
 **Rolling deploys.** One function definition serves every instance. An instance of an earlier release never calls it and
 seals a held-only window as before; the origin is not changed.
+
+##### A digest places a held event after one unknown answer {#a-digest-places-a-held-event-after-one-unknown-answer}
+{verified: ConvergenceHeldSealTests.ASealHeldByEventsTheirDigestPlaces_AnsweredUnknownOnce_ReachesTheHeadWithoutASecondAnswerAsync, IntegrityManifestReceptorTests.WindowedType_HeldEventsCompletingTheWindow_ArePlacedInIt_AndTheSealAdvancesAsync, IntegrityManifestReceptorTests.WindowedType_AHeldSubsetTheDifferenceNames_IsPlacedInTheEpoch_AndTheSealAdvancesAsync}
+
+Until [#3343](https://github.com/whizbang-lib/whizbang/issues/3343) both placements in this section and the next waited
+for `UnknownAnswersBeforeResolution` answers, three by default and a day apart. A seal then stood for days at an epoch
+that lacked exactly the events held here, although the count and the 128-bit digest already proved they belong there. The
+search did not consider them until the third answer, so it recorded `no-match` as if nothing held could be the difference.
+
+The two decisions now have a setting each:
+
+| Decision | Setting | Default | Why |
+|---|---|---|---|
+| Place a held event in the epoch its digest proves | `OriginPositionFill:UnknownAnswersBeforePlacement` | `1` | The proof does not change with later answers. One answer still matters: until the origin has said it cannot place the event, it may be about to position it. |
+| Exclude the event, or escalate it to an operator | `OriginPositionFill:UnknownAnswersBeforeResolution` | `3` | Nothing proves this one, so the origin gets time to come to know the event. |
+
+**What a placement gives up.** It names the event's epoch, not its exact position, and a placed event is not asked about
+again. An origin that would have learned the position later, for example once it indexed the archive object that holds the
+event, is no longer asked. Set `UnknownAnswersBeforePlacement` higher to give such an origin more days first.
 
 ##### A held subset the digest difference names is placed {#a-held-subset-the-digest-difference-names-is-placed}
 
@@ -9197,8 +9315,8 @@ bucket by bucket:
    XOR this epoch's fold. A subset can explain the epoch only if its size is the deficit and its digest is the
    difference: the count is part of the proof, so a digest match of another size is rejected.
 2. **The candidates.** Only the bucket's held events the origin answered unknown at least
-   `UnknownAnswersBeforeResolution` times, and none with a superseding key; the position fill can still position the
-   others. A bucket holding more than `HeldSubsetMaxCandidates` (default 24) is searched by digest instead
+   `UnknownAnswersBeforePlacement` times (once by default), and none with a superseding key; the position fill can still
+   position the others. A bucket holding more than `HeldSubsetMaxCandidates` (default 24) is searched by digest instead
    ([below](#a-held-subset-is-found-by-its-digest-past-the-caps)). Since migration 1574 the bucket's carried, unplaced
    events (cut here before their positions were known) are candidates too, under the same rule
    ([below](#a-carried-event-the-origin-cannot-position-is-placed-by-its-digest)).
@@ -9342,7 +9460,7 @@ events, the held-subset search read only the events the store still held, and th
 Since migration 1574, the held-subset search reads a bucket's carried, unplaced events beside its held ones:
 
 - **The same candidates.** A carried event is a candidate when the origin answered unknown for it at least
-  `UnknownAnswersBeforeResolution` times and it was received before the settle window, as a held one is. It is hashed by
+  `UnknownAnswersBeforePlacement` times and it was received before the settle window, as a held one is. It is hashed by
   the id its removal counts.
 - **The same proof.** Only the one subset whose size is the deficit and whose 128-bit digest is the difference is
   placed; no match, or more than one, places nothing. Held and carried events are searched together, so a subset can

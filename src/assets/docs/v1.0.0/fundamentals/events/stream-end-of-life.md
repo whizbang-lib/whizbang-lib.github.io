@@ -615,8 +615,10 @@ prefix, for the version cap), and `CloseBooks` [closes the stream's books](closi
 another, as for [every destruction](#dispositions).
 
 A [run stream](archive-store#run-streams) (a saga run's stream) is the one exception: an open run is never picked by
-`IdleTtl`, `MaxAge` or `TenantByteCap`, which end the whole stream, until its closed claim exists. A quiet open run is a
-stall its watchdog and abandon deadline resolve. `KeepTailVersions` still applies, because a prefix cut leaves the stream
+`IdleTtl`, `MaxAge` or `TenantByteCap`, which end the whole stream, until its closed claim exists, or its own events
+show that it [ended before closed claims](archive-store#a-run-that-ended-before-closed-claims) were taken. A quiet open run
+is a stall its watchdog and abandon deadline resolve. A run recorded under another event's type is
+[corrected first](#runs-typed-as-something-else), never ended by that type's policy. `KeepTailVersions` still applies, because a prefix cut leaves the stream
 appendable.
 
 ```csharp{title="Archive idle orders, keep a ledger's tail" description="appsettings: order streams idle for ninety days are archived whole; ledger streams keep their newest thousand versions hot and archive the rest." category="Configuration" difficulty="INTERMEDIATE" tags=["stream-lifecycle", "end-of-life", "policies", "configuration"] unverified="configuration shape; the binding is verified in StreamLifecycleOptionsBinderTests"}
@@ -687,6 +689,100 @@ flowchart TD
 | `Compact` on a whole stream runs the `ICompactionHandler` and then purges, as for a sealed stream; with no handler the stream is deferred and logged, and not sealed. | Compaction is the developer's in 1.0. A stream that cannot be compacted is kept open: sealing it would refuse its appends for nothing. | {verified: StreamDispositionStepTests.Compact_RunsTheHandlerAfterTheSeal_ThenPurges_AndWithNoHandler_DefersWithoutSealingAsync} |
 | A purge by policy says who (`stream-disposition`) and why (the trigger). | A purge must say who asked and why. | {verified: StreamDispositionStepTests.Purge_TheHookFirst_ThenTheStreamIsSealedIfUnchanged_ThenPurged_SayingWhichTriggerAsync} |
 | One picked stream's failure is logged and deferred, and the next pick still runs. | One broken stream must not hold back the sweep. | {verified: StreamDispositionStepTests.APickedStreamThatFails_IsLoggedAndDeferred_AndTheNextPickStillRunsAsync} |
+
+### Runs typed as something else {#runs-typed-as-something-else}
+
+{verified: RunStreamTypedAsItemSqlTests.ARunStoredWithAnItemEventFirst_IsNotPurgedByTheItemPolicy_HoweverOldAsync, RunStreamTypedAsItemSqlTests.TheSameRun_IsArchivedByTheRunsOwnPolicy_OnceItIsClosedAndIdle_AndNotBeforeAsync, RunStreamTypedAsItemSqlTests.AnOrdinaryItemStream_IsStillPurgedOnTime_AndNotBeforeAsync, RunStreamTypedAsItemSqlTests.AStreamWhoseRunTypeCannotBeTold_IsKept_AndLoggedAsync, RunStreamTypedAsItemSqlTests.AnOlderInstanceRunningBesideANewerOne_CannotPurgeARunTheNewerOneCorrectedAsync}
+
+The lifecycle ledger records a stream's type from the first event stored for it. For a saga run that is normally the
+run's initiated event, but a service can receive an item event, or the run's completion, before it. The recorded type is
+therefore never trusted when a policy decides whether to end a stream. What the stream holds decides:
+
+1. It holds an event of a declared run stream type (the saga's initiated event): it is a run of that type.
+2. The closed claim of a run exists for it: it is that run.
+3. It holds another event a run stores on its own stream (items dispatched, completed, hook events, and for a `[Saga]`
+   the reset event): it is the run of the one saga that declares that event.
+4. It holds only an event any saga's run can hold (the framework's own saga events, an initiated event of a `[Saga]` no
+   longer in the code, an event several sagas share): it is a run, but not which one is known.
+
+In cases 1 to 3 the recorded type is corrected, a warning names the stream, and the run's own policy applies from then
+on, after a hold of one day: it is ended once it is closed and its trigger is met. The hold stops an instance that picked
+the stream by its old type just before the correction. In case 4 the stream is kept: no policy is offered it for a
+day, then it is checked again, with a warning each time. If such a stream was already sealed, it is archived (the default
+action), never purged.
+
+**A service that only receives runs.** It registers no saga and needs no configuration. The generated message catalog of
+every assembly that declares a saga's events registers each event that implements a run interface of
+`Whizbang.Sagas.Contracts`: `ISagaInitiatedEvent` makes the event a run stream type of its own (a derived event is a type
+of its own); `ISagaItemsDispatchedEvent`, `ISagaCompletedEvent`, `ISagaHookEvent`, `ISagaOutcomeEvent`,
+`ISagaCompletionStalledEvent`, `ISagaCompletionWatchdogTickEvent`, `ISagaContinuationRequestedEvent` and
+`ISagaStreamEvent` make a stream some run's without saying which (case 4 unless the opening event is there too).
+`ISagaItemEvent` and `ISagaResetEvent` name an item and never do; neither does `ISagaEvent` alone. The contracts must be
+built with this version's generator. Knowing a run from its contracts changes no setting: `AppendToArchived` stays what the
+service configured, and no closed claim is asked for, so the service's own run policy archives an idle run as before. Only
+the service that runs the saga has closed claims, and there an open run is still never ended.
+
+**The hold.** A corrected stream is offered to no policy for one day, once. The hold is not renewed for a stream whose type
+is known. It ends in the first maintenance cycle after the day; cycles clear `SweepBatchSize` ended holds each, so after an
+upgrade that corrected many streams at once the last ones wait a day plus (corrected / `SweepBatchSize`) cycles. A run whose type
+cannot be told is held again, a day at a time.
+
+**An event type retired from the contracts.** A stream that still holds a known opening event is recognized by it, whatever
+else it holds. Once a run type was declared to a service's database under this version, it stays known there. If the opening
+event itself was retired before, any other known run event keeps the stream, and so does an opening event whose name ends
+in `+InitiatedEvent` or `SagaInitiatedEvent` in a service that loads `Whizbang.Sagas`.
+
+Item events (started, completed, failed) never make a stream a run, because an item may have a stream of its own.
+
+**Existing rows.** The maintenance step walks the ledger once, in batches of `Whizbang:StreamLifecycle:SweepBatchSize` (at
+most twenty a cycle), and again when a new run type is declared. No policy has to be enabled for it.
+
+**Rolling deploys.** The check is in the database functions every version calls, so an instance of the version before
+cannot purge a run either. Until an instance of the new version has run its maintenance step once and declared the run
+types, no policy picks a stream and no sealed stream is disposed of. If the old instance holds the maintainer role during
+a long rollout, policies wait until a new one takes it.
+
+**A saga removed from the code.** Declarations are stored in `wh_run_stream_declarations` and never removed by the
+framework, so a saga that was declared once under this version stays recognized. For one removed earlier:
+- a `[Saga]` run is recognized by its initiated event's name (`...+InitiatedEvent`, `...SagaInitiatedEvent`) or a framework saga event, and kept;
+- a run of a hand-written saga that holds neither cannot be recognized. Register its type and events by name at startup
+  (`RunStreamDeclarations.Register` and `RegisterEvents`) before enabling a policy for the event types it may be recorded as;
+- a policy configured for the retired run stream type itself still applies to streams recorded under that type.
+To release a stream kept this way, register its run type, or purge it explicitly with `whizbang streams purge`.
+An operator may delete a row of `wh_run_stream_declarations` that was declared by mistake.
+
+**Custom ledgers.** `IStreamDispositionLedger.DeclareRunStreamsAsync` is new and required.
+
+**What an application without sagas pays.** Two reads of a one-row table per function call, three calls a cycle.
+
+### A version cap takes the snapshots it needs {#a-version-cap-takes-the-snapshots-it-needs}
+
+{verified: VersionCapSnapshotIntegrationTests.AnIdleStreamOverItsCap_WhoseNewestSnapshotIsBelowTheCut_IsTrimmedOnOneCycleAsync, VersionCapSnapshotIntegrationTests.ARewindAfterTheCut_RestoresFromTheNewSnapshot_AndNeedsNothingArchivedAsync, VersionCapSnapshotIntegrationTests.APerspectiveBehindTheStreamsTip_StillDefersTheCut_AndNothingIsRemovedAsync}
+
+A version cap (`KeepTailVersions`) cuts a stream's prefix. An archiving cut refuses a prefix that holds the newest snapshot
+of any perspective (`snapshot_in_range`), so a rewind never needs the archive. A stream that is still written to gets newer
+snapshots in time. One that is not never would, so before it cuts the step takes the snapshots the cut needs: for each
+perspective with no snapshot above the cut, its row as it is now, at the stream's newest event. A perspective whose newest
+snapshot already lies above the cut gets none.
+
+The cut waits, and is tried again after `DestructionRetryBackoffSeconds`, while a perspective whose newest snapshot lies in
+the prefix:
+
+- owes the stream work, or has not read an event of a type it handles;
+- has a collective in flight, so its row cannot be snapshotted yet;
+- had its snapshot refused by its runner, so nothing was written;
+- had its stream appended to while the snapshot was taken. That snapshot is removed again, because the row may already have
+  held the new event.
+
+A purging or compacting cut waits for the same reasons. Before, it removed those snapshots and left the perspective with no
+place to rewind from.
+
+What a perspective this service no longer runs, one with no row, or a service with snapshots off holds in the prefix is left
+to the cut's own rules: an archiving cut still refuses it.
+
+Design choice, with its lock: the snapshot is taken at the stream's newest event, not at the cursor's, because a snapshot's
+version says which events it holds. Locked by
+`VersionCapSnapshotIntegrationTests.APerspectiveThatReadsNoneOfTheTail_IsCurrentThere_AndDoesNotHoldTheCutAsync`.
 
 ## Sagas reclaim through these primitives {#sagas}
 

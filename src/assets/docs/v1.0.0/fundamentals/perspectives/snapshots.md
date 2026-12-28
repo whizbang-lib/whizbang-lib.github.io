@@ -243,6 +243,11 @@ public class PerspectiveSnapshotOptions {
 }
 ```
 
+**The interval counts within one drain.** Each drain of a stream gets a runner of its own, which keeps the count, so a stream
+whose events arrive a few at a time keeps the snapshot it was bootstrapped with, however long it grows
+([#3360](https://github.com/whizbang-lib/whizbang/issues/3360)). A version cap does not depend on it: it
+[takes the snapshots it needs](../events/stream-end-of-life#a-version-cap-takes-the-snapshots-it-needs) before it cuts.
+
 Configure via dependency injection:
 
 ```csharp{title="Configure Snapshot Options" description="Register snapshot options in DI" category="Configuration" difficulty="BEGINNER" tags=["Fundamentals", "Perspectives", "Snapshots", "DI"] unverified="configuration wiring (services.Configure) — no behavioral test"}
