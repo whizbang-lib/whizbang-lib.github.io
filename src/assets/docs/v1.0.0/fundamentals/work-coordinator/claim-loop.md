@@ -80,6 +80,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1711_AnInboxClaimLeasesAStreamOnlyFromItsFirstRow.sql
   - src/Whizbang.Data.Postgres/Migrations/1712_APerspectiveClaimLocksItsRowsInOnePass.sql
   - src/Whizbang.Data.Postgres/Migrations/1714_LapsedLeasesAreReleasedTableByTable.sql
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
+  - src/Whizbang.Data.Postgres/Migrations/1801_TheStorePassWritesItsRowsInMessageIdOrder.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
   - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
   - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
@@ -143,6 +145,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxHeadOverfetchClaimSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamPrefixClaimSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxStreamPrefixClaimSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StorePassLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkCanonicalLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LapsedLeaseReleaseLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Performance/OutboxClaimLockPassCostScenarioTests.cs
@@ -802,6 +806,10 @@ held event that is still unstored, so a stream whose held rows are all such even
 also holds a stored event or a command is still walked and lands on that row. Once the earlier event is held, both are
 stored in order and the stream is re-offered like any other. The walk is otherwise the one migration 158 bounded.
 
+The re-offer does not look for rows that wait behind an earlier row of their kind that failed. It still offers their
+stream on every poll, and the fetch returns none of the waiting rows until
+[what holds them back is gone](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix).
+
 **Why the re-offer has to agree with the fetch.** The re-offer is what the drainers work from, and when the
 [outstanding budget](#the-outstanding-budget-reads-inbox-rows-only-perspective-has-its-own-cap) is spent it narrows to
 a few streams, under load to one. The walk takes the most urgent bucket first, a held-back interactive event
@@ -855,12 +863,13 @@ An inbox message waits while an earlier message of its kind (a command behind co
 pending on its stream and cannot be taken: a peer leases it, it waits for its retry, or another session holds it. That
 earlier message is the stream's **head**. Once the head is done, the messages behind it move, in order.
 
-A row waits in one of two places, and each says so:
+A row waits in one of three places:
 
 | Where the row waits | How you see it |
 |---|---|
 | Unleased, because a claim leases nothing behind a head it cannot take | `wh_report_inbox_rows_awaiting_head()` |
 | Leased by an instance whose stream head was then taken elsewhere (events only) | `failure_reason` 30 on the row |
+| Leased by an instance whose stream head then failed (commands and events) | Nothing on the row itself; look for [the failed row that holds the stream](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix) |
 
 ### Rows the claim leaves unleased {#rows-the-claim-leaves-unleased}
 {verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_AWaitingRowWhoseLeaseLapsed_IsReclaimedStillAwaitingTheHead_NotAsALeaseExpiryAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync, AwaitingStreamHeadSqlTests.Claim_AHeldBackRowCarryingAnEarlierLeaseExpiry_ShowsItAwaitsTheHeadInsteadAsync, InboxRowsAwaitingHeadReportSqlTests.AHeadInDeferredRetry_IsNamedWithItsFailureAndWhenItIsTriedAgainAsync, InboxRowsAwaitingHeadReportSqlTests.AHeadNobodyHolds_IsUnleased_AndSoIsOneWhoseLeaseLapsedAsync, InboxRowsAwaitingHeadReportSqlTests.CommandsAndEvents_WaitForTheirOwnHeadsAsync}
@@ -1502,8 +1511,9 @@ streams that can move, so they never take every place in a claim.
 | A row parked for good holds back nothing. | Its retry never comes, so a stream waiting for it would wait forever. | {verified: OutboxDrainPrefixSqlTests.Claim_ARowParkedForever_HoldsBackNothingAsync} |
 | Rows with no stream are each their own unit. | They have no order to keep, so one that is held blocks no other. | {verified: OutboxStreamPrefixClaimSqlTests.Claim_SingletonsAndTheEmptyStreamId_AreTakenEachOnItsOwn_AHeldOneBlocksNoOtherAsync} |
 
-The drain keeps the same rule when it publishes:
-[a stream is published only as a prefix](per-stream-drain#a-stream-is-published-only-as-a-prefix).
+The drains keep the same rule: [a stream is published only as a prefix](per-stream-drain#a-stream-is-published-only-as-a-prefix)
+from the outbox, and [dispatched only as a prefix](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix) from
+the inbox.
 
 ### Inbox and perspective claims {#inbox-and-perspective-claims}
 
@@ -1512,7 +1522,8 @@ The drain keeps the same rule when it publishes:
 command never waits for an event of its stream, nor an event for a command. A failed message that waits for its retry
 holds the later messages of its kind on its stream that are not leased yet, until it succeeds or is dead-lettered. A
 stream that cannot move takes no place in the batch, so streams waiting for a retry never keep a claim from the ones that
-can go.
+can go. Rows that are already leased when an earlier one fails are held back too, by the drain's fetch:
+[an inbox stream is dispatched only as a prefix](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix).
 {verified: InboxStreamPrefixClaimSqlTests.TwoInstances_WhileOneHoldsAStreamsFirstRow_TheOtherIsGivenNothingBehindItAsync, InboxStreamPrefixClaimSqlTests.Claim_ARetryOnItsWay_HoldsTheRowsAfterItAsync, InboxStreamPrefixClaimSqlTests.Claim_ACommandAndAnEventOfOneStream_NeverWaitForEachOtherAsync, InboxStreamPrefixClaimSqlTests.Claim_RowsTheInstanceAlreadyHasInFlight_AreNoGap_AndTheStreamGoesOnBehindThemAsync, InboxStreamPrefixClaimSqlTests.Claim_ARowParkedForGood_AndARowMerelyScheduledForLater_HoldBackNothingAsync, InboxStreamPrefixClaimSqlTests.Claim_StreamsThatCannotMove_DoNotKeepTheClaimFromTheStreamsBehindThemAsync, InboxStreamPrefixClaimSqlTests.Claim_CommandsThatCannotMove_LeaveTheBatchToTheEventsAsync}
 
 **The perspective claim** leases a prefix for each stream and perspective (migration 1712). It is stricter in two ways: an

@@ -26,10 +26,14 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
   - src/Whizbang.Data.Postgres/Migrations/1396_DocumentKeysMoveToTheModelsKeys.sql
   - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
+  - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
   - tests/Whizbang.Generators.Tests/GeneratedSqlUtf8LiteralTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
 lastMaintainedCommit: '078dc17d1'
 ---
 
@@ -1391,3 +1395,37 @@ SELECT wh_append_event(
   expected SQL. See [JSONB containment](../fundamentals/perspectives/jsonb-containment.md#provider-versions).
 
 {verified: ContainmentOperatorConstructionTests.EveryContainmentBuilder_CallsThePublicFactoryAsync}
+
+### A stalled Azure Service Bus receiver is replaced later, and alone {#receive-liveness-confirmation}
+
+*[#3331](https://github.com/whizbang-lib/whizbang/issues/3331)*
+
+- **What changed:** the receive-liveness watchdog replaces a silent subscription only when the same message has stayed the
+  oldest one waiting for `ReceiveLivenessStallConfirmation`, a new option. Before, one reading was enough, and every
+  subscription of the instance was established again. Now only the stalled one is. With the defaults a stalled
+  receiver is replaced 15 to 17 minutes after its last message, where it was 5 to 6.
+- **Who is affected:** services on Azure Service Bus that rely on a stall being recovered quickly, and any that set
+  `MaxAutoLockRenewalDuration` to unlimited: their stalls are only logged until the option is set.
+- **What to do:** to recover sooner, set
+  `Whizbang:Transports:AzureServiceBus:ReceiveLivenessStallConfirmation` to a shorter time, no less than your longest
+  message handling time. With unlimited lock renewal, set it. Code that subscribes to the transport directly should
+  handle `ISubscription.OnDisconnected`, or a stall still establishes every subscription again. See
+  [receive liveness](../messaging/transports/azure-service-bus.md#receive-liveness).
+
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_BacklogStaysPastTheConfirmationTime_RecoversAtTheDocumentedDelayAsync, ReceiveLivenessWatchdogTests.StallConfirmation_NotSetWithUnlimitedRenewal_NeverConfirmsAsync, AzureServiceBusTransportLivenessWiringTests.StalledSubscription_WithADisconnectListener_IsTheOnlyOneReportedAsync}
+
+### A failed inbox message holds back the later ones already leased {#inbox-stream-prefix}
+
+*[#3346](https://github.com/whizbang-lib/whizbang/issues/3346), migration 1800.*
+
+- **What changed:** when an inbox message fails, the inbox drain no longer fetches the later messages of its kind
+  (commands or events) on its stream before its retry, even those its instance had already leased. They wait until the
+  message succeeds or is dead-lettered, and the wait is charged no attempt. Messages one fetch had already handed to the
+  dispatcher are still dispatched.
+- **Who is affected:** services where a handler can keep failing on one message: the later messages of its kind on that
+  stream now wait for it. Other streams, and the other kind on the same stream, go on.
+- **What to do:** nothing for the order itself. If a stream stops moving, look for the failed message that holds it and
+  fix its cause; the query is in
+  [an inbox stream is dispatched only as a prefix](../fundamentals/work-coordinator/per-stream-drain.md#an-inbox-stream-is-dispatched-only-as-a-prefix).
+
+{verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}

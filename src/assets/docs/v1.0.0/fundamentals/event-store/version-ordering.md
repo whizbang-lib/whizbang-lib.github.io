@@ -33,10 +33,12 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/923_APerspectiveClaimFollowsItsStreamsVersions.sql
   - src/Whizbang.Core/Perspectives/StreamOrderRule.cs
   - src/Whizbang.Data.Postgres/Migrations/1201_AReceivedStreamIsStoredInItsOriginsVersionOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EmissionOrderVersioningSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveOrderVersioningSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FetchInboxBatchStreamOrderSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/StreamOrderNeverByIdGuardTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/StreamOrderTests.cs
   - tests/Whizbang.Core.Component.Tests/Messaging/StreamOrderSourceGuardTests.cs
@@ -347,6 +349,13 @@ For example, a stream whose rows arrived in the order E2, C1, E1 (events E1 and 
 | Dispatched | E1 (version 1) | C1 | E2 (version 2) |
 
 The events keep their version order in the slots events hold, and the command keeps its arrival slot.
+
+**The inbox fetch returns only a prefix of each kind.** The drain's fetch returns a stream's commands, and its events, each
+only up to the first pending row of that kind this instance does not hold under a live lease, and ranks what it returns
+as above. So a failed message is retried before the later messages of its kind on its stream are fetched. What releases
+them, and the limit for rows already handed to the dispatcher, are in
+[an inbox stream is dispatched only as a prefix](../work-coordinator/per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix).
+{verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}
 
 **The perspective read carries each event's version.** `get_stream_events_in_stream_order` returns each event's version
 (`out_version`), which the drivers carry as `StreamEventData.Version` onto the envelope's `LocalStreamVersion`, so the
