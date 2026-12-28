@@ -73,6 +73,7 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchiveUploadAheadTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/LaneSessionReuseTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamPolicyBacklogSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamPolicyPickCostSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamDispositionSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamDispositionTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/StreamLifecycleOptionsBinderTests.cs
@@ -225,8 +226,9 @@ write per stream per batch and nothing more.
   {verified: StreamLifecycleLedgerSqlTests.ConcurrentBatchesOnDifferentStreams_NeitherWaitsForTheOtherAsync}
 - **Heap-only updates.** PostgreSQL rewrites a row in place on its own page, with no index maintenance, when no indexed
   column changes and the page has room. So the only indexed columns besides the key are `state`,
-  `disposition_due_at` and `sealed_at` (the predicate of the [sealed streams' index](#what-sealing-costs)), none of
-  which an ordinary append writes, and the table has `fillfactor = 45` so each page keeps room
+  `disposition_due_at` and `sealed_at` (the predicate of the [sealed streams' index](#what-sealing-costs)), and
+  `stream_type` and `first_appended_at` (the [open streams' index](#what-a-pick-reads)), none of which an ordinary append
+  changes, and the table has `fillfactor = 45` so each page keeps room
   for a new version of every row on it (see [What it costs](#what-it-costs)). An append changes `last_version`, `approx_bytes` and, only when the UTC hour changes,
   `last_appended_bucket`.
   {verified: StreamLifecycleLedgerSqlTests.AppendWithinTheHour_IsAHeapOnlyUpdate_WhileAnIndexedColumnChangeIsNotAsync, StreamLifecycleLedgerSqlTests.TheLedger_IndexesOnlyItsKeyStateAndDueTime_AndLeavesRoomOnEachPageAsync}
@@ -776,6 +778,31 @@ An operator may delete a row of `wh_run_stream_declarations` that was declared b
 
 **What an application without sagas pays.** Two reads of a one-row table per function call, three calls a cycle.
 
+### What a pick reads {#what-a-pick-reads}
+
+{verified: StreamPolicyPickCostSqlTests.APick_ReadsWhatItReturns_NotTheLedger_HoweverItIsPlannedAsync, StreamPolicyPickCostSqlTests.ThePick_IsWhatItWasBeforeTheIndex_ForEveryTriggerAndLimitAsync, StreamPolicyPickCostSqlTests.AStreamTypedAsAnotherEventOfARun_AfterNothingWasLeftToCorrect_IsStillCorrectedAsync}
+
+A policy's streams are found through `idx_stream_lifecycle_open_type`: the open streams with no disposition scheduled, by
+type and first append. A pick reads about the streams it returns, not the ledger, and next to nothing when no stream is
+past its policy.
+
+Picks are returned least recently appended first, but no index holds that order, because every append would have to write
+it. A stream's newest append is never before its first, so the first append bounds the read instead. An append changes no
+column the index names, so its ledger update stays heap-only.
+
+A type with `TenantByteCap` is read whole, because the cap is a sum over its streams. A type with `KeepTailVersions` is
+read until enough streams over the cap are found, which can be all of them.
+
+The index is built on the first maintenance cycle after the upgrade, without blocking writes. In our measurement it took
+about 4 seconds and 220 MB for 1.8 million streams. Until it is valid the step reads the whole ledger, as before. The
+Dapper driver does not build the framework's indexes; create this one yourself on a large ledger:
+
+```sql{title="Create the open-stream index on a Dapper host" description="Lets the end-of-life step find a policy's streams without reading the whole lifecycle ledger." category="Operations" difficulty="INTERMEDIATE" tags=["stream-lifecycle", "index", "maintenance"] tests=["StreamPolicyPickCostSqlTests.APick_ReadsWhatItReturns_NotTheLedger_HoweverItIsPlannedAsync"]}
+CREATE INDEX CONCURRENTLY idx_stream_lifecycle_open_type
+  ON wh_stream_lifecycle (stream_type, first_appended_at)
+  WHERE state = 'Active' AND sealed_at IS NULL AND disposition_due_at IS NULL;
+```
+
 ### A version cap takes the snapshots it needs {#a-version-cap-takes-the-snapshots-it-needs}
 
 {verified: VersionCapSnapshotIntegrationTests.AnIdleStreamOverItsCap_WhoseNewestSnapshotIsBelowTheCut_IsTrimmedOnOneCycleAsync, VersionCapSnapshotIntegrationTests.ARewindAfterTheCut_RestoresFromTheNewSnapshot_AndNeedsNothingArchivedAsync, VersionCapSnapshotIntegrationTests.APerspectiveBehindTheStreamsTip_StillDefersTheCut_AndNothingIsRemovedAsync}
@@ -839,6 +866,7 @@ closing existed.
 | `ObjectArchiveUploadAheadTests` | an archive's objects sent before its transaction: what is sent ahead, what is not, and a stream that changed meanwhile |
 | `LaneSessionReuseTests` | the one session the step keeps open for its run |
 | `StreamPolicyBacklogSqlTests` | the count of streams past their policy: what it counts, its cap and what it reads |
+| `StreamPolicyPickCostSqlTests` | what a pick reads, that it picks what it did before the index, and that a wrongly typed run is still corrected |
 | `StreamDispositionSqlTests` | the ledger's scheduling (later of seal and now), the due streams and their readiness, the step end to end, the driver's registration |
 | `DapperStreamDispositionTests` | the Dapper driver's ledger and step, a NewGeneration append and the parked cursor it resumes from |
 | `StreamLifecycleOptionsBinderTests` | `FinalizeGrace` and `SweepBatchSize`: defaults, edges and refusals |
