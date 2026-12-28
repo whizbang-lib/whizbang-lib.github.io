@@ -30,6 +30,7 @@ description: >-
   outbox stream only from its first row.
 tags: 'work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane'
 codeReferences:
+  - src/Whizbang.Core/Workers/StreamsOwedAClaim.cs
   - src/Whizbang.Data.Postgres/Migrations/1430_APerspectiveClaimKeepsTheStreamOrderWithoutItsIndexes.sql
   - src/Whizbang.Data.Postgres/PerspectiveClaimIndexNotices.cs
   - src/Whizbang.Core/Workers/ClaimWorker.cs
@@ -83,6 +84,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
   - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
 testReferences:
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerDoorbellInFlightTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveClaimIndexNoticesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoalesceFoldCoordinatorSqlTests.cs
@@ -364,6 +366,29 @@ the linger cadence on every host.
 | A repeat claim does not linger. | The spacing nap damps re-offer spin; lingering would undo it. | {verified: ClaimWorkerBusWiredLingerTests.AfterARepeatClaim_TheWakeWaitIsTheBackstopAsync} |
 | The linger never lengthens a wait. | A backstop configured shorter than 500 ms is kept: the backstop is the longest wait, never the shortest. | {verified: ClaimWorkerBusWiredLingerTests.ABackstopShorterThanTheLingerCadence_IsKeptAsync} |
 | `NotifyDrainLingerSeconds = 0` turns the linger off. | The loop then waits for the backstop after fresh work, as with no linger; set the SQL debounce window to 0 with it. | {verified: ClaimWorkerBusWiredLingerTests.WithTheLingerOff_AfterFreshWork_TheWakeWaitIsTheBackstopAsync} |
+
+### A doorbell whose stream is in flight is answered when the drain ends {#a-doorbell-whose-stream-is-in-flight}
+{verified: ClaimWorkerDoorbellInFlightTests.ADoorbellWhoseStreamIsInFlight_IsAnsweredWhenTheDrainEndsAsync, ClaimWorkerDoorbellInFlightTests.ADrainThatEndsBeforeTheDoorbellsClaimIsJudged_IsStillAnsweredAsync, ClaimWorkerDoorbellInFlightTests.ADoorbellOwedTwice_IsAnsweredOnceAsync, ClaimWorkerDoorbellInFlightTests.ADrainWhoseMarkerLapses_AnswersTheDoorbellAsync, ClaimWorkerDoorbellInFlightTests.ADrainEnd_NoDoorbellPassedOver_StartsNoClaimAsync}
+
+A claim does not re-offer a stream whose drain is [in flight](#a-stream-in-flight-is-passed-over-in-one-probe). That
+drain may have read the stream before the work a doorbell announced was visible: an event committed while an older
+transaction in the same database was still open becomes visible only when that transaction ends
+([the ordering fence](commit-sequence#fenced-retry)), so the drain found nothing, ended with nothing to complete, and
+the claim the doorbell started passed the stream over. The event then waited for the
+[drain linger](#the-drain-linger) or the backstop poll (5 to 10 seconds) to reach its perspectives and outbox.
+
+Now the claim loop records each stream a doorbell's claim passed over because its drain was in flight, on the
+perspective, outbox and inbox lanes, and claims again as soon as that drain ends.
+
+| Behavior | Why |
+|---|---|
+| The owed claim is asked for once, whether the drain ends before or after the claim that passed the stream over is recorded. | Both sides remove the stream from the owed set, and only the side that removes it wakes the loop. |
+| An owed claim is paid once: a later drain of the same stream ends owing nothing. | The stream leaves the owed set when its claim is asked for, so a drain end never wakes the loop twice for one doorbell. |
+| A drain whose in-flight marker lapses, rather than being cleared, also answers the doorbell. | A lapsed marker is a drain end too. |
+| A drain end with no doorbell passed over starts no claim. | Nothing is owed, so the loop is not woken for nothing. |
+
+The drain channels report a drain end through their `StreamDrained` event. A custom drain channel that does not raise
+it keeps the earlier behavior: such a doorbell waits for the next claim.
 
 ### A doorbell is spent by the claim it brings {#a-doorbell-is-spent-by-the-claim-it-brings}
 {verified: ClaimWorkerReemissionBackoffTests.AKeptDoorbell_IsSpentByTheClaimItBrings_SoTheNextRepeatIsSpacedOutAsync, ClaimWorkerReemissionBackoffTests.RepeatedWorkSet_DoorbellDuringTheRepeatClaim_IsKeptForTheNextClaim_WhichSkipsTheNapAsync}
@@ -825,27 +850,75 @@ A row behind an event another live instance holds is not leased at all
 pass then held it back. The store pass still holds back a row this instance already leases.
 
 ### A row waiting for its stream head {#a-row-waiting-for-its-stream-head}
-{verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_AWaitingRowWhoseLeaseLapsed_IsReclaimedStillAwaitingTheHead_NotAsALeaseExpiryAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync, AwaitingStreamHeadSqlTests.Claim_AHeldBackRowCarryingAnEarlierLeaseExpiry_ShowsItAwaitsTheHeadInsteadAsync, AwaitingStreamHeadSqlTests.Claim_AHeldBackRowCarryingAnotherRecordedFailure_KeepsItAsync, MessageFailureReasonTests.MessageFailureReason_HasExpectedValuesAsync}
 
-A received event waits while an earlier event of its stream (the stream's head) is not yet in the event store and this
-instance does not hold it: a peer holds it, its lease ran out, or it is not leased at all. The store pass holds the
-later event back, unstored and undispatched, so the stream is stored in the producer's order. Once the head is stored,
-the next claim stores the waiting rows after it, in order, and they are dispatched as usual. A claim does not lease a row
-behind a head another instance holds, so behind such a head only a row leased before the head was taken elsewhere waits
-this way.
+An inbox message waits while an earlier message of its kind (a command behind commands, an event behind events) is still
+pending on its stream and cannot be taken: a peer leases it, it waits for its retry, or another session holds it. That
+earlier message is the stream's **head**. Once the head is done, the messages behind it move, in order.
 
-Since migration 551 (#1630) a waiting row says so, in the columns operators already read on `wh_inbox_state`:
+A row waits in one of two places, and each says so:
+
+| Where the row waits | How you see it |
+|---|---|
+| Unleased, because a claim leases nothing behind a head it cannot take | `wh_report_inbox_rows_awaiting_head()` |
+| Leased by an instance whose stream head was then taken elsewhere (events only) | `failure_reason` 30 on the row |
+
+### Rows the claim leaves unleased {#rows-the-claim-leaves-unleased}
+{verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_AWaitingRowWhoseLeaseLapsed_IsReclaimedStillAwaitingTheHead_NotAsALeaseExpiryAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync, AwaitingStreamHeadSqlTests.Claim_AHeldBackRowCarryingAnEarlierLeaseExpiry_ShowsItAwaitsTheHeadInsteadAsync, InboxRowsAwaitingHeadReportSqlTests.AHeadInDeferredRetry_IsNamedWithItsFailureAndWhenItIsTriedAgainAsync, InboxRowsAwaitingHeadReportSqlTests.AHeadNobodyHolds_IsUnleased_AndSoIsOneWhoseLeaseLapsedAsync, InboxRowsAwaitingHeadReportSqlTests.CommandsAndEvents_WaitForTheirOwnHeadsAsync}
+
+This is the usual case. The claim writes nothing to a row it leaves alone, so the row's own columns do not say that it
+waits. A row an earlier holder let lapse can still read `LeaseExpired` ("process terminated mid-dispatch"): check the
+report before you believe it. The report works the wait out from the stream when you ask:
+
+```sql{title="Inbox rows waiting for their stream head" description="Lists the messages that wait behind the first pending message of their stream, and what holds it" category="Operations" difficulty="INTERMEDIATE" tags=["Inbox", "SQL", "Operations"]}
+SELECT head_message_id, head_state, head_instance_id, head_until, head_attempts, head_error,
+       count(*) AS waiting, min(row_received_at) AS oldest
+FROM wh_report_inbox_rows_awaiting_head()
+WHERE head_state <> 'unleased'
+GROUP BY 1, 2, 3, 4, 5, 6
+ORDER BY oldest;
+```
+
+| `head_state` | What holds the head | What to do |
+|---|---|---|
+| `leased` | `head_instance_id`, until `head_until` | Usually nothing: it is being worked. Look at that instance if the time keeps moving on. |
+| `retry` | It failed, and is tried again at `head_until` | Read `head_error` and fix the cause. The stream moves when the retry succeeds or the message is dead-lettered. |
+| `unleased` | Nobody; it is due | Nothing: an ordinary backlog looks like this, and the next claim takes the head. If the same head stays here, a session holds a lock on it, or no instance owns its partition. |
+| `beyond_scan` | Not found within the rows read | Ask for the stream by name, with a larger scan. |
+
+`row_received_at` is when the waiting message was received. The database does not record when the head was leased or first
+failed, so this is the earliest the wait can have begun, not the moment it did.
+
+The report only reads, and reads a bounded number of rows: the oldest 1000 unleased messages of each priority and of the
+lapsed leases. A message behind more than that is not listed. Name its stream, or raise the scan:
+
+```sql{title="Why one stream does not move" description="Lists the waiting messages of one stream, whatever stands before them in the inbox" category="Operations" difficulty="INTERMEDIATE" tags=["Inbox", "SQL", "Operations"]}
+SELECT * FROM wh_report_inbox_rows_awaiting_head(ARRAY['<stream id>']::uuid[], 5000);
+```
+
+{verified: InboxRowsAwaitingHeadReportSqlTests.NamedStreams_AreReadWhateverStandsBeforeThem_AndNoOthersAsync, InboxRowsAwaitingHeadReportSqlTests.AnEventBehindMoreCommandsThanTheScanReads_SaysItsHeadWasNotFoundAsync, InboxRowsAwaitingHeadReportSqlTests.TheReport_LocksAndWritesNothing_AndReadsByIndexNeverTheBacklogAsync, InboxRowsAwaitingHeadReportSqlTests.WhatHoldsNothingBack_IsNoHead_AndARowNotYetDue_AStreamlessRow_AndADoneRow_DoNotWaitAsync}
+
+| Choice | Why |
+|---|---|
+| The wait is worked out when it is read, not written by the claim. | The claim is the hot path, and the stream's own rows already state the fact. A mark would cost a write for each waiting row and would be wrong as soon as the head moved. |
+| Commands are reported too. | A claim holds back both kinds, and a failed head can hold its stream for many minutes. |
+
+### Rows an instance already leases
+{verified: AwaitingStreamHeadSqlTests.StorePass_ARowTheInstanceHoldsBehindAPeersHead_RecordsTheWait_AndClearsItOnceStoredAsync, AwaitingStreamHeadSqlTests.Claim_AHeldBackRowCarryingAnotherRecordedFailure_KeepsItAsync, MessageFailureReasonTests.MessageFailureReason_HasExpectedValuesAsync}
+
+An event can be leased first and find its head taken elsewhere afterwards. When its instance's drain reaches it, or a claim
+renews its lease, the store pass holds it back, unstored and undispatched, and says so on `wh_inbox_state`:
 
 - **`failure_reason` is 30, `MessageFailureReason.AwaitingStreamHead`.** It is a waiting state, not a failure.
 - **`error` names the stream and when the wait began**: `Waiting for the stream head since <time>: an earlier event of
   stream <stream id> is not yet stored and is not held by this instance, ...`. A row that is already waiting keeps its
-  text, so the time is when the wait began, however many claims lease the row again.
+  text, so the time is when the wait began, however many times its instance renews the lease.
 - **The wait is not charged an attempt.** The claim refunds the attempt it counted for a row it held back (411), and an
-  owner renews its own lapsed leases without one (462), so a waiting row never runs out of attempts for waiting.
+  owner renews its own lapsed leases without one (462), so a waiting row never runs out of attempts for waiting. A row the
+  claim leaves unleased is not charged either.
 - **A lapse while waiting is not a lease expiry.** Before 551, a waiting row whose lease ran out was recorded by the
   next claim as `LeaseExpired` ("ended without a reported outcome ... process terminated mid-dispatch"), although
   nothing was dispatched. The waiting state's error is not null, so the claim's lapsed-lease record leaves it as it is.
-  A row that carried that record from an earlier release shows the wait instead.
+  A leased row that carried that record shows the wait instead.
 - **Any other recorded failure is kept.** The wait replaces only the lapsed-lease record; a failure someone recorded is
   the better diagnostic.
 - **The state clears when the row is stored.** The stamp that marks a stored row resets `failure_reason` to 99 and
@@ -860,9 +933,10 @@ stream that its producer published before it, when the transport delivered the t
 when its bounded wait ends; the rows behind it show the stream-head wait. The same rules apply: no attempt is charged,
 and the state clears when the row is stored. See [ordered delivery](../messaging/sequence-integrity#ordered-delivery).
 
-To list the rows waiting now, and the streams they wait on:
+This lists only rows an instance leases; most waiting rows are in
+[the report above](#rows-the-claim-leaves-unleased):
 
-```sql{title="Rows waiting for their stream head" description="Lists inbox rows held back behind an unstored stream head" category="Operations" difficulty="INTERMEDIATE" tags=["Inbox", "SQL", "Operations"]}
+```sql{title="Leased rows waiting for their stream head" description="Lists leased inbox rows held back behind an unstored stream head" category="Operations" difficulty="INTERMEDIATE" tags=["Inbox", "SQL", "Operations"]}
 SELECT stream_id, count(*) AS waiting, min(received_at) AS oldest, min(error) AS since
 FROM wh_inbox_state
 WHERE failure_reason = 30 AND processed_at IS NULL
@@ -870,12 +944,7 @@ GROUP BY stream_id
 ORDER BY oldest;
 ```
 
-A row that waits a long time points at its stream's head: list the stream's pending rows in arrival order
-(`SELECT s.message_id, s.instance_id, s.lease_expiry, s.attempts, s.error FROM wh_inbox_state s JOIN wh_inbox i ON
-i.message_id = s.message_id WHERE s.stream_id = @stream AND s.processed_at IS NULL ORDER BY i.arrival_position`). The
-head is the first of them in [receive order](../event-store/version-ordering#receive-order), its origin's order rather
-than its id. A head leased to a live peer is being worked there; a head that keeps failing has its own `error`, and the
-rows behind it wait until it is stored or concluded.
+For either case, the report names the head.
 
 ### An owner renews the leases it let run out {#an-owner-renews-the-leases-it-let-run-out}
 {verified: OwnerLeaseRenewalSqlTests.Claim_AHeldRowWhoseLeaseRanOut_OnAStreamItsRankOwns_IsRenewedAndOffered_WithoutAnAttemptAsync, OwnerLeaseRenewalSqlTests.Claim_ARenewedStream_IsLeasedInTheLedgerToTheRenewingInstanceAsync, OwnerLeaseRenewalSqlTests.Claim_EveryExpiredRowOfARenewedStream_IsRenewedAsync, OwnerLeaseRenewalSqlTests.Claim_AHeldRowWhoseLeaseIsLive_KeepsItsLeaseAsync, OwnerLeaseRenewalSqlTests.Claim_PastTheAcquisitionBound_TheRestOfItsExpiredRowsAreRenewed_NotChargedAsync, OwnerLeaseRenewalSqlTests.Claim_RenewsAtMostTheClaimWindow_OldestLeaseFirstAsync, OwnerLeaseRenewalSqlTests.Claim_WhenTheInstanceCountChanged_AndThePartitionFallsToALivePeer_LeavesTheRowToAcquisitionAsync, OwnerLeaseRenewalSqlTests.Claim_WhenThePartitionFallsToAPeer_ButTheHoldersLedgerLeaseIsLive_RenewsTheRowAsync, OwnerLeaseRenewalSqlTests.Claim_WhenALivePeerHoldsTheStream_LeavesTheRowAsync, OwnerLeaseRenewalSqlTests.Claim_WithStealingAllowed_TheRenewalStillDoesNotSteal_AcquisitionDoesAsBeforeAsync, ClaimWorkPlanShapeTests.ClaimWork_HeldRowsWhoseLeaseRanOut_AreRenewed_AndTheNextPollDoesNotPassOverThemAsync, ClaimWorkPlanShapeTests.ClaimWork_RenewingExpiredLeases_ReadsThemThroughTheLeaseOrderIndexAsync}

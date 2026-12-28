@@ -24,6 +24,8 @@ codeReferences:
   - src/Whizbang.Transports.RabbitMQ/RabbitMQReadinessCheck.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQBrokerExclusionSupport.cs
 testReferences:
+- tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQPoisonQuarantineTests.cs
+- tests/Whizbang.Transports.RabbitMQ.Integration.Tests/RabbitMQBatchPoisonQuarantineIntegrationTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQTransportTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQChannelPoolTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Integration.Tests/RabbitMQConnectionRetryTests.cs
@@ -919,6 +921,29 @@ and acked. The `discardPolicy` constructor parameter of `RabbitMQTransport` is k
 is no longer consulted on receive.
 :::
 {verified: RabbitMQReceiveStoresBeforeSettlingTests.Flush_ABodyTheDeserializerThrowsOn_IsDeadLettered_AndItsNeighborsAreStoredAndAckedAsync, RabbitMQReceiveStoresBeforeSettlingTests.Flush_AnEnvelopeOfATypeThisServiceDoesNotKnow_IsHandedOnToBeStoredBeforeItIsAckedAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_AMessageNoLocalConsumerTakes_IsHandedOnToBeStoredBeforeItIsAckedAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_AnEnvelopeOfATypeThisServiceDoesNotKnow_IsHandedOnToBeStoredAsync, RabbitMQReceiveStoresBeforeSettlingTests.Flush_AValidEnvelopeWithNoEnvelopeTypeHeader_IsHandedOnWithNoTypeAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_AValidEnvelopeWithNoEnvelopeTypeHeader_IsHandedOnWithNoTypeAsync, RabbitMQReceiveStoresBeforeSettlingTests.Flush_AnEnvelopeWhoseIdIsNotAMessageId_IsDeadLettered_AndTheFlushCompletesAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_ABodyTheDeserializerThrowsOn_IsDeadLetteredNotLoopedAsync}
+
+### The poison check runs on every delivery {#poison-check-on-receive}
+{verified: RabbitMQPoisonQuarantineTests.DeliverBatch_DetectorQuarantines_NacksWithoutRequeueAndNeverHandsItToTheHandlerAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_OnePoisonedMessage_DeadLettersOnlyItAndHandsOnTheRestAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_DetectorThrowsForOneMessage_RequeuesOnlyItAndHandsOnTheRestAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_AgedMessage_IsAcceptedAndReportedAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_NoPublisherTimestamp_ReportsTheSurfaceDegradedAndDeliversAsync, RabbitMQBatchPoisonQuarantineIntegrationTests.SubscribeBatch_QuarantineVerdict_LandsInTheDeadLetterQueueAsync, RabbitMQBatchPoisonQuarantineIntegrationTests.SubscribeBatch_OnePoisonedMessage_DeliversTheRestAndDeadLettersOnlyItAsync}
+
+Batch subscriptions (`SubscribeBatchAsync`, which hosts use) and single-message subscriptions run the same receive-time
+[poison check](../../fundamentals/dispatcher/routing#poison-messages) on every delivery, as Azure Service Bus does. It
+runs first, on the broker's metadata alone, before the body is read:
+
+- **A message the poison detector quarantines** is nacked without requeue, so the queue's
+  [dead-letter exchange](#dead-lettering) routes it to the dead-letter queue. It never reaches the batch handler, and the
+  rest of its batch is still delivered.
+- **An aged message** is accepted and delivered, and reported on the aged-on-receive counter.
+- **A message without a publisher timestamp** is delivered, and the poison-detection health component reports the
+  surface degraded, since its age cannot be judged.
+- **A detector that throws for one message** fails only that message: it is requeued, or dead-lettered once it reaches
+  its delivery limit, as on the single-message path, and its neighbors are delivered.
+
+No configuration change is needed.
+
+:::updated
+Before this release the batch path skipped the check, so a custom poison detector's quarantine verdict was ignored on
+it, and the missing-timestamp report and the aged-on-receive report never fired for batch subscriptions.
+:::
 
 ---
 
