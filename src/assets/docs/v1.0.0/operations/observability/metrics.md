@@ -1085,6 +1085,30 @@ Both settings live under `Whizbang:TableStatistics` ([configuration](../configur
 An interval of `00:00:00` turns the reading off; a negative interval or a cap below 1 fails at host start.
 `PendingReclamationSampler.SampleCompleted` is raised after each reading with whether this instance took the window.
 
+### Stream end of life {#stream-end-of-life}
+
+{verified: MaintenanceMetricsDispositionTests.ADisposedStream_CountsItselfAndItsEvents_AndOnePutOffIsCountedByReasonAsync, MaintenanceMetricsDispositionTests.TheBacklog_IsOneSeriesWithItsCap_AndItsOldestAge_AndAWithdrawnOneIsNoneAsync, StreamPolicyBacklogSqlTests.ItCountsExactlyWhatThePicksWouldReturn_EachTriggerOnceAsync, StreamPolicyBacklogSqlTests.TheCount_StopsAtTheCap_AndSaysSo_AndAtExactlyTheCapDoesNotAsync}
+
+What the [end-of-life step](../../fundamentals/events/stream-end-of-life#scheduled-disposition) did, and what it has yet
+to reach:
+
+| Metric Name | Unit / Type | Description |
+|-------------|-------------|-------------|
+| `whizbang.maintenance.stream_disposition.streams` | Counter\<long\> | Streams disposed of, by `outcome` (`archived`, `purged`, `compacted`, `truncated`) and `trigger` (`FinalizeGrace`, `IdleTtl`, `MaxAge`, `TenantByteCap`, `VersionCap`) |
+| `whizbang.maintenance.stream_disposition.events` | Counter\<long\> | Events that left the hot store with them; same tags |
+| `whizbang.maintenance.stream_disposition.put_off` | Counter\<long\> | Streams put off or refused, once for each try, by `reason` and `trigger` |
+| `whizbang.maintenance.stream_disposition.waiting` | Gauge\<long\> | Streams past their policy or grace that the step has not reached, after its last run; counted up to 100,000 (`capped=true`: at least that many) |
+| `whizbang.maintenance.stream_disposition.oldest_waiting_age_seconds` | s | How long ago the first of them came due; tagged by `capped` |
+| `whizbang.maintenance.stream_disposition.duration` | ms | How long one run took |
+
+`reason` is `hook_canceled`, `hook_deferred`, `keys_live`, `appended_since`, `unavailable`, `books_not_prepared`,
+`books_not_closed`, `run_open`, `run_work_pending`, `failed`, or the status the archive store or prefix truncate
+answered, such as `blocked`, `held` or `awaiting_seal`.
+
+The two gauges come from the maintainer duty's holder only. A stream that was put off is not counted as waiting until its
+next try. A version cap or tenant byte cap names no due time, so those streams have no age. Alert when `waiting` keeps
+rising across runs.
+
 ## Whizbang.EventCategories {#event-categories}
 
 Meter name: `Whizbang.EventCategories` (`EventCategoryMetrics`)
@@ -1314,7 +1338,7 @@ unit follow this meter's existing per-table gauges (`table_name`, `bytes`), so t
 
 | Metric Name | Type | Unit | Tags | Description |
 |-------------|------|------|------|-------------|
-| `whizbang.table.rewrites` | Counter (passive) | `{rewrite}` | `table_name`, `tool`, `reason`, `outcome` | One per attempted rewrite. `tool` is `pg_squeeze`, `pg_repack`, `vacuum_full` or `blue_green`. `reason` is `bloat`, or `fillfactor` for a [lowered fillfactor](../infrastructure/storage-maintenance#fillfactor-decrease). `outcome` is `rewritten` (it measured better, or applied a lowered fillfactor, and its request was cleared), `no_gain` (it ran but the table measures no better; the request stays queued) or `failed` (it threw, or rewrote nothing: a prerequisite unmet, a role that does not own the table) |
+| `whizbang.table.rewrites` | Counter (passive) | `{rewrite}` | `table_name`, `tool`, `reason`, `outcome` | One per attempted rewrite. `tool` is `pg_squeeze`, `pg_repack`, `vacuum_full` or `blue_green`. `reason` is `bloat`, or `fillfactor` for a [lowered fillfactor](../infrastructure/storage-maintenance#fillfactor-decrease). `outcome` is `rewritten` (it measured better, or applied a lowered fillfactor, and its request was cleared), `no_gain` (it ran but the table measures no better; its request ended, and the table is held back until it regrows), `dead_rows_kept` (a `VACUUM FULL` ran but [had to keep dead rows](../infrastructure/storage-maintenance#rewrite-held-by-an-older-transaction) an older transaction might still see, and the table is still bloated; the request stays queued) or `failed` (it threw, or rewrote nothing: a prerequisite unmet, a role that does not own the table; the request stays queued) |
 | `whizbang.table.rewrite.reclaimed_bytes` | Counter (passive) | `bytes` | `table_name`, `tool` | What a rewrite returned: the table's whole size (`pg_total_relation_size`: heap, TOAST and indexes) before less after, at least 0. Added only for `outcome="rewritten"`, and only when both sizes were read |
 | `whizbang.table.rewrite.duration` | Histogram | `ms` | `table_name`, `tool`, `outcome` | How long each attempt took, timed with the host's `TimeProvider` |
 | `whizbang.table.rewrite.queue` | ObservableGauge | `{table}` | `state` | The latest online rewrite cycle's queue. `state` is `requested` (tables in `pending_table_rewrites`), `candidate` (offered this cycle), `held_by_floor` (at or above the threshold but held back by their [post-rewrite floor](../infrastructure/storage-maintenance#post-rewrite-floor)) or `over_budget` (offered but passed over because they did not fit `OnlineRewriteMaxBytesPerCycle`). Reported by the instance that runs the cycle, including a cycle with nothing to rewrite |

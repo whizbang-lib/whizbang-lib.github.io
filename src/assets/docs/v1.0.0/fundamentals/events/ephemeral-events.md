@@ -896,6 +896,9 @@ that rewrites stored rows. The setting can be turned on in any deploy and turned
 read in the index on `(event_type, commit_sequence)`, 5,000 per batch, each batch its own short transaction, at most
 20 batches a cycle across all types. A type with N stored events is reclassified in about N / 5,000 batches, whatever
 the size of the store, and a crash resumes from the last committed batch.
+Each batch looks up its own streams by their index, so its cost does not grow with the store. A batch that times out is
+[retried smaller](./superseding-events#a-batch-that-times-out).
+{verified: EphemeralHistoryReclassifyPlanSqlTests.ABatch_ReadsItsOwnStreams_NeverTheWholeStoreAsync}
 
 {verified: EphemeralHistoryReclassifySqlTests.Reclassify_RunsInBoundedBatches_AndResumesFromItsCursor_AfterACrashAsync, EphemeralHistoryReclassifySqlTests.TheWalk_ReadsTheTypeThroughItsIndex_NeverTheStoreAsync}
 

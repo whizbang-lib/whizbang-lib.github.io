@@ -69,6 +69,10 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ImmediateWorkCoordinatorStrategyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ScopedWorkCoordinatorStrategyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamDispositionStepTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamDispositionConcurrencyTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchiveUploadAheadTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/LaneSessionReuseTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamPolicyBacklogSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamDispositionSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamDispositionTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/StreamLifecycleOptionsBinderTests.cs
@@ -526,6 +530,23 @@ flowchart TD
 | One stream's failure is logged and deferred, and the next stream still runs; a shutdown propagates and defers nothing. | One broken stream must not hold back the sweep; cancellation is not a failure. | {verified: StreamDispositionStepTests.AFinalSnapshotThatFails_Defers_AndNothingIsDisposedAsync, StreamDispositionStepTests.Cancellation_Propagates_AndDefersNothingAsync} |
 | The step runs on the host's registered `TimeProvider` (the system clock otherwise). | The grace is the host's to measure, and a test host's fake clock decides it. | {verified: StreamDispositionStepTests.FromServices_UsesTheHostsClockAndLogger_OrTheSystemClockAndNoLogAsync} |
 
+### Several streams at once {#several-streams-at-once}
+
+{verified: StreamDispositionConcurrencyTests.Uploads_OverlapUpToTheLimit_AndTheNextStreamStartsOnlyWhenOneEndsAsync, StreamDispositionConcurrencyTests.HoweverManyStreamsAreInFlight_TheDatabaseIsUsedByOneCallAtATime_OnTheOneKeptConnectionAsync, StreamDispositionConcurrencyTests.EachStream_KeepsItsOwnOrder_AndAScopeOfItsOwnFromItsHookToItsRecordAsync, StreamDispositionConcurrencyTests.ACanceledPass_MovesNoStreamWhoseUploadIsUnderWay_AndEndsTheirScopesAsync, LaneSessionReuseTests.TheStep_WithFourUploadsUnderWay_HoldsTwoIdleConnectionsAsync}
+
+The step has up to `Whizbang:StreamLifecycle:MaxStreamsInFlight` streams in flight (8 by default). Only sending an
+archive's objects to storage overlaps. All database work runs one call at a time, on one session the step keeps open for
+its run, so a higher limit needs memory, never a larger connection pool.
+
+Each stream keeps its order: the gates, its final snapshots, the hook, the archive, the record. A failure defers only its
+own stream. A step that is stopped waits for the uploads under way and moves none of their streams, so each stream is
+archived or as it was. An object already sent stays unnamed until a retry finds it or the orphan sweep removes it.
+
+A stream over 1,000 events or 8 MiB, one partly archived already, and the first archive of a process upload inside their
+transaction. Archives kept in the database, purges and version caps have no upload to overlap.
+
+Each stream has its own service scope, so an `IDestructionHook` registered per scope is a new instance for each stream.
+
 ### The final snapshot {#the-final-snapshot}
 
 {verified: StreamDispositionStepTests.AReadyStream_GetsItsFinalSnapshot_ThenTheHook_ThenIsArchivedWhole_ThenItsScheduleIsClearedAsync}
@@ -814,6 +835,10 @@ closing existed.
 | `TerminalEventsTests`, `MessageTypeCatalogGeneratorTests` | `[TerminalEvent]` registered by the generator, inherited, never on a command |
 | `StreamSealingEmitCostScenarioTests` | the cost of the sealed-stream check on the outbox emit chain, measured with and without it |
 | `StreamDispositionStepTests` | the scheduled disposition: scheduling, readiness, the final snapshot, the hook's veto, each disposition, failures and cancellation |
+| `StreamDispositionConcurrencyTests` | several streams in flight: the limit, one database call at a time, each stream's order, failures and a stopped step |
+| `ObjectArchiveUploadAheadTests` | an archive's objects sent before its transaction: what is sent ahead, what is not, and a stream that changed meanwhile |
+| `LaneSessionReuseTests` | the one session the step keeps open for its run |
+| `StreamPolicyBacklogSqlTests` | the count of streams past their policy: what it counts, its cap and what it reads |
 | `StreamDispositionSqlTests` | the ledger's scheduling (later of seal and now), the due streams and their readiness, the step end to end, the driver's registration |
 | `DapperStreamDispositionTests` | the Dapper driver's ledger and step, a NewGeneration append and the parked cursor it resumes from |
 | `StreamLifecycleOptionsBinderTests` | `FinalizeGrace` and `SweepBatchSize`: defaults, edges and refusals |
