@@ -1220,8 +1220,8 @@ The streams about to lose pointers fold their apply path first, so a pruned pref
 ### A framework stream leaves whole {#a-framework-stream-leaves-whole}
 
 The framework writes each occurrence of its own ephemeral events to a stream of its own: a rewind's start and completion
-share one, a rebuild's events share one, and a run request's completion, an integrity checkpoint and an integrity manifest
-each stand alone. Nothing appends to such a stream after the occurrence, so its last pointer keeps nothing. The prune removes
+share one, a rebuild's events share one, and a run request's completion, a coverage-gap report, an integrity checkpoint
+and an integrity manifest each stand alone. Nothing appends to such a stream after the occurrence, so its last pointer keeps nothing. The prune removes
 it too, and the stream leaves the store whole, when:
 
 - the pointer passes the rule above, and it is the only event left on its stream;
