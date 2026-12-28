@@ -1424,8 +1424,9 @@ SELECT wh_append_event(
   dispatcher are still dispatched.
 - **Who is affected:** services where a handler can keep failing on one message: the later messages of its kind on that
   stream now wait for it. Other streams, and the other kind on the same stream, go on.
-- **What to do:** nothing for the order itself. If a stream stops moving, look for the failed message that holds it and
-  fix its cause; the query is in
-  [an inbox stream is dispatched only as a prefix](../fundamentals/work-coordinator/per-stream-drain.md#an-inbox-stream-is-dispatched-only-as-a-prefix).
+- **What to do:** nothing for the order itself. If a stream stops moving, `wh_report_inbox_rows_awaiting_head()` names the
+  failed message that holds it, with its last error; fix the cause. See
+  [an inbox stream is dispatched only as a prefix](../fundamentals/work-coordinator/per-stream-drain.md#an-inbox-stream-is-dispatched-only-as-a-prefix)
+  and [the report](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 
 {verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}

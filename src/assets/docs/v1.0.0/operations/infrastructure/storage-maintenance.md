@@ -431,16 +431,18 @@ Until then:
 
 - **The table is not queued for bloat on its heap.** `pgstattuple_approx` has no heap ratio for it either, because it
   counts the rows but not the width they should have.
-- **Its TOAST relation is still measured,** from its own chunk count, and can queue the table alone.
-- **A requested rewrite waits.** The request stays queued and is offered once the table is measured, if the ratio is over
+- **Its TOAST relation is still measured,** from its own chunk count, and can queue the table alone. An empty TOAST
+  relation is no measurement, so a table with an unmeasured heap and an empty TOAST relation has no ratio at all.
+- **A requested rewrite waits.** The table stays queued until it is measured, and is offered then if its ratio is over
   the threshold.
 - **A [lowered-fillfactor](#fillfactor-decrease) rewrite is still owed.** The table goes last in that queue, unless its
   TOAST relation has a ratio to order it by.
 - **The gauges report nothing for its heap:** no `heap` value of `whizbang.table.bloat_ratio` or
   `whizbang.table.reclaimable_bytes`.
 
-`pg_stats` shows a role only the columns it may read. A role without `SELECT` on a table therefore never measures that
-table's heap, however often it is analyzed.
+`pg_stats` shows a role only the columns it may read. A role without `SELECT` on a table never sees that table's
+statistics, so it never measures its heap, however often the table is analyzed. Grant the role `SELECT` to have it
+measured.
 
 ### A small table holding a large relation {#small-table-large-relation}
 

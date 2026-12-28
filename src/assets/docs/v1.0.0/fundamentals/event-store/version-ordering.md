@@ -334,9 +334,9 @@ orders a stream by id.
 The live paths hand a stream on in the same order, and the rank travels with each item, so no worker has to work it
 out again (migration 576).
 
-**The inbox fetch ranks a stream by kind.** `fetch_inbox_batch_in_stream_order` ranks a stream's **received events by
-their stored version** and its **commands by their arrival**, and deals each kind into the arrival slots it holds. It
-returns the rank as `stream_position`, which the drivers read into `InboxBatchRow.StreamPosition`; the byte budget's
+**The inbox fetch ranks a stream by kind.** The drain calls `fetch_inbox_batch_stored`, which ranks a stream's
+**received events by their stored version** and its **commands by their arrival**, and deals each kind into the arrival
+slots it holds. It returns the rank as `stream_position`, which the drivers read into `InboxBatchRow.StreamPosition`; the byte budget's
 running total follows the same order. A command has no version, so its position is its arrival:
 `wh_inbox.arrival_position`, a value from the sequence `wh_inbox_arrival_seq` that `store_inbox_messages` takes for
 each element in the order it is handed the delivery, so the lock order of its inserts decides nothing.
