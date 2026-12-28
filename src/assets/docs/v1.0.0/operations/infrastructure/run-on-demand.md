@@ -35,6 +35,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/RunRequests/IntegrityAuditOnRequestTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RunRequests/RunRequestStoreSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/RunRequests/DapperRunRequestTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/RunRequests/RunRequestLaneTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/RunRequests/RunRequestLaneIntegrationTests.cs
 ---
 
 # Run Scheduled Work on Demand
@@ -194,8 +196,28 @@ refused with the reason.
 4. **The outcome is recorded on the row**, with each task's outcome and duration, and published when the request asked
    for it.
 
-The claim runs on the maintenance tick path, ahead of the idle gate (the `run-requests` tick step), so requests that do
-not wait for the gate run on a busy service.
+The requests that do not wait for the idle gate are claimed and run first on every maintenance tick, ahead of the gate,
+so they run on a busy service. A failure to read them is logged and counted as the task `run-requests`, and the tick
+goes on.
+
+### Requests and the maintenance lane {#requests-and-the-maintenance-lane}
+
+A request holds no slot of the
+[maintenance lane](../configuration/configuration-reference.md#the-maintenance-lane) while it is claimed and run. What
+it runs borrows the slot it needs: an integrity check or worker pass borrows the one its worker takes on its own
+schedule, and a maintenance request that passes over the idle gate borrows a heavy slot for its tasks. A maintenance
+request that waits for the gate runs inside the admitted pass, on the slot the pass holds. So a request never waits for
+a slot it holds itself, and with the default `Whizbang:ConnectionLanes:MaintenanceSize` of 2 a check waits only while
+another heavy worker is running.
+
+| Runs on | Names |
+|---|---|
+| A heavy slot | `deep-audit`, `full-history-compare`, `seal-recheck`, `ledger-recheck`, `origin-reattribution`, `subscription-backfill`, and every maintenance task |
+| A light slot | `checkpoint`, `repair-drain`, `integrity-delivery` |
+| The pooled path | the other worker names |
+
+An action an application registers with `AddRunNowAction` is given a plain scope. One whose work belongs on the lane
+opens it with `MaintenanceLaneScope.CreateAsync`.
 
 ### The idle gate {#the-idle-gate}
 

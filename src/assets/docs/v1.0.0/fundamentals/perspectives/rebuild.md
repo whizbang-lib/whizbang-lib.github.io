@@ -400,6 +400,29 @@ holds every exclusive duty as a role assignment (#2044). The maintenance cycle's
 [blue-green rewrite](../../operations/infrastructure/storage-maintenance#blue-green-rewrite) reads the same duty and
 passes the table over while another instance holds it.
 
+#### The kept table has a time limit {#the-kept-table-has-a-time-limit}
+
+{verified: KeptPerspectiveTableRetentionTests.AKeptTableOlderThanTheRetention_IsDropped_AndANewerOneIsNotAsync, KeptPerspectiveTableRetentionTests.AKeptTableWithNoRecordedAge_IsGivenOne_AndIsNotDroppedAtOnceAsync, KeptPerspectiveTableRetentionTests.ATableThatMerelyEndsInTheSuffix_IsNeverDropped_HoweverOldAsync, KeptPerspectiveTableRetentionTests.ADropThatCannotGetItsLock_GivesUp_AndTheNextCallDropsItAsync}
+
+A blue-green rebuild keeps the table it replaced as the way back, with the suffix `_bg_old`. Maintenance drops it once
+`Whizbang:Workers:Maintenance:KeptPerspectiveTableRetention` (default 14 days) has passed since the swap. The drop waits at
+most `KeptPerspectiveTableDropLockTimeout` (default 2 seconds) for its lock and is tried again on a later cycle.
+
+See what is kept, and until when:
+
+```sql{title="Kept perspective tables" description="Lists the tables blue-green rebuilds kept and when each is dropped." category="Operations" unverified="operator query over the view's columns; the drop itself is verified in KeptPerspectiveTableRetentionTests"}
+SELECT table_name, live_table, kept_at, drop_after, proven, note, pg_size_pretty(pg_total_relation_size(table_oid))
+FROM wh_kept_perspective_tables ORDER BY kept_at;
+```
+
+Only a table the swap made is ever dropped. The swap records each one by its identity, so another table that takes the name
+is not it. A table from before this release is accepted when the swap's renames show on it: it has the previous name of a
+registered perspective table, its primary key has the previous name of that table's, and so has every other index. It gets
+the whole retention from the first cycle that finds it. Any other table with the suffix is recorded with `proven = false` and
+the reason, warned about once, and never dropped. Drop it by hand if nothing needs it.
+
+To keep a replaced table for good, rename it. To keep none, set `BlueGreenRebuildOptions.KeepPreviousTable` to false.
+
 ### In-Place
 
 Truncate the active table and replay all events directly. Faster but causes temporary data unavailability during replay.

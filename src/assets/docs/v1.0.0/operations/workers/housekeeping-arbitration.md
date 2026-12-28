@@ -10,7 +10,7 @@ description: >-
   How dead-letter recovery, integrity work, and maintenance sweeps share one
   service without racing each other or degrading live traffic: the rank order,
   the settledness gate and what counts as busy, the bounded-deferral escape
-  that prevents permanent starvation, and the decisions/running/items metrics
+  that prevents permanent starvation, and the decisions, running, run-duration and items metrics
   that make every verdict a dashboard fact.
 tags: >-
   housekeeping, arbitration, dead-letter-recovery, maintenance, integrity,
@@ -48,6 +48,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/HousekeepingDeferralStoreTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerDeferralStoreTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HousekeepingDeferralSqlTests.cs
+  - tests/Whizbang.Core.Tests/Observability/HousekeepingMetricsTests.cs
 ---
 
 # Housekeeping Arbitration
@@ -334,6 +335,7 @@ Everything above is a dashboard fact on the `Whizbang.Housekeeping` meter:
 |------------|------|----------|
 | `whizbang.housekeeping.decisions` | `activity`, `verdict` | Every arbitration answer: `Proceed`, `ProceedUnmeasured`, `ProceedDeferralLimit`, `ServiceBusy`, `AlreadyRunning`, `HigherPriorityRunning` |
 | `whizbang.housekeeping.running` | `activity` | Which activity holds the slot right now |
+| `whizbang.housekeeping.run_duration` | `activity`, `requester` (integrity only) | How long each run held the slot, in seconds, recorded when it ends |
 | `whizbang.housekeeping.items` | `activity` | Volume rollup: rows recovered, swept, or repaired per activity |
 | `whizbang.idle.seconds_since_activity` | `last_source` | The idle signal the gate ultimately protects |
 
@@ -342,3 +344,26 @@ idle windows; a permanently busy one shows the periodic `ProceedDeferralLimit` h
 the first deferral. A
 `decisions` stream that is entirely absent means the coordinator is not the metered one — a
 wiring defect, not quiet.
+
+### When each activity ran, and for how long {#when-each-activity-ran-and-for-how-long}
+
+Two instruments answer this together:
+
+- **`whizbang.housekeeping.running`** is a timeline: 1 while an activity holds the slot, 0 otherwise. It is sampled at
+  each metric export, so a run that starts and ends between two exports leaves no mark on it.
+- **`whizbang.housekeeping.run_duration`** is a histogram in seconds, with one measurement for every run that ended. Its
+  count is the number of runs, however short, and its sum over a period is the time spent.
+
+Group either one by `activity`: `Integrity`, `Maintenance` or `DeadLetterRecovery`. Integrity work shares one slot, so its
+durations also carry `requester`, the worker that ran: the audit, the repair drain, the delivery drain and the others.
+A hold that names no worker has no `requester`.
+
+| question | chart |
+|----------|-------|
+| Is integrity or maintenance running now? | `running` by `activity`, per instance |
+| How often does the audit run, and how long does it take? | count and average of `run_duration` where `requester` is `IntegrityAuditWorker` |
+| How much time went to maintenance today? | sum of `run_duration` where `activity` is `Maintenance` |
+
+A run is recorded when it ends, so the one in progress shows only on `running`. Checkpoints are exempt from the
+arbitration, so neither instrument counts them. For one maintenance task, use `whizbang.maintenance.task_duration`; for
+the steps inside one audit, use its [trace](/v1.0.0/resilience/stream-integrity#integrity-traces).
