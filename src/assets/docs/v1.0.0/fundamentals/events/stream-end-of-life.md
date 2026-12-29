@@ -69,7 +69,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ImmediateWorkCoordinatorStrategyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ScopedWorkCoordinatorStrategyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamDispositionStepTests.cs
-  - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamDispositionConcurrencyTests.cs
+  - tests/Whizbang.Core.Component.Tests/Lifecycle/StreamDispositionConcurrencyTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchiveUploadAheadTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/LaneSessionReuseTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamPolicyBacklogSqlTests.cs
