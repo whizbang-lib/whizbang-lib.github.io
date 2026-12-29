@@ -155,8 +155,8 @@ How it works, and why:
   fillfactor the pages were packed at and the one in force. A later change keeps the first value, since the pages are
   still packed at it; a change back to it or above removes the row. `wh_tables_owed_fillfactor_rewrite()` lists the
   queued tables with a row, and the maintenance cycle reads it beside `wh_tables_needing_rewrite()`, which is unchanged.
-- **Once, then cleared.** Rewritten at a lower fillfactor, a compact table grows, so the "cleared only when the ratio
-  dropped" rule that guards a bloat rewrite would keep the request forever. A lowered-fillfactor request is cleared once
+- **Once, then cleared.** Rewritten at a lower fillfactor, a compact table grows. That is what the request asked for, so
+  it counts as rewritten, not as a rewrite without gain, and its request is cleared once
   its rewrite ran (`wh_clear_table_rewrite` deletes the row with the request), so the next cycle does not rewrite the
   table again for the same change. A rewrite that did not run (its prerequisites were not met, or it failed) stays
   queued, as any other does.
@@ -293,7 +293,7 @@ whole duration with `VACUUM FULL`, so plan it for a quiet window or use an onlin
 a rewrite; the [table rewrite strategy](#table-rewrite-strategy) decides what happens to it.
 
 ## How bloat is measured {#how-bloat-is-measured}
-{verified: MaintenanceWorkerBloatMeasurementTests.WithoutACapabilityRegistry_TheEstimateIsRecorded_AndNothingIsMeasuredAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_ACandidateIsMeasuredWithApprox_AndQueuedWithTheMeasuredRatioAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_AFalsePositiveEstimate_IsNotQueued_AndTheLogGivesBothFiguresAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_AMeasurementThatDisagreesWithItsEstimate_IsLoggedWithBothFiguresAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_AMeasurementThatFails_FallsBackToTheEstimate_AndSaysWhyAsync, TableBloatMeasurementSqlTests.Approx_OnAStaleEstimate_MeasuresTheTableLeanAsync, TableBloatMeasurementSqlTests.AMeasuredRequest_IsQueuedWithItsRatioAndMethod_AndTheQueueOrdersByTheMeasuredRatioAsync, OnlineTableRewriteStepTests.WhenPgstattupleIsReady_TheReMeasureIsApprox_AndItDecidesTheClearAsync, TableRewriteStartupStepTests.WhenPgstattupleIsReady_TheReMeasureIsApprox_AndItDecidesTheClearAsync, ToastAwareBloatEstimateSqlTests.AMostlyDeadToast_UnderALeanHeap_IsACandidateAsync, ToastAwareBloatEstimateSqlTests.AHealthyToastedTable_IsNotACandidate_AndItsEstimateReadsLeanAsync, ToastAwareBloatEstimateSqlTests.Approx_MeasuresTheToastRelationToo_SoItConfirmsTheEstimateAsync}
+{verified: MaintenanceWorkerBloatMeasurementTests.WithoutACapabilityRegistry_TheEstimateIsRecorded_AndNothingIsMeasuredAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_ACandidateIsMeasuredWithApprox_AndQueuedWithTheMeasuredRatioAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_AFalsePositiveEstimate_IsNotQueued_AndTheLogGivesBothFiguresAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_AMeasurementThatDisagreesWithItsEstimate_IsLoggedWithBothFiguresAsync, MaintenanceWorkerBloatMeasurementTests.WhenReady_AMeasurementThatFails_FallsBackToTheEstimate_AndSaysWhyAsync, TableBloatMeasurementSqlTests.Approx_OnAStaleEstimate_MeasuresTheTableLeanAsync, TableBloatMeasurementSqlTests.AMeasuredRequest_IsQueuedWithItsRatioAndMethod_AndTheQueueOrdersByTheMeasuredRatioAsync, OnlineTableRewriteStepTests.WhenPgstattupleIsReady_TheReMeasureIsApprox_AndItDecidesTheOutcomeAsync, TableRewriteStartupStepTests.WhenPgstattupleIsReady_TheReMeasureIsApprox_AndItDecidesTheOutcomeAsync, ToastAwareBloatEstimateSqlTests.AMostlyDeadToast_UnderALeanHeap_IsACandidateAsync, ToastAwareBloatEstimateSqlTests.AHealthyToastedTable_IsNotACandidate_AndItsEstimateReadsLeanAsync, ToastAwareBloatEstimateSqlTests.Approx_MeasuresTheToastRelationToo_SoItConfirmsTheEstimateAsync}
 
 A table's bloat ratio is the worse of two ratios: its heap's size over its live rows times the bytes those rows should
 need, and its TOAST relation's size over its live chunks times the space a packed chunk takes (see
@@ -586,6 +586,11 @@ threshold stops, and a table that really regrows is still caught.
 - **The latest rewrite sets it.** Only the newest history row with a `bloat_after` counts, so a rewrite that did
   better lowers the floor. A table with no history, or whose history aged past the history's 90-day bound, is offered
   at the threshold, as before.
+- **A rewrite that brought no gain sets it too.** Some tables measure no better after a rewrite, such as a small one
+  whose new file PostgreSQL extends in blocks of pages. The rewrite ends its request and records the ratio it reached,
+  so the table is not copied again on every cycle, and is offered again once it has grown past the floor. A
+  `VACUUM FULL` that [an older transaction held back](#rewrite-held-by-an-older-transaction) sets no floor.
+  {verified: RewriteRegrowthFloorSqlTests.ARewriteWithoutGain_RunsOnce_AndAgainOnlyOnceTheTableRegrowsAsync}
 - **The ratios compare.** `bloat_after` is on the estimate's scale whichever method took it, since a
   `pgstattuple_approx` measurement is kept on that scale ([the measured ratio](#bloat-measured-ratio-scale)).
 - **A lowered fillfactor is not held back.** A table owed a rewrite for a [lowered fillfactor](#fillfactor-decrease)
@@ -604,6 +609,26 @@ SELECT DISTINCT ON (table_name) table_name, bloat_after
 FROM wh_table_rewrite_history WHERE bloat_after IS NOT NULL
 ORDER BY table_name, id DESC;
 ```
+
+### A rewrite held back by an older transaction {#rewrite-held-by-an-older-transaction}
+{verified: RewriteRegrowthFloorSqlTests.ABlockingRewrite_HeldByAnOlderTransaction_KeepsItsRequest_AndTheNextBootFinishesItAsync, RewriteRegrowthFloorSqlTests.ABlockingRewrite_WithNoDeadRowsToKeep_EndsItsRequest_ThoughAnOlderTransactionIsOpenAsync, DapperTableMaintenanceTests.RewriteTable_ReportsTheDeadRowsAnOlderTransactionHoldsAsync, TableRewriteStartupStepTests.ARewriteThatKeptDeadRows_AndLeftTheTableBloated_StaysQueued_AndRecordsNothingAsync}
+
+`VACUUM FULL` copies every dead row that a transaction still open might see. While an older transaction runs, as in a
+rolling deploy, a bloated table can come out as large as it went in. That says nothing about the table, so the boot-time
+`Rewrite` step does not record it as a rewrite.
+
+The step runs `VACUUM (FULL, VERBOSE)` and reads from the server's own report how many dead rows could not be removed
+yet. When there are some and the table still measures at or over the threshold, or no better than before:
+
+- the request stays queued, and no [post-rewrite floor](#post-rewrite-floor) is set;
+- a warning names the table and the number of dead rows;
+- the attempt is counted as `outcome="dead_rows_kept"` on
+  [`whizbang.table.rewrites`](../observability/metrics#table-rewrites);
+- the next boot tries again. One boot tries a table once.
+
+An open transaction alone does not keep a request: a rewrite that had no dead rows to keep and still measures no better
+ends its request. pg_squeeze and pg_repack copy only the rows a snapshot sees, so an [online rewrite](#online-rewrite)
+never leaves dead rows behind this way.
 
 ### From estimate to rewrite {#rewrite-candidate-decision}
 
@@ -781,8 +806,8 @@ flowchart TD
   **`--no-kill-backend`** makes pg_repack give up on a table it cannot lock in time rather than end the application's
   own sessions. A run that fails is logged with its exit code and error, and the table stays queued for the next
   cycle.
-- **The request is cleared only after the re-measure improves,** as for every strategy: after the client exits,
-  Whizbang analyzes the table and measures it again.
+- **The request ends once the client rewrote the table,** as for every strategy: after the client exits, Whizbang
+  analyzes the table, measures it again and records the ratio.
 
 ```json{title="Rewrite tables online with pg_repack, run in process" description="Selects pg_repack and requires its client on the host; start fails with the fix when it is missing." category="Configuration" difficulty="INTERMEDIATE" tags=["storage", "table-rewrite", "pg_repack", "maintenance", "configuration"] tests=["PgRepackTests.Options_BindFromConfigurationThroughAddWhizbangWorkersAsync", "PgRepackTests.InProcess_WithNoClient_FailsAnExplicitRequirementAsync"]}
 {
@@ -820,7 +845,7 @@ done
 Candidates are re-measured whenever the queue is read, so a request whose table is lean again is no longer offered.
 
 ## Online rewrite from the maintenance cycle {#online-rewrite}
-{verified: OnlineTableRewriteStepTests.Rewrites_TheLargestBloatRatioFirstAsync, OnlineTableRewriteStepTests.Budget_SkipsATableThatWouldOverrunIt_AndTakesASmallerOneThatFitsAsync, OnlineTableRewriteStepTests.NotImproved_LeavesTheRequestQueuedAsync, OnlineTableRewriteStepTests.PgSqueezeNotReadyOnEveryDatabase_RewritesNothing_AndSaysWhereAsync, OnlineTableRewriteStepTests.PgRepack_RewritesTheLargestBloatRatioFirst_WithinTheBudgetAsync, OnlineTableRewriteStepTests.PgRepack_ClearsOnlyWhatImprovedAsync, OnlineTableRewriteStepTests.PgRepack_ClientNotReady_RewritesNothing_AndSaysWhyAsync, OnlineTableRewriteStepTests.NothingQueued_RewritesNothing_AndSaysSoOnce_WithTheQueueAndTheThresholdAsync, OnlineTableRewriteStepTests.Summary_SaysHowManyThePostRewriteFloorHeldBackAsync, OnlineTableRewriteStepTests.Auto_WithPgSqueezeReady_RewritesThroughItAsync, OnlineTableRewriteStepTests.Auto_WithOnlyPgRepackReadyInProcess_RepacksAsync}
+{verified: OnlineTableRewriteStepTests.Rewrites_TheLargestBloatRatioFirstAsync, OnlineTableRewriteStepTests.Budget_SkipsATableThatWouldOverrunIt_AndTakesASmallerOneThatFitsAsync, OnlineTableRewriteStepTests.NotImproved_EndsTheRequest_AndRecordsTheRatioItReachedAsync, OnlineTableRewriteStepTests.PgSqueezeNotReadyOnEveryDatabase_RewritesNothing_AndSaysWhereAsync, OnlineTableRewriteStepTests.PgRepack_RewritesTheLargestBloatRatioFirst_WithinTheBudgetAsync, OnlineTableRewriteStepTests.PgRepack_EndsTheRequestOfEachTableItRewroteAsync, OnlineTableRewriteStepTests.PgRepack_ClientNotReady_RewritesNothing_AndSaysWhyAsync, OnlineTableRewriteStepTests.NothingQueued_RewritesNothing_AndSaysSoOnce_WithTheQueueAndTheThresholdAsync, OnlineTableRewriteStepTests.Summary_SaysHowManyThePostRewriteFloorHeldBackAsync, OnlineTableRewriteStepTests.Auto_WithPgSqueezeReady_RewritesThroughItAsync, OnlineTableRewriteStepTests.Auto_WithOnlyPgRepackReadyInProcess_RepacksAsync}
 
 With `TableRewriteStrategy = PgSqueeze`, or `PgRepack` with its client [in process](#pg-repack), the maintenance cycle
 rewrites queued tables online. `Auto` does the same with whichever of the two is `Ready`, pg_squeeze first, and
@@ -852,12 +877,13 @@ Each cycle:
    client with the connection in its environment, as [pg_repack](#pg-repack) describes. Either way it then runs
    `ANALYZE` and re-measures, with `pgstattuple_approx` while pgstattuple is `Ready`
    ([how bloat is measured](#how-bloat-is-measured)).
-5. **Clears the request only when the rewrite improved the table**: the re-measured ratio is lower than the ratio that
-   queued it. A [lowered-fillfactor](#fillfactor-decrease) request is cleared once its rewrite ran, since rewriting a
-   compact table at a lower fillfactor makes it larger. A rewrite that did not help, a table whose prerequisites were not met, and a call that failed all stay
-   queued for the next cycle, each with a warning naming the table.
+5. **Ends the request once the rewrite ran**, and records the ratio before and after in the
+   [rewrite history](#rewrite-history). A rewrite that did not help ends its request too, with one warning naming the
+   table: its [post-rewrite floor](#post-rewrite-floor) holds the table back until it regrows. A table whose
+   prerequisites were not met, and a call that failed, stay queued for the next cycle, each with a warning.
+   {verified: RewriteRegrowthFloorSqlTests.ARewriteThatDidNotRun_IsRetriedOnTheNextCycleAsync}
 
-```mermaid{caption="One maintenance cycle of the online rewrite: the strategy's capabilities must be Ready, tables go largest bloat first within the byte budget, and a request is cleared only when the rewrite improved the table." tests=["OnlineTableRewriteStepTests.PgSqueezeNotReadyOnEveryDatabase_RewritesNothing_AndSaysWhereAsync","OnlineTableRewriteStepTests.PgRepack_ClientNotReady_RewritesNothing_AndSaysWhyAsync","OnlineTableRewriteStepTests.Rewrites_TheLargestBloatRatioFirstAsync","OnlineTableRewriteStepTests.Budget_SkipsATableThatWouldOverrunIt_AndTakesASmallerOneThatFitsAsync","OnlineTableRewriteStepTests.NotImproved_LeavesTheRequestQueuedAsync","OnlineTableRewriteStepTests.Improved_ClearsTheRequestAsync","OnlineTableRewriteStepTests.PgRepack_ClearsOnlyWhatImprovedAsync"]}
+```mermaid{caption="One maintenance cycle of the online rewrite: the strategy's capabilities must be Ready, tables go largest bloat first within the byte budget, and a request ends once the rewrite ran." tests=["OnlineTableRewriteStepTests.PgSqueezeNotReadyOnEveryDatabase_RewritesNothing_AndSaysWhereAsync","OnlineTableRewriteStepTests.PgRepack_ClientNotReady_RewritesNothing_AndSaysWhyAsync","OnlineTableRewriteStepTests.Rewrites_TheLargestBloatRatioFirstAsync","OnlineTableRewriteStepTests.Budget_SkipsATableThatWouldOverrunIt_AndTakesASmallerOneThatFitsAsync","OnlineTableRewriteStepTests.NotImproved_EndsTheRequest_AndRecordsTheRatioItReachedAsync","OnlineTableRewriteStepTests.Improved_ClearsTheRequestAsync","OnlineTableRewriteStepTests.PgRepack_EndsTheRequestOfEachTableItRewroteAsync"]}
 flowchart TD
   R{pg_squeeze Ready, or<br/>pg_repack and its client Ready?} -->|no| K[Log why; queue kept]
   R -->|yes| Q[Queued tables,<br/>largest bloat ratio first]
@@ -867,8 +893,8 @@ flowchart TD
   P -->|no| L[Warn with the reason;<br/>stays queued]
   P -->|yes| S[pg_squeeze or pg_repack,<br/>ANALYZE, re-measure]
   S --> I{Ratio lower than<br/>when it was queued?}
-  I -->|yes| C[Request cleared]
-  I -->|no| L
+  I -->|yes| C[Request ends]
+  I -->|no| G[Request ends with a warning;<br/>held back until it regrows]
 ```
 
 | Key | Environment variable | Default | Meaning |
@@ -891,6 +917,7 @@ flowchart TD
 
 A cycle ends with one line, for example
 `Online rewrite: 1 of 2 queued table(s) rewritten this cycle; 1 left queued; 0 held back by their post-rewrite floor`.
+A table rewritten without gain is in neither the rewritten nor the left-queued count; its own warning names it.
 
 A cycle with nothing to rewrite says so once, at Information, so "nothing to do" can be told from "never ran":
 
@@ -1005,8 +1032,7 @@ The rules, and why:
   cannot be recreated from one perspective's events: it waits, and the cycle logs which tables wait and why.
 - **The same gate and budget.** It runs as the online rewrite does: on the maintainer duty's holder, when the
   housekeeping gate admits the cycle, largest bloat first, within `OnlineRewriteMaxBytesPerCycle`. A request is one
-  rebuild, cleared as any other rewrite is (when the table improved, or once for a
-  [lowered fillfactor](#fillfactor-decrease)), and re-measured afterwards.
+  rebuild, cleared as any other rewrite is (once it ran), and re-measured afterwards.
 - **One rebuild per cycle by default.** `BlueGreenRewriteMaxPerCycle` (default `1`) bounds how many perspectives one
   cycle rebuilds, so several large ones are not replayed at once. A table left for the next cycle is logged with the
   setting.
@@ -1044,7 +1070,8 @@ the strategy (`VacuumFull`, `PgSqueeze`, `PgRepack` or `BlueGreenRebuild`), the 
 `FillFactorDecrease`) and the bloat ratio before and after. Every strategy writes it the same way, through
 `wh_complete_table_rewrite`, which records the rewrite and clears the request in one call. The history keeps itself
 bounded: the write that adds a row deletes rows older than 90 days and all but the newest 1,000, so it needs no sweep of
-its own.
+its own. A row whose `bloat_after` is not below its `bloat_before`, with reason `Bloat`, is a rewrite that brought no
+gain.
 
 ```sql{title="Read what rewrote each table" category="Operations" difficulty="BEGINNER" tests=["FillFactorDecreaseRewriteTests.TheRewriteHistory_RecordsEachRewrite_AndStaysBoundedAsync"]}
 SELECT table_name, strategy, reason, bloat_before, bloat_after, completed_at

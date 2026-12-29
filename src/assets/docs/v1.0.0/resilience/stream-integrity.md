@@ -2270,10 +2270,11 @@ targeted perspective folds the earlier events.
 - **No single query reads the whole store** (#3087). On a store with no coverage gap the walk used to visit every
   stream in one statement, reading each stream's events and probing its work items and cursors per event: on a store
   of 200,000 events one call read about a hundred passes over the event table, and a larger store ran it into the
-  command timeout. The walk now visits `MaxCoverageWalkStreamsPerQuery` streams per query (default 50), and the audit
+  command timeout. The walk now visits `MaxCoverageWalkStreamsPerQuery` streams per query (default 500), and the audit
   runs the next page from the first stream the previous one did not visit, until it fills
-  `MaxCoverageGapReportsPerAudit` or reaches the end of the store. One audit still covers the whole store, so a gap is
-  reported as soon as before, while no single query's work grows with the store. Every exclusion above and the resume
+  `MaxCoverageGapReportsPerAudit`, spends its time budget or reaches the end of the store. An audit that spends its
+  [time budget](#a-lap-of-a-large-store-takes-several-audits) first goes on in the next one, and no single query's
+  work grows with the store. Every exclusion above and the resume
   after the last reported gap are unchanged. `Whizbang:StreamIntegrity:MaxCoverageWalkStreamsPerQuery` is at least 1,
   checked at host start.
   {verified: PerspectiveCoverageGapWalkPageTests.CoverageGaps_OnALargeStoreWithNoGap_ReadAtMostAPagePerStatement_NotTheStoreAsync, PerspectiveCoverageGapWalkPageTests.CoverageGaps_AGapPastManyPagesOfCoveredStreams_IsFoundByTheSameCallAsync, PerspectiveCoverageGapWalkPageTests.CoverageGaps_WalkedOneStreamPerQuery_NameEveryGapOnceInTheWalksOrderAsync, PerspectiveCoverageGapWalkPageTests.TheWalksDefaultPage_IsTheOptionsDefaultAsync, IntegrityAuditWorkerGapEligibilityTests.TheGapQuery_AsksPagesOfTheConfiguredStreamsAsync, StreamIntegrityOptionsValidatorTests.Validate_ACoverageWalkPageBelowOneStream_FailsNamingTheKeyAsync}
@@ -2344,7 +2345,7 @@ sending the rebuild command in `RebuildMode.CoverageCatchUp` for the perspective
 
 A lap of the walk is the pages from the start of the store to its end. The audit counts the distinct gap streams of
 every page of a lap, and records the total as the `coverage_gap_streams` [health fact](#health-facts) when the lap
-completes, at the lap's completion time. Before #3294 the fact counted one page, at most
+completes, at the lap's completion time. A first lap in progress that has found no gap records nothing. Before #3294 the fact counted one page, at most
 `MaxCoverageGapReportsPerAudit` gaps, so a backlog of any size read as the cap: a page is a sample, not a measurement.
 
 While a lap is in progress the count is a floor. The audit records it, with `coverage_gap_streams_lap_in_progress` at
@@ -2382,8 +2383,9 @@ another on a later lap if the perspective is still past the threshold.
 | --- | --- | --- |
 | `MaxCoverageWalkEventsPerQuery` | 2000 | Events one query reads. Lower it for shorter queries, and more of them. |
 | `MaxConcurrentCoverageWalks` | 1 | Walk queries the service runs at once, across its instances. |
-| `CoverageWalkQueriesPerTurn` | 20 | Queries a walk runs before it rests. |
+| `CoverageWalkQueriesPerTurn` | 50 | Queries a walk runs before it rests. |
 | `CoverageWalkTurnWait` | 00:00:00.250 | Average rest after a turn, and average wait before a refused walk asks again. |
+| `CoverageWalkBudgetPerAudit` | 00:05:00 | How long one audit walks before the next goes on. |
 
 Each setting must be at least 1 (the wait more than zero), or the host does not start.
 
@@ -2406,6 +2408,30 @@ to find (buffers are 8 KB blocks touched):
 
 The store was fully cached and its table small, so the times are lower bounds. The whole walk touches 16% more buffers,
 because each query counts what fits before it reads it. Its total time did not change (17.8 seconds before, 17.1 after).
+
+#### A lap of a large store takes several audits {#a-lap-of-a-large-store-takes-several-audits}
+
+{verified: IntegrityAuditWorkerBranchCoverageTests.AWalkPastItsBudget_ReportsWhatItFound_AndTheNextAuditGoesOnFromThereAsync, IntegrityAuditWorkerBranchCoverageTests.TheComparison_ComesBeforeTheWalkAsync, IntegrityAuditWorkerBranchCoverageTests.ALapOverSeveralAudits_IsMeasuredAsItGoes_AndWhenItEndsAsync, PerspectiveCoverageCatchUpTests.ACatchUp_ReachesTheEndOfTheStore_HoweverLongItTakes_WhateverTheAuditsWalkBudgetIsAsync}
+
+One audit walks the store for at most `CoverageWalkBudgetPerAudit` (default 5 minutes). It then reports the gaps it
+found, and the next audit goes on from the same position. Each audit compares with the origins first, so a slow or failed
+walk never holds a seal back.
+
+The budget is checked after each query, so an audit can run past it by one query and one wait. A bulk catch-up has no
+budget: it keeps no position to go on from, so it walks to the end of the store.
+
+A new gap is found within one lap. To see how long a lap takes:
+
+- The audit logs one line while a lap goes on: why the walk stopped, and the lap's audits, queries and elapsed time.
+- `whizbang.stream_integrity.coverage_walk_queries` moves while a lap goes on.
+- `whizbang.stream_integrity.coverage_lap_duration` records each completed lap.
+
+> The position is kept in memory. A restart, or the maintainer duty moving to another instance, starts the lap over. If
+> audits are a day apart and the store is large, raise the budget so a lap ends between restarts.
+
+**Why this design.** A healthy service has too few gaps to fill `MaxCoverageGapReportsPerAudit`, so without a budget
+every audit walked the whole store and kept the heavy maintenance slot all along. Five minutes is half of the time other
+heavy work waits for that slot.
 
 #### One line per perspective per page {#coverage-gaps-are-logged-per-perspective}
 
