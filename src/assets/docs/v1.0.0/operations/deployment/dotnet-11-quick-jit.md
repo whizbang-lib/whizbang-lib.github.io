@@ -70,6 +70,9 @@ It is left alone when:
 - the application sets `PublishAot`;
 - you opt out.
 
+Use the MSBuild property to choose a value. The same setting written in `runtimeconfig.template.json` does not count as
+yours: the property wins over the template, so a value there needs the property too, or the opt-out.
+
 In a reproduction on the 11.0.1 container image, three runs each, the default lost five values per run and
 `System.Runtime.TieredCompilation.QuickJit: false` lost none.
 
