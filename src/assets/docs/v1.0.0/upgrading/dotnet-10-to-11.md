@@ -9,7 +9,7 @@ verifiedAgainstCommit: 078dc17d1
 verifiedDate: 2026-11-20
 description: >-
   What changes for an application that runs Whizbang when it moves its target framework from net10.0
-  to net11.0: which package build it gets, runtime async in that build, dependencies, generators,
+  to net11.0: which package build it gets, why to avoid the versions that used runtime async, dependencies, generators,
   wire and storage formats, and a staged move of a fleet. Every package has carried both builds since
   0.4457.0.
 tags: >-
@@ -43,6 +43,13 @@ An application that stays on .NET 10 has nothing to do.
 - **Use 0.4457.0 or later.** Releases up to 0.2626.0 carry `lib/net10.0` only. A .NET 11 application
   can still reference them, and NuGet then uses the `net10.0` build, but neither those builds nor
   that combination were tested on .NET 11.
+- **Avoid the versions that used runtime async.** From 0.4521.0 until
+  [#3384](https://github.com/whizbang-lib/whizbang/issues/3384) the `net11.0` build was compiled with
+  .NET 11's runtime async, and .NET 11.0.0 and 11.0.1 can lose a local variable across an `await` in such
+  code: the variable is null or zero afterward and nothing throws
+  ([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)). Move to a release that
+  carries #3384 first. If you must run an earlier one on .NET 11, set `DOTNET_TC_QuickJit=0` for the
+  process, at the cost of a slower start. The fix in .NET is expected in 11.0.2.
 - **Install the .NET 11 SDK** where the application builds. Building the application needs it;
   Whizbang itself has no further requirement.
 - **Upgrade Whizbang and .NET in separate deployments** when you can. Each is easier to roll back on
@@ -53,10 +60,13 @@ An application that stays on .NET 10 has nothing to do.
 | Area | On net10.0 | On net11.0 |
 |---|---|---|
 | The Whizbang build NuGet picks | `lib/net10.0` | `lib/net11.0` |
-| How Whizbang's async methods run | Compiler-generated state machines | [Runtime async](../operations/performance/profiling.md#runtime-async), from 0.4521.0 |
-| Live stack traces of Whizbang frames (profilers, debuggers, `new StackTrace()`) | `MoveNext` frames of state machines | The real call chain |
 | EF Core and the Npgsql EF Core provider (the EF Core driver) | EF Core 10 and the provider 10 | EF Core 11 and the provider 11 ([EF Core version](../data/efcore-integration.md#efcore-version)) |
 | Dependency floors | `Microsoft.Extensions.*` and EF Core 10.0.16, `Npgsql` 10.0.1, `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.0 | `Microsoft.Extensions.*` 11.0.1, EF Core 11.0.1, `Npgsql` 11.0.0, `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0 |
+
+Whizbang's async methods run on compiler-generated state machines on both. From 0.4521.0 until
+[#3384](https://github.com/whizbang-lib/whizbang/issues/3384) the `net11.0` build used
+[runtime async](../operations/performance/profiling.md#runtime-async) instead; see
+[before you start](#before-you-start).
 
 Each framework's build carries its own dependency floors, so moving to `net11.0` moves the
 application to EF Core 11 and the matching Npgsql packages. An application that references any of
@@ -82,8 +92,8 @@ Change the target framework, restore, build and run the application's tests:
   framework.
 - **Exception stack traces, logs and traces.** An exception's stack trace looks the same as before,
   and caller information on message hops is captured at compile time, not by walking the stack.
-- **Measured cost.** Benchmarks of dispatch, execution and throughput showed no measurable difference
-  in time or allocations with runtime async on; see [the numbers](../operations/performance/profiling.md#runtime-async).
+- **How async methods run, and live stack traces.** Both builds use compiler-generated state machines, so
+  a profiler or a debugger shows the same `MoveNext` frames on both.
 - **The schema on the EF Core driver.** Both EF Core lines run against the same schema, and Whizbang's
   EF Core suites run on both frameworks, so services on either line can share a database. A few
   things a service can observe do differ, some generated SQL and two exception types; [what differs
@@ -94,10 +104,12 @@ Change the target framework, restore, build and run the application's tests:
 
 ## Your own code and runtime async
 
-Runtime async in the Whizbang `net11.0` build does not turn it on for your code. Your projects are
-compiled with your own settings, and runtime-async and state-machine methods await each other freely.
-To turn runtime async on for your own `net11.0` projects, or to keep one project off it, see
-[your own code](../operations/performance/profiling.md#runtime-async-your-code).
+Your projects are compiled with your own settings, whatever Whizbang's are, and runtime-async and
+state-machine methods await each other freely. Runtime async is off unless you turn it on. Leave it off
+for code that can run on .NET 11.0.0 or 11.0.1: the runtime fault described above can happen in any
+method compiled with it, yours included. [Your own
+code](../operations/performance/profiling.md#runtime-async-your-code) says when it is safe and how to turn
+it on for a project.
 
 ## A fleet that moves one service at a time
 

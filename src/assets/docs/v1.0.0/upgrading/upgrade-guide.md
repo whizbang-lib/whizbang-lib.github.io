@@ -758,9 +758,27 @@ These matter to services that run [stream integrity](../resilience/stream-integr
   Benchmarks showed no measurable difference in time or allocations. The `net10.0` build is unchanged.
 - **Who is affected:** anyone who reads live stacks of Whizbang frames in a profiler or debugger on
   .NET 11.
-- **What to do:** nothing. See [runtime async on .NET 11](../operations/performance/profiling.md#runtime-async).
+- **What to do:** on .NET 11.0.0 or 11.0.1, set `DOTNET_TC_QuickJit=0` for the process, or go straight to
+  a release that carries [the change that turned it off](#runtime-async-off). Those two runtimes can lose a
+  local variable across an `await` in code compiled with runtime async. On .NET 10, nothing.
 
 ## Unreleased
+
+### The .NET 11 build no longer uses runtime async {#runtime-async-off}
+
+*[#3384](https://github.com/whizbang-lib/whizbang/issues/3384)*
+
+- **What changed:** the `net11.0` build of every package is compiled to ordinary async state machines again,
+  as the `net10.0` build always was. From 0.4521.0 until this change it used .NET 11's runtime async, and
+  .NET 11.0.0 and 11.0.1 can miscompile such code: a local variable is null or zero after an `await`, and
+  nothing throws at that point ([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)).
+  The API, the measured cost and exception stack traces do not change. Live stacks of Whizbang frames show
+  `MoveNext` frames again.
+- **Who is affected:** applications that target `net11.0`. An application on `net10.0` never ran runtime async.
+- **What to do:** upgrade, and remove `DOTNET_TC_QuickJit=0` if you set it only for this. If you cannot
+  upgrade yet, set it until you do; the start is slower. If you turned runtime async on in your own projects,
+  turn it off until every host has a .NET 11 runtime with the fix (expected in 11.0.2): the fault applies to
+  [your code](../operations/performance/profiling.md#runtime-async-your-code) too.
 
 ### An exclusion on an absorbed namespace is no longer applied at the broker {#absorbed-namespace-exclusion}
 
