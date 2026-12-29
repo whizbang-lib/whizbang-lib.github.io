@@ -21,7 +21,8 @@ waiting in an inbox, or running in a receptor, in any service the scope traveled
 [Decisions](#decisions) was made by the maintainer on that issue and is final. Built after
 [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) (canceling a schedule cancels its undelivered
 occurrences) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) (sagas arm their deadlines
-through the saga deadline scheduler). What the decisions leave undetermined is listed under
+through the saga deadline scheduler). The ten questions the first draft of this page raised were decided on the issue
+the same day (D9 to D18) and are stated below as design. What is still undetermined is listed under
 [Open questions](#open-questions) and is not decided on this page.
 :::
 
@@ -48,7 +49,7 @@ Today a `CancellationToken` stops at the process boundary, and at the outbox eve
   the inbox receive the lease token built in `InboxDispatchWorker` (the host's stopping token linked with the lease
   deadline).
 
-## Decisions
+## Decisions {#decisions}
 
 Recorded on [whizbang#3411](https://github.com/whizbang-lib/whizbang/issues/3411) on 2026-12-29.
 
@@ -63,6 +64,16 @@ Recorded on [whizbang#3411](https://github.com/whizbang-lib/whizbang/issues/3411
 | D6 | **A scope has a required lifetime.** Its creator gives a time span. Past its lifetime a scope can no longer be canceled, its cancellation record is removed, and nothing checks for it. Framework-created scopes take theirs from configurable defaults. |
 | D7 | **A second, opt-in kind: the long-running scope**, for work that runs for days. Its cancellation is stored and checked in the database when a message carrying it is processed, and is not held in instance memory. A message with no scope or a standard scope pays nothing for it. |
 | D8 | **The two kinds share as much code as possible.** One scope model, envelope representation, cancel API, durable record, set of enforcement points and outcomes, security check and lifetime rule. The only difference is how an enforcement point answers "is this scope canceled?", behind a single lookup abstraction, and the same tests run against both kinds. |
+| D9 | **An event in a canceled scope is published as a fact.** Other services record it and run no work on it. |
+| D10 | **No stage receptors run for an event in a canceled scope. A new terminal lifecycle stage for cancellation fires instead**, so cancellation is observable at exactly one place. |
+| D11 | **Nested scopes travel as a chain of scope ids on the envelope**; canceling an outer scope cancels the inner ones. |
+| D12 | **Opening a scope writes no row.** A scope is canceled with a small reference carrying expiry, kind and owner. |
+| D13 | **A system-issued cancel from another service is recognized by a per-service authorizer**, the pattern operating-mode changes use. |
+| D14 | **A long-running stamp is a nullable column** on the outbox and inbox rows. |
+| D15 | **A receptor running under a long-running scope is canceled through the existing lease-renewal statement.** |
+| D16 | **The cancel notice uses the existing framework inbox topic.** |
+| D17 | **A standard scope has a configurable lifetime threshold that warns**, not a cap that throws. |
+| D18 | **A waiting caller receives a subclass of `OperationCanceledException` that carries the scope**, named `DistributedOperationCanceledException` (name provisional). |
 
 ## The model
 
@@ -77,8 +88,8 @@ A **cancellation scope** is a named span of work with four properties, fixed whe
 | `Kind` | `Standard` (default) or `LongRunning`. A property of the scope, not a second API (D8). |
 | `OwnerTenantId` | The tenant of the security scope that opened it, or none for a scope the system opened. |
 
-Opening a scope cancels nothing and, as proposed, writes nothing: a scope that is never canceled costs only its stamp
-on the messages inside it ([OQ4](#oq4) covers the alternative).
+Opening a scope cancels nothing and writes nothing (D12): a scope that is never canceled costs only its stamp on the
+messages inside it.
 
 ### What opens a scope
 
@@ -91,7 +102,7 @@ on the messages inside it ([OQ4](#oq4) covers the alternative).
 | Caller-opened | `ICancellationScopes.Open(lifetime)` | new `TrackedGuid` | the argument, which has no default |
 
 A schedule occurrence is inside its schedule's scope and a saga deadline is inside its saga run's scope: canceling
-the outer scope cancels work in the inner one. How that nesting is represented is [OQ3](#oq3).
+the outer scope cancels work in the inner one (see [Nested scopes](#nested-scopes)).
 
 A recurring schedule has no end, but its scope still has a bounded lifetime because the lifetime is stamped per
 occurrence. Canceling the schedule at time `T` writes a cancellation record that expires at
@@ -125,7 +136,8 @@ public enum CancellationScopeKind {
   LongRunning = 1,  // canceled ids are looked up in the database
 }
 
-// Serialized on the envelope metadata. Null (absent) for a message in no scope.
+// One per enclosing scope. The envelope metadata carries the chain, innermost first;
+// the chain is null (absent) for a message in no scope.
 public readonly record struct CancellationScopeStamp(
   Guid Id,
   string? OwnerTenantId,
@@ -138,11 +150,11 @@ public readonly record struct CancellationScopeStamp(
 }
 ```
 
-- **Carrier.** The stamp is a member of `EnvelopeMetadata`, next to the facts it already carries for the same reason
+- **Carrier.** The chain of stamps is a member of `EnvelopeMetadata`, next to the facts it already carries for the same reason
   (`EphemeralTtlSeconds` as `ett`, `SupersedingKey` as `sk`): those members are written to the `metadata` column of
   `wh_outbox` and `wh_inbox`, cross the transport, and are readable in SQL. Hop metadata is not used, because
   `EnvelopeMetadata.ToSlim()` drops it.
-- **Inheritance.** While a receptor runs for a message that carries a stamp, the stamp is the **ambient** scope of
+- **Inheritance.** While a receptor runs for a message that carries a chain, the chain is the **ambient** scope of
   that invocation (an `AsyncLocal`, the mechanism `ScopeContextAccessor.CurrentInitiatingContext` uses for
   correlation and causation ids, and `LockGrantCarrier` and `PriorityContext` use for lock grants and priority). The
   dispatcher stamps every envelope it creates from the ambient scope, at the point it already snapshots the source
@@ -153,8 +165,33 @@ public readonly record struct CancellationScopeStamp(
 - **Fan-out.** A composite's children inherit the composite's stamp: `CompositeInboxFanout`, which already copies
   the source's first-hop metadata to each child, copies the stamp too. A coalesced composite carries the stamp only when every member carries
   the same one; members with different stamps are not coalesced together.
-- **Leaving the scope.** `DispatchOptions.WithoutCancellationScope()` dispatches one message with no stamp. It is the
-  only way out, and it is explicit at the call site (D3a).
+- **Leaving the scope.** `DispatchOptions.WithoutCancellationScope()` dispatches one message with no chain: it leaves
+  every enclosing scope, not only the innermost. It is the only way out, and it is explicit at the call site (D3a).
+
+### Nested scopes {#nested-scopes}
+
+Scopes nest (D11). Opening a scope while another is ambient appends a stamp, and every message dispatched inside
+carries the whole chain:
+
+- **A message is canceled when any scope in its chain is canceled** and that stamp has not expired. Each stamp is
+  checked on its own: by its own kind's lookup, against its own expiry. A chain may mix kinds.
+- **Canceling an outer scope cancels the inner ones' work** with no extra record: the outer stamp is on every message
+  the inner scopes produced. Canceling an inner scope leaves the outer scope's other work alone.
+- **An inner scope may outlive the outer one.** Its stamp is still checked after the outer stamp expired.
+- **Framework chains:** a schedule occurrence carries `[occurrence, schedule]`; a fired saga deadline carries
+  `[deadline, saga run]`, preceded by whatever scope the saga itself was started in.
+
+The chain is bounded by `MaxScopeDepth` (default 8):
+
+- **At the limit, opening fails.** `Open` throws `InvalidOperationException`, naming the option and the current
+  depth, and a framework-opened scope fails the operation that needed it (starting the saga, arming the deadline)
+  the same way. A scope is never dropped from a chain, silently or otherwise: dropping the outermost would lose a
+  cancel, and dropping the innermost would make a returned ref cancel nothing.
+- **The limit applies where a scope is opened, never on receipt.** A service configured with a smaller limit still
+  honors every stamp of a longer chain it receives.
+- **Envelope size.** A stamp serializes to roughly 120 bytes plus the owner tenant id, so a full default chain adds
+  about 1 KB to the envelope. The chain counts toward `DispatchOptions.MaxPayloadBytes` like the rest of the
+  metadata.
 
 ## Public API
 
@@ -215,7 +252,7 @@ public sealed class ImportController(IDispatcher dispatcher, ICancellationScopes
 Disposing the scope ends the ambient stamping. It does not cancel the scope and does not end it: messages already
 stamped stay in the scope until it expires.
 
-### Canceling a scope
+### Canceling a scope {#canceling-a-scope}
 
 ```csharp{title="Canceling a scope, locally or from another service" description="The same call from the service that opened the scope or from any other service that holds the ref." category="Design" difficulty="BEGINNER" tags=["Cancellation","API"] framework="NET10"}
 public sealed class CancelImportReceptor(ICancellationScopes scopes) : IReceptor<CancelImport> {
@@ -231,8 +268,28 @@ public sealed class CancelImportReceptor(ICancellationScopes scopes) : IReceptor
 `CancelAsync` behaves the same wherever it is called, because every service that receives the cancel, including the
 one that issued it, runs the same steps (see [Canceling](#canceling)). Framework scopes are canceled through the API
 that owns them: `IScheduleManager.CancelAsync` and `CancelByKeyAsync`, `CancelSagaCommand`, and
-`ISagaDeadlineScheduler.CancelDeadlineAsync` build the ref from their own row and call the same path. Whether a
-caller can cancel with a bare id is [OQ4](#oq4).
+`ISagaDeadlineScheduler.CancelDeadlineAsync` build the ref from their own row and call the same path. There is no
+cancel by bare id (D12): nothing records an open scope, so the ref is the only place its expiry, kind and owner are
+known. `CancellationScopeRef` has a compact string form (`ToString` and `TryParse`) for carrying it in a message, a
+URL or a stored record.
+
+A caller that is waiting on work when its scope is canceled (a local invoke awaiting a response, a request/response
+wait, a perspective wait) receives **`DistributedOperationCanceledException`** (D18, name provisional):
+
+```csharp{title="What a waiting caller receives" description="A subclass of OperationCanceledException that carries the canceled scope, so existing catch blocks keep working and new ones can tell a scope cancel from the caller's own token." category="Design" difficulty="INTERMEDIATE" tags=["Cancellation","API"] framework="NET10"}
+public sealed class DistributedOperationCanceledException : OperationCanceledException {
+  // The scope whose cancel ended the wait: the canceled stamp nearest the message.
+  public CancellationScopeRef Scope { get; }
+
+  // The reason the canceler gave, when this service has the record.
+  public string? Reason { get; }
+}
+```
+
+It is thrown only by the framework's own awaits. A receptor's own awaits on its `CancellationToken` throw whatever
+the awaited API throws, as with any token. `SendAsync` and `PublishAsync` do not throw it for a message dispatched
+inside a canceled scope: they have nothing to wait for, the message is stored with its chain, and it is canceled at
+the next enforcement point (D3a), so a receptor that ignores its token can still finish.
 
 ### Observing cancellation in a receptor
 
@@ -263,7 +320,7 @@ perspective wait) respond too (D3).
 This requires a prerequisite fix: **every receptor invocation path passes the token.** The generated local invokers
 that call `HandleAsync(typedMsg)` today must pass it.
 
-### Choosing the kind
+### Choosing the kind {#choosing-the-kind}
 
 | | `Standard` (default) | `LongRunning` |
 |---|---|---|
@@ -271,12 +328,15 @@ that call `HandleAsync(typedMsg)` today must pass it.
 | "Is it canceled?" is answered from | the instance's memory | the service's database |
 | Cost per scoped message | one in-memory lookup per enforcement point | a lookup folded into the statement that already reads the row; a point read where no row is fetched |
 | Cost on every instance | one small entry per canceled scope, until the scope expires | none |
-| A running receptor learns of a cancel by | the notification, then the poll | the notification, then a poll ([OQ7](#oq7)) |
+| A running receptor learns of a cancel by | the notification, then the poll | the notification, then the lease renewal (D15) |
 | Choose it when | by default | the lifetime is long enough that holding canceled ids in every instance for that long is the wrong trade |
 
 `LongRunning` is chosen deliberately and sparingly: it trades a database check per scoped message for not occupying
-memory on every instance for days. Both kinds require a lifetime. Whether `Standard` has a maximum lifetime is
-[OQ9](#oq9).
+memory on every instance for days. Both kinds require a lifetime.
+
+A standard scope has no maximum lifetime (D17). Opening one with a lifetime above `StandardLifetimeWarningThreshold`
+(default 24 hours) succeeds, logs a warning that names the lifetime, the threshold and `LongRunning`, and increments
+`whizbang.cancellation.standard_lifetime_warnings`.
 
 ```csharp{title="Opening a long-running scope" description="The kind is an argument of the same call; nothing else about the code changes." category="Design" difficulty="INTERMEDIATE" tags=["Cancellation","Long-Running"] framework="NET10"}
 using var scope = scopes.Open(TimeSpan.FromDays(5), CancellationScopeKind.LongRunning);
@@ -297,6 +357,12 @@ public sealed class CancellationOptions {
 
   // How long past expires_at a cancellation record is kept (clock skew).
   public TimeSpan RecordRetentionMargin { get; set; } = TimeSpan.FromMinutes(5);
+
+  // Opening a Standard scope with a longer lifetime warns; it never throws.
+  public TimeSpan StandardLifetimeWarningThreshold { get; set; } = TimeSpan.FromHours(24);
+
+  // The most scopes a message may be nested in. Opening one more throws.
+  public int MaxScopeDepth { get; set; } = 8;
 
   // Lifetimes of framework-created scopes.
   public TimeSpan ScheduleOccurrenceLifetime { get; set; } = TimeSpan.FromHours(1);
@@ -327,6 +393,7 @@ D8 is a design constraint on everything on this page: **the kind of a scope chan
 | Cross-service notice and its authority check | shared | shared |
 | In-service notification and poll of the record | shared | shared |
 | Enforcement points and the "canceled" outcome | shared | shared |
+| The cancellation stage and its once-per-service claim | shared | shared |
 | Registry of running invocations and their tokens | shared | shared |
 | **`ICanceledScopeLookup`** | **`MemoryCanceledScopeLookup`** | **`DatabaseCanceledScopeLookup`** |
 
@@ -349,7 +416,7 @@ Every enforcement point calls one internal `CancellationEnforcer`, which does, i
 canceled" (the cost for an unscoped message is this null check); stamp past `ExpiresAt`, return "not canceled";
 otherwise ask the lookup registered for `stamp.Kind`. No enforcement point contains a branch on the kind.
 
-## Canceling
+## Canceling {#canceling}
 
 `CancelAsync` and the receipt of a cancel from another service run the same three steps, in one database
 transaction of the service doing it:
@@ -408,11 +475,11 @@ with `wh_publish_signal`, so it commits or rolls back with the record. It follow
 doorbell and the database is the truth: on receipt an instance reads the records past its watermark
 (`WHERE seq > @watermark`), which is the same statement the poll runs.
 
-### 3. The cross-service notice
+### 3. The cross-service notice {#cross-service-notice}
 
 In the same transaction the service that **issued** the cancel writes a `CancelScopeNotice` to its outbox. It is a
 system message carried on the system broadcast inbox that every service already subscribes to (`inbox.whizbang`), the
-path system commands such as `RebuildPerspectiveCommand` use ([OQ8](#oq8) covers a dedicated topic). It is dispatched
+path system commands such as `RebuildPerspectiveCommand` use (D16). No broker entity is added. It is dispatched
 outside every scope, is a control-plane message, and is delivered at least once through the outbox, so the cancel
 survives a restart of the issuer and reaches a service that was down when it comes back.
 
@@ -446,20 +513,39 @@ token of every running invocation whose stamp matches, for both kinds) and, for 
 - **Across services: the broker's delivery time**, which no timer bounds. The notice is durable in the issuer's
   outbox and is delivered when the broker and the receiving service are available.
 - **A `LongRunning` scope at a fetch** has no window in the service's own database: the statement reads the record.
+- **A receptor running under a `LongRunning` scope** is canceled within one lease renewal period at the latest
+  (see [While a receptor is running](#while-running)).
 
 Work that slips through a window is not lost to cancellation: a message processed in the window dispatches work that
 carries the scope, and that work meets the next enforcement point (D3a).
 
 ## Enforcement points and outcomes {#enforcement}
 
-There are four enforcement points. Each calls the same `CancellationEnforcer`.
+There are five enforcement points. Each calls the same `CancellationEnforcer`.
 
-| Point | Where | When the scope is canceled |
+| Point | Where | When a scope in the message's chain is canceled |
 |---|---|---|
-| **Outbox drain** | `OutboxDrainWorker` and `OutboxPublishWorker`, at the existing pre-publish gate (where `IOccurrencePublishGate` is asked today), before any lifecycle stage of the row | The row is not published and completes as **canceled**. For an event row see [OQ1](#oq1). |
+| **Outbox drain** | `OutboxDrainWorker` and `OutboxPublishWorker`, at the existing pre-publish gate (where `IOccurrencePublishGate` is asked today), before any lifecycle stage of the row | A command or other non-event row is not published and completes as **canceled**. An event row is **published as a fact** (D9), marked canceled on the wire; no outbox stage receptor runs for it. |
 | **Inbox dispatch** | `InboxDispatchWorker`, with its existing early-return gates (disabled subsystem, control-plane drop, no consumer), before any lifecycle stage of the row | No receptor runs. The row completes as **canceled**. |
-| **Local dispatch** | `Dispatcher`, before a local receptor is invoked for a stamped message (the seam `_withTimeout` names) | No receptor runs. The call ends as a canceled operation ([OQ10](#oq10)). |
+| **Local dispatch** | `Dispatcher`, before a local receptor is invoked for a stamped message (the seam `_withTimeout` names) | No receptor runs. A caller awaiting a result receives `DistributedOperationCanceledException`. |
+| **Stage receptor invocation** | every place a lifecycle stage's receptors are started: `ReceptorInvoker`, including the perspective worker's `PrePerspective`, `PostPerspective`, `PostAllPerspectives` and `PostLifecycle` | No stage receptor is started (D10). The perspective's fold itself still runs. |
 | **Running receptor** | the running registry, for every invocation path | The receptor's `CancellationToken` is canceled. |
+
+`ReceptorInvoker` already has the shape this needs: for a refused command `_messageToHandle` returns null, so every
+later stage, tag hook and lock ending is skipped (`CommandRefusal`). That mark is in memory and keyed by the envelope
+instance; a cancel must also hold across a restart and in the perspective worker's own copy of the envelope, which is
+why the canceled outcome is recorded durably (below).
+
+### An event is published as a fact {#published-as-a-fact}
+
+An event in a canceled scope is still an event that happened (D9). At the outbox drain it is published. The drain
+sets a **canceled mark** on the wire envelope (a flag next to `StateOnly` and `Repaired`, which already tell a
+consumer to build state and run no trigger receptors). A receiving service that sees the mark treats the message as
+canceled without a lookup, so "other services record it and run no work on it" does not depend on the cancel notice
+having reached that service yet, or on the scope not having expired there. The receiver stores the event, folds it
+in its perspectives, completes its inbox row as canceled and fires its own cancellation stage.
+
+Because the event is published, stored and folded everywhere, the integrity audit sees no gap and needs no exclusion.
 
 ### The "canceled" outcome
 
@@ -471,27 +557,147 @@ reported through the completion path that exists:
   receive boundary is left today. It does not set `EventStored` on behalf of the cancel, because that bit on a
   completion also settles a recovered dead letter as Recovered.
 - **Outbox:** `CompleteOutboxPublishedAsync` carries ids only, so the canceled completion is a new status-carrying
-  call on the same flusher (`OutboxCompletionFlushWorker`), not a new worker and not a new round trip.
+  call on the same flusher (`OutboxCompletionFlushWorker`), not a new worker and not a new round trip. A canceled
+  event row that was published completes as published and is recorded as canceled in `wh_receptor_handled`.
 - **Not a failure.** A canceled message is never reported through `ReportFailuresAsync`: no attempt is counted, no
   retry is scheduled, no dead letter is written, and no `MessageFailureReason` is added.
-- **Terminal.** "Canceled" is a fact about the message, recorded where "handled" is recorded. Later paths (repair,
-  redrive, rebuild) consult the message's own outcome and never ask about the scope again, so the outcome outlives
-  the scope's cancellation record.
+- **Terminal and durable.** "Canceled" is a fact about the message in that service, recorded where "handled" is
+  recorded. Later paths (the perspective worker, repair, redrive, rebuild, startup reconciliation) read the message's
+  own outcome and never ask about the scope again, so the outcome outlives the scope's cancellation record.
 
-### A running receptor
+### A running receptor {#a-running-receptor}
 
-When a record arrives (by notification, tail, poll or startup load) the running registry cancels the linked token of
-every invocation whose stamp matches. Then:
+When a record arrives (by notification, tail, poll, lease renewal or startup load) the running registry cancels the
+linked token of every invocation whose chain matches. Then:
 
 | The receptor | Outcome |
 |---|---|
-| Throws `OperationCanceledException` from the scope's token | The message completes as **canceled**, not failed. Its uncommitted unit of work is discarded as for any thrown receptor; anything it had already committed stays. |
-| Ignores the token and returns normally | **Its run stands** (D3): the message completes as processed, its events are stored, its response is returned. |
-| Either way, work it dispatched | Carries the scope. It is canceled at the next enforcement point (D3a), unless it was dispatched with `WithoutCancellationScope()`. |
+| Throws `OperationCanceledException` from the scope's token | The message completes as **canceled**, not failed. Its uncommitted unit of work is discarded as for any thrown receptor; anything it had already committed stays. The cancellation stage fires. |
+| Ignores the token and returns normally | **Its run stands** (D3): the row completes as processed, its events are stored, its response is returned. The framework still responds: no later stage receptor is started for the message, and the cancellation stage fires in their place. |
+| Either way, work it dispatched | Carries the chain. It is canceled at the next enforcement point (D3a), unless it was dispatched with `WithoutCancellationScope()`. |
 
 The worker distinguishes a scope cancel from its own stop or a lease deadline by asking the enforcer, not by the
 exception type: `OperationCanceledException` with the host stopping or the lease expired keeps today's behavior (the
 row is released and retried).
+
+## The cancellation stage {#cancellation-stage}
+
+D10: no stage receptor runs for a message in a canceled scope, and one new terminal stage fires instead, so
+cancellation is observable in exactly one place.
+
+### Definition
+
+| | |
+|---|---|
+| **Names** | `LifecycleStage.PostCancellationDetached` and `LifecycleStage.PostCancellationInline`. Every stage in the enum is a `Pre`/`Post` + noun + `Detached`/`Inline` pair; there is no `Pre` member because nothing runs before a cancel is found. |
+| **Position in the enum** | Appended after `PostDestructionInline`. The members are implicitly numbered and the stage number is persisted (`ReceptorInvocationRecord.Stage` on the envelope), so a member is never inserted. |
+| **Position in the pipeline** | The slot of the terminal stages. It fires where `PostAllPerspectives` and `PostLifecycle` would have fired for the message, in place of them and of every stage that had not yet run. `Detached` and `Inline` have their usual meaning: detached runs in its own scope and does not block; inline blocks the unit that settles the message. |
+| **Fires for** | Messages and events alike: a command canceled at an outbox or inbox, an event published as a fact, an event received with the canceled mark, a message whose receptor was canceled while running, a message whose receptor ignored its token. |
+| **Fires** | Exactly once per canceled message per service. Not once per perspective, not once per path, not once per instance. A message canceled in three services fires it three times, once in each. |
+| **Who can register** | Any receptor for the message type, with `[FireAt(LifecycleStage.PostCancellationInline)]` or `[FireAt(LifecycleStage.PostCancellationDetached)]`, application or framework. It is never a default stage: a receptor with no `[FireAt]` does not run at it, and a receptor registered only at it is not an inbox handler (`CompileTimeMessageClassification.IsInboxHandler`). |
+
+### What a receptor at the stage receives
+
+- **The message and its envelope**, as at any stage.
+- **`ILifecycleContext`**, through `ILifecycleContextAccessor` or `IAcceptsLifecycleContext` as today, with
+  `CurrentStage` set to the stage and one new member, added with a default as `IsRepair` was:
+
+```csharp{title="The cancellation a stage receptor can read" description="ILifecycleContext gains one member, null at every stage but the cancellation stage." category="Design" difficulty="INTERMEDIATE" tags=["Cancellation","Lifecycle"] framework="NET10"}
+public enum CancellationPoint {
+  OutboxDrain = 0,
+  InboxDispatch = 1,
+  LocalDispatch = 2,
+  StageReceptor = 3,     // found canceled when a later stage was about to start
+  RunningReceptor = 4,   // the receptor was running when the cancel arrived
+  ReceivedCanceled = 5,  // arrived already marked canceled by the sender
+}
+
+public sealed record LifecycleCancellation(
+  CancellationScopeRef Scope,     // the canceled scope nearest the message
+  CancellationPoint Point,        // where this service found the message canceled
+  bool HandlerRan,                // true when a receptor ran to completion before the cancel was found
+  string? Reason,                 // the canceler's reason, when this service has the record
+  DateTimeOffset? CanceledAt);
+
+public interface ILifecycleContext {
+  // ...existing members...
+
+  // Set only at PostCancellationDetached / PostCancellationInline.
+  LifecycleCancellation? Cancellation => null;
+}
+```
+
+- **A `CancellationToken` that is not the scope's.** It is the token a terminal stage gets today (the worker pass or
+  lease for inline, `DetachedStageCancellation.HostStopping` for detached). The scope is already canceled; handing an
+  observer a canceled token would stop it observing.
+- **No ambient scope.** The stage runs outside the message's chain, so what a cancellation-stage receptor dispatches
+  (a notification, a cleanup command) carries no stamp and is not canceled with the work it reports on.
+
+```csharp{title="Observing a cancel" description="One receptor at the cancellation stage sees every cancel of its message type in this service, wherever the cancel was found." category="Design" difficulty="INTERMEDIATE" tags=["Cancellation","Lifecycle","Receptors"] framework="NET10"}
+[FireAt(LifecycleStage.PostCancellationInline)]
+public sealed class ImportFileCanceledReceptor(ILifecycleContextAccessor lifecycle, IDispatcher dispatcher)
+  : IReceptor<ImportFile> {
+  public async ValueTask HandleAsync(ImportFile message, CancellationToken cancellationToken = default) {
+    var cancellation = lifecycle.Current!.Cancellation!;
+    await dispatcher.PublishAsync(
+      new ImportFileCanceled(message.Path, cancellation.Scope.Id, cancellation.Reason),
+      new DispatchOptions().WithCancellationToken(cancellationToken));
+  }
+}
+```
+
+### Exactly once per message per service
+
+Today's guards are per process or per envelope: the tracking entry's fired-stage set, `LifecycleStageTracker`, and
+the envelope's receptor invocation list. A message can also reach a terminal stage on more than one path in one
+service (`Dispatcher` for a local-only dispatch, `OutboxPublishWorker` after publishing, the inbox, the perspective
+worker), possibly on different instances. Two rules make the cancellation stage fire once:
+
+1. **One owner.** The path that owns `PostLifecycle` for the message today owns the cancellation stage: the
+   dispatcher for a local-only dispatch; the outbox path for a row it settles and nothing else in the service
+   processes; the inbox for a message no local perspective applies; the perspective worker, after the last fold,
+   when a local perspective applies the type (the decision `ReceivedEventPostPerspectiveStages.FiredOnReceipt` makes
+   for a received event). Every other path that finds the message canceled skips its own stage receptors, records
+   the canceled outcome, ends its tracking with `AbandonTracking`, and fires nothing.
+2. **One durable claim.** `wh_lifecycle_completions` gains an `outcome` column (0 completed, 1 canceled) in a new
+   migration, and the write returns whether it inserted. The owner fires the stage and writes the row with outcome
+   canceled in the unit that settles the message. A second owner on another instance finds the row and does not
+   fire.
+
+Across a crash the guarantee is the one the terminal stages have today: a process that dies after the stage ran and
+before the row committed is covered by startup reconciliation, which fires the stage again (at least once).
+
+### What depended on the terminal stages {#terminal-stage-dependents}
+
+The library's rule is that `PostAllPerspectives` and `PostLifecycle` always fire, and code relies on it. Under D10
+they do not fire for a canceled message. Each mechanism that relied on them, read from the source, and how it is
+ended instead:
+
+| Mechanism | What it relies on today | For a canceled message |
+|---|---|---|
+| **Lifecycle tracking** (`LifecycleCoordinator`, `LifecycleTrackingState`) | An in-memory entry per path and event, marked complete only by `PostLifecycleInline`; a leaked entry holds the envelope until the 5-minute stale sweep. | `PostCancellationInline` marks the entry complete exactly as `PostLifecycleInline` does. A non-owner path ends its entry with `AbandonTracking`, which fires no stage. No entry is left for the sweep. |
+| **The all-perspectives gate** (`SignalPerspectiveComplete`, `AreAllPerspectivesComplete`) | Each fold signals its perspective; the gate opens when all have. | Unchanged, and required: the fold still runs and still signals, so the gate opens and the owner has its trigger for the cancellation stage. |
+| **Completion marker** (`wh_lifecycle_completions`) | Written by the perspective worker after the four terminal stages. A row means "the terminal stages fired". | Written after the cancellation stage with outcome canceled. A row now means "the message reached its terminal stage", and `outcome` says which. |
+| **Startup reconciliation** (`PerspectiveWorker`, `OrphanedLifecycleEventsSql`) | Fires all four terminal stages for an event of the last 30 minutes with no marker whose perspectives have all caught up. | The canceled marker suppresses it. For an event with no marker (the crash gap) reconciliation reads the durable canceled outcome (`wh_receptor_handled`), and the scope's record while it is unexpired, and fires the cancellation stage instead of the four. It never fires the skipped stages for a canceled message. |
+| **Perspective waits** (`PerspectiveSyncAwaiter`, `AppendAndWaitEventStoreDecorator`, `DispatchOptions.WaitForPerspectives`) | Complete on the apply (`MarkApplied`, the applied-event ledger), not on a stage. | Unchanged: the fold runs, so the wait completes as today. If the waiting caller's own scope is the canceled one, its wait is linked to the scope's token and ends first with `DistributedOperationCanceledException`. |
+| **Request/response waits** (`IRequestResponseStore.WaitForResponseAsync`, `InProcessTransport.SendAsync`) | Complete only when a response is saved; `InProcessTransport` waits on the caller's token with no timeout of its own. Not a stage dependency, but a canceled handler never replies. | The caller is inside every scope its request carries, so the wait is linked to the chain at the dispatch seam and ends with `DistributedOperationCanceledException` when the caller's instance learns of the cancel. It does not wait for a reply that will not come. |
+| **Lock endings** (`[ReleasesLock<T>]`, `ReceptorInvoker._endLocksAsync`) | Hard-wired to `PostLifecycleInline`. It is not a receptor; it runs before receptor lookup. | The ending also runs at `PostCancellationInline`. The event is a published fact that the operation ended, and `EndAsync` is idempotent. A lock whose ending event is never produced is [OQ11](#oq11). |
+| **Tag hooks** (`IMessageTagProcessor`, `MessageTagRegistry`) | A separate mechanism from receptors, invoked by `ReceptorInvoker` at each stage; a hook with no `FireAt` fires at every stage. The collective path relies on terminal-stage tags for a completion notification. | Tag hooks do not fire at the stages that are skipped. Whether, and which, hooks fire at the cancellation stage is [OQ12](#oq12). |
+| **Saga item recovery** (`SagaItemCompletedRecoveryHandler`, `SagaItemFailedRecoveryHandler`) | Generated receptors at `PostAllPerspectivesInline`. | Not run. When the saga's own run was canceled nothing is waiting on them. When an enclosing scope was canceled and the saga was not, see [OQ13](#oq13). |
+| **Saga control messages** (watchdog tick, reclaim, cancel handlers at `PreInboxInline`) | Stage receptors: a canceled tick would run nothing. | The closing tick, `SagaCanceledEvent`, the rollback and `CancelSagaCommand` are dispatched outside every scope, so they are never canceled. Deadlines armed through the saga deadline scheduler are inside the run's scope by design. |
+| **Coalescing and superseding** (`CoalesceShipWorker`, the superseding reaper) | No lifecycle dependency found: the reaper gates on perspective work, cursors, snapshots and holds. | Nothing to release. |
+| **Application receptors at terminal stages** | Run on every message. | Do not run. Code that must observe a cancel registers at the cancellation stage. This is the documented behavior change of D10. |
+| **Test stage awaiters** (`Whizbang.Testing` `LifecycleStageAwaiter`, `MultiHostPerspectiveAwaiter`) | Register a receptor at a stage and time out when it does not fire. | Gain the cancellation stage; a test of a canceled message awaits it. |
+| **Dispatcher fast path** | Skips `PostLifecycle` work when no receptor or tag is registered for it. | The same check, for the cancellation stage: a message type with nothing registered at it pays nothing. |
+
+Adding the pair touches every place that lists stages: `LifecycleStageExtensions.IsDetached` and `IsInline` (a
+missed detached member runs inline), `CompileTimeMessageClassification.IsInboxHandler`, the completion check in
+`LifecycleTrackingState`, the dispatcher's fast-path checks, `OwnStreamLensReadAnalyzer`'s list of stages that run
+after the fold, and the stage count the tests and the
+[Lifecycle Stages](../v1.0.0/fundamentals/lifecycle/lifecycle-stages.md) page assert. The stage is left out of
+`InboxDispatchWorker`'s gated stages, or it would be skipped by the gates it reports on. The Destruction stages
+record the trap to avoid: they "could be declared and registered but nothing ran them". A test per owner path
+proves a receptor registered at the stage runs.
 
 ## Every path a canceled message can reach {#every-path}
 
@@ -520,8 +726,12 @@ Two facts from the source shape the table:
   side `_wh_emit_received_events` does it at claim and fetch time, before `InboxDispatchWorker` runs.
   `fetch_pending_perspective_events` reads the event store and does not read inbox status. So canceling a row at an
   enforcement point stops receptors and publishing; it does not stop the event being a stored fact that perspectives
-  fold. The envelope already has a mode with this meaning: `StateOnly` ("builds state but never fires trigger
-  receptors").
+  fold, which is what D9 decides. The envelope already has a mode with this meaning: `StateOnly` ("builds state but
+  never fires trigger receptors").
+- **Terminal stages are fired from more than one place.** `PostAllPerspectives` and `PostLifecycle` are fired by the
+  dispatcher, the outbox path, the receive path and the perspective worker, and again by startup reconciliation.
+  Under D10 none of them runs a receptor for a canceled message; [the cancellation stage](#cancellation-stage) fires
+  instead, and [each mechanism that relied on them](#terminal-stage-dependents) is ended as stated there.
 - **A completion without the `EventStored` bit has side effects today** that were written for other cases: a redriven
   dead letter is put on hold for review, and the repair gate reads the event as never handled.
 
@@ -530,46 +740,65 @@ kind ([Test plan](#test-plan)).
 
 | # | Path | Today, for a comparable message completed without processing | Required for a message in a canceled scope | Locking test |
 |---|---|---|---|---|
-| 1 | **Outbox drain** (`OutboxDrainWorker`, `OutboxPublishWorker`) | A schedule occurrence the pre-fire hook skips or cancels completes like a published row; no outbox stage fires. The bulk loop of `OutboxPublishWorker` has no gate call. | Checked on every publish loop, including the bulk loop. A command or other non-event row is not published and completes as canceled. An event row: [OQ1](#oq1). Long-running: the answer comes from the fetch. | `OutboxDrain_ScopeCanceled_DoesNotPublish_CompletesCanceledAsync`, `OutboxPublishBulkLoop_ScopeCanceled_IsGatedAsync` |
-| 2 | **Receive boundary** (`TransportConsumerWorker`, `ServiceBusConsumerWorker`, `store_inbox_messages`) | A message nobody consumes is stored already settled (`Stored \| Published`, `error = 'discarded on receive: ...'`, empty body) and is never event-stored. | Not an enforcement point: the message is stored normally and canceled at inbox dispatch, so an event is still stored as a fact and the receive transaction gains no lookup. | `Receive_ScopeCanceled_StoresTheMessage_AndInboxDispatchCancelsItAsync` |
-| 3 | **Inbox dispatch** (`InboxDrainWorker` fetch, `InboxDispatchWorker`) | The no-consumer, disabled-subsystem and control-plane gates complete the row with `Status \| Published` and fire no inbox stage. | No receptor runs; the row completes `Stored \| Canceled`. Long-running: the answer comes from the fetch. | `InboxDispatch_ScopeCanceled_RunsNoReceptor_CompletesCanceledAsync` |
-| 4 | **Local dispatch** (`Dispatcher`) | The policy can let a dispatch through without running anything (`_nothingToDoReceipt`). | No local receptor runs for a stamped message whose scope is canceled; nothing is written to the outbox. Long-running: one read of the record by key. | `LocalDispatch_ScopeCanceled_RunsNoReceptor_WritesNoOutboxRowAsync` |
-| 5 | **Running receptor**, every invocation path | A receptor's token is canceled only by host stop or the lease deadline; local generated invokers pass no token. | The token is canceled; outcomes as in [A running receptor](#a-running-receptor). | `RunningReceptor_ScopeCanceled_TokenIsCanceledAsync` (per invocation path), `RunningReceptor_IgnoresToken_RunStands_AndItsDispatchesAreCanceledAsync` |
-| 6 | **Perspectives** (`PerspectiveWorker`, `fetch_pending_perspective_events`) | Fold every stored event, whatever happened to the inbox or outbox row. | A stored event is folded (cancellation does not undo a fact). No perspective is skipped because of a cancel. Whether stage receptors run: [OQ2](#oq2). | `Perspective_EventInCanceledScope_IsAppliedAsync` |
-| 7 | **Rewind and rebuild** (`RewindAndRunAsync`, `PerspectiveRebuilder`) | Read the event store only; never read inbox or outbox rows. Receptors fire for "new" events, and only `FireDuringReplay` ones otherwise. | A rebuild or rewind yields exactly the rows the live run yielded, before and after the cancellation record expires. No receptor runs during replay because of a cancel that happened, or one that has since expired. | `Rebuild_AfterCancel_EqualsLiveModelAsync`, `Rebuild_AfterTheRecordExpired_EqualsLiveModelAsync` |
-| 8 | **Replay and startup reconciliation** (`PerspectiveWorker` terminal-stage reconciliation) | At startup, fires `PostAllPerspectives` and `PostLifecycle` for recent events with no completion marker. | A canceled message has its completion marker written with its outcome, so reconciliation never fires its terminal stages a second time. | `StartupReconciliation_CanceledMessage_DoesNotFireTerminalStagesAgainAsync` |
+| 1 | **Outbox drain** (`OutboxDrainWorker`, `OutboxPublishWorker`) | A schedule occurrence the pre-fire hook skips or cancels completes like a published row; no outbox stage fires. The bulk loop of `OutboxPublishWorker` has no gate call. `OutboxPublishWorker` fires `PostLifecycle` after publishing. | Checked on every publish loop, including the bulk loop. A command or other non-event row is not published and completes as canceled. An event row is published as a fact, marked canceled, and completes as published with the canceled outcome recorded. No `PreOutbox`, `PostOutbox` or `PostLifecycle` receptor runs for either; the cancellation stage fires when the outbox path owns the terminal stage. Long-running: the answer comes from the fetch. | `OutboxDrain_CommandInCanceledScope_IsNotPublished_CompletesCanceledAsync`, `OutboxDrain_EventInCanceledScope_IsPublishedAsAFact_MarkedCanceledAsync`, `OutboxPublishBulkLoop_ScopeCanceled_IsGatedAsync`, `OutboxPath_CanceledRow_FiresPostCancellationOnce_AndNoOutboxStageAsync` |
+| 2 | **Receive boundary** (`TransportConsumerWorker`, `ServiceBusConsumerWorker`, `store_inbox_messages`) | A message nobody consumes is stored already settled (`Stored \| Published`, `error = 'discarded on receive: ...'`, empty body) and is never event-stored. `ServiceBusConsumerWorker` begins lifecycle tracking. | Not an enforcement point: the message is stored normally and canceled at inbox dispatch, so an event is still stored as a fact and the receive transaction gains no lookup. The canceled mark on a received event is preserved on the stored row. Tracking begun here ends with the cancellation stage or `AbandonTracking`. | `Receive_ScopeCanceled_StoresTheMessage_AndInboxDispatchCancelsItAsync`, `Receive_EventMarkedCanceled_KeepsTheMarkAsync` |
+| 3 | **Inbox dispatch** (`InboxDrainWorker` fetch, `InboxDispatchWorker`) | The no-consumer, disabled-subsystem and control-plane gates complete the row with `Status \| Published` and fire no inbox stage. For an event no perspective applies, the inbox fires the terminal stages. | No receptor runs; the row completes `Stored \| Canceled`. A message that arrived marked canceled is canceled without a lookup. The inbox fires the cancellation stage when it owns the terminal stage (no local perspective applies the type); otherwise it records the outcome and leaves the stage to the perspective worker. Long-running: the answer comes from the fetch. | `InboxDispatch_ScopeCanceled_RunsNoReceptor_CompletesCanceledAsync`, `InboxDispatch_EventMarkedCanceledBySender_IsCanceledWithNoRecordAsync`, `InboxDispatch_CanceledMessageWithNoPerspective_FiresPostCancellationOnceAsync` |
+| 4 | **Local dispatch** (`Dispatcher`) | The policy can let a dispatch through without running anything (`_nothingToDoReceipt`). `PostLifecycle` fires after the handler when a receptor or tag is registered for it, unless a local perspective will. | No local receptor runs for a stamped message whose scope is canceled. `SendAsync` and `PublishAsync` still store the message with its chain; a caller awaiting a result receives `DistributedOperationCanceledException`. For a local-only dispatch the dispatcher fires the cancellation stage in place of `PostLifecycle`. Long-running: one read of the record by key. | `LocalDispatch_ScopeCanceled_RunsNoReceptorAsync`, `LocalInvoke_ScopeCanceled_ThrowsDistributedOperationCanceledAsync`, `LocalOnlyDispatch_Canceled_FiresPostCancellationOnce_NotPostLifecycleAsync` |
+| 5 | **Running receptor**, every invocation path | A receptor's token is canceled only by host stop or the lease deadline; local generated invokers pass no token. | The token is canceled; outcomes as in [A running receptor](#a-running-receptor). After it returns or throws, no later stage receptor starts and the cancellation stage fires, with `HandlerRan` telling the two cases apart. | `RunningReceptor_ScopeCanceled_TokenIsCanceledAsync` (per invocation path), `RunningReceptor_IgnoresToken_RunStands_AndItsDispatchesAreCanceledAsync`, `RunningReceptor_IgnoresToken_LaterStagesDoNotRun_PostCancellationFiresAsync` |
+| 6 | **Perspectives** (`PerspectiveWorker`, `fetch_pending_perspective_events`) | Fold every stored event, whatever happened to the inbox or outbox row; fire `PrePerspective` and `PostPerspective` around each fold, then `PostAllPerspectives` and `PostLifecycle` once all have folded, then write the completion marker. | A stored event is folded: no perspective is skipped because of a cancel, and each fold still signals its completion. No `PrePerspective`, `PostPerspective`, `PostAllPerspectives` or `PostLifecycle` receptor runs. After the last fold the worker fires the cancellation stage once and writes the marker with outcome canceled. It learns the event is canceled from the durable outcome or the canceled mark, and for a cancel no other point has recorded yet from the enforcer (long-running: [OQ14](#oq14)). | `Perspective_EventInCanceledScope_IsAppliedAsync`, `Perspective_EventInCanceledScope_RunsNoStageReceptorAsync`, `Perspective_AfterTheLastFold_FiresPostCancellationOnce_AndWritesTheCanceledMarkerAsync` |
+| 7 | **Rewind and rebuild** (`RewindAndRunAsync`, `PerspectiveRebuilder`) | Read the event store only; never read inbox or outbox rows. Receptors fire for "new" events, and only `FireDuringReplay` ones otherwise. | A rebuild or rewind yields exactly the rows the live run yielded, before and after the cancellation record expires. No receptor runs during replay for an event recorded as canceled, `FireDuringReplay` or not, and the cancellation stage does not fire again. | `Rebuild_AfterCancel_EqualsLiveModelAsync`, `Rebuild_AfterTheRecordExpired_EqualsLiveModelAsync`, `Replay_OfACanceledEvent_RunsNoReceptor_AndDoesNotFirePostCancellationAgainAsync` |
+| 8 | **Startup reconciliation** (`PerspectiveWorker`, `OrphanedLifecycleEventsSql`) | Fires `PostAllPerspectives` and `PostLifecycle` for events of the last 30 minutes with no completion marker whose perspectives have all caught up. | A canceled message's marker (outcome canceled) suppresses it. With no marker (a crash between the fold and the marker) it reads the durable canceled outcome and fires the cancellation stage, never the skipped stages. | `StartupReconciliation_CanceledMarker_FiresNothingAsync`, `StartupReconciliation_CanceledEventWithNoMarker_FiresPostCancellation_NotTheTerminalStagesAsync` |
 | 9 | **Retries** (failure backoff, `scheduled_for`) | A failed row is rescheduled at `now + 30 s * 2^attempts`, capped at 5 minutes, up to the maximum attempts. | A row waiting on a retry is checked when it is next fetched and completes as canceled with no further attempt. A cancel is never counted as an attempt. | `Retry_ScopeCanceledWhileWaiting_CompletesCanceled_NoFurtherAttemptAsync` |
 | 10 | **Lease expiry and reclaim** (`claim_orphaned_outbox`, `claim_orphaned_inbox`) | A row whose holder died is reclaimed while `processed_at IS NULL`. | A canceled row has `processed_at` set and is never reclaimed. A row reclaimed after its holder died is checked by the next fetch. | `Reclaim_CanceledRow_IsNeverReclaimedAsync` |
 | 11 | **Dead letters** (`move_to_dead_letters`, `wh_dead_letters`) | A row past its attempts is moved to `wh_dead_letters`. | A canceled row is never dead-lettered. A message already in `wh_dead_letters` is not touched by a cancel. | `Cancel_DoesNotDeadLetterAsync`, `Cancel_LeavesExistingDeadLettersUntouchedAsync` |
 | 12 | **Dead-letter recovery** (`DeadLetterRecoveryWorker`, `wh_recover_dead_letter`, canary, cohort and generation replays) | A redriven message re-enters through the normal store functions. A redriven inbox message completed without the `EventStored` bit and not in the event store becomes `HoldForReview` ("completed without being processed"). | A redriven message in a canceled, unexpired scope completes as canceled and its dead letter is settled with a distinct canceled disposition (as `mark_dead_letter_discarded` settles a discard), never `HoldForReview` and never `Recovered`. Past the scope's expiry it is processed (D6). | `Redrive_ScopeCanceled_SettlesTheDeadLetterAsCanceledAsync`, `Redrive_AfterScopeExpiry_ProcessesAsync` |
 | 13 | **Broker dead-letter import** (`TransportDeadLetterDrainWorker`, `wh_import_dead_letter`) | Imports the broker's dead letters into `wh_dead_letters`. | Unchanged: import does not process. The stamp is preserved so recovery (row 12) can enforce it. | `BrokerDeadLetterImport_PreservesTheStampAsync` |
-| 14 | **Integrity check** (`IntegrityCheckpointWorker`, `IntegrityAuditWorker`, `IntegrityLedgerRecheckWorker`) | Compare per-stream and per-type digests between the origin and each consumer; a missing event is a gap. | A cancel never produces a gap that the audit reports or asks to repair. How depends on [OQ1](#oq1): if events are published as facts there is nothing to exclude; if they are withheld, the origin must mark them so the audit excludes them. | `Integrity_AfterCancel_ReportsNoGapAsync` |
+| 14 | **Integrity check** (`IntegrityCheckpointWorker`, `IntegrityAuditWorker`, `IntegrityLedgerRecheckWorker`) | Compare per-stream and per-type digests between the origin and each consumer; a missing event is a gap. | A cancel never produces a gap: an event in a canceled scope is published, stored and folded like any other (D9), so the digests agree and nothing is excluded. A canceled command is not an event and is not in a digest. | `Integrity_AfterCancel_ReportsNoGapAsync` |
 | 15 | **Repair** (`RepairDrainWorker`, `RequestRedeliveryCommand`, `RedeliveryPump`, `RepairReceptorGate`) | The origin's `RedeliveryPump` publishes a bundle straight to the transport, with no outbox row. `RepairReceptorGate` runs `[RunOnRepair]` receptors when `wh_receptor_handled` lacks the event. | A repaired or redelivered copy of a canceled message never runs a receptor: `wh_receptor_handled` records the canceled outcome, so the gate reads it as handled. This holds after the cancellation record expired. | `Repair_OfACanceledEvent_RunsNoReceptorAsync`, `Repair_AfterTheRecordExpired_RunsNoReceptorAsync` |
 | 16 | **Retention and cleanup** (`wh_perform_maintenance`, `MaintenanceWorker`) | Purges outbox and inbox rows on `processed_at IS NOT NULL`, whatever the status; debug mode keeps them. Dedup rows are kept for their own retention. | A canceled row is purged on the same schedule and kept in debug mode, with its canceled status readable. Its dedup row is kept, so a redelivery of the same message is deduplicated and not processed. `wh_cancellations` rows are deleted past `expires_at + RecordRetentionMargin`. | `Maintenance_PurgesCanceledRowsOnSchedule_KeepsThemInDebugModeAsync`, `Maintenance_RemovesExpiredCancellationRecordsAsync`, `Redelivery_OfACanceledMessage_IsDeduplicatedAsync` |
 | 17 | **Orphan inbox janitor** (`purge_orphan_inbox`) | Deletes unleased, unprocessed rows of unhandled types. | Unchanged for rows it owns; a canceled row is processed and is not its concern. | `OrphanInboxJanitor_IgnoresCanceledRowsAsync` |
-| 18 | **Sagas** (`BaseSagaService`, `SagaCancelRouter`, watchdog and abandon ticks, `SagaItemCompletionReconciler`, `PostgresClosedRunReclaimer`) | `CancelSagaAsync` publishes `SagaCanceledEvent`, releases locks, publishes the rollback and arms a closing tick; in-flight work carries on. `SagaItemState` has `Skipped` and no canceled value. | Canceling a saga run also cancels its scope. `SagaCanceledEvent`, the rollback and the closing tick are dispatched outside the scope, so the cancel cannot cancel its own cleanup. An item whose work was canceled is recorded as canceled and counts as settled, so the run can close. | `SagaCancel_CancelsInFlightWorkInEveryServiceAsync`, `SagaCancel_ItsOwnCleanupIsOutsideTheScopeAsync`, `SagaRun_WithCanceledItems_ClosesAsync` |
+| 18 | **Sagas** (`BaseSagaService`, `SagaCancelRouter`, watchdog and abandon ticks, `SagaItemCompletionReconciler`, `PostgresClosedRunReclaimer`, the generated recovery handlers) | `CancelSagaAsync` publishes `SagaCanceledEvent`, releases locks, publishes the rollback and arms a closing tick; in-flight work carries on. `SagaItemState` has `Skipped` and no canceled value. The recovery handlers run at `PostAllPerspectivesInline`; the tick and cancel handlers at `PreInboxInline`. | Canceling a saga run also cancels its scope. `SagaCanceledEvent`, the rollback, the closing tick and `CancelSagaCommand` are dispatched outside every scope, so the cancel cannot cancel its own cleanup. An item whose work was canceled is recorded as canceled and counts as settled, so the run can close. The recovery handlers do not run for a canceled item event. A saga whose work is canceled by an enclosing scope: [OQ13](#oq13). | `SagaCancel_CancelsInFlightWorkInEveryServiceAsync`, `SagaCancel_ItsOwnCleanupIsOutsideTheScopeAsync`, `SagaRun_WithCanceledItems_ClosesAsync` |
 | 19 | **Saga deadlines** (`ISagaDeadlineScheduler`, after [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412)) | Deadlines are delayed outbox rows today and cannot be moved or canceled. | Canceling a deadline, or its saga run, cancels a deadline occurrence that already fired and is in flight. | `SagaDeadline_CanceledAfterFiring_DoesNotRunItsReceptorAsync` |
 | 20 | **Composites** (`ICompositeEvent`, `InboxDispatchWorker._fanoutCompositeAsync`, `CompositeInboxFanout`) | A composite is wire-only and is expanded into child inbox rows; `FanoutDirective.Skip` completes one with no children. | A composite in a canceled scope is still expanded, so child events are stored as facts (see row 2); each child carries the stamp and is canceled at its own dispatch. | `Composite_ScopeCanceled_ChildrenInheritTheStamp_AndAreCanceledAsync` |
-| 21 | **Coalescing** (`CoalesceShipWorker`, superseding) | Folds pending outbox singles into a composite; a coalesced single gets `processed_at` with no status bit. | Members with different stamps are never coalesced together. A canceled single is completed as canceled before coalescing, not folded. | `Coalesce_DoesNotMixScopesAsync`, `Coalesce_SkipsCanceledSinglesAsync` |
-| 22 | **Collectives** (`ICollectiveEvent`, `ICollectiveDispatcher`) | Stored as one event with a `__collective__` perspective row. | As row 6: the stored event is folded. | `Collective_EventInCanceledScope_IsAppliedAsync` |
+| 21 | **Coalescing and superseding** (`CoalesceShipWorker`, the superseding reaper) | Folds pending outbox singles into a composite; a coalesced single gets `processed_at` with no status bit. Neither depends on a lifecycle stage: the reaper gates on perspective work, cursors, snapshots and holds. | Members with different chains are never coalesced together. A canceled command single is completed as canceled before coalescing, not folded; a canceled event single is shipped as a fact. Nothing to release at the cancellation stage. | `Coalesce_DoesNotMixScopesAsync`, `Coalesce_SkipsCanceledCommandSinglesAsync` |
+| 22 | **Collectives** (`ICollectiveEvent`, `ICollectiveDispatcher`) | Stored as one event with a `__collective__` perspective row; its completion notification rides terminal-stage tag hooks. | As row 6: the stored event is folded, no stage receptor runs, and the cancellation stage fires once. The notification: [OQ12](#oq12). | `Collective_EventInCanceledScope_IsApplied_AndFiresPostCancellationOnceAsync` |
 | 23 | **Schedules** (`ScheduleWorker`, `wh_claim_due_schedules`, `_wh_spawn_occurrence`, `ScheduleOccurrencePublishGate`) | An occurrence is spawned into the outbox as an event with no hops; the pre-fire hook runs at drain time and fails open. | Every occurrence is stamped at spawn with its schedule's scope. A canceled occurrence is completed before the pre-fire hook is asked, so the hook cannot revive it. | `Occurrence_IsStampedAtSpawnAsync`, `Occurrence_ScopeCanceled_PreFireHookIsNotAskedAsync` |
 | 24 | **Schedule run history** (`wh_schedule_runs`) | Status is 0 Success, 1 Failed, 2 Skipped, 3 TriggeredEarly. A hook cancel is logged as 2 with a note. | A canceled occurrence is recorded with the canceled run status [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) introduces, whether it was canceled in the database, at the drain, at an inbox or while running. One run row per occurrence. | `RunHistory_RecordsCanceled_ForEachPointOfCancelAsync` |
-| 25 | **Lifecycle stages** (`LifecycleStage`, `LifecycleCoordinator`) | A discarded row fires no inbox or outbox stage; `PostAllPerspectives` and `PostLifecycle` "must always fire" and do when a perspective applies the event. | The stages of the canceled step do not fire. The terminal stages fire exactly once for the message, and the lifecycle context reports the canceled outcome. Whether receptors registered on perspective and terminal stages are invoked: [OQ2](#oq2). | `Lifecycle_CanceledMessage_FiresTerminalStagesOnce_WithCanceledOutcomeAsync` |
-| 26 | **Waiters** (`PerspectiveSyncAwaiter`, `AppendAndWaitEventStoreDecorator`, `IRequestResponseStore.WaitForResponseAsync`) | Wait on perspective work or a response until it arrives or the wait times out. | A waiter on a canceled message is released promptly with a defined answer, never left to time out. The answer is [OQ10](#oq10). | `Waiter_OnACanceledMessage_IsReleasedPromptlyAsync` |
+| 25 | **Lifecycle stages** (`LifecycleStage`, `LifecycleCoordinator`, `ReceptorInvoker`) | A discarded row fires no inbox or outbox stage; `PostAllPerspectives` and `PostLifecycle` "must always fire". | No stage receptor runs once the message is found canceled: not the stages of the canceled step, not the perspective stages, not the terminal stages. `PostCancellationDetached` and `PostCancellationInline` fire exactly once per message per service, with the cancellation on the lifecycle context. Stages that ran before the cancel was found are not undone. Tracking ends on every path. | `Lifecycle_CanceledMessage_RunsNoStageReceptorAfterTheCancelAsync`, `Lifecycle_CanceledMessage_FiresPostCancellationExactlyOncePerServiceAsync` (two instances, every owner path), `Lifecycle_CanceledMessage_TrackingEndsOnEveryPathAsync`, `PostCancellation_ARegisteredReceptorRuns_OnEveryOwnerPathAsync`, `PostCancellation_ContextCarriesScopePointAndHandlerRanAsync` |
+| 26 | **Waiters** (`PerspectiveSyncAwaiter`, `AppendAndWaitEventStoreDecorator`, `DispatchOptions.WaitForPerspectives`, `IRequestResponseStore.WaitForResponseAsync`, `InProcessTransport.SendAsync`) | A perspective wait completes on the apply, not on a stage. A request/response wait completes only when a response is saved; `InProcessTransport` has no timeout of its own. | A perspective wait completes as today, because the fold runs. A wait whose caller is inside the canceled scope is linked to the scope's token and ends with `DistributedOperationCanceledException` carrying the scope; a request/response wait never waits out its timeout for a canceled handler. | `PerspectiveWait_OnAnEventInACanceledScope_CompletesWhenFoldedAsync`, `RequestResponse_HandlerCanceled_CallerGetsDistributedOperationCanceledAsync`, `Waiter_InACanceledScope_IsReleasedWithinTheStalenessWindowAsync` |
 | 27 | **Parked messages** (operating-mode and named-lock parking) | A parked message is held without completing and returned to the inbox later. | Unchanged while parked. Checked when it is fetched again. | `Parked_ScopeCanceled_IsCanceledWhenReturnedAsync` |
 | 28 | **Multi-stream commands** (`MultiStreamCommandWorker`) | Claims and runs per-stream command work from its own tables. | Each per-stream unit carries the command's stamp and is checked before it runs; a canceled unit is settled as canceled. | `MultiStreamCommand_ScopeCanceled_RemainingStreamsAreCanceledAsync` |
 | 29 | **Subscription backfill** (`SubscriptionBackfillWorker`) | Requests history windows, delivered as `StateOnly` composites: state is built, receptors do not fire. | Unchanged: history is state. A stamp on a historical event causes no check, because no receptor runs. | `Backfill_OfEventsInACanceledScope_BuildsStateAsync` |
 | 30 | **Audit ledger and audit rebuild** (`EventAudited`, `AuditLedgerRebuild`) | Audit records are emitted from stored events and can be rebuilt from them. | Audit records are dispatched outside every scope, so a cancel cannot remove the audit trail of the work it stopped. A cancel itself is audited (who, when, which scope, reason). | `Audit_RecordsAreOutsideTheScopeAsync`, `Cancel_IsAuditedAsync` |
-| 31 | **Metrics** (`whizbang.transport.inbox.messages_*`, `whizbang.transport.outbox.messages_*`) | Counters for processed, discarded, failed, published. | New counters `whizbang.transport.inbox.messages_canceled`, `whizbang.transport.outbox.messages_canceled`, `whizbang.cancellation.scopes_canceled`, `whizbang.cancellation.receptors_canceled`, and a gauge `whizbang.cancellation.cached_scopes`. A canceled message is not counted as failed or published. | `Metrics_CanceledIsCountedOnce_AndNotAsFailedOrPublishedAsync` |
-| 32 | **Ledgers** (`wh_receptor_handled`, `wh_lifecycle_completions`, `wh_perspective_applied`, `wh_message_deduplication`) | Record handled, completed, applied and seen. | `wh_receptor_handled` and `wh_lifecycle_completions` record the canceled outcome; `wh_perspective_applied` records applies as usual; the dedup row is kept. | `Ledgers_RecordTheCanceledOutcomeAsync` |
+| 31 | **Metrics** (`whizbang.transport.inbox.messages_*`, `whizbang.transport.outbox.messages_*`) | Counters for processed, discarded, failed, published. | New counters `whizbang.transport.inbox.messages_canceled`, `whizbang.transport.outbox.messages_canceled`, `whizbang.cancellation.scopes_canceled`, `whizbang.cancellation.receptors_canceled`, `whizbang.cancellation.standard_lifetime_warnings`, and a gauge `whizbang.cancellation.cached_scopes`. A canceled message is not counted as failed; a canceled event that was published is counted as published and as canceled. | `Metrics_CanceledIsCountedOnce_AndNotAsFailedAsync` |
+| 32 | **Ledgers** (`wh_receptor_handled`, `wh_lifecycle_completions`, `wh_perspective_applied`, `wh_message_deduplication`) | Record handled, completed, applied and seen. `wh_lifecycle_completions` has no outcome column and is written only by the perspective worker. | `wh_receptor_handled` records the canceled outcome; `wh_lifecycle_completions` records outcome canceled and is the durable once-per-service claim, written by whichever path owns the stage; `wh_perspective_applied` records applies as usual; the dedup row is kept. | `Ledgers_RecordTheCanceledOutcomeAsync`, `LifecycleCompletions_TheSecondOwnerDoesNotFireAsync` |
 | 33 | **Archival, body offload, data protection, purge** (`BodyClaimRehydrator`, envelope rewriters, `PostgresStreamPurger`, `PostgresBookCloser`) | Rewrite, move or remove stored messages; none dispatches. | Unchanged. The stamp is preserved by every rewriter, so it is still enforceable after a restore. | `Rewriters_PreserveTheStampAsync` |
+| 34 | **Named locks** (`[ReleasesLock<T>]`, `ReceptorInvoker._endLocksAsync`, `NamedLocks`) | A lock ending is hard-wired to `PostLifecycleInline` of the ending event. A held lock's lease is renewed while a stored event carries its grant. | The ending runs at `PostCancellationInline` too, so an ending event in a canceled scope still releases its lock. A lock whose ending event is never produced because its operation was canceled: [OQ11](#oq11). | `ReleasesLock_EndingEventInCanceledScope_ReleasesTheLockAsync` |
+| 35 | **Tag hooks** (`IMessageTagProcessor`, `MessageTagRegistry`) | Invoked at each stage after its receptors; a hook with no `FireAt` fires at every stage. | No tag hook fires at a skipped stage. At the cancellation stage: [OQ12](#oq12). | `TagHooks_DoNotFireAtSkippedStagesAsync` |
+| 36 | **Test awaiters** (`Whizbang.Testing` `LifecycleStageAwaiter`, `MultiHostPerspectiveAwaiter`) | Wait for a stage's receptor and time out when the stage does not fire. | Support the cancellation stage, so a test of a canceled message waits on the exact signal and not on a timeout. | `LifecycleStageAwaiter_AwaitsPostCancellationAsync` |
 
 ## Where the long-running check runs {#long-running-check}
 
 D7 requires that only messages carrying a long-running scope pay for the database check, that it is folded into a
 statement that already reads the row, and that nothing is added to the claim.
 
-The source makes this possible because **claiming and fetching are already separate statements**. `claim_work`
+### The marker column (D14) {#marker-column}
+
+A row that carries at least one `LongRunning` stamp has the match keys of those stamps in a nullable column,
+written when the row is stored:
+
+| Table | Column | Why this table |
+|---|---|---|
+| `wh_outbox` | `long_running_scope_keys UUID[] NULL` | read by the outbox fetch and updated by the lease renewal |
+| `wh_inbox_state` | `long_running_scope_keys UUID[] NULL` | read by the inbox fetch (which joins it to `wh_inbox`) and updated by the lease renewal |
+
+It is `NULL` for a row with no chain and for a row whose chain holds only standard stamps, so those rows are told
+apart by a null test on a value already in the row. The column and the store functions that write it ship in a new
+migration.
+
+### At the fetch
+
+The source makes the fold possible because **claiming and fetching are already separate statements**. `claim_work`
 returns stream ids only. The rows are read afterward by two functions:
 
 | Side | Statement that already reads the row | Called by |
@@ -577,8 +806,7 @@ returns stream ids only. The rows are read afterward by two functions:
 | Outbox | `fetch_outbox_batch_in_stream_order(p_stream_ids, p_instance_id, p_max_per_stream, p_max_bytes)` | `OutboxDrainWorker`, through `IWorkCoordinator.FetchOutboxBatchAsync` |
 | Inbox | `fetch_inbox_batch_with_derivation_scheme` | `InboxDrainWorker`, which feeds `InboxDispatchWorker` |
 
-Both return the row with its `metadata`. The check is one more returned column on each, computed only for rows that
-carry a long-running stamp:
+The check is one more returned column on each, computed only for rows that carry a long-running stamp:
 
 ```sql{title="The long-running check, folded into the fetch" description="A sketch of the added column: rows with no long-running stamp take the first CASE arm and touch nothing." category="Design" difficulty="ADVANCED" tags=["Cancellation","Long-Running","SQL"]}
 -- Added to the final SELECT of fetch_outbox_batch_in_stream_order and of the inbox fetch.
@@ -592,36 +820,76 @@ CASE
 END AS scope_canceled
 ```
 
-- **Unscoped and standard-scoped rows** take the first arm. They pay one null test on a value already in the row and
-  no index probe.
+- **Unscoped and standard-scoped rows** take the first arm. They pay one null test and no index probe.
 - **Nothing is added to `claim_work`**, `claim_orphaned_outbox` or `claim_orphaned_inbox`, and no write is added
   anywhere on the path.
 - **No extra round trip:** the answer returns with the row and reaches the lookup as `FetchedCancellationAnswer`.
-- Where the marker `long_running_scope_keys` lives (a nullable column written when the row is stored, or an
-  expression over `metadata`) is [OQ6](#oq6).
 - The local dispatch path fetches no row. There a message with a long-running stamp costs one read of
   `wh_cancellations` by primary key. A message with no long-running stamp does not make that read.
+- The perspective worker reads neither table. Where it gets the answer for a long-running stamp is
+  [OQ14](#oq14).
 
-**A receptor already running under a long-running scope** has its token canceled by the shared running registry,
-which holds the stamps of invocations in progress (bounded by the instance's concurrency, not by the scope's
-lifetime, so it is not "held in memory for days"). The notification reaches it as for a standard scope: the signal
-arrives, the instance reads the new records, and the registry cancels matching tokens without adding the scope to
-any set. What backs the notification up when it is missed is [OQ7](#oq7).
+### While a receptor is running (D15) {#while-running}
 
-## Security
+A receptor already running under a long-running scope is canceled through the statement that already keeps its row
+leased: `wh_renew_held_leases(p_category, p_instance_id, p_ids, p_lease_seconds)`, which `LeaseRenewalWorker` calls
+for the rows this instance holds. Today it returns the ids it renewed. It gains a second result: the ids, among
+those renewed, whose `long_running_scope_keys` match an unexpired `wh_cancellations` row, computed with the same
+`CASE` so a row with a null column is not probed. `LeaseRenewalWorker` hands those ids to the running registry,
+which cancels their tokens.
 
-D4: a scope may be canceled by **the tenant that owns it, or by the system**. The check is the same for both kinds
-and runs in two places.
+- **No new statement, no new round trip, no new timer.** The check rides a write the instance already makes for
+  that row.
+- **The bound** is one renewal period: the lease length less its grace (`LeaseSeconds` 300 less `LeaseGraceSeconds`
+  30 by default, both configurable). A receptor that finishes inside one period is never renewed and is not
+  interrupted; the work it dispatched is canceled at the next fetch.
+- **The registry is shared.** It holds the chains of invocations in progress, bounded by the instance's concurrency
+  and not by any scope's lifetime, so nothing about a long-running scope is "held in memory for days". The
+  in-service notification and the poll offer every new record to the registry whatever its kind, so a running
+  receptor is usually canceled well inside the renewal period; the renewal is what guarantees it.
+- **Work with no lease** (a receptor invoked by a local dispatch) has no row to renew. It is checked by the read
+  at its start and after that relies on the notification and the poll reaching the registry.
 
-**At the call.** `CancelAsync` compares the caller's security scope with the ref: the caller's tenant equals
-`OwnerTenantId`, or the caller is running as the system (`AsSystem()`). Otherwise it returns `NotAuthorized` and
-writes nothing.
+## Security {#security}
+
+D4: a scope may be canceled by **the tenant that owns it, or by the system**. The check is the same for both kinds.
+It is made by one per-service component (D13), asked in two places:
+
+```csharp{title="The per-service cancel authorizer" description="Asked by the service that issues a cancel and by every service that receives one, following the operating-mode change authorizer." category="Design" difficulty="ADVANCED" tags=["Cancellation","Security"] framework="NET10"}
+public sealed record CancelScopeContext(
+  CancellationScopeRef Scope,
+  IScopeContext? Sender,        // the security context of the caller, or of the received notice
+  bool ClaimsSystem,            // the cancel says the system issued it
+  bool ReceivedFromAnotherService,
+  string? Reason);
+
+public readonly record struct CancelScopeAuthorization(bool Allowed, string? Reason) {
+  public static CancelScopeAuthorization Allow() => new(true, null);
+  public static CancelScopeAuthorization Reject(string reason) => new(false, reason);
+}
+
+public interface ICancelScopeAuthorizer {
+  ValueTask<CancelScopeAuthorization> AuthorizeAsync(CancelScopeContext context, CancellationToken cancellationToken);
+}
+```
+
+This is the shape of `IOperatingModeChangeAuthorizer`, which every receiving service asks "so a compromised or
+misconfigured sender cannot loosen the fleet". A service replaces the registered default to apply its own rule.
+
+**At the call.** `CancelAsync` asks the authorizer with the caller's security context. Rejected: it returns
+`NotAuthorized` and writes nothing.
 
 **On receipt of a cross-service notice.** The receiving service does not trust that the sender checked. It
 establishes the security context of the notice as it does for any message (`MessageHopSecurityExtractor` over the
-hop scope) and applies the same rule: the sender's tenant equals the notice's `OwnerTenantId`, or the sender is the
-system. A notice that fails is rejected: no record is written, the notice is settled without a retry, and the rejection
-is logged and counted with the scope id and both tenants.
+hop scope) and asks its own authorizer. Rejected: no record is written, the notice is settled without a retry, and
+the rejection is logged and counted with the scope id, both tenants and the authorizer's reason.
+
+**The default authorizer** (a proposed default) allows a cancel when the sender's tenant equals the scope's `OwnerTenantId`. It allows a
+cancel that claims the system when the cancel was issued in this service under `AsSystem()`, or when it arrived as
+a control-plane notice from another service. The second case is where the authorizer is needed: a hop carries the
+scope and allow-listed claims but not the security context type, so a receiver cannot verify "system" from the hop
+alone, and what counts as a system sender (every control-plane notice, a named set of services, a signed claim) is a
+rule each service states in its authorizer. It rejects everything else.
 
 **By construction, at every lookup.** Every lookup compares `MatchKey`, which is derived from the scope id **and**
 the owner tenant, on both the record and the stamp. So a canceler who knows a scope id but is in another tenant can
@@ -629,10 +897,6 @@ only ever write a record keyed for its own tenant, which matches no message of t
 real owner's cancel because the rows differ. A stamp's owner is set when the scope is opened and is not changed by a
 receptor that later dispatches as the system or for another tenant, so the scope's reach across tenants (D4) does not
 change who owns it.
-
-How a receiving service recognizes "the system" is not settled by the source: a hop carries the scope and
-allow-listed claims but not the security context type, so after `AsSystem()` the receiver sees a system user id and
-cannot verify it. This is [OQ5](#oq5).
 
 A cancel is audited in every service that records it: who, when, the scope, the reason and whether the system
 issued it.
@@ -642,11 +906,14 @@ issued it.
 | Message | Cost added |
 |---|---|
 | **No scope** | One null check per enforcement point. No allocation, no lookup, no SQL, no extra bytes on the envelope. |
-| **Standard scope** | The stamp on the envelope (an id, a tenant id, an instant and a kind per enclosing scope). One in-memory lookup per enforcement point. No SQL. Pays nothing for the long-running kind. |
-| **Long-running scope** | The stamp. One index probe inside the fetch that already reads the row. One primary-key read on a local dispatch. |
+| **Standard scope** | The chain on the envelope: an id, a tenant id, an instant and a kind per enclosing scope, at most `MaxScopeDepth` of them (about 1 KB at the default of 8). One in-memory lookup per stamp per enforcement point. No SQL. Pays nothing for the long-running kind. |
+| **Long-running scope** | The chain, and its keys in the row's nullable column. One index probe inside the fetch that already reads the row, and one inside the lease renewal that already writes it. One primary-key read on a local dispatch. |
 
 - **The claim is untouched.** No SQL is added to `claim_work` or the orphan claims for any message, and no write is
-  added to the claim, fetch or completion path. The canceled outcome rides the completion flushers that exist.
+  added to the claim, fetch or completion path of a message that is not canceled. The canceled outcome rides the
+  completion flushers that exist; a canceled message adds one `wh_lifecycle_completions` row.
+- **The cancellation stage** costs nothing for a message type with no receptor registered at it, by the same
+  fast-path check the dispatcher makes for `PostLifecycle`.
 - **Opening a scope** is an in-memory operation. A scope that is never canceled writes nothing.
 - **A cancel** costs one insert, one signal and one outbox row in the issuing service, and one insert and one signal
   in each receiving service.
@@ -669,8 +936,10 @@ issued it.
 - **Not instantaneous.** Within a service the delay is bounded by `PollInterval`; across services by broker
   delivery. Work that runs in the window is real work.
 - **Not permanent.** Past the scope's lifetime nothing is canceled.
-- **Not a delete.** A canceled message is recorded as canceled. It stays visible to ledgers, run history, metrics
-  and lifecycle stages.
+- **Not a delete.** A canceled message is recorded as canceled. It stays visible to ledgers, run history and
+  metrics, and it is observable at the cancellation stage.
+- **Not a rollback of facts.** An event in a canceled scope is still published, stored and folded by every service
+  that consumes it. Only the work it would have triggered is stopped.
 - **Not a filter on correlation.** Messages that share a correlation id but not a scope are untouched.
 
 ## First consumers
@@ -689,19 +958,19 @@ stamp.
 | Phase | Delivers | Tests it needs |
 |---|---|---|
 | **0. Prerequisites** | [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) merged. Every receptor invocation path passes a token. The cancellation path catalog and its guard. | A test per invocation path that the receptor receives a cancelable token. The guard: a worker registration or a completion call site missing from the catalog fails the build. |
-| **1. Model and stamp** | `CancellationScopeRef`, the stamp on `EnvelopeMetadata`, ambient inheritance, `ICancellationScopes.Open`, `WithoutCancellationScope`, `CancellationOptions`. No enforcement. | Stamp round trip through outbox, transport and inbox on every transport. Inheritance for send, publish, local invoke, cascade, scheduled dispatch, composite children. `Open` rejects a missing or non-positive lifetime. `WithoutCancellationScope` removes the stamp for that dispatch only. Options validation. |
-| **2. The canceled outcome** | `MessageProcessingStatus.Canceled`, the inbox and outbox completion SQL (new migration), ledgers, metrics, run history. Driven by a test-only lookup. | Rows 9 to 12, 16, 24, 25, 31, 32 of [the table](#every-path), with the lookup faked. |
-| **3. Record, fan-out and the memory lookup** | `wh_cancellations`, `CancelAsync` in one service, `ScopeCanceledSignal`, the poll, the startup load, `MemoryCanceledScopeLookup`, the running registry, the four enforcement points. | The shared behavioral suite, kind `Standard`, single service, two instances: an instance that did not issue the cancel learns of it by notification; with the notification transport disabled, by the poll within `PollInterval` on a fake clock; an instance started after the cancel never processes a canceled message. Lifetime rule (expired scope is not checked; cancel after expiry returns `Expired`; record removed after the margin). Lookup-specific: the set drops an entry at expiry; the set never contains a long-running record. |
-| **4. Cross-service and security** | `CancelScopeNotice` on the system broadcast path, receipt, the authority check. | Two services, two instances each: a cancel in A cancels work in B's outbox, B's inbox and a receptor running in B. Notice redelivery is idempotent. A service that was down when the cancel was issued enforces it on return. Same tenant allowed; other tenant rejected at the call and on receipt; system allowed; a record keyed for the wrong owner cancels nothing and does not block the owner's cancel. |
-| **5. The long-running lookup** | `DatabaseCanceledScopeLookup`, the fetch column on both fetch functions (new migration), the read on local dispatch. | The **same** behavioral suite as phases 3 and 4, now also run with kind `LongRunning`. Lookup-specific: an `EXPLAIN` test that the fetch plans no probe of `wh_cancellations` for rows with no long-running stamp; the claim functions are byte-identical before and after; a query-count test that a fetch of long-running rows makes no extra round trip; a memory test that a long-running cancel adds nothing to the set. |
-| **6. Every path** | The remaining rows of [the table](#every-path): rebuild and rewind, reconciliation, repair, redrive, composites, coalescing, collectives, waiters, parking, multi-stream commands, backfill, audit, rewriters. | One locking test per row, each parameterized by kind, on both Postgres drivers. |
+| **1. Model, stamp and chain** | `CancellationScopeRef` and its string form, the chain on `EnvelopeMetadata`, ambient inheritance, nesting, `ICancellationScopes.Open`, `WithoutCancellationScope`, `CancellationOptions`. No enforcement. | Chain round trip through outbox, transport and inbox on every transport. Inheritance for send, publish, local invoke, cascade, scheduled dispatch, composite children. Nesting: the inner chain holds the outer stamps, innermost first. `Open` rejects a missing or non-positive lifetime. `Open` at `MaxScopeDepth` throws and names the option; a longer received chain is honored whole. `Open` of a standard scope above the threshold warns, counts and succeeds. `WithoutCancellationScope` removes the whole chain for that dispatch only. Options validation. |
+| **2. The canceled outcome and the cancellation stage** | `MessageProcessingStatus.Canceled`; the inbox and outbox completion SQL and the `outcome` column of `wh_lifecycle_completions` (new migration); `PostCancellationDetached` and `PostCancellationInline` with every stage list updated; the owner rule and the durable claim; `ILifecycleContext.Cancellation`; tracking ends; reconciliation; lock endings; ledgers, metrics, run history. Driven by a test-only lookup. | Rows 6 to 12, 16, 24, 25, 31, 32, 34 to 36 of [the table](#every-path), with the lookup faked. For each owner path (dispatcher, outbox, inbox, perspective worker): a receptor registered at the stage runs once, no other stage receptor runs after the cancel is found, and tracking ends. Two instances racing for one message fire the stage once. A guard test that every place enumerating stages knows the new pair. |
+| **3. Record, fan-out and the memory lookup** | `wh_cancellations`, `CancelAsync` in one service, `ScopeCanceledSignal`, the poll, the startup load, `MemoryCanceledScopeLookup`, the running registry, the five enforcement points, `DistributedOperationCanceledException`. | The shared behavioral suite, kind `Standard`, single service, two instances: an instance that did not issue the cancel learns of it by notification; with the notification transport disabled, by the poll within `PollInterval` on a fake clock; an instance started after the cancel never processes a canceled message. Nesting: canceling the outer cancels inner work, canceling the inner leaves outer work. Lifetime rule (expired stamp is not checked; cancel after expiry returns `Expired`; record removed after the margin). Waiters get the exception carrying the scope. Lookup-specific: the set drops an entry at expiry; the set never contains a long-running record. |
+| **4. Cross-service and security** | `CancelScopeNotice` on the framework inbox topic, receipt, `ICancelScopeAuthorizer` and its default, the canceled mark on a published event. | Two services, two instances each: a cancel in A cancels work in B's outbox, B's inbox and a receptor running in B. An event in a canceled scope is published, stored and folded in B, runs no receptor there, and fires B's cancellation stage once, with B's record absent and with B's record expired. Notice redelivery is idempotent. A service that was down when the cancel was issued enforces it on return. Same tenant allowed; other tenant rejected at the call and on receipt; system allowed by the default; a replaced authorizer is asked on receipt and its rejection writes no record; a record keyed for the wrong owner cancels nothing and does not block the owner's cancel. Integrity reports no gap. |
+| **5. The long-running lookup** | `DatabaseCanceledScopeLookup`, `long_running_scope_keys` on `wh_outbox` and `wh_inbox_state`, the fetch column on both fetch functions, the second result of `wh_renew_held_leases` (new migration), the read on local dispatch. | The **same** behavioral suite as phases 2 to 4, now also run with kind `LongRunning`, and with chains that mix kinds. Lookup-specific: an `EXPLAIN` test that the fetch and the renewal plan no probe of `wh_cancellations` for rows with a null column; the claim functions are byte-identical before and after; a query-count test that a fetch and a renewal of long-running rows make no extra round trip; a running receptor is canceled by the renewal with the notification and poll disabled; a memory test that a long-running cancel adds nothing to the set. |
+| **6. Every path** | The remaining rows of [the table](#every-path): rebuild and rewind, repair, redrive, composites, coalescing, collectives, parking, multi-stream commands, backfill, audit, rewriters. | One locking test per row, each parameterized by kind, on both Postgres drivers. |
 | **7. First consumers** | Schedules, sagas and saga deadlines open and cancel their scopes. | Rows 18, 19, 23, 24. An end-to-end test per consumer across two services. |
 
 ### Test plan for the two kinds {#test-plan}
 
 D8 applies to the tests. There is **one behavioral suite**, written against the public API and the observable
-outcomes (what was published, which receptors ran, which tokens were canceled, what each ledger recorded). Every test
-in it takes the kind as a parameter and runs once with `Standard` and once with `LongRunning`:
+outcomes (what was published, which receptors ran, which stages fired, which tokens were canceled, what each ledger
+recorded). Every test in it takes the kind as a parameter and runs once with `Standard` and once with `LongRunning`:
 
 ```csharp{title="One behavioral test, both kinds" description="The shared suite is parameterized by kind; a test cannot be written for one kind only." category="Design" difficulty="INTERMEDIATE" tags=["Cancellation","Testing"] framework="NET10"}
 [Test]
@@ -712,128 +981,99 @@ public async Task InboxDispatch_ScopeCanceled_RunsNoReceptor_CompletesCanceledAs
   await _dispatcher.SendAsync(new ImportFile("a.csv"));
 
   await _scopes.CancelAsync(scope.Ref);
-  await _harness.WaitForInboxCompletionAsync();
+  await _harness.WaitForStageAsync(LifecycleStage.PostCancellationInline);
 
   await Assert.That(_receptor.Invocations).IsEqualTo(0);
   await Assert.That(_harness.InboxOutcome).IsEqualTo(MessageProcessingStatus.Stored | MessageProcessingStatus.Canceled);
+  await Assert.That(_harness.StagesFired).IsEquivalentTo([
+    LifecycleStage.PostCancellationDetached, LifecycleStage.PostCancellationInline]);
 }
 ```
 
 Only `ICanceledScopeLookup` has kind-specific tests, listed in phases 3 and 5. A guard test asserts that every test
 in the behavioral suite carries both arguments, so a behavior cannot be locked for one kind alone. Tests wait on the
-exact completion signal and drive time through `TimeProvider`; none sleeps.
+exact completion signal (for a canceled message, the cancellation stage) and drive time through `TimeProvider`; none
+sleeps.
 
 ## Open questions {#open-questions}
 
-These are not decided by the issue. Each lists options; none is chosen here. They are to be raised as `question`
-issues before the phase that needs them.
+### Decided since the first draft
 
-### OQ1. An event row in a canceled scope at the outbox drain {#oq1}
+The ten questions this page first raised were decided on
+[whizbang#3411](https://github.com/whizbang-lib/whizbang/issues/3411) on 2026-12-29 and are design above.
 
-An event is already in the sender's event store when the drain sees its outbox row. Needed before phase 3.
+| Question | Decision | Where |
+|---|---|---|
+| An event row in a canceled scope at the outbox drain | D9: published as a fact | [An event is published as a fact](#published-as-a-fact) |
+| Stage receptors for an event in a canceled scope | D10: none run; a new terminal stage fires | [The cancellation stage](#cancellation-stage) |
+| Nested scopes | D11: a chain on the envelope | [Nested scopes](#nested-scopes) |
+| Does opening write a row; cancel by bare id | D12: no row; cancel by reference | [Canceling a scope](#canceling-a-scope) |
+| Recognizing the system on receipt | D13: a per-service authorizer | [Security](#security) |
+| The SQL marker for a long-running stamp | D14: a nullable column | [The marker column](#marker-column) |
+| A receptor running under a long-running scope | D15: the lease renewal | [While a receptor is running](#while-running) |
+| The broker path of the notice | D16: the existing framework inbox topic | [The cross-service notice](#cross-service-notice) |
+| A maximum lifetime for a standard scope | D17: a threshold that warns | [Choosing the kind](#choosing-the-kind) |
+| What a waiting caller receives | D18: `DistributedOperationCanceledException` | [Canceling a scope](#canceling-a-scope) |
 
-- **(a) Publish it as a fact.** Only non-event rows are withheld. Receivers store and project the event and cancel
-  its receptors at their inbox. Integrity sees no gap. Cost: a canceled scope's events still cross the broker.
-- **(b) Withhold it.** The row completes as canceled and is not published. The sender must mark the event so the
-  integrity audit excludes it and a redelivery request does not resend it through `RedeliveryPump`, which bypasses
-  the outbox. Consumers' perspectives then differ from the sender's for that event, by design.
-- **(c) Withhold only schedule occurrences** (which are events with no consumers' state behind them, and which
-  [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) already cancels unpublished) and publish
-  every other event as in (a).
+### Still open
 
-### OQ2. Stage receptors for an event in a canceled scope {#oq2}
+Reworking the page for D10 against the source found four mechanisms the cancellation stage does not settle. Each
+lists options; none is chosen here. They are to be raised as `question` issues before the phase that needs them.
 
-Perspectives fold a stored event whatever the scope's state, and the terminal stages fire. Needed before phase 2.
+### OQ11. A named lock whose ending event is never produced {#oq11}
 
-- **(a) No stage receptor runs.** Every receptor invocation is an enforcement point, including `PrePerspective`,
-  `PostPerspective`, `PostAllPerspectives` and `PostLifecycle`. The canceled outcome is visible through ledgers and
-  metrics only.
-- **(b) Only terminal-stage receptors run**, with the canceled outcome on their lifecycle context, so application
-  code can observe a cancel.
-- **(c) All perspective and terminal stage receptors run**, as they do today for a row completed without
-  processing, with the outcome on the context.
+A lock taken for an operation is released when the operation's `[ReleasesLock<T>]` event reaches
+`PostLifecycleInline`. If the operation's command is canceled before a receptor produces that event, nothing ends
+the lock. Its lease is 5 minutes by default, but the lease is renewed while any stored event since the grant carries
+the grant token, so expiry is not a dependable release. Needed before phase 2.
 
-### OQ3. Nested scopes {#oq3}
+- **(a) Release at the cancellation stage.** When a canceled message carries a lock grant, the cancellation stage
+  ends that operation's holding. Releases promptly; a lock is then released by a cancel and not by the operation's
+  own ending, which the lock's waiters cannot tell apart.
+- **(b) Let the lease expire.** A canceled message stops counting as a carrier of its grant, so the lease lapses on
+  its own schedule. No new release path; the lock is held for up to one lease after the cancel.
+- **(c) Leave it to the operator.** Document that canceling an operation that holds a lock needs a force-release.
 
-A schedule occurrence is inside its schedule; a saga deadline is inside its saga run; a caller may open a scope
-inside a receptor that is already in one. Canceling the outer must cancel the inner's work. Needed before phase 1.
+### OQ12. Tag hooks at the cancellation stage {#oq12}
 
-- **(a) A chain on the envelope:** the stamp list holds every enclosing scope, innermost first, with a maximum depth.
-  A message is canceled when any of them is. Cost: stamp size and one lookup per level.
-- **(b) One stamp, parent recorded at open:** the envelope carries the innermost scope only; canceling a scope also
-  writes records for its descendants. Requires knowing the descendants, so opening must be recorded ([OQ4](#oq4)).
-- **(c) No general nesting:** an inner `Open` replaces the ambient scope; the framework scopes that need it
-  (occurrence in schedule, deadline in saga run) carry exactly two stamps as a special case.
+Tag hooks are not receptors, so D10 does not name them. A hook with no `FireAt` fires at every stage, which would
+include the new one, and the built-in hooks (SignalR, OpenTelemetry) and the collective path's completion
+notification ride terminal-stage tags. Needed before phase 2.
 
-### OQ4. Does opening a scope write a row, and can a bare id cancel? {#oq4}
+- **(a) Unfiltered hooks fire at the cancellation stage**, with the cancellation on `TagContext`. Nothing waiting on
+  a terminal tag hangs; a hook that does not look at the context reports a cancel as a completion.
+- **(b) Only hooks that name the cancellation stage fire.** Nothing reports a cancel by accident; a client waiting
+  on a terminal tag gets nothing until a hook is written for it.
+- **(c) The built-in hooks handle a cancel explicitly** (a canceled notification, a canceled span status) and
+  application hooks follow (b).
 
-As proposed, opening writes nothing and a canceler presents a `CancellationScopeRef`. Needed before phase 1.
+### OQ13. A saga whose work is canceled by a scope that is not its own run {#oq13}
 
-- **(a) No row at open; cancel by ref** (as sketched). Opening is free. A canceler must hold the ref.
-- **(b) A row at open in the opener's database; cancel by id.** `CancelAsync(Guid)` works anywhere, the lifetime and
-  owner are verified against the row, and descendants can be recorded. Cost: one write per scope opened, and a cancel
-  from another service has to be routed to the service that holds the row.
-- **(c) Both:** no row for framework scopes (their own rows already hold the facts), a row for caller-opened scopes.
+A saga started inside a caller's scope carries that scope under its own. Canceling the caller's scope cancels the
+saga's item commands and its armed deadlines, but the saga run itself was not canceled: an item whose command was
+canceled emits no terminal event, so `SagaItemCompletionReconciler` keeps it "in progress", the recovery handlers at
+`PostAllPerspectivesInline` do not run, and the run waits for `AbandonAfter`. Needed before phase 7.
 
-### OQ5. Recognizing the system on receipt {#oq5}
+- **(a) An enclosing cancel cancels the run.** The saga service treats a cancel of any scope in its initiating
+  message's chain as `CancelSagaCommand`, and runs its own cleanup outside the scope.
+- **(b) The canceled item is reported to the saga.** At the cancellation stage the framework publishes an
+  item-canceled event outside the scope; the saga decides (fail the run, compensate, continue).
+- **(c) Nothing.** The run ends at `AbandonAfter`, as it does today for an item that never answers.
 
-A hop does not carry the security context type. Needed before phase 4.
+### OQ14. The long-running answer in the perspective worker {#oq14}
 
-- **(a) Carry the authority on the notice**, as a schedule occurrence carries `authorityPrincipalId` and
-  `authorityClaims`, and verify it on receipt.
-- **(b) A per-service authorizer**, modeled on `IOperatingModeChangeAuthorizer` ("asked by every receiving service"),
-  with a default that allows the owner tenant and control-plane senders.
-- **(c) Trust the transport boundary** for the notice, as `IControlPlaneMessage` types with no extractable scope are
-  trusted today.
+The perspective worker starts stage receptors and must not start them for a canceled event. For a standard stamp it
+asks the memory lookup. For a long-running stamp the answer is in the database, and D14 puts the marker column on
+the outbox and inbox rows, which the perspective worker does not read. It matters only when the worker reaches an
+event before the service's inbox or outbox point has recorded the outcome. Needed before phase 5.
 
-### OQ6. The SQL marker for a long-running stamp {#oq6}
-
-Needed before phase 5.
-
-- **(a) A nullable column** on `wh_outbox` and `wh_inbox` (`long_running_scope_keys UUID[]`), written when the row is
-  stored. Cheapest at fetch; adds a column to two hot tables and to both store functions.
-- **(b) An expression over `metadata`**, as `_wh_emit_received_events` already reads `metadata ->> 'ett'`. No schema change;
-  every fetched row pays a JSON key lookup, including unscoped ones, which D7 may rule out.
-- **(c) A status bit** marking "carries a long-running stamp", with the keys read from `metadata` only when the bit
-  is set.
-
-### OQ7. The backstop for a receptor running under a long-running scope {#oq7}
-
-The notification is the fast path. The source offers three things to back it up. Needed before phase 5.
-
-- **(a) The shared poll.** The `seq` poll already returns every new record of both kinds and feeds the running
-  registry. No extra query. Leaves one window: a record the poll consumed between a row's fetch and the registration
-  of its receptor is not seen by that receptor.
-- **(b) A poll by running keys** at its own configurable interval: the instance asks for the keys of the
-  long-running invocations it is running now. Closes the window; one query per interval, only while such an
-  invocation is running.
-- **(c) Fold it into the lease renewal.** `wh_renew_held_leases` already touches the rows of running inbox work. No
-  extra round trip, but the cadence is the lease's (minutes), and work with no lease (a local dispatch) is not
-  covered.
-
-### OQ8. The broker path of the notice {#oq8}
-
-- **(a) The existing system broadcast inbox** (`inbox.whizbang`), as sketched. No new entity; a cancel queues behind
-  other system traffic.
-- **(b) A dedicated control topic** with one subscription per service, the shape `OperatingModeControlTopic` has.
-  Isolated from bulk traffic; one more broker entity per service.
-
-### OQ9. A maximum lifetime for a standard scope {#oq9}
-
-- **(a) None.** The developer's choice of kind is trusted; the gauge shows the set's size.
-- **(b) A configurable maximum** (`MaxStandardLifetime`), above which `Open` throws and names `LongRunning`.
-- **(c) A configurable threshold that warns** in the log and by metric, and does not throw.
-
-### OQ10. What a waiting caller receives {#oq10}
-
-A caller may be awaiting a local invoke, a request/response answer or a perspective wait for a message that is
-canceled. Needed before phase 3.
-
-- **(a) `OperationCanceledException`**, as an ordinary canceled token gives.
-- **(b) A dedicated `ScopeCanceledException : OperationCanceledException`** carrying the scope ref, so callers can
-  tell a scope cancel from their own token.
-- **(c) A result value** on the receipt (`DeliveryReceipt` gains a canceled state) for the paths that return one,
-  and (a) or (b) for those that return a response.
+- **(a) A read by key** in the perspective worker for each event that carries a long-running stamp and has no
+  recorded outcome. One extra read, for those events only.
+- **(b) The column on `wh_perspective_events` too**, folded into `fetch_pending_perspective_events`. No extra round
+  trip; a third table and store path carry the column.
+- **(c) The recorded outcome only.** The perspective worker never asks about a long-running scope; an event it
+  reaches first runs its perspective stage receptors, and the cancellation stage fires when the inbox or outbox
+  point finds the cancel.
 
 ## Related
 
