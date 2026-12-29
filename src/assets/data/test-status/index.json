@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "52498008966",
-    "sha": "6aff5b56cb5b59eac0040a2008d57e6779698a46",
+    "runId": "52593640956",
+    "sha": "e91bac92639ca7b080060131dfd09186f8feeaca",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.4173",
-    "completedAt": "2026-12-29T10:25:33.234Z"
+    "libraryVersion": "0.4522.0-alpha.4251",
+    "completedAt": "2026-12-29T19:24:38.807Z"
   },
   "total": {
-    "passed": 57743,
+    "passed": 57980,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7209,
+      "passed": 7252,
       "failed": 0,
       "skipped": 0
     },
@@ -28,7 +28,7 @@
       "skipped": 0
     },
     "integration": {
-      "passed": 828,
+      "passed": 841,
       "failed": 0,
       "skipped": 3
     },
@@ -58,7 +58,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 33886,
+      "passed": 34184,
       "failed": 0,
       "skipped": 0
     },
@@ -68,7 +68,7 @@
       "skipped": 0
     },
     "rabbitmq": {
-      "passed": 161,
+      "passed": 165,
       "failed": 0,
       "skipped": 0
     },
@@ -83,7 +83,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 29503,
+      "passed": 29534,
       "failed": 0,
       "skipped": 8
     }
@@ -223,7 +223,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5649,
+      "passed": 5658,
       "failed": 0,
       "skipped": 0
     },
@@ -259,13 +259,13 @@
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2811,
+      "passed": 2822,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 4188,
+      "passed": 4192,
       "failed": 0,
       "skipped": 0
     },
@@ -277,13 +277,13 @@
     },
     "Whizbang.Data.EFCore.Postgres.CompiledModel.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.CompiledModel.Tests.json",
-      "passed": 7,
+      "passed": 29,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 16929,
+      "passed": 17078,
       "failed": 0,
       "skipped": 0
     },
@@ -337,7 +337,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 5026,
+      "passed": 5035,
       "failed": 0,
       "skipped": 0
     },
@@ -475,7 +475,7 @@
     },
     "Whizbang.SignalR.Tests": {
       "file": "Whizbang.SignalR.Tests.json",
-      "passed": 49,
+      "passed": 50,
       "failed": 0,
       "skipped": 0
     },
@@ -541,7 +541,7 @@
     },
     "Whizbang.Transports.FastEndpoints.Integration.Tests": {
       "file": "Whizbang.Transports.FastEndpoints.Integration.Tests.json",
-      "passed": 35,
+      "passed": 36,
       "failed": 0,
       "skipped": 0
     },
@@ -565,7 +565,7 @@
     },
     "Whizbang.Transports.HotChocolate.Integration.Tests": {
       "file": "Whizbang.Transports.HotChocolate.Integration.Tests.json",
-      "passed": 391,
+      "passed": 402,
       "failed": 0,
       "skipped": 0
     },
@@ -577,7 +577,7 @@
     },
     "Whizbang.Transports.HotChocolate.Tests": {
       "file": "Whizbang.Transports.HotChocolate.Tests.json",
-      "passed": 361,
+      "passed": 372,
       "failed": 0,
       "skipped": 0
     },
@@ -589,13 +589,13 @@
     },
     "Whizbang.Transports.RabbitMQ.Component.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Component.Tests.json",
-      "passed": 253,
+      "passed": 258,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.RabbitMQ.Integration.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Integration.Tests.json",
-      "passed": 98,
+      "passed": 102,
       "failed": 0,
       "skipped": 0
     },
