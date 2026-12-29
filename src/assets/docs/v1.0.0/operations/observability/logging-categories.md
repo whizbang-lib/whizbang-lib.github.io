@@ -134,7 +134,7 @@ To temporarily re-enable a category for debugging, set it to `"Debug"`:
 | Category | Description | Default Level |
 |----------|-------------|---------------|
 | `Whizbang.Initialization` | Top-level database initialization orchestration — schema creation, migrations, constraints, perspective registration, and maintenance. Emits a summary line at `Information` with elapsed time and migration count; all step-level detail is at `Debug`. | Information |
-| `Whizbang.Startup` | Startup banner and one-time process identity output (`WhizbangStartupLog`). Suppress the banner via the `Whizbang:ShowBanner` configuration key instead of the log level if you only want the ASCII art gone. | Information |
+| `Whizbang.Startup` | Startup banner and one-time process identity output (`WhizbangStartupLog`). Suppress the banner via the `Whizbang:ShowBanner` configuration key instead of the log level if you only want the ASCII art gone. Also the one-time warning [WHIZ713](../deployment/dotnet-11-quick-jit.md#startup-warning) on an affected .NET 11 runtime. | Information |
 
 ### Dispatcher
 
