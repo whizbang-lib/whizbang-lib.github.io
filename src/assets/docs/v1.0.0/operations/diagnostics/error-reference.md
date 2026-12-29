@@ -1506,6 +1506,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ702 | Info | [EF Core Migration Files Discovery](whiz702.md) |
 | WHIZ703 | Info | [No DbContext Found](whiz703.md) |
 | WHIZ711 | Error | [DbContext overrides OnConfiguring](whiz711.md) |
+| WHIZ713 | Warning | [This .NET Runtime Can Lose a Local Variable Across an Await](../deployment/dotnet-11-quick-jit.md#startup-warning) (logged at startup) |
 | WHIZ801 | Error | [VectorField Invalid Type](whiz801.md) |
 | WHIZ802 | Error | [VectorField Invalid Dimensions](whiz802.md) |
 | WHIZ803 | Retired | [PhysicalField Complex Type](whiz803.md) (retired: never reported, ID never reused) |
