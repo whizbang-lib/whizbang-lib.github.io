@@ -37,8 +37,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PgScheduleDuePollSourceIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ScheduleOccurrenceIdSqlTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerCoverageTests.Occurrence.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerCoverageTests.UndeliverableOccurrence.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerBranchCoverageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HostedScheduleOccurrenceTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/HostedUnreadableOccurrenceTests.cs
   - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/HostedScheduledErasureTests.cs
 ---
 
@@ -100,6 +102,38 @@ The outbox drain runs only in a service that has a transport: a transport packag
 drain needs. A service with no transport logs that its outbox drain is disabled at startup, and its occurrences wait
 in the outbox. In a test host, `AddDrainingInMemoryOutbox` (in `Whizbang.Testing`, internal to this repository's
 tests) registers the in-memory wire and a publish strategy over it.
+
+### An occurrence that cannot be delivered {#an-occurrence-that-cannot-be-delivered}
+
+An occurrence can also fail before any receptor is asked. It is never completed as delivered, because completing it
+deletes it with its work undone ([#3285](https://github.com/whizbang-lib/whizbang/issues/3285)):
+
+| What is wrong | What happens | Why |
+|---|---|---|
+| The serializer refuses its payload: the running build has no registration for its type (`SerializerRegistrationMissing`), or the JSON is malformed (`SerializationError`) | It is dead-lettered with its body on the first attempt | A retry on the same build is refused the same way, so none is spent. An [unreadable inbox message](/v1.0.0/messaging/transports/transport-consumer#unreadable-messages) is treated the same way, under the same reasons |
+| Its payload could not be read for another cause, such as a key store that did not answer | It is reported failed, retried with backoff, and dead-lettered past the attempt limit, like one whose receptor fails | The next attempt can succeed |
+| The service registers no `IReceptorInvoker` | The same as above | Nothing in the service can receive it. A deployment that registers one delivers it |
+
+The recorded reason names the occurrence's message id, its type and the cause. Without a dead-letter store, or when the
+move to it fails, a refused occurrence takes the second row's path under its own reason.
+
+- **Recovery.** An occurrence dead-lettered for a missing registration is replayed once by the first start of a later
+  build, with no operator action
+  ([a missing registration is replayed after a deploy](/v1.0.0/operations/dead-letter-queue/recovery#a-missing-registration-is-replayed-after-a-deploy)).
+  A malformed one is held for review, and an operator can release it. A recovered occurrence is still an occurrence: it
+  goes through the pre-fire hook and runs as its schedule's principal.
+- **At-most-once schedules.** A refused occurrence reached no receptor, so replaying it does not deliver it twice. A
+  failure that is reported parks an at-most-once occurrence instead of retrying it, as a failing receptor does.
+- **Run history.** Every reported failure adds a failed row to `wh_schedule_runs`, whatever caused it. A move to dead
+  letters adds none, for any occurrence: look for it in `wh_dead_letters`, whose `source_id` is the run's
+  `occurrence_id`.
+- **A message that is also sent** is published and completed as before, even when this service cannot read its payload:
+  its transport delivers it. That includes an occurrence with a destination.
+- **A type no receptor handles.** A readable occurrence with no receptor at the outbox stages is completed. Nothing in
+  the service asked for it, and an occurrence of an event type is already in the event store. An unreadable one is not:
+  its type cannot be resolved, so the service cannot tell that no receptor handles it.
+
+{verified: OutboxDrainWorkerCoverageTests.AnOccurrenceWhosePayloadIsRefused_IsDeadLettered_NeverCompletedAsync, OutboxDrainWorkerCoverageTests.ARefusedOccurrence_DoesNotHoldItsStream_OnceItIsDeadLetteredAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhosePayloadCouldNotBeReadThisTime_IsReportedFailed_AndItsStreamWaitsAsync, OutboxDrainWorkerCoverageTests.ARefusedOccurrence_ThatCannotBeDeadLettered_IsReportedFailedUnderItsReasonAsync, OutboxDrainWorkerCoverageTests.AnOccurrence_WithNoReceptorInvokerRegistered_IsReportedFailed_NotCompletedAsync, OutboxDrainWorkerCoverageTests.ASentMessage_IsPublishedWhateverBecameOfItsPayload_OnBothPathsAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceNoReceptorHandles_IsCompleted_OnBothPathsAsync, HostedUnreadableOccurrenceTests.AnOccurrenceTheBuildCannotRead_IsDeadLettered_AndDeliveredByTheBuildThatCanAsync}
 
 ### The pre-fire hook {#the-pre-fire-hook}
 
