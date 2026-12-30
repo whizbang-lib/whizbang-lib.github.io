@@ -301,6 +301,23 @@ are never picked: neither has a snapshot to take, and neither holds the body. Th
 snapshot only when one was written (see [Bootstrap](../perspectives/snapshots#bootstrap)).
 {verified: MaintenanceWorkerReapDrivenSnapshotTests.RunMaintenanceOnce_ReapDrivenSnapshot_BootstrapsEachTargetPairAsync, EphemeralSnapshotTargetSqlTests.GetEphemeralPairsNeedingSnapshot_ReturnsConsumedAgedUncovered_ThenDropsAfterSnapshotAsync, EphemeralOnlyReadModelReapSqlTests.PairsNeedingSnapshot_AReadModelThatKeepsNoFloor_IsNotATarget_AndItsBodyIsOfferedForDestructionAsync, PurgedRowEphemeralHistorySqlTests.PairsNeedingSnapshot_APurgedPair_IsNotATarget_AndItsBodyIsOfferedForDestructionAsync, MaintenanceWorkerReapDrivenSnapshotTests.RunMaintenanceOnce_AStreamWithNoRow_IsNotLoggedAsASnapshot_ButAsAMissingRowAsync}
 
+### A scheduled event's time to live {#a-scheduled-events-time-to-live}
+
+The time to live of an ephemeral event dispatched with a future `ScheduledFor` starts when the event is due, not when it
+is stored: the event does not exist for its consumers until then. An event scheduled further ahead than its time to
+live is therefore still there when its time comes.
+
+Set `Whizbang:Ephemeral:ScheduledTimeToLiveStart` to `WhenStored` to count from the store time (the default is
+`WhenDue`). An event with no `ScheduledFor`, or one already due when it is stored, counts from the store time either
+way. An expiry already stamped on a stored event is not rewritten when the setting changes.
+
+{verified: ScheduledEphemeralTtlSqlTests.AnEventScheduledBeyondItsTimeToLive_IsNotReapedBeforeItIsDueAsync, RetentionSettingsBridgeTests.ScheduledTimeToLiveStart_PublishesWhetherTheClockStartsWhenStoredAsync}
+
+:::updated
+Before this release the time to live always started at the store time, so an ephemeral event scheduled further ahead
+than its time to live could be reaped before it was due.
+:::
+
 ### A reaped body is never replayed {#a-reaped-body-is-never-replayed}
 
 The pointer row a reaped event leaves still has its version, type and origin position, so anything that decides from
