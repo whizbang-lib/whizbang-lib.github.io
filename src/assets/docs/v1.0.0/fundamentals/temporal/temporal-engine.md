@@ -251,6 +251,73 @@ the check off.
 is disabled with `Whizbang:Temporal:Enabled=false`, or its run permit is closed), or the database refuses the claim
 (the warning from the drain loop names the error).
 
+## Canceling a schedule {#canceling-a-schedule}
+
+Canceling a schedule (`CancelAsync`, `CancelByKeyAsync`, or a pre-fire hook that answers Cancel) stops its future fires
+and also cancels the occurrences it has already fired that have not been delivered yet, in the same transaction: ones
+waiting to be picked up, ones a pre-fire hook deferred to a later time, and ones waiting on a retry. Each is removed from
+the outbox and its run is recorded as Canceled.
+
+| Occurrence when the cancel runs | What happens |
+|---|---|
+| Not leased, or its lease has lapsed | Removed, and its run says Canceled |
+| Leased and in flight, or locked by a claim at that moment | Left to finish. It ends Succeeded, or Canceled with its error if it fails; it is not retried |
+
+An occurrence that was just fired is leased to the instance that fired it for the lease duration, so it counts as in
+flight until it is delivered or that lease lapses. The cancel never waits on a drain in progress: it takes the schedule,
+then the outbox rows it can lock without waiting, then their run rows.
+
+Canceling does not interrupt a receptor that is already running.
+
+{verified: ScheduleCancelCascadeTests.Cancel_WhileAClaimHoldsTheOccurrence_DoesNotWait_AndLeavesItToItsClaimerAsync, ScheduleCancelCascadeTests.AClaim_WhileACancelHoldsTheOccurrence_NeverDeadlocks_AndTakesNothingAsync}
+
+:::updated
+Before this release canceling a schedule stopped future fires only. Occurrences it had already fired still ran,
+including one a pre-fire hook had deferred to a later time.
+:::
+
+## Run history {#run-history}
+
+Each fire of a schedule has one row in `wh_schedule_runs`. The row is written when the schedule fires, with the status
+Fired, and the same row is given the outcome when delivery finishes.
+
+| Status | Meaning |
+|---|---|
+| Fired | The occurrence is queued and not finished yet. This is not success |
+| Succeeded | Its receptors ran and the occurrence completed |
+| Failed | Its last attempt failed; the row carries the error message and stack trace. A later attempt replaces it |
+| DeadLettered | It reached its attempt limit and was moved to dead letters |
+| Canceled | Its schedule was canceled before it was delivered |
+| Skipped | A misfire policy or a pre-fire hook skipped it |
+
+The outcome carries the duration, the attempt number (1 for a first-try success) and the instance that finished it. It
+is written by the statements that already complete or fail the outbox row, so an occurrence costs no extra round trip,
+and a batch that names no occurrence runs the same statement as before. The update changes no indexed column, and the
+table leaves room on each page so it is a heap-only update.
+
+{verified: ScheduleRunOutcomeSqlTests.TheOutcome_ChangesNoIndexedColumn_AndIsAHeapOnlyUpdateAsync, ScheduleRunOutcomeSqlTests.ACompletionThatNamesNoOccurrence_LeavesTheRunHistoryAloneAsync}
+
+### How much history is kept {#how-much-history-is-kept}
+
+`MaintenanceRetentionOptions.ScheduleRunHistory` chooses what is kept for a service:
+
+| Value | Kept |
+|---|---|
+| `All` (default) | Every run |
+| `FailuresOnly` | Runs that failed or were dead-lettered |
+| `None` | Nothing once an occurrence finishes |
+
+The setting applies to the whole service, not to one instance. With `FailuresOnly` or `None` a run's row still exists
+while its occurrence is in flight, and rows recording a skipped misfire stay until the retention sweep removes them.
+A schedule that fires very often is the case for `FailuresOnly`.
+
+{verified: ScheduleRunOutcomeSqlTests.TheHistorySetting_DecidesWhichOutcomesAreKeptAsync}
+
+:::updated
+Before this release a run was recorded as successful when its occurrence was queued, before any receptor ran; a failure
+added a second row with the message only, and a retry that later succeeded recorded nothing.
+:::
+
 ## Configuration {#configuration}
 
 | Key | Default | Purpose |
