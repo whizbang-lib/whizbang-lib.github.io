@@ -30,6 +30,7 @@ testReferences:
   - tests/Whizbang.Transports.Component.Tests/InProcessTransportTests.cs
   - tests/Whizbang.Transports.Tests/ISubscriptionTests.cs
   - tests/Whizbang.Core.Component.Tests/Resilience/SubscriptionRetryHelperDisconnectWindowTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs
   - tests/Whizbang.Transports.Tests/BulkPublishTests.cs
   - tests/Whizbang.Transports.Component.Tests/SubscribeBatchTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportBatchCollectorTests.cs
@@ -316,9 +317,15 @@ not `IsApplicationInitiated`; the RabbitMQ and Azure Service Bus subscriptions d
 
 Treat only the first report as the disconnect: an Azure Service Bus subscription raises it once, and the consumer
 ignores any later report from the same subscription. A subscription that reported a disconnect is never reused. The
-consumer disposes it, exactly once, and subscribes again. Azure Service Bus reports a disconnect only when its
-processor stops receiving for good; failures the Azure SDK retries on its own are not disconnects (see
-[Processors that stop for good](azure-service-bus.md#processor-stops)).
+consumer disposes it, exactly once, and subscribes again. Azure Service Bus reports a disconnect in two cases:
+
+- Its processor hits an error it will not get past by retrying (see
+  [Processors that stop for good](azure-service-bus.md#processor-stops)).
+- Its processor stops receiving without any error while messages wait, which the
+  [receive-liveness watchdog](azure-service-bus.md#receive-liveness) finds. `Exception` is `null` for this one.
+
+Failures the Azure SDK retries on its own are not disconnects.
+{verified: AzureServiceBusTransportLivenessWiringTests.StalledSubscription_WithADisconnectListener_IsTheOnlyOneReportedAsync}
 
 ## Transport Registration
 

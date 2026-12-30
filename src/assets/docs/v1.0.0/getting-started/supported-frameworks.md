@@ -48,11 +48,17 @@ source, so the API is the same on both. Before a release is published, the full 
 each framework in its own test job, and a release ships only when both pass. Development alphas
 carry both builds too.
 
-The two builds differ in two ways: from 0.4521.0, the `net11.0` build uses .NET 11's runtime async,
-and the `net10.0` build keeps compiler-generated state machines; and each build depends on its own
-framework's packages, so the EF Core driver uses EF Core 10 on `net10.0` and EF Core 11 on `net11.0`
+The two builds differ in one way: each depends on its own framework's packages, so the EF Core driver
+uses EF Core 10 on `net10.0` and EF Core 11 on `net11.0`
 ([EF Core version](../data/efcore-integration.md#efcore-version)). [Moving from .NET 10 to .NET
 11](../upgrading/dotnet-10-to-11.md) covers what that means for an application.
+
+:::warning[0.4521.0 on .NET 11.0.0 or 11.0.1]
+From 0.4521.0 until [#3384](https://github.com/whizbang-lib/whizbang/issues/3384) the `net11.0` build
+also used .NET 11's runtime async, which those two runtimes can miscompile: a local variable can be null
+or zero after an `await`. Upgrade Whizbang, or set `DOTNET_TC_QuickJit=0` until you do.
+[Runtime async on .NET 11](../operations/performance/profiling.md#runtime-async) has the details.
+:::
 
 The source generators and analyzers are `netstandard2.0` assemblies, as the compiler requires, and
 are the same for both frameworks. They come in one build per supported compiler; see
