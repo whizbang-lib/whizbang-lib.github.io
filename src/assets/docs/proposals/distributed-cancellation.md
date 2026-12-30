@@ -1920,7 +1920,7 @@ levels never open it by themselves.
 
 | | |
 |---|---|
-| **The setting** | `CancellationOptions.CrossService`, in the `Whizbang:Cancellation` section. A boolean. **The turnkey default is off.** |
+| **The setting** | `CancellationOptions.CrossService`, bound from the cancellation options' configuration section with the other options. A boolean. **The turnkey default is off.** |
 | **Per service** | It is each service's own setting, like every option in the library: it decides whether **this** service tells others of a cancel (queues the notice, publishes the canceled mark). Turning the fleet on is setting it in every service's configuration. |
 | **What it does not decide** | Receiving. A service that understands the mark honors a marked event and a cancel notice whatever its own switch says: it can read them, and treating a marked event as ordinary is the very hazard the gate exists to prevent. |
 | **At run time** | The value is published to `wh_settings` by the maintenance cycle, the way the library's other options that SQL and every instance must agree on are published, so every instance of the service reads one value and a configuration change takes effect within one maintenance cycle, with no restart. |
