@@ -23,6 +23,7 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerParallelismTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterHeldRowsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerCompletesAfterHandlingTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerLeaseKeeperTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerCacheLifetimeTests.cs
@@ -78,6 +79,19 @@ waits in the class of the row it runs next, so a stream that is never idle runs 
 re-taken work rather than keeping the class its first row gave it. Between streams, rows go in arrival
 order inside their class, and streams no longer wait behind each other because their ids hashed to the
 same queue.
+
+## Completed after handling {#completed-after-handling}
+{verified: InboxDispatchWorkerCompletesAfterHandlingTests.TheRow_IsCompleted_OnlyAfterEveryStageAsync, InboxDispatchWorkerCompletesAfterHandlingTests.AFailedHandler_FailsTheAttempt_AndNeverCompletesTheRowAsync, InboxDispatchWorkerCompletesAfterHandlingTests.AnyOtherMessage_IsCompletedBeforeItsPostInboxHandlersAsync}
+
+The worker hands a row's completion to the commit after the PreInbox stage and before the PostInbox stage, where a receptor
+with no `[FireAt]` runs. A message whose dispatch context says `CompletesAfterHandling` takes the other order: the four inbox
+stages run in turn, the detached ones awaited, and the row is completed only once they all succeeded. A receptor that fails
+fails the attempt, so the row is retried and, at the attempt bound, dead-lettered; an instance that stops in the middle
+leaves a row another instance claims when its lease lapses. The receptors then run within the row's lease, so a very long one
+is bounded by the lease's renewals.
+
+A service's own copy of a [storage change event](../storage/storage-change-events#handlers-run-from-the-inbox) is such a message.
+The mark is set where the message is put in the inbox and is never on a copy sent to another service.
 
 ## Held rows {#held-rows}
 

@@ -47,7 +47,8 @@ It holds no database code: the archive's transaction belongs to the database dri
 [archive coordinator](../events/archive-store#object-stores-and-the-coordinator), and the package only moves objects.
 
 A host references the package and names an account. Each feature whose section is set activates when `AddWhizbang()`
-runs, with no registration call.
+runs, with no registration call. The package also reports the account's changes as
+[storage change events](azure-blob-change-events), from the change feed or from Event Grid.
 
 ```mermaid{caption="One package, one account, a container per feature: body offload resolves its store by provider name, the archive coordinator in the database driver writes through the archive object store." tests=["AzureBlobStorageTurnkeyTests.Turnkey_APackageThatIsReferencedAndConfigured_ArchivesAndOffloadsThroughBlob_WithoutACallAsync", "AzureBlobStorageConfigurationTests.TheNewKeys_NameOneAccount_AndEachFeatureTakesItAsync"]}
 flowchart LR
@@ -379,4 +380,5 @@ once. {verified: StorageProviderTurnkeyTests.AddWhizbangBodyOffload_Twice_Regist
 
 - [Archive store](../events/archive-store)
 - [Azure Blob body store](../offloads/providers/azure-blob)
+- [Azure Blob change events](azure-blob-change-events): the account's changes as storage change events (`Whizbang:Storage:AzureBlob:Changes`)
 - [Configuration reference](../../operations/configuration/configuration-reference)
