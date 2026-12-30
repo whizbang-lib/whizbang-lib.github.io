@@ -69,9 +69,21 @@ early.
 
 An occurrence is a message this service fires for itself. The engine writes it straight into the outbox, so nothing
 dispatched it and no receptor has seen it. The service receives it where the outbox is drained: the outbox drain worker
-hands a schedule occurrence to the receptors registered for its type at `PreOutboxInline`, which is where the built-in
-schedule receptors (scheduled erasure, scheduled prefix truncate, the scheduled integrity checks) register, and where
-your own receptor for an occurrence type registers too.
+hands a schedule occurrence to two sets of receptors for its type: those registered at `PreOutboxInline`, which is where
+the built-in schedule receptors (scheduled erasure, scheduled prefix truncate, the scheduled integrity checks) register,
+and those with the default registration, meaning a receptor with no `[FireAt]`. So the plain
+`IReceptor<MyScheduledMessage>` you write for a scheduled message runs when its schedule fires, with no attribute.
+
+Each receptor runs once per delivery, even when it is registered at more than one of these stages.
+`[FireAt(LifecycleStage.PreOutboxInline)]` still works. A receptor attributed with any other single stage is not handed
+the occurrence. An occurrence whose message type has no receptor completes normally, as any message with no receptor
+does. Messages that are not schedule occurrences are unaffected: the drain never runs a default-stage receptor for them.
+
+The delivery is exempt from the owned-domain filter. That filter stops the outbox echo of a message the service
+dispatched, and an occurrence was never dispatched, so a scheduled command in an owned namespace and a scheduled event
+in a namespace owned elsewhere reach their receptors.
+
+{verified: ReceptorInvokerOccurrenceDeliveryTests.AnOccurrenceDelivery_RunsThePreOutboxInlineReceptorsFirst_ThenTheDefaultOnes_EachOnceAsync, ReceptorInvokerOccurrenceDeliveryTests.AReceptorAtOneDefaultStageOnly_OrAtAnotherStage_IsNotRunAsync, OutboxDrainWorkerCoverageTests.AnAttributeFreeReceptor_ReceivesADestinationlessOccurrence_Once_OnBothPathsAsync, OutboxDrainWorkerCoverageTests.AReceptorAtTheDefaultStagesAndAtPreOutboxInline_RunsOncePerOccurrence_GeneratedOrRuntimeAsync, OutboxDrainWorkerCoverageTests.AReceptorAttributedWithAnotherStageOnly_IsNotHandedAnOccurrenceAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWithNoReceptorAtAll_CompletesNormally_OnBothPathsAsync, OutboxDrainWorkerCoverageTests.ARowThatIsNotADestinationlessOccurrence_IsNeverHandedToADefaultStageReceptor_ByTheDrainAsync, OutboxDrainWorkerCoverageTests.ADefaultStageReceptor_RunsUnderTheOccurrencesRunAsPrincipal_AndOnlyWhenTheGateLetsItAsync, HostedScheduleOccurrenceTests.AConsumersScheduledMessage_ReachesItsReceptorThatHasNoFireAt_OnceAsync, ReceptorInvokerOccurrenceOwnedDomainTests.AnOccurrenceDelivery_ReachesItsReceptors_WhateverTheOwnedDomainFilterSaysOfItsTypeAsync, ReceptorInvokerOccurrenceOwnedDomainTests.ADeliveryThatIsNotAnOccurrences_IsFilteredByOwnedDomain_AsBeforeAsync, OutboxDrainWorkerCoverageTests.AScheduledOwnedCommand_ReachesItsReceptors_InAServiceWithOwnedDomains_OnBothPathsAsync, OutboxDrainWorkerCoverageTests.AnOrdinaryOwnedCommand_AndAnOrdinaryNonOwnedEvent_AreStillFilteredAtTheDrainAsync}
 
 ```mermaid{caption="A fired occurrence's one delivery path: the claim writes it to the outbox, and the outbox drain asks the pre-fire hook, applies the run-as principal, and hands it to the receptor before the row is completed." tests=["HostedScheduleOccurrenceTests.AScheduledPrefixTruncate_AndAScheduledIntegrityCheck_AreDeliveredByTheHostedPipelineAsync", "HostedScheduledErasureTests.TheHostsScheduleWorker_FiresTheOccurrence_ThePipelineDeliversIt_AndTheSubjectIsErasedAsync", "HostedScheduledErasureTests.UnderShippedMessageSecurity_TheHookIsAskedFirst_ASkippedErasureNeverRuns_AndTheOtherRunsAsItsPrincipalAsync"]}
 flowchart LR
@@ -81,7 +93,7 @@ flowchart LR
   H -->|skip or cancel| X[Completed, not delivered]
   H -->|defer| L[Left for its new time]
   H -->|proceed| P[2. run-as principal applied]
-  P --> R[3. receptor at PreOutboxInline]
+  P --> R[3. receptors: PreOutboxInline and default]
   R -->|succeeds| C[Row completed]
   R -->|fails| F[Reported failed, tried again]
 ```
@@ -97,10 +109,24 @@ Four rules follow from that being the occurrence's **only** delivery:
 
 {verified: OutboxDrainWorkerCoverageTests.OnlyARowWithADestination_OrADestinationlessScheduleOccurrence_ReachesTheOutboxStagesAsync, OutboxDrainWorkerCoverageTests.ADestinationlessOccurrence_IsHandedToTheReceptorsAtPreOutboxInlineAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsNotCompleted_AndIsReportedFailed_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsLeftOutOfTheBatch_WhileItsNeighborIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.ARowWithADestination_WhoseReceptorFails_IsStillPublishedAndCompleted_OnBothPaths_OccurrenceOrNotAsync, OutboxDrainWorkerBranchCoverageTests.AScheduleOccurrencePastTheAttemptLimit_IsDeadLettered_AndIsHandedToNoReceptorAgainAsync, OutboxDrainWorkerCoverageTests.ADeferredOccurrence_HoldsTheRowsBehindItOnItsStream_WhileAnotherStreamIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_HoldsTheRowsBehindItOnItsStream_WhileAnotherStreamIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.ADroppedOccurrence_HoldsNothing_AndTheRowBehindItOnItsStreamIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.AStreamStoppedOnTheSingleRowPath_ByAFailedOrDeferredOccurrence_StaysStoppedForTheRestOfTheCycleAsync}
 
-The outbox drain runs only in a service that has a transport: a transport package registers the publish strategy the
-drain needs. A service with no transport logs that its outbox drain is disabled at startup, and its occurrences wait
-in the outbox. In a test host, `AddDrainingInMemoryOutbox` (in `Whizbang.Testing`, internal to this repository's
-tests) registers the in-memory wire and a publish strategy over it.
+### A host with no transport {#a-host-with-no-transport}
+
+A service that registers no transport package still delivers its schedules. A schedule occurrence with no destination
+needs no transport: the outbox drain is its only delivery, to the service's own receptors, and the drain runs for those
+occurrences on a host with no transport, with the same pre-fire hook, run-as principal, attempt limit and retry on a
+failed receptor as anywhere else.
+
+Every other outbox message is left exactly as it is: not sent, not completed, not failed, not dead-lettered. Order within
+a stream is kept, so an occurrence that follows such a message on its stream waits behind it. At startup the drain logs
+one warning saying that no transport is registered and what is still delivered.
+`OutboxDrainWorkerOptions.Enabled = false` turns the worker off entirely.
+
+{verified: OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceReachesItsReceptor_AndIsCompleted_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowThatNeedsATransport_IsLeftExactlyAsItWas_HoweverOftenItIsOfferedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceWaitsBehindARowThatNeedsATransport_AndOneAheadOfItIsDeliveredAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AReceptorThatThrows_LeavesTheOccurrenceToBeRetried_AndHoldsItsStreamAsync, OutboxDrainWorkerCoverageTests.WithATransport_TheStrategyIsAskedAndHandedEveryRow_AsBeforeAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_StartupSaysWhatIsStillDelivered_AndOnlyEnabledFalseSaysDisabledAsync, HostedScheduleOccurrenceTests.AHostWithNoTransport_DeliversItsScheduledMessageToItsReceptor_OnceAsync}
+
+:::updated
+Before this release a service with no transport left its outbox drain idle, so its schedule occurrences waited in the
+outbox and were never delivered, and a receptor with no `[FireAt]` was never handed an occurrence.
+:::
 
 ### The pre-fire hook {#the-pre-fire-hook}
 
