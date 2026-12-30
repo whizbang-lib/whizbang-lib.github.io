@@ -36,6 +36,9 @@ flowchart LR
 Call `AddWhizbangQueryTranslator<TPlugin>` inside `UseNpgsql` (with or without an explicit `UseWhizbangFunctions()` call). Registering the same plugin type more than once deduplicates it, and separate contexts with distinct plugins remain isolated {verified: ConsumerTranslatorSeamTests.RegisteringTheSamePluginTwice_RegistersItOnceAsync, ConsumerTranslatorSeamTests.TwoContextsWithDifferentPlugins_DoNotShareOneServiceProviderAsync}.
 
 ```csharp{title="Register a custom EF Core query translator plugin" description="Registers a consumer IMethodCallTranslatorPlugin alongside Whizbang's built-in PostgreSQL query functions." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "efcore", "query-translation"] tests=["ConsumerTranslatorSeamTests.AConsumersTranslator_ReachesTheGeneratedSqlAsync"]}
+using Microsoft.EntityFrameworkCore;
+using Whizbang.Data.EFCore.Postgres.Functions;
+
 builder.Services.AddDbContext<AppDbContext>(options => {
   options.UseNpgsql(connectionString, npgsql => {
     npgsql.UseWhizbangFunctions();
