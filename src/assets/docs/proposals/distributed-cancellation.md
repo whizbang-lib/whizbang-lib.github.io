@@ -756,46 +756,73 @@ cancellation chain. The operation's scope is an ordinary stamp in that chain who
 An operation nested in a wider scope is canceled when the wider scope is (D11), so each holding records the match
 keys of its whole chain at the grant, not only its own.
 
-#### How the one standing rule learns of a cancel {#standing-rule}
+#### How a cancel ends a holding, with the standing rule unchanged {#standing-rule}
 
 Whether a holding still holds is decided by one rule, `_wh_lock_standing(token)`, which the fence
 (`wh_lock_assert`, `wh_lock_is_held`), the renewals, the takeover and the reaper all ask; a guard test
 (`CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync`) fails when any other function
-asks whether a holding is carried or compares a lease. The cancel is taught to that rule and to nothing else:
+asks whether a holding is carried or compares a lease. The rule is asked on hot paths (every fenced step, every
+renewal), and for a holding within its lease it reads the holding by its primary key and stops. **A cancel adds no
+read to the rule.** A canceled operation's holding is not judged; it is ended, the way a release or a force ends
+one, and the rule's existing first answer covers everything asked afterward: a token with no holding does not hold
+and is carried by nothing.
 
-1. **The holding records its scope.** `wh_lock_holdings` gains `scope_match_keys UUID[] NULL`, written by
-   `_wh_lock_hold` in the insert it already makes (it already writes the four positions there). It is null for a
-   session holding and the operating mode's, which are not operations.
-2. **The rule gains one standing, `canceled`, judged first.** Inside `_wh_lock_standing`, before the lease is read:
-   a holding whose `scope_match_keys` match an unexpired `wh_cancellations` row is `canceled`. It does not hold. A
-   holding with a null column skips the check.
+Two things make that complete: the cancel ends the holdings that exist, and the grant refuses to create one for a
+scope that is already canceled.
 
-| Standing | The holding | Holds? | What happens to it |
-|---|---|---|---|
-| **`canceled`** (new) | An operation's or a saga's holding whose scope, or a scope enclosing it, has a cancellation record | No | Vacated as `canceled`; its key goes to its waiters |
-| `held`, `carried`, `expired`, `holder_dead` | As today | As today | As today |
+1. **The holding records its scope.** `wh_lock_holdings` gains `scope_match_keys UUID[] NULL`, indexed, written by
+   `_wh_lock_hold` in the insert it already makes (it already writes the four positions there). It holds the match
+   keys of the operation's scope and of every scope enclosing it. It is null for a session holding and the
+   operating mode's, which are not operations.
+2. **The cancel ends the holdings it finds.** The transaction that writes the cancellation record (the issuer's,
+   and each receiving service's) ends every holding recorded with that match key, with the reason `canceled`,
+   through the statement a release uses, so the key goes to its waiters in the same statement. In a service that
+   owns no such holding it finds nothing. This is an end with a stated cause, as `released`, `forced` and
+   `compensated` are. It does not ask whether the holding is carried and does not read a lease, so it is not a
+   second judgment and the guard test holds as written, with nothing added to what the rule may read.
+3. **A fresh grant refuses a canceled scope.** `_wh_lock_hold`, when it is about to insert a new holding with
+   scope keys, checks `wh_cancellations` for those keys in the same statement and grants nothing if one is
+   canceled. The gate reports the refusal as a cancel: the message completes as canceled, no receptor runs, and the
+   instance adds the scope to its memory lookup at once.
+4. **The two are serialized on the scope key.** The grant and the cancel each take a transaction-level advisory
+   lock on the match key (the grant for each key of its chain, in key order). Without it a grant and a cancel
+   committing at the same moment could each miss the other. It is an in-memory lock with no I/O, taken only by a
+   fresh grant of an operation's or a saga's holding and by a cancel.
 
-3. **The cancel asks the rule now.** The transaction that writes the cancellation record (the issuer's, and each
-   receiving service's) runs the existing vacate for the holdings recorded with that match key. The vacate asks the
-   rule, is told `canceled`, vacates, and hands the key to its waiters in the same statement, as any release does.
-   In a service that owns no such holding it finds nothing.
+**Does any case need a read when the rule is asked?** Each was worked through; none does.
 
-So "the lock is released at the cancel" is the rule's own verdict, acted on by the path that already acts on
-`expired`, at the moment the record exists. Nothing is written a second time:
+| Case | What happens | Read on the rule's path |
+|---|---|---|
+| **A holding that exists when the record is written** (the issuer's transaction) | Ended in that transaction (step 2). Anything that asks the rule afterward finds no holding. | None |
+| **A record that arrives later, by the notice,** in the lock's database | The receiving transaction writes the record and runs the same end. Until the notice arrives the holding holds: the record is not in that database, so no read there could have found it. That window is the cross-service staleness the page already states. | None |
+| **A holding granted after the record exists.** A message of the canceled operation normally never reaches the lock gate, because its enforcement point cancels it first. It can reach the gate in one window: a standard scope whose record is in the database but not yet in this instance's memory (at most `PollInterval`). The old holding is already gone, so the gate would make a fresh grant. | Refused at the grant (step 3). | None. One check in the grant's own statement |
+| **A redelivery that re-enters its holding** | A holding that still exists was not canceled in this database, or it would have been ended. Re-entry makes no check. If a cancel commits just after, it ends the holding and the receptor is a running receptor whose token is canceled. | None |
+| **A grant and a cancel at the same instant** | Serialized on the scope key (step 4): either the grant sees the record and refuses, or the cancel sees the holding and ends it. | None |
+| **The in-memory store** | It has no database to read. The lock store contract gains the same two operations: end the holdings recorded with a key, and refuse a fresh grant for a key it was told is canceled (it keeps those keys until they expire). `LockStoreContractTests` runs both stores against the same tests. | None |
+| **A saga's holding** (`[HoldsLock<T>]`, renewed by the watchdog) | Granted through the same `_wh_lock_hold`, so it records keys, is ended by the cancel and is refused when canceled. A renewal after the cancel finds no holding, as after a release. | None |
+| **A session or operating-mode holding** | Null keys. Never ended by a cancel, never checked at its grant. | None |
+| **After the record is removed** (past the scope's lifetime) | Nothing checks an expired scope (D6): a fresh grant for it is made. | None |
+| **A holding granted by an instance of an earlier release** during a rolling deploy | It passes no keys, so its holding has a null column: a cancel does not end it, and it ends as it does today (its ending event, or its lease). | None |
 
-- The carried probe (`_wh_lock_carried`) is not consulted for a canceled holding, so the rule never has to decide
-  that a canceled operation's stored events, pending rows or work in other services "do not carry" its grant. For a
-  canceled scope nothing counts as live work (D32) because the question is not asked.
-- No function outside the rule reads `wh_cancellations` to judge a holding, compares a lease, or asks whether a
-  holding is carried, so the guard test holds as written. It gains the new column and table in the rule's allowed
-  reads.
-- The fence, a renewal, a takeover and the reaper give the same answer in whichever order they run, as they do for
-  `expired`: a canceled holding is gone everywhere. The in-memory store follows the same rule.
+So the rule keeps its four standings and its cost, and no standing is added:
 
-**Cost.** A grant writes one more column in the insert it already makes. The rule makes one primary-key probe of
-`wh_cancellations` per key for an operation's or a saga's holding each time it is asked, including for a holding
-within its lease, which today stops at the lease. No probe for session or operating-mode holdings, and nothing on
-the claim, fetch, emit or completion path.
+- **Stored events, pending rows and work in other services of a canceled operation do not carry its grant** (D31)
+  by the rule's first answer: the holding is gone, and a token with no holding is carried by nothing. For a canceled
+  scope nothing counts as live work (D32) because there is no holding to carry.
+- **The fence, a renewal, a takeover and the reaper agree in whichever order they run,** as they do after a
+  release: the holding is gone for all of them.
+
+**Cost, per path.**
+
+| Path | Added by a cancel |
+|---|---|
+| The rule asked about a holding within its lease (a fenced step, `wh_lock_assert`, `wh_lock_is_held`, a renewal) | Nothing. It reads the holding by its primary key and stops at the lease, as today. |
+| The rule asked about a holding past its lease (the reaper, a takeover, a late renewal) | Nothing for a cancel. The carried probe it already runs reads differently under D33 (below). |
+| A fresh grant of an operation's or a saga's holding | One primary-key probe of `wh_cancellations` per scope in its chain, inside the statement that already inserts the holding; one advisory lock per key; one more column and its index entries in that insert. |
+| A re-entry, a release, a force | Nothing. A release or a force removes the holding's index entries with the row. |
+| Writing a cancellation record | One index lookup of `wh_lock_holdings` by the key, and the end of what it finds (usually nothing); one advisory lock. |
+| A session or operating-mode holding, at any point | Nothing. |
+| The claim, fetch, emit and completion paths | Nothing. |
 
 #### Why it is safe to release before the leftover work is discarded {#release-before-drain}
 
@@ -805,7 +832,8 @@ in inboxes. That is safe for work that has not started, and for fenced work, for
 1. **Leftover work cannot run.** Every message of the operation carries its stamp. Whenever it reaches an
    enforcement point (an outbox drain, an inbox dispatch, a local dispatch, a stage) it completes as canceled and no
    receptor is started. It does not need the lock, because it does nothing.
-2. **A fenced step fails its fence.** A `[RequiresLock<T>]` step asks the rule before its receptor runs and is
+2. **A fenced step fails its fence.** A `[RequiresLock<T>]` step asks the rule before its receptor runs, finds no
+   holding, and is
    refused with `lock-lost`. It would have been canceled first in any case.
 3. **A fenced write fails its fence.** `wh_lock_assert(token)` raises `WHL01` in the write's own transaction, and
    `ILocks.IsHeldAsync(token)` answers false, from the moment the record exists in the lock's database.
@@ -828,7 +856,7 @@ fenced steps, and for unfenced code only as far as that code honors its token.
 #### When only an inner scope is canceled {#inner-scope-canceled}
 
 D33: a scope opened inside a lock-holding operation can be canceled while the operation itself goes on. The
-operation's scope is not canceled, so the rule does not say `canceled`. The lock stays held while the operation's
+operation's scope is not canceled, so its holding is not ended. The lock stays held while the operation's
 uncanceled work continues, and the carried probe, which only the rule calls, changes in two ways:
 
 | Carrier | Today | Under D33 |
@@ -1258,7 +1286,7 @@ kind ([Test plan](#test-plan)).
 | 31 | **Metrics** (`whizbang.transport.inbox.messages_*`, `whizbang.transport.outbox.messages_*`) | Counters for processed, discarded, failed, published. | New counters `whizbang.transport.inbox.messages_canceled`, `whizbang.transport.outbox.messages_canceled`, `whizbang.cancellation.scopes_canceled`, `whizbang.cancellation.receptors_canceled`, `whizbang.cancellation.standard_lifetime_warnings`, and a gauge `whizbang.cancellation.cached_scopes`. A canceled message is not counted as failed; a canceled event that was published is counted as published and as canceled. | `Metrics_CanceledIsCountedOnce_AndNotAsFailedAsync` |
 | 32 | **Ledgers** (`wh_receptor_handled`, `wh_lifecycle_completions`, `wh_perspective_applied`, `wh_message_deduplication`) | Record handled, completed, applied and seen. `wh_lifecycle_completions` has no outcome column and is written only by the perspective worker. | `wh_receptor_handled` records the canceled outcome; `wh_lifecycle_completions` records outcome canceled and is the durable once-per-service claim, written by whichever path owns the stage; `wh_perspective_applied` records applies as usual; the dedup row is kept. | `Ledgers_RecordTheCanceledOutcomeAsync`, `LifecycleCompletions_TheSecondOwnerDoesNotFireAsync` |
 | 33 | **Archival, body offload, data protection, purge** (`BodyClaimRehydrator`, envelope rewriters, `PostgresStreamPurger`, `PostgresBookCloser`) | Rewrite, move or remove stored messages; none dispatches. | Unchanged. The stamp is preserved by every rewriter, so it is still enforceable after a restore. | `Rewriters_PreserveTheStampAsync` |
-| 34 | **Named locks** (`[TakesLock<T>]`, `[ReleasesLock<T>]`, `[RequiresLock<T>]`, `NamedLocks`, `LockGrantCarrier`, `_wh_lock_standing`, `_wh_lock_carried`, `wh_lock_assert`) | A holding is judged by one rule: `held` within its lease; past it, `carried` while a pending inbox or outbox row, or any event stored since the grant, carries the grant; otherwise `expired`. Canceling does not exist for an operation. | **The operation canceled (or a scope enclosing it):** the operation is a scope; its work in flight is canceled everywhere and the rule answers `canceled`, so the holding is vacated and its key handed to its waiters in the transaction that writes the cancellation record, without waiting for the work to drain. A fenced step is refused `lock-lost` and a fenced write raises `WHL01`. An unfenced receptor already running has its token canceled and, if it ignores it, can finish beside the next holder. **Only an inner scope canceled:** the lock stays held while uncanceled work continues; rows completed as canceled and events recorded as canceled stop counting; a stored event counts only while it has perspective work or an outbox row outstanding (D33). Work the database cannot see: [OQ20](#oq20). | `LockOperation_IsStampedAsAScope_WhereTheLockIsTaken_AndOnReentryAsync`, `CancelOperation_CancelsItsWorkInEveryService_AndReleasesTheLockAtTheCancelAsync`, `CancelOperation_ReleasesBeforeLeftoverRowsAreSettledAsync`, `CancelOfAnEnclosingScope_ReleasesTheNestedOperationsLockAsync`, `CancelOperation_WithinItsLease_StandingIsCanceledAsync`, `TheFenceTheRenewalTheTakeoverAndTheReaper_JudgeACanceledHoldingAlike_InEitherOrderAsync`, `CancelOperation_FencedStepIsRefused_FencedWriteRaisesWhl01Async`, `CancelOperation_WaitersAreHandedTheKeyInTheSameStatementAsync`, `CancelOperation_UnfencedRunningReceptor_TokenIsCanceledAsync`, `InnerScopeCanceled_LockStaysHeld_WhileUncanceledWorkContinuesAsync`, `InnerScopeCanceled_CanceledRowsAndEventsStopCountingAsync`, `AStoredEvent_CountsOnlyWhileItHasPerspectiveWorkOrAnOutboxRowAsync`, `ReleasesLock_EndingEventInACanceledInnerScope_ReleasesTheLockAsync`, `CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync` (still holds, with the cancellation read inside the rule), `TheStandingRule_ProbesNoCancellation_ForASessionOrOperatingModeHoldingAsync` |
+| 34 | **Named locks** (`[TakesLock<T>]`, `[ReleasesLock<T>]`, `[RequiresLock<T>]`, `NamedLocks`, `LockGrantCarrier`, `_wh_lock_standing`, `_wh_lock_carried`, `wh_lock_assert`) | A holding is judged by one rule: `held` within its lease; past it, `carried` while a pending inbox or outbox row, or any event stored since the grant, carries the grant; otherwise `expired`. Canceling does not exist for an operation. | **The operation canceled (or a scope enclosing it):** the operation is a scope; its work in flight is canceled everywhere, and the transaction that writes the cancellation record ends its holdings (reason `canceled`) and hands the key to its waiters, without waiting for the work to drain. The standing rule is unchanged and gains no read: afterward there is no holding, so it does not hold and nothing carries it. A fresh grant for an already-canceled scope is refused in the grant's own statement. A fenced step is refused `lock-lost` and a fenced write raises `WHL01`. An unfenced receptor already running has its token canceled and, if it ignores it, can finish beside the next holder. **Only an inner scope canceled:** the lock stays held while uncanceled work continues; rows completed as canceled and events recorded as canceled stop counting; a stored event counts only while it has perspective work or an outbox row outstanding (D33). Work the database cannot see: [OQ20](#oq20). | `LockOperation_IsStampedAsAScope_WhereTheLockIsTaken_AndOnReentryAsync`, `CancelOperation_CancelsItsWorkInEveryService_AndReleasesTheLockAtTheCancelAsync`, `CancelOperation_ReleasesBeforeLeftoverRowsAreSettledAsync`, `CancelOfAnEnclosingScope_ReleasesTheNestedOperationsLockAsync`, `CancelOperation_EndsAHoldingWithinItsLeaseAsync`, `AfterACancel_TheFenceTheRenewalTheTakeoverAndTheReaper_FindNoHolding_InEitherOrderAsync`, `Grant_ForAnAlreadyCanceledScope_IsRefused_AndTheMessageCompletesCanceledAsync`, `Grant_ForACanceledScope_WithAStaleMemoryLookup_IsStillRefusedAsync`, `Reentry_OfAnExistingHolding_MakesNoCancellationCheckAsync`, `AGrantAndACancel_CommittingTogether_NeverLeaveAHoldingAsync`, `CancelNoticeArrivingLater_EndsTheHoldingInTheReceivingTransactionAsync`, `Grant_AfterTheScopeExpired_IsMadeAsync`, `TheStandingRule_WithinItsLease_ReadsOnlyTheHolding_WithCancellationPresentAsync` (read-count test), `LockStoreContractTests` cases for both stores (ended by a cancel; fresh grant refused), `CancelOperation_FencedStepIsRefused_FencedWriteRaisesWhl01Async`, `CancelOperation_WaitersAreHandedTheKeyInTheSameStatementAsync`, `CancelOperation_UnfencedRunningReceptor_TokenIsCanceledAsync`, `InnerScopeCanceled_LockStaysHeld_WhileUncanceledWorkContinuesAsync`, `InnerScopeCanceled_CanceledRowsAndEventsStopCountingAsync`, `AStoredEvent_CountsOnlyWhileItHasPerspectiveWorkOrAnOutboxRowAsync`, `ReleasesLock_EndingEventInACanceledInnerScope_ReleasesTheLockAsync`, `CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync` (unchanged, and still passing), `ACancel_NeitherEndsNorChecks_ASessionOrOperatingModeHoldingAsync` |
 | 35 | **Tag hooks** (`IMessageTagProcessor`, `MessageTagRegistry`, `OpenTelemetrySpanHook`, `OpenTelemetryMetricHook`) | Invoked at each stage after its receptors; a hook with no `FireAt` fires at every stage. | No tag hook fires at a skipped stage. At the cancellation stage only hooks that name it fire; the built-in hooks are registered there and report the cancel. | `TagHooks_DoNotFireAtSkippedStagesAsync`, `TagHook_WithNoFireAt_DoesNotFireAtPostCancellationAsync`, `TagHook_NamingPostCancellation_FiresOnce_WithTheCancellationAsync`, `OpenTelemetryHooks_ReportACancelAsCanceledAsync` |
 | 36 | **Test awaiters** (`Whizbang.Testing` `LifecycleStageAwaiter`, `MultiHostPerspectiveAwaiter`) | Wait for a stage's receptor and time out when the stage does not fire. | Support the cancellation stage, so a test of a canceled message waits on the exact signal and not on a timeout. | `LifecycleStageAwaiter_AwaitsPostCancellationAsync` |
 
@@ -1398,6 +1426,10 @@ issued it.
 - **The claim is untouched.** No SQL is added to `claim_work` or the orphan claims for any message, and no write is
   added to the claim, fetch or completion path of a message that is not canceled. The canceled outcome rides the
   completion flushers that exist; a canceled message adds one `wh_lifecycle_completions` row.
+- **Named locks.** A cancel adds no read to the one standing rule: a fenced step, a fenced write and a renewal of a
+  holding within its lease cost what they cost today. The cost is at the two places a write already happens: a
+  fresh grant of an operation's holding probes `wh_cancellations` once per scope in its chain, and writing a
+  cancellation record looks up the holdings recorded with its key ([per path](#standing-rule)).
 - **The cancellation stage** costs nothing for a message type with no receptor registered at it, by the same
   fast-path check the dispatcher makes for `PostLifecycle`.
 - **Opening a scope** is an in-memory operation. A scope that is never canceled writes nothing.
@@ -1446,7 +1478,7 @@ stamp.
 |---|---|---|
 | **0. Prerequisites** | [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) merged. Every receptor invocation path passes a token. The cancellation path catalog and its guard. | A test per invocation path that the receptor receives a cancelable token. The guard: a worker registration or a completion call site missing from the catalog fails the build. |
 | **1. Model, stamp and chain** | `CancellationScopeRef` and its string form, the chain on `EnvelopeMetadata`, ambient inheritance, nesting, `ICancellationScopes.Open`, `WithoutCancellationScope`, `CancellationOptions`. No enforcement. | Chain round trip through outbox, transport and inbox on every transport. Inheritance for send, publish, local invoke, cascade, scheduled dispatch, composite children. Nesting: the inner chain holds the outer stamps, innermost first. `Open` rejects a missing or non-positive lifetime. `Open` at `MaxScopeDepth` throws and names the option; a longer received chain is honored whole. `Open` of a standard scope above the threshold warns, counts and succeeds. `WithoutCancellationScope` removes the whole chain for that dispatch only. Options validation. |
-| **2. The canceled outcome and the cancellation stage** | `MessageProcessingStatus.Canceled`; the inbox and outbox completion SQL and the `outcome` column of `wh_lifecycle_completions` (new migration); `PostCancellationDetached` and `PostCancellationInline` with every stage list updated; the owner rule and the durable claim; `ILifecycleContext.Cancellation`; tracking ends; reconciliation; lock endings at the cancellation stage; the lock-holding operation as a scope (the stamp at the lock gate, `scope_match_keys` on the holding, the `canceled` standing inside `_wh_lock_standing`, the vacate in the cancel's transaction, `ILocks.CancelOperationAsync`); the carried probe's two changes for a canceled inner scope; tag hooks (none at a skipped stage, only named hooks at the cancellation stage, the built-in OpenTelemetry hooks, `TagContext.Cancellation`); ledgers, metrics, run history. Driven by a test-only lookup. | Rows 6 to 12, 16, 24, 25, 31, 32, 34 to 36 of [the table](#every-path), with the lookup faked. For each owner path (dispatcher, outbox, inbox, perspective worker): a receptor registered at the stage runs once, no other stage receptor runs after the cancel is found, and tracking ends. Two instances racing for one message fire the stage once. A guard test that every place enumerating stages knows the new pair. |
+| **2. The canceled outcome and the cancellation stage** | `MessageProcessingStatus.Canceled`; the inbox and outbox completion SQL and the `outcome` column of `wh_lifecycle_completions` (new migration); `PostCancellationDetached` and `PostCancellationInline` with every stage list updated; the owner rule and the durable claim; `ILifecycleContext.Cancellation`; tracking ends; reconciliation; lock endings at the cancellation stage; the lock-holding operation as a scope (the stamp at the lock gate, `scope_match_keys` on the holding and its index, the end of a canceled scope's holdings in the cancel's transaction, the refusal of a fresh grant for a canceled scope, their serialization on the scope key, the same two operations on the lock store contract, `ILocks.CancelOperationAsync`), with `_wh_lock_standing` unchanged; the carried probe's two changes for a canceled inner scope; tag hooks (none at a skipped stage, only named hooks at the cancellation stage, the built-in OpenTelemetry hooks, `TagContext.Cancellation`); ledgers, metrics, run history. Driven by a test-only lookup. | Rows 6 to 12, 16, 24, 25, 31, 32, 34 to 36 of [the table](#every-path), with the lookup faked. For each owner path (dispatcher, outbox, inbox, perspective worker): a receptor registered at the stage runs once, no other stage receptor runs after the cancel is found, and tracking ends. Two instances racing for one message fire the stage once. A guard test that every place enumerating stages knows the new pair. |
 | **3. Record, fan-out and the memory lookup** | `wh_cancellations`, `CancelAsync` in one service, `ScopeCanceledSignal`, the poll, the startup load, `MemoryCanceledScopeLookup`, the running registry, the five enforcement points, `DistributedOperationCanceledException`. | The shared behavioral suite, kind `Standard`, single service, two instances: an instance that did not issue the cancel learns of it by notification; with the notification transport disabled, by the poll within `PollInterval` on a fake clock; an instance started after the cancel never processes a canceled message. Nesting: canceling the outer cancels inner work, canceling the inner leaves outer work. Lifetime rule (expired stamp is not checked; cancel after expiry returns `Expired`; record removed after the margin). Waiters get the exception carrying the scope. Lookup-specific: the set drops an entry at expiry; the set never contains a long-running record. |
 | **4. Cross-service and security** | `CancelScopeNotice` on the framework inbox topic, receipt, `ICancelScopeAuthorizer` and its default, the canceled mark on a published event. | Two services, two instances each: a cancel in A cancels work in B's outbox, B's inbox and a receptor running in B. An event in a canceled scope is published, stored and folded in B, runs no receptor there, and fires B's cancellation stage once, with B's record absent and with B's record expired. Notice redelivery is idempotent. A service that was down when the cancel was issued enforces it on return. Same tenant allowed; other tenant rejected at the call and on receipt; system allowed by the default; a replaced authorizer is asked on receipt and its rejection writes no record; a record keyed for the wrong owner cancels nothing and does not block the owner's cancel. Integrity reports no gap. |
 | **5. The long-running lookup** | `DatabaseCanceledScopeLookup`, `long_running_scope_keys` on `wh_outbox` and `wh_inbox_state`, the fetch column on both fetch functions, the second result of `wh_renew_held_leases` (new migration), the read on local dispatch. | The **same** behavioral suite as phases 2 to 4, now also run with kind `LongRunning`, and with chains that mix kinds. Lookup-specific: an `EXPLAIN` test that the fetch and the renewal plan no probe of `wh_cancellations` for rows with a null column; the claim functions are byte-identical before and after; a query-count test that a fetch and a renewal of long-running rows make no extra round trip; a running receptor is canceled by the renewal with the notification and poll disabled; a memory test that a long-running cancel adds nothing to the set. |
