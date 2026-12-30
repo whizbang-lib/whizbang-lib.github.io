@@ -1152,6 +1152,7 @@ Whizbang:StreamIntegrity:PairGuard:HaltedAlertAfter must be positive (was 00:00:
 
 ```text
 Whizbang:StreamIntegrity:OriginPositionFill:UnknownAnswersBeforeResolution must be at least 1 (was 0); it is how many unknown answers resolve an event, and a bound below one would resolve an event no origin was asked about (#2818).
+Whizbang:StreamIntegrity:OriginPositionFill:UnknownAnswersBeforePlacement must be at least 1 (was 0); it is how many unknown answers let a digest place an event, and a bound below one would place an event its origin may be about to position (#3343).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpBacklog must be at least 1 (was 0); it is the backlog of one origin at which a cycle catches up, and a mark below one catches up on every cycle (#2817).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpMaxBatchesPerCycle must be at least 1 (was 0); it bounds the position requests one catching-up cycle sends, and a bound below one sends none (#2817).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpTarget must be positive (was 00:00:00); it is the time a catching-up backlog is sized to drain in, and an empty target cannot size a cycle (#2862).
@@ -1162,9 +1163,9 @@ Whizbang:StreamIntegrity:OriginPositionFill:SurplusAskMaxEventsPerBucket must be
 
 **Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
 
-**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions), [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) or [`SurplusAskMaxEventsPerBucket`](../../resilience/stream-integrity#an-event-the-origin-lost) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
+**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`UnknownAnswersBeforePlacement`](../../resilience/stream-integrity#a-digest-places-a-held-event-after-one-unknown-answer), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions), [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) or [`SurplusAskMaxEventsPerBucket`](../../resilience/stream-integrity#an-event-the-origin-lost) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
 
-**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000, 10, 5,000 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
+**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 1, 10,000, 400, 2,000, 10, 5,000 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
 
 ### An origin position fill backoff factor that does not grow the wait {#origin-position-fill-backoff-factor-not-above-one}
 {verified: OriginPositionFillOptionsTests.OriginPositionFill_ABackoffFactorThatDoesNotGrowTheWait_FailsNamingTheKeyAsync}
@@ -1505,6 +1506,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ702 | Info | [EF Core Migration Files Discovery](whiz702.md) |
 | WHIZ703 | Info | [No DbContext Found](whiz703.md) |
 | WHIZ711 | Error | [DbContext overrides OnConfiguring](whiz711.md) |
+| WHIZ713 | Warning | [This .NET Runtime Can Lose a Local Variable Across an Await](../deployment/dotnet-11-quick-jit.md#startup-warning) (logged at startup) |
 | WHIZ801 | Error | [VectorField Invalid Type](whiz801.md) |
 | WHIZ802 | Error | [VectorField Invalid Dimensions](whiz802.md) |
 | WHIZ803 | Retired | [PhysicalField Complex Type](whiz803.md) (retired: never reported, ID never reused) |

@@ -1333,6 +1333,21 @@ SELECT wh_append_event(
 
 {verified: PerspectiveRowSettableMembersTests.NoMember_IsRequiredAsync, PerspectiveRowSettableMembersTests.EveryMember_HasAPublicSetter_ThatIsNotInitOnlyAsync, PerspectiveModelCollectionSetterAnalyzerTests.AnInitOnlyList_IsReportedAtItsProperty_AdvisingASetterAsync}
 
+### A `net11.0` application built with an early .NET 11 SDK runs without the quick JIT compile {#net11-quick-jit}
+
+*[#3391](https://github.com/whizbang-lib/whizbang/issues/3391)*
+
+- **What changed:** .NET 11.0.0 and 11.0.1 can lose a local variable across an `await` in a method the JIT compiled
+  quickly. The packages now set `TieredCompilationQuickJit=false` for a `net11.0` application whose SDK bundles a runtime
+  older than 11.0.2, and a process that runs exposed anyway logs one warning at startup, WHIZ713.
+- **Who is affected:** applications that target `net11.0`, and any process that runs on .NET 11.0.0 or 11.0.1. Native AOT
+  applications are not.
+- **What to do:** nothing; the start is a little slower until you build with a fixed SDK. If WHIZ713 is logged, follow
+  [what it says](../operations/deployment/dotnet-11-quick-jit.md#startup-warning). To keep the quick compile on, set
+  `TieredCompilationQuickJit` yourself or [opt out](../operations/deployment/dotnet-11-quick-jit.md#opt-out).
+
+{verified: RuntimeAsyncJitFaultTests.EveryCombinationOfTheFourConditions_IsExposedOnlyWhenAllHoldAsync, WhizbangStartupLoggerTests.HostStart_OnAnAffectedRuntime_WarnsOnceNamingTheCauseAndTheFixAsync}
+
 ### The `net11.0` build depends on EF Core 11 and Npgsql 11 {#net11-efcore-11}
 
 *[#3167](https://github.com/whizbang-lib/whizbang/issues/3167)*

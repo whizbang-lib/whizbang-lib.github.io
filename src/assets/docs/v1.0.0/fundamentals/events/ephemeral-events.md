@@ -21,6 +21,7 @@ codeReferences:
   - src/Whizbang.Core/Events/System/SystemEventRetention.cs
   - src/Whizbang.Core/Configuration/EphemeralSystemEventsOptions.cs
   - src/Whizbang.Data.Postgres/Migrations/442_EphemeralPointerPruneDrainsItsBacklog.sql
+  - src/Whizbang.Data.Postgres/Migrations/1740_AFrameworkStreamOfReapedPointersLeavesWhole.sql
   - src/Whizbang.Data.Postgres/EphemeralHistoryReclassifyStep.cs
   - src/Whizbang.Data.Postgres/TypeHistoryWalker.cs
   - src/Whizbang.Core/TypeNameFormatter.cs
@@ -299,6 +300,23 @@ the cursor. A perspective that keeps no rewind floor and a row its perspective p
 are never picked: neither has a snapshot to take, and neither holds the body. The cycle logs a
 snapshot only when one was written (see [Bootstrap](../perspectives/snapshots#bootstrap)).
 {verified: MaintenanceWorkerReapDrivenSnapshotTests.RunMaintenanceOnce_ReapDrivenSnapshot_BootstrapsEachTargetPairAsync, EphemeralSnapshotTargetSqlTests.GetEphemeralPairsNeedingSnapshot_ReturnsConsumedAgedUncovered_ThenDropsAfterSnapshotAsync, EphemeralOnlyReadModelReapSqlTests.PairsNeedingSnapshot_AReadModelThatKeepsNoFloor_IsNotATarget_AndItsBodyIsOfferedForDestructionAsync, PurgedRowEphemeralHistorySqlTests.PairsNeedingSnapshot_APurgedPair_IsNotATarget_AndItsBodyIsOfferedForDestructionAsync, MaintenanceWorkerReapDrivenSnapshotTests.RunMaintenanceOnce_AStreamWithNoRow_IsNotLoggedAsASnapshot_ButAsAMissingRowAsync}
+
+### A scheduled event's time to live {#a-scheduled-events-time-to-live}
+
+The time to live of an ephemeral event dispatched with a future `ScheduledFor` starts when the event is due, not when it
+is stored: the event does not exist for its consumers until then. An event scheduled further ahead than its time to
+live is therefore still there when its time comes.
+
+Set `EphemeralOptions.ScheduledTimeToLiveStart` to `WhenStored` to count from the store time (the default is
+`WhenDue`). An event with no `ScheduledFor`, or one already due when it is stored, counts from the store time either
+way. An expiry already stamped on a stored event is not rewritten when the setting changes.
+
+{verified: ScheduledEphemeralTtlSqlTests.AnEventScheduledBeyondItsTimeToLive_IsNotReapedBeforeItIsDueAsync, RetentionSettingsBridgeTests.ScheduledTimeToLiveStart_PublishesWhetherTheClockStartsWhenStoredAsync}
+
+:::updated
+Before this release the time to live always started at the store time, so an ephemeral event scheduled further ahead
+than its time to live could be reaped before it was due.
+:::
 
 ### A reaped body is never replayed {#a-reaped-body-is-never-replayed}
 
@@ -895,6 +913,9 @@ that rewrites stored rows. The setting can be turned on in any deploy and turned
 read in the index on `(event_type, commit_sequence)`, 5,000 per batch, each batch its own short transaction, at most
 20 batches a cycle across all types. A type with N stored events is reclassified in about N / 5,000 batches, whatever
 the size of the store, and a crash resumes from the last committed batch.
+Each batch looks up its own streams by their index, so its cost does not grow with the store. A batch that times out is
+[retried smaller](./superseding-events#a-batch-that-times-out).
+{verified: EphemeralHistoryReclassifyPlanSqlTests.ABatch_ReadsItsOwnStreams_NeverTheWholeStoreAsync}
 
 {verified: EphemeralHistoryReclassifySqlTests.Reclassify_RunsInBoundedBatches_AndResumesFromItsCursor_AfterACrashAsync, EphemeralHistoryReclassifySqlTests.TheWalk_ReadsTheTypeThroughItsIndex_NeverTheStoreAsync}
 
@@ -1109,7 +1130,7 @@ so the report needs no reflection.
 
 ## Framework system events {#framework-system-events}
 
-The framework's own rewind and rebuild events are ephemeral. They are operational bookkeeping: they say that a
+The framework's own rewind, rebuild and coverage-gap events are ephemeral. They are operational bookkeeping: they say that a
 perspective was rebuilt or rewound, by whom and with what result, and nothing rebuilds state from them weeks later.
 Stored forever, they grew to a large share of a long-running database's event bytes, one stream per rebuild run and
 per rewind.
@@ -1118,6 +1139,7 @@ per rewind.
 |---|---|
 | `PerspectiveRebuildStarted`, `PerspectiveRebuildProgress`, `PerspectiveRebuildCompleted`, `PerspectiveRebuildFailed` | the rebuild run's own id |
 | `PerspectiveRewindStarted`, `PerspectiveRewindCompleted` | the rewind's own id (never the stream being rewound) |
+| `PerspectiveCoverageGapDetected` (#3356) | the report's own id (it names the gap's stream in `GapStreamId`) |
 
 Each implements `IEphemeralSystemEvent`, a profile interface carrying
 `[Ephemeral(Destruction = Destruction.AfterTtl, TtlSeconds = 1209600, RewindGraceSeconds = 1209600)]`: 14 days
@@ -1171,6 +1193,18 @@ var info = provider.GetRequiredService<IEphemeralModeResolver>().Resolve(typeof(
 // info.TtlSeconds == 604800
 ```
 
+### Coverage-gap reports {#coverage-gap-reports}
+
+{verified: SystemEventRetentionTests.TheCoverageGapReport_IsEphemeral_WithTheSystemEventTimeToLiveAsync, SystemEventRetentionSqlTests.HistoricalCoverageGapReports_AreReclassified_AndReapedOnlyOnceTheirRetentionHasPassedAsync, ConvergenceReportDeclaredEphemeralTests.AMixedFleet_KeepsSealing_WhicheverSideDeclaresTheReportEphemeralFirstAsync, DurableFrameworkEventsTests.EveryEventTypeStoredDurably_IsListedWithItsReasonAsync}
+
+The report of a perspective's coverage gap, `PerspectiveCoverageGapDetected`, is kept for the same retention (#3356). It stays
+on the service's own lane, so digests are compared as before while a fleet upgrades. If an application consumes another
+service's report, the pair stops comparing until both run the release that declares it ephemeral, and resumes by itself
+([the pair guard](../../resilience/stream-integrity#the-pair-guard)).
+
+Every durable event type of the framework is listed with its reason in a test, and a new one fails the build until it is
+ephemeral or listed.
+
 ### What it means for events already stored
 
 The events stored before this release are reclassified by the [history walk](#making-an-existing-type-ephemeral)
@@ -1191,8 +1225,9 @@ themselves. Its rule:
 - the event is ephemeral, older than the horizon (`ephemeral_pointer_retention_days`, never shorter than the
   deduplication window), and its body is already reaped;
 - no perspective work for it is pending;
-- it is not the newest pointer of its stream. That one stays as the stream's tombstone: it keeps the stream flagged
-  ephemeral for the rebuild guard;
+- it is not the newest pointer of its stream. That one stays, because the stream's next version is numbered from it, and it
+  keeps the stream flagged ephemeral for the rebuild guard. The one exception is a
+  [framework stream](#a-framework-stream-leaves-whole);
 - no perspective cursor and no snapshot rests on it. A cursor names the last event its own perspective applied, which
   is often below the stream's newest pointer (a later event another perspective applies, or a Sourced event, sits above
   it), and a rewind moves a cursor onto its snapshot's event. Such a pointer stays until its cursor moves on. Before
@@ -1202,29 +1237,70 @@ themselves. Its rule:
 
 The streams about to lose pointers fold their apply path first, so a pruned prefix is never lost unfolded.
 
-### A backlog drains a batch a cycle
+### A framework stream leaves whole {#a-framework-stream-leaves-whole}
 
-The prune is self-gated to `ephemeral_pointer_prune_interval_days`: when the interval has passed, one maintenance
-cycle claims the run by advancing a watermark, atomically, so one pod prunes per interval. It used to delete every
-qualifying pointer in one statement and then wait the whole interval, so pointers that came to qualify just after a
-run (their body reaped later, or their type reclassified later) waited a full interval, and a large backlog was one
-transaction that a timeout rolled back whole. A call now prunes at most `ephemeral_pointer_prune_batch_size` pointers
-(a `wh_settings` key, default 50,000), oldest first, folding only the streams of that batch. A full batch puts the
-watermark back where it was, so the next cycle is due again and reports `ok (more due, next cycle)`; the call that
-takes less than a batch leaves the watermark advanced, and the interval runs again from there.
-{verified: EphemeralPointerPruneSqlTests.Prune_ABacklogLargerThanABatch_DrainsOverSuccessiveCalls_ThenWaitsForTheIntervalAsync, EphemeralPointerPruneSqlTests.Prune_PointersThatDoNotQualify_StayWhileTheBacklogDrainsAsync}
+The framework writes each occurrence of its own ephemeral events to a stream of its own: a rewind's start and completion
+share one, a rebuild's events share one, and a run request's completion, a coverage-gap report, an integrity checkpoint
+and an integrity manifest each stand alone. Nothing appends to such a stream after the occurrence, so its last pointer keeps nothing. The prune removes
+it too, and the stream leaves the store whole, when:
 
-```mermaid{caption="Once due, the pointer prune takes a bounded batch per cycle and stays due until a batch comes back short; then the interval runs again." tests=["EphemeralPointerPruneSqlTests.Prune_ABacklogLargerThanABatch_DrainsOverSuccessiveCalls_ThenWaitsForTheIntervalAsync", "EphemeralPointerPruneSqlTests.Prune_SelfGate_SecondImmediateCallIsNotDueAsync"]}
+- the pointer passes the rule above, and it is the only event left on its stream;
+- no cursor, snapshot or perspective work of any perspective knows the stream or the event;
+- the message has left the outbox and the inbox, and the event has its commit sequence;
+- the stream has no lifecycle row and no purge marker;
+- the pointer does not hold the highest position of the store, of the service's own events or of an origin. Integrity
+  answers and checkpoints are read from those positions, so that pointer waits until a later event has settled above it.
+
+The stream's fold watermark goes with it. A rewind's two pointers leave in one call.
+{verified: EphemeralLastPointerPruneSqlTests.Prune_AOneEventFrameworkStream_PastTheRetention_LeavesWholeAsync, EphemeralLastPointerPruneSqlTests.Prune_ATwoEventFrameworkStream_LeavesWholeInOneCallAsync, EphemeralLastPointerPruneSqlTests.Prune_AFrameworkStreamSomethingRestsOn_KeepsItsNewestPointerAsync, EphemeralLastPointerPruneSqlTests.Prune_ThePointerHoldingTheLocalHead_StaysUntilALaterEventSettlesAsync, EphemeralLastPointerPruneSqlTests.Prune_ThePointerHoldingAnOriginsHead_StaysUntilALaterEventOfThatOriginAsync, EphemeralLastPointerPruneSqlTests.Prune_AWholeStream_LeavesNoRowBehindInAnyTableKeyedByStreamAsync}
+
+**Why an application's stream keeps its newest pointer.** An application may append to an ephemeral stream again however
+long it was quiet. The next version is one above the highest stored one, so a stream with no rows would start from 1 again.
+A receiver orders an origin's events of a stream by the origin's versions: it would place the new event before the ones its
+cursors already applied, and rewind them.
+{verified: EphemeralLastPointerPruneSqlTests.Prune_AnApplicationStream_KeepsItsNewestPointer_AndItsNextVersionContinuesAsync}
+
+**Integrity.** An ephemeral event is in no digest, so removing its pointer changes no digest and no sealed epoch, and two
+services that prune at different times stay converged.
+{verified: EphemeralLastPointerPruneSqlTests.Prune_AWholeStream_ChangesNoDigest_NoSealedEpoch_AndNoHeadAsync, ConvergenceEphemeralStreamPruneTests.TheTwoSidesPruneWholeStreamsAtDifferentTimes_AndThePairStaysConvergedAsync}
+
+### A drain is many short calls {#a-drain-is-many-short-calls}
+
+The prune is self-gated to `ephemeral_pointer_prune_interval_days`. Once the interval has passed, a drain starts: the
+maintenance cycle calls the prune again and again, and each call is one short transaction that
+
+- claims the drain with a row lock on its watermark. An instance that finds it taken answers `running on another instance`
+  at once and holds nothing;
+- reads the next `Whizbang:Ephemeral:PointerPrune:BatchSize` pointers (default 1000), oldest first, from the place the last
+  call left, and removes those the rule lets go, with the last pointer of a framework stream it leaves alone;
+- moves the place (`ephemeral_pointer_prune_resume_after` in `wh_settings`) past every pointer it read, whether that one went
+  or stayed, and answers `ok (more due, next cycle)`. The call that reaches the horizon removes the place, moves the
+  watermark and answers `ok`; the interval runs from there.
+
+What a call reads depends on the batch alone: not on how many pointers wait, how many stay, or how long a stream is. The
+apply path of a stream longer than a thousand events is folded from its first thousand and ends in `...`.
+{verified: EphemeralLastPointerPruneSqlTests.OneCall_ReadsNoMoreThanItsBatchAllows_WhateverWaits_OrStays_OrHowLongAStreamIsAsync, EphemeralLastPointerPruneSqlTests.OneCall_TouchesNoMorePages_WhenFortyTimesAsManyPointersWaitAsync, EphemeralLastPointerPruneSqlTests.Prune_AnyBatchSize_WithAHeldHeadFirst_AndPointersThatStay_EndsItsDrainAsync, EphemeralLastPointerPruneSqlTests.Prune_WhileAnotherCallHoldsTheClaim_LeavesAtOnce_AndTheDrainGoesOnFromItsPlaceAsync, EphemeralLastPointerPruneSqlTests.FoldWithin_AStreamInsideTheBound_FoldsAsTheWholeFoldDoes_AndALongerOneSaysItIsCutAsync}
+
+A cycle goes on for `Whizbang:Ephemeral:PointerPrune:CycleBudget` (default one minute), and the next cycle goes on from
+there. Between two calls the drain holds no connection, no transaction and no lock, so a service whose pods share two server
+connections behind a pooler keeps storing its messages. The first call of a cycle asks for no admission, since it most often
+says the prune is off or not due; each later one is [heavy work](../../operations/infrastructure/storage-maintenance#server-wide-admission-of-heavy-work)
+of the kind `ephemeral-pointer-prune`, admitted by itself and run on its lease's own connection. On the maintenance lane
+every call runs on the lane slot's connection.
+{verified: EphemeralPointerPruneDrainTests.ACycle_CallsUntilTheDrainIsDone_HoldingALeaseForEachCallAloneAsync, EphemeralPointerPruneDrainTests.ACycle_StopsAtItsBudget_AndTheNextGoesOnAsync, EphemeralPointerPruneDrainPoolTests.WithAPoolOfTwoConnections_AMessageIsStored_WhileALaterCallOfTheDrainIsRunningAsync, EphemeralPointerPruneDrainPoolTests.BetweenTwoCalls_TheDrainHoldsNoConnection_NoTransaction_AndNoLockAsync}
+
+The rate: at one to two seconds a call on a cold store, a cycle removes 30,000 to 60,000 pointers, and at a cycle every 12
+minutes 4 million drain in one to two days; on a warm store, in hours.
+
+```mermaid{caption="A drain runs as many short calls, holding nothing between them, until it reaches the horizon or the cycle's budget runs out." tests=["EphemeralPointerPruneDrainTests.ACycle_StopsAtItsBudget_AndTheNextGoesOnAsync", "EphemeralLastPointerPruneSqlTests.Prune_WhileAnotherCallHoldsTheClaim_LeavesAtOnce_AndTheDrainGoesOnFromItsPlaceAsync"]}
 flowchart TD
-  A["Maintenance cycle"] --> B{"Enabled, and the<br/>interval has passed?"}
-  B -- no --> N["not due"]
-  B -- yes --> C["Claim: advance the watermark"]
-  C --> D["Take up to batch_size qualifying<br/>pointers, oldest first"]
-  D --> E["Fold their streams,<br/>delete the pointers"]
-  E --> F{"A full batch?"}
-  F -- yes --> G["Watermark put back:<br/>next cycle is due again"]
-  F -- no --> H["ok: the interval runs<br/>from this run"]
-  G --> A
+  A["Claim by row lock,<br/>or leave"] --> B["Read BatchSize pointers<br/>from the place"]
+  B --> C["Remove what may go,<br/>move the place"]
+  C --> D{"Past the horizon?"}
+  D -- yes --> E["Watermark moves:<br/>the interval runs"]
+  D -- no --> F{"Budget left?"}
+  F -- "yes, holding nothing" --> A
+  F -- no --> G["Next cycle goes on<br/>from the place"]
 ```
 
 What the prune would remove now is reported as the `prune_ancient_ephemeral_pointers` task of

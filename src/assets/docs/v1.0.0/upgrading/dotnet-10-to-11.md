@@ -127,6 +127,7 @@ schema it left.
 
 ## Related
 
+- [The .NET 11 quick JIT fault](../operations/deployment/dotnet-11-quick-jit.md): why an application built with an early .NET 11 SDK starts a little slower, and what WHIZ713 means
 - [Runtime async on .NET 11](../operations/performance/profiling.md#runtime-async)
 - [Upgrade guide](upgrade-guide.md): behavior changes between Whizbang releases
 - [Installation](../getting-started/installation.md)

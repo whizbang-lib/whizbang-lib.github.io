@@ -64,6 +64,9 @@ The source generators and analyzers are `netstandard2.0` assemblies, as the comp
 are the same for both frameworks. They come in one build per supported compiler; see
 [SDKs and compiler builds](#sdk-compiler-builds).
 
+A `net11.0` application built with an SDK that bundles .NET 11.0.0 or 11.0.1 runs with the JIT's quick first compile off,
+because on those two runtimes it can lose a local variable across an `await`; see [the .NET 11 quick JIT fault](../operations/deployment/dotnet-11-quick-jit.md).
+
 An application on an older .NET, such as .NET 8 or .NET 9, cannot reference the packages: NuGet
 reports that the package is not compatible with the application's framework.
 
