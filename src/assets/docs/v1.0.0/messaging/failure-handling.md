@@ -111,7 +111,7 @@ public enum MessageFailureReason {
 
 `AwaitingStreamHead` (30) is a waiting state, not a failure. An inbox row an instance leases shows it while it is held back behind an
 earlier event of its stream that is not yet stored; it costs no attempt, never dead-letters the row, and clears when
-the row is stored. Most waiting rows are not leased and are listed by `wh_report_inbox_rows_awaiting_head()` instead.
+the row is stored. `wh_report_inbox_rows_awaiting_head()` lists the rows that wait for their stream head, leased or not.
 See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 {verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync}
 
