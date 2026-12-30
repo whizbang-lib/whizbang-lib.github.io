@@ -22,7 +22,7 @@ waiting in an inbox, or running in a receptor, in any service the token traveled
 [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) (canceling a schedule cancels its undelivered
 occurrences) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) (sagas arm their deadlines
 through the saga deadline scheduler). The questions earlier drafts of this page raised were decided on the issue the
-same day and the next (D9 to D40) and are stated below as design. What is still undetermined is listed under
+same day and the next (D9 to D46) and are stated below as design. What is still undetermined is listed under
 [Open questions](#open-questions) and is not decided on this page.
 :::
 
@@ -139,6 +139,11 @@ Recorded on [whizbang#3411](https://github.com/whizbang-lib/whizbang/issues/3411
 | D39 | **An event under a canceled token is still published and captured as a fact, already canceled.** Each service runs as its own standalone application, so it still records the event in its history, where it can be validated and its integrity verified; but it arrives canceled, so every piece of functionality is skipped and the event is not applied: no receptor runs and no perspective applies it, now or on any later rebuild, rewind or replay. |
 | D40 | **Cancellation does not undo, and it stops anything that has not been completed yet,** per piece of work, not per event, as long as it is documented and consistent. An event a service had already applied before the cancel reached it stays applied; perspectives that have not applied it yet do not, receptors that have not run do not, and nothing further is dispatched for it. |
 | D41 | **All other departures from the plain token model are kept.** |
+| D42 | **Which consumers applied an event before it was canceled** is recorded in a column on the event row. |
+| D43 | **A perspective mid-apply when the cancel lands** counts as applied and finishes. |
+| D44 | **Store-time side effects:** a canceled event triggers none of them (it does not seal its stream, and it does not cause an older applied copy to be removed). |
+| D45 | **Audit ledger:** a canceled event is audited, marked canceled. |
+| D46 | **Mixed releases:** cross-service cancel is turned on only once every service understands the canceled mark. |
 
 ## The model
 
@@ -313,6 +318,8 @@ public enum DistributedCancelResult {
   AlreadyCanceled = 1,  // idempotent: the record existed
   Expired = 2,          // a caller-created token past its lifetime; nothing written
   NotAuthorized = 3,    // the caller is neither the owner tenant nor the system
+  CanceledLocally = 4,  // enforced in this service only: not every service understands a cancel yet
+  NotAvailable = 5,     // not every instance of this service understands a cancel yet; nothing written
 }
 
 public interface IDistributedCancellation {
@@ -838,7 +845,7 @@ SET flags = es.flags | 1024,                      -- EventFlags.Canceled
           WHERE pe.event_id = es.event_id
             AND pe.perspective_name = ma.target_name
             AND pe.processed_at IS NULL
-            AND pe.instance_id IS NULL))          -- a unit in progress: the recommended answer to OQ21
+            AND pe.instance_id IS NULL))          -- a unit in progress (leased) counts as applied (D43)
 WHERE es.event_id = @event_id
   AND es.flags & 1024 = 0;                        -- the first marker wins; the record is written once
 ```
@@ -851,22 +858,17 @@ WHERE es.event_id = @event_id
 | **The rule every consumer uses** | Apply the event if its flag is not set. If it is set, apply it only if this perspective is named in `applied_before_cancel`. |
 | **Live processing and rebuild agree** | Both evaluate that same rule on the same row, so a perspective gets the same answer for the same event every time. |
 
-:::planned
-**The mechanism is pending the maintainer; the rule is decided.** Two mechanisms record the same thing.
+The record is a column on the event row (D42), so it travels with the event everywhere the event goes (archive,
+restore, purge, erasure) and a rebuild needs no join. A separate exceptions table keyed by event and perspective
+was considered and rejected: every one of those paths would have had to learn a second table.
 
-| | A. A column on the event row (recommended) | B. A separate exceptions table |
-|---|---|---|
-| Shape | `applied_before_cancel TEXT[] NULL` on `wh_event_store` | `wh_event_cancel_applied (event_id, perspective_name)` |
-| Write | Inside the one `UPDATE` that sets the flag | The `UPDATE`, plus one insert per perspective that had applied |
-| Read | Returned with the row every reader already loads | A join from every event read, evaluated only when the flag is set |
-| Normal-path cost | None. A null column occupies no bytes in the row | None |
-| Cost | One more column on the event store's pointer table, and in the archive chunk | A new table with its own retention, purge, archive and erasure paths |
-
-A is recommended because the record then travels with the event everywhere the event goes (archive, restore,
-purge, erasure) without each of those paths learning a second table, and because a rebuild needs no join.
-:::
-
-A piece of work that is **in progress** at the moment the event is marked is [OQ21](#oq21).
+**A perspective that is in the middle of applying the event when it is marked counts as applied, and finishes**
+(D43). Its work row is leased at that moment, so the mark names it in `applied_before_cancel`, and its unit is let
+complete, including across a retry after a crash. The reason is in the source: nothing shows a perspective's model
+write and the settle of its work row committing as one transaction, so "not yet settled" does not prove "not yet
+written", and a rule that tried to stop such a unit could record "not applied" for a model that has the event.
+Counting it as applied is the one answer that is the same however the race falls. It is the same allowance a
+receptor already running gets: it is asked to stop, not cut off.
 
 ### What can differ, and what cannot {#what-can-differ}
 
@@ -905,6 +907,82 @@ If T had been canceled one step earlier, before `Orders` applied the event, the 
 applied" in both rows. If B's cancellation record had arrived late and the event had not carried the mark, B would
 have applied it and run its receptor, and that would stand.
 
+### What happens when a canceled event is stored {#store-time-effects}
+
+D44: a canceled event triggers **no store-time side effect**. Storing an event does more than insert a row, and
+some of what it does acts on other things: it can end a stream, cause another event to be deleted, queue work. An
+event stored already canceled does none of that. It is put in the history, in order, verifiably, and it changes
+nothing else.
+
+The list below is every effect found in the store functions (`store_outbox_messages`, `_emit_event_store_chain`,
+`_wh_emit_received_events`, `store_inbox_messages`, `wh_append_event`), in `stamp_pending_commit_sequences`, in the
+triggers on `wh_event_store`, and in the code that decides flags and audit before the store. Each is one of two
+kinds. A **consequence** acts on something other than the event's own record and is suppressed by a test of the
+canceled flag at the place named. A **fact** is part of recording the event so that it is in the history and can
+be verified, and is kept.
+
+**Suppressed for a canceled event:**
+
+| Effect | Where it happens today | How the flag suppresses it | Test |
+|---|---|---|---|
+| **Sealing the stream.** A terminal event marks its stream sealed and later appends are refused. | The three store chains, where the terminal flag is tested | The seal is skipped when the canceled flag is set. The lifecycle row is still updated for the stream's last version and size. | `ACanceledTerminalEvent_DoesNotSealItsStreamAsync` |
+| **Refusing the rest of the batch.** Events after a terminal one in the same batch are refused before the ledger is read. | `_wh_sealed_stream_refusals`, and the pre-tests in the emit and receive chains | A canceled terminal event is not an "ending" for this test, or the batch's later events would be dead-lettered for a seal that never happens. | `EventsAfterACanceledTerminalEvent_InTheSameBatch_AreStoredAsync` |
+| **Superseding: queuing older copies.** A newer copy with the same key queues the older ones for deletion. | `_wh_queue_superseded_events`, called by each chain | A canceled copy queues nothing. | `ACanceledCopy_QueuesNoOlderCopyForDeletionAsync` |
+| **Superseding: dropping an inbound event** because a newer copy is already stored. | `store_inbox_messages` | A stored copy that is canceled is not "newer" for this test, so it does not cause an applied copy to be dropped. | `AnInboundEvent_IsNotDroppedBecauseOfACanceledNewerCopyAsync` |
+| **Superseding: the reap and the backfill.** The reaper decides the deletion again at reap time; a backfill stamps and queues old rows. | `wh_reap_superseded_events`, `wh_superseding_history_apply` | Both ignore a canceled copy, so an older applied copy is never removed because of one. | `TheReaper_NeverRemovesAnAppliedCopy_BecauseOfACanceledOneAsync`, `TheSupersedingBackfill_SkipsCanceledEventsAsync` |
+| **Perspective work.** | The emit and receive chains, joined to the type's associations | No `wh_perspective_events` row is created. | `Receive_EventMarkedCanceled_IsStoredWithTheFlag_AndGetsNoPerspectiveWorkAsync` |
+| **The collective sink row.** | Beside the perspective work | No sink row is created. | `Receive_CanceledCollective_QueuesNoSinkRowAsync` |
+| **Flagging a cursor for rewind** because a late event arrived. | The receive chain, driven from the new perspective work | Follows from no perspective work: a canceled late event forces no rewind. | `ACanceledLateEvent_ForcesNoRewindAsync` |
+| **The collective ordering head.** A collective links to its predecessor and later collectives wait on it. | `wh_link_collective_predecessor`, from `store_outbox_messages` | A canceled collective is not linked, so nothing waits on it. | `ACanceledCollective_IsNotAnOrderingPredecessorAsync` |
+| **Reopening an archived stream.** An event to an archived stream can start a new generation and restore rows. | `_wh_start_new_generations` | A canceled event does not start a generation. Whether it can then be stored against the archived stream is decided by the existing archived-version refusal, as for any event that policy does not let reopen the stream. | `ACanceledEvent_DoesNotReopenAnArchivedStreamAsync` |
+| **The perspective doorbell.** | `store_outbox_messages` and the stamper | Follows from no perspective work. | covered by the perspective work test |
+| **Ending a saga run** in the maintenance view of unclosed runs. | `wh_unclosed_run_candidates`, which treats a stored ending event as the end | A canceled ending event is not an end. | `ACanceledEndingEvent_DoesNotEndItsSagaRunAsync` |
+| **Tracking the event for a perspective wait.** | The dispatcher, when it emits (`TrackEmittedEvent`, `TrackEvent`) | An event stored canceled is not tracked. | `PerspectiveWait_OnAnEventStoredCanceled_IsNotTrackedAsync` |
+
+**"First in stream."** It is not written at store time; it is computed when events are read, as "version 1, with
+no version 0". With a canceled first event that would leave the stream with no first event at all, and a
+perspective's row start depends on it. So for a perspective, **the first event is the first one it applies**: a
+canceled event it does not apply is not "first" and does not use up "first". It is computed in the same read, and
+only when the lowest versions are canceled.
+`FirstInStream_IsTheFirstEventThePerspectiveApplies_WhenEarlierOnesAreCanceledAsync`.
+
+**Kept, because they are the record itself:**
+
+| Effect | Why it is part of the fact |
+|---|---|
+| Version assignment and its lock; the expected-version check | The event's place in its stream. |
+| The stream lifecycle row's last version and size | Later appends and archived-version refusal are computed from it. |
+| The stream digest fold, the held fold and the sealed-epoch touch | Every service must fold the same set of events, or integrity would report a difference. |
+| The superseding key on the row | The digest folds a keyed event by its key slot. The key stays; only what the key causes is suppressed. If it were dropped for a canceled event, a sender that stored the event before the cancel and a receiver that stored it after would fold it differently. |
+| Commit sequence, predecessor and publish stamping, and the doorbell that wakes the stamper | A gap in the sequence would stall receivers of order-critical events. |
+| Origin service, origin sequence and origin stream version | Where the event came from. |
+| The event body, and the staging row of the linked write form | The event itself. |
+| Subject ids | Erasure must still find the event. |
+| The deduplication row; the derived-id collision check | Arrival identity. |
+| The outbox row's transport columns (schedule time, sequence hold, priority, coalesce group, emission position) and its doorbell | The event is still published. |
+| The active-stream pin | Routing of the row that carries the event. |
+| A schedule occurrence's run-history row | A fact about the schedule. |
+| An ephemeral event's expiry and reaping | The event's own storage lifetime. It acts on nothing else. |
+| The audit record | D45: a canceled event is audited, marked canceled. It is the one thing emitted for it. |
+| The named-lock carrier index entry of a row that carries a grant | D35: the carried probe is not changed. |
+
+**Admission is unchanged.** A canceled event appended to a stream that is already sealed, or whose expected
+version does not match, is refused as any event is. Refusing to store is not an effect of the event.
+
+**An event that was stored uncanceled, triggered an effect, and is canceled later.** No undo: the effect stands. A
+stream that event sealed stays sealed. Perspective work it created that has completed stays applied, and work that
+has not is stopped ([per piece of work](#per-work-rule)). An older copy it caused to be reaped stays reaped. An
+older copy it only queued is not reaped: the queue entry is there, but the reaper decides again when it runs and a
+canceled copy no longer counts, so the deletion is a piece of work that had not completed and is stopped.
+`AnEventCanceledAfterItSealedItsStream_TheStreamStaysSealedAsync`,
+`AnEventCanceledAfterQueuingAnOlderCopy_TheOlderCopyIsNotReapedAsync`,
+`AnEventCanceledAfterAnOlderCopyWasReaped_TheReapStandsAsync`.
+
+Two more places must know the flag or it is silently lost: the function that turns flag names into bits
+(`_wh_event_flags_from_names`) raises on a name it does not know, and the direct-append path masks flags to a fixed
+set (`DirectAppendKind`).
+
+
 ### Consequences {#canceled-event-consequences}
 
 Each consequence of "recorded, not applied", checked against the source:
@@ -931,11 +1009,10 @@ Each consequence of "recorded, not applied", checked against the source:
 | **Events stored before the cancel, under the same token** | Applied as they arrived. | Untouched. They are not marked. Only an event with work still outstanding when the cancel is found is marked, and only that outstanding work is stopped. |
 | **An event applied in one service before the cancel, canceled in another** | | Left applied where it was applied (no undo), not applied where it was not. See [what can differ](#what-can-differ). |
 | **Book closing, compaction, archive cuts** | Make what was applied permanent. | Consistent with no undo. They carry the flag and the record with the event. |
-| **A rolling deploy** | | An instance of an earlier release does not know the flag: it applies the event, and it stores a marked event unmarked. Cancellation is enabled for a service only when every instance of it knows the flag (`CancellationOptions.Enabled`), and a service that receives marked events before then keeps them as ordinary events. |
+| **Mixed releases** | | An instance or a service of an earlier release does not know the flag or the mark: it would apply the event and store a marked event unmarked. So nothing is marked until every instance of the service, and every service of the fleet, announces that it understands ([the fleet gate](#fleet-gate)). |
 
-Four consequences are not settled by the source and are [open questions](#open-questions): a unit in progress when
-the event is marked, effects that happen when an event is stored and not when it is applied, the audit record of a
-canceled event, and services of different releases.
+Two further consequences have their own sections: [what happens when a canceled event is
+stored](#store-time-effects) and [services of different releases](#fleet-gate).
 
 
 ## The cancellation stage {#cancellation-stage}
@@ -1175,6 +1252,21 @@ carries the token and checks it with `wh_lock_assert`. The cancel does not wait 
 released lock page must say so beside the fencing section: a cancel guarantees exclusion for fenced writes and
 fenced steps, and for unfenced code only as far as that code honors its token.
 
+#### A canceled ending event does not release its lock {#canceled-ending-event}
+
+A `[ReleasesLock<T>]` event that is canceled is recorded and is not applied (D39), and releasing a lock is
+something an applied event does. So a canceled ending event releases nothing: the lock ending does not run at the
+cancellation stage, and it does not run on a later replay. What happens to the lock depends on what was canceled:
+
+| What was canceled | The ending event | The lock |
+|---|---|---|
+| The operation's own token, or one above it | Canceled with everything else under the operation. | Already ended at the cancel (D31). The ending event had nothing left to release. |
+| Only an inner token, under which the ending event was raised | Canceled. The operation itself goes on. | Still held. If the operation raises another ending event that is not canceled, that one releases it. If it does not, the holding lapses with its lease, by the standing rule, exactly as a lock whose operation never ends does today. |
+
+A canceled ending event is still a stored event that carries the grant, and the carried probe counts it as any
+stored event (D35 leaves the probe alone), so in the second case the lease is renewed for as long as today's rule
+renews it.
+
 #### When only an inner token is canceled {#inner-token-canceled}
 
 D35, by the principle: **canceling an inner token cancels the work using that token and nothing else.** A token
@@ -1185,8 +1277,7 @@ not canceled, so:
   exactly today's: `_wh_lock_standing` and the carried probe are not touched.
 - **The canceled pieces are simply finished rows.** A row completed as canceled is treated by the probe exactly as
   any other completed row is today. No rule is added for canceled work, and none for stored events.
-- **An ending event in the canceled inner token** is recorded, canceled, and is not applied (D39): it does not
-  release the lock. The operation ends its lock with another ending event, or by its own cancel or lease.
+- **An ending event in the canceled inner token** [does not release the lock](#canceled-ending-event).
 - **The lock is released by a cancel only when the operation's own token, or one enclosing it, is canceled**
   (above): the resource goes because its owner was canceled, not through a separate rule.
 
@@ -1592,7 +1683,7 @@ kind ([Test plan](#test-plan)).
 | 18 | **Sagas** (`BaseSagaService`, `SagaCancelRouter`, watchdog and abandon ticks, `SagaItemCompletionReconciler`, `PostgresClosedRunReclaimer`, the generated recovery handlers) | `CancelSagaAsync` publishes `SagaCanceledEvent`, releases locks, publishes the rollback and arms a closing tick; in-flight work carries on. An item is settled only when `Completed` or `Failed`; a canceled item command emits no terminal event, so the run stalls until `AbandonAfter`. The recovery handlers run at `PostAllPerspectivesInline`; the tick and cancel handlers at `PreInboxInline`. | **The run's own token canceled:** canceling a saga run also cancels its token. `SagaCanceledEvent`, the rollback, the closing tick and `CancelSagaCommand` are dispatched under no token, so the cancel cannot cancel its own cleanup. **A parent token canceled:** the saga is told once per canceled item through `SagaItemCanceledEvent`, outside the token, and applies the declared or decided response ([the saga cancellation hook](#saga-cancellation-hook)): `Compensate` (the default) ends the run and signals its rollback; `Continue` settles the item, counted as the saga declares (the new `Canceled` state by default, or `Failed`); `Abandon` ends the run as abandoned and signals what the abandon deadline signals. Item work is known as an item because it was sent with `DispatchItemAsync` or `DispatchItemsAsync`, which also put it under the run's token; an item command sent with `IDispatcher` is not reported and behaves as today. A run whose items were dispatched the saga way never waits for `AbandonAfter` because of a cancel. | `SagaCancel_CancelsInFlightWorkInEveryServiceAsync`, `SagaCancel_ItsOwnCleanupIsOutsideTheTokenAsync`, `EnclosingCancel_ItemCanceled_SagaIsToldOnce_OutsideTheTokenAsync`, `EnclosingCancel_NothingDeclared_CompensatesAsync`, `DispatchItems_RecordsEachItem_StampsTheRunToken_AndPublishesItemsDispatchedAsync`, `DispatchItem_OnAClosedRun_IsRefusedAsync`, `ItemDispatchedWithIDispatcher_Canceled_SagaIsNotToldAsync`, `SagaCancel_CancelsItemsDispatchedTheSagaWayAsync`, `EnclosingCancel_Continue_CountedAsCanceledByDefault_RunEndsCompleted_AndCommitsAsync`, `EnclosingCancel_Continue_CountedAsCanceled_AnotherItemFailed_RunEndsCompletedWithFailuresAsync`, `EnclosingCancel_Continue_DeclaredCountAsFailed_RunEndsCompletedWithFailures_AndRollsBackAsync`, `SagaCanceledItemCount_DefaultIsCancellationRequestedAsync`, `EnclosingCancel_DeclaredAbandon_SignalsTheRollbackAndAbandonedContinuationsAsync`, `EnclosingCancel_DeclaredAbandon_RunEndsAbandonedAsync`, `EnclosingCancel_Decider_DecidesPerItem_AndCanDeferToTheDeclaredResponseAsync`, `EnclosingCancel_DeciderThrows_LogsAndAppliesTheDeclaredResponseAsync`, `EnclosingCancel_ManyItemsAtOnce_RunEndsOnceAsync`, `EnclosingCancel_RunAlreadyFinal_DoesNothingAsync`, `OwnRunCancel_DoesNotInvokeTheHookAsync` |
 | 19 | **Saga deadlines** (`ISagaDeadlineScheduler`, after [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412)) | Deadlines are delayed outbox rows today and cannot be moved or canceled. `ISagaDeadlineScheduler` is registered and nothing in the saga framework calls it. | Canceling a deadline, or its saga run, cancels a deadline occurrence that already fired and is in flight. The run's own backstops (watchdog tick, abandon deadline) carry `[deadline, saga run]` only and are never canceled by a parent token. An author-named deadline in flight when a parent token is canceled ends canceled and the saga is told through `OnDeadlineCanceled`. A deadline that has not fired is untouched by an enclosing cancel. | `SagaDeadline_CanceledAfterFiring_DoesNotRunItsReceptorAsync`, `EnclosingCancel_DoesNotCancelTheWatchdogOrAbandonDeadlineAsync`, `EnclosingCancel_AuthorDeadlineInFlight_SagaIsTold_AndAppliesItsResponseAsync`, `EnclosingCancel_DeadlineNotYetFired_StillFiresAsync` |
 | 20 | **Composites** (`ICompositeEvent`, `InboxDispatchWorker._fanoutCompositeAsync`, `CompositeInboxFanout`) | A composite is wire-only and is expanded into child inbox rows whose flags are derived from their types; `FanoutDirective.Skip` completes one with no children. | A composite under a canceled token is still expanded, so its child events are in the history. Each child inherits the token chain and the canceled mark, is stored canceled, gets no perspective work and runs no receptor. | `Composite_Canceled_ChildrenAreStoredCanceled_AndAppliedByNothingAsync` |
-| 21 | **Coalescing and superseding** (`CoalesceShipWorker`, the superseding reaper) | Folds pending outbox singles into a composite; a coalesced single gets `processed_at` with no status bit. The reaper deletes an older copy once a newer one with the same key exists. Neither depends on a lifecycle stage. | Members with different chains are never coalesced together. A canceled command single is completed as canceled before coalescing; a canceled event single is shipped as a fact with its mark. Whether a canceled copy supersedes an applied one is [OQ22](#oq22). | `Coalesce_DoesNotMixTokensAsync`, `Coalesce_SkipsCanceledCommandSinglesAsync`, `Coalesce_CanceledEventSingle_KeepsItsMarkAsync` |
+| 21 | **Coalescing and superseding** (`CoalesceShipWorker`, the superseding reaper) | Folds pending outbox singles into a composite; a coalesced single gets `processed_at` with no status bit. The reaper deletes an older copy once a newer one with the same key exists. Neither depends on a lifecycle stage. | Members with different chains are never coalesced together. A canceled command single is completed as canceled before coalescing; a canceled event single is shipped as a fact with its mark. A canceled copy never supersedes: it queues no older copy, drops no inbound one, and the reaper and the backfill ignore it, so an applied copy is never removed because of a canceled one ([store-time effects](#store-time-effects)). | `Coalesce_DoesNotMixTokensAsync`, `Coalesce_SkipsCanceledCommandSinglesAsync`, `Coalesce_CanceledEventSingle_KeepsItsMarkAsync`, `ACanceledCopy_QueuesNoOlderCopyForDeletionAsync`, `TheReaper_NeverRemovesAnAppliedCopy_BecauseOfACanceledOneAsync` |
 | 22 | **Collectives** (`ICollectiveEvent`, `ICollectiveDispatcher`, `CollectiveReplayApplier`) | Stored as one event with a `__collective__` sink row; `CollectiveReplayApplier` reads other streams' collectives on replay without filtering by flags. Its completion notification rides terminal-stage tag hooks. | A canceled collective is stored and applied by nothing: no sink row is queued for one stored canceled, the live path and `CollectiveReplayApplier` apply the one rule, so it reaches no row on any stream, live or on replay. The cancellation stage fires once; its notification hook fires only if it names that stage (row 35). | `Collective_Canceled_IsApplied_ToNoRow_LiveOrOnReplayAsync`, `Collective_Canceled_FiresPostCancellationOnceAsync` |
 | 23 | **Schedules** (`ScheduleWorker`, `wh_claim_due_schedules`, `_wh_spawn_occurrence`, `ScheduleOccurrencePublishGate`) | An occurrence is spawned into the outbox as an event with no hops; the pre-fire hook runs at drain time and fails open. Canceling the schedule leaves an occurrence a drain has taken up to finish, and it can still retry on failure. | Every occurrence is stamped at spawn with `[occurrence, schedule]`. Canceling the schedule cancels its token. An occurrence that is in flight (taken up by a drain, on the broker, in an inbox, running, or waiting on a retry) **ends up canceled and is not retried** (D25). A canceled occurrence is completed before the pre-fire hook is asked, so the hook cannot revive it. An occurrence held only by its spawn lease is not this mechanism's: the schedule cancel itself cancels it ([whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410)). | `Occurrence_IsStampedAtSpawnAsync`, `Occurrence_TokenCanceled_PreFireHookIsNotAskedAsync`, `ScheduleCancel_InFlightOccurrence_EndsCanceledAsync` (per point: drain, broker, inbox, running), `ScheduleCancel_OccurrenceThatFailedAndAwaitsRetry_IsCanceled_NotRetriedAsync`, `ScheduleCancel_OccurrenceHeldOnlyBySpawnLease_IsCanceledByTheScheduleCancelAsync` |
 | 24 | **Schedule run history** (`wh_schedule_runs`) | Status is 0 Success, 1 Failed, 2 Skipped, 3 TriggeredEarly. A hook cancel is logged as 2 with a note. | A canceled occurrence is recorded with the canceled run status [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) introduces, whether it was canceled in the database, at the drain, at an inbox or while running. One run row per occurrence. | `RunHistory_RecordsCanceled_ForEachPointOfCancelAsync` |
@@ -1601,13 +1692,15 @@ kind ([Test plan](#test-plan)).
 | 27 | **Parked messages** (operating-mode and named-lock parking) | A parked message is held without completing and returned to the inbox later. | Unchanged while parked. Checked when it is fetched again. | `Parked_TokenCanceled_IsCanceledWhenReturnedAsync` |
 | 28 | **Multi-stream commands** (`MultiStreamCommandWorker`) | Claims and runs per-stream command work from its own tables. | Each per-stream unit carries the command's stamp and is checked before it runs; a canceled unit is settled as canceled. | `MultiStreamCommand_TokenCanceled_RemainingStreamsAreCanceledAsync` |
 | 29 | **Subscription backfill** (`SubscriptionBackfillWorker`) | Requests history windows, delivered as `StateOnly` composites: state is built, receptors do not fire. | History includes canceled events, marked canceled in the bundle. The receiver stores them canceled and builds no state from them. Events that were not canceled build state as today. | `Backfill_CanceledEvents_AreStoredCanceled_AndBuildNoStateAsync` |
-| 30 | **Audit ledger and audit rebuild** (`EventAudited`, `AuditLedgerRebuild`) | Audit records are emitted from stored events and can be rebuilt from them. | Audit records are dispatched under no token, so a cancel cannot remove the audit trail of the work it stopped. A cancel itself is audited (who, when, which token, reason). How a canceled event appears in the audit ledger is [OQ23](#oq23). | `Audit_RecordsAreOutsideTheTokenAsync`, `Cancel_IsAuditedAsync` |
+| 30 | **Audit ledger and audit rebuild** (`EventAudited`, `AuditLedgerRebuild`) | Audit records are emitted from stored events and can be rebuilt from them. | Audit records are dispatched under no token, so a cancel cannot remove the audit trail of the work it stopped. A cancel itself is audited (who, when, which token, reason). A canceled event is audited, marked canceled (D45): `EventAudited` is emitted for it as for any stored event, carrying its canceled status, and `AuditLedgerRebuild` re-emits it the same way. The audit record is the one thing emitted for a canceled event, because the audit ledger is the history of what was stored. | `Audit_RecordsAreOutsideTheTokenAsync`, `Cancel_IsAuditedAsync`, `Audit_ACanceledEvent_IsAudited_MarkedCanceledAsync`, `AuditLedgerRebuild_ReEmitsACanceledEvent_MarkedCanceledAsync` |
 | 31 | **Metrics** (`whizbang.transport.inbox.messages_*`, `whizbang.transport.outbox.messages_*`) | Counters for processed, discarded, failed, published. | New counters `whizbang.transport.inbox.messages_canceled`, `whizbang.transport.outbox.messages_canceled`, `whizbang.cancellation.tokens_canceled`, `whizbang.cancellation.receptors_canceled`, `whizbang.cancellation.standard_lifetime_warnings`, and a gauge `whizbang.cancellation.cached_tokens`. A canceled message is not counted as failed; a canceled event that was published is counted as published and as canceled. | `Metrics_CanceledIsCountedOnce_AndNotAsFailedAsync` |
 | 32 | **Ledgers** (`wh_receptor_handled`, `wh_lifecycle_completions`, `wh_perspective_applied`, `wh_message_deduplication`) | Record handled, completed, applied and seen. `wh_perspective_applied` records every retired work row as applied. `wh_lifecycle_completions` has no outcome column. | `wh_receptor_handled` records the canceled outcome; `wh_lifecycle_completions` records outcome canceled and is the durable once-per-service claim; `wh_perspective_applied` gains no row for a unit that was skipped; the dedup row is kept. | `Ledgers_RecordTheCanceledOutcomeAsync`, `AppliedLedger_HasNoRow_ForASkippedUnitAsync`, `LifecycleCompletions_TheSecondOwnerDoesNotFireAsync` |
 | 33 | **Archival, body offload, data protection, purge, compaction, book closing** (`ArchiveChunk`, `ArchiveAwareEventStoreDecorator`, `BodyClaimRehydrator`, envelope rewriters, `PostgresStreamPurger`, `StreamCompactor`, `PostgresBookCloser`) | Rewrite, move or remove stored events; none dispatches. An archive chunk stores flags, but the read-through drops them. | The token chain, the canceled flag and `applied_before_cancel` are preserved by every rewriter and carried by the archive read-through, so a canceled event is still not applied after a restore. Compaction and book closing make what was applied permanent, which is consistent with no undo. | `Rewriters_PreserveTheTokenChainTheFlagAndTheRecordAsync`, `ArchivedCanceledEvent_IsNotApplied_AfterARestoreAsync` |
 | 34 | **Named locks** (`[TakesLock<T>]`, `[ReleasesLock<T>]`, `[RequiresLock<T>]`, `NamedLocks`, `LockGrantCarrier`, `_wh_lock_standing`, `_wh_lock_carried`, `wh_lock_assert`) | A holding is judged by one rule: `held` within its lease; past it, `carried` while a pending inbox or outbox row, or any event stored since the grant, carries the grant; otherwise `expired`. Canceling does not exist for an operation. | **The operation canceled (or a token enclosing it):** the operation is a token; its work in flight is canceled everywhere, and the transaction that writes the cancellation record ends its holdings (reason `canceled`) and hands the key to its waiters, without waiting for the work to drain. The standing rule is unchanged and gains no read: afterward there is no holding, so it does not hold and nothing carries it. A fresh grant for an already-canceled token is refused in the grant's own statement. A fenced step is refused `lock-lost` and a fenced write raises `WHL01`. An unfenced receptor already running has its token canceled and, if it ignores it, can finish beside the next holder. **Only an inner token canceled:** nothing about the lock changes (D35). The work using the inner token is canceled; the holding, its standing and its passive renewal are exactly today's, and a row completed as canceled is treated as any completed row. | `LockOperation_IsStampedAsATokenSource_WhereTheLockIsTaken_AndOnReentryAsync`, `CancelOperation_CancelsItsWorkInEveryService_AndReleasesTheLockAtTheCancelAsync`, `CancelOperation_ReleasesBeforeLeftoverRowsAreSettledAsync`, `CancelOfAnParentToken_ReleasesTheNestedOperationsLockAsync`, `CancelOperation_EndsAHoldingWithinItsLeaseAsync`, `AfterACancel_TheFenceTheRenewalTheTakeoverAndTheReaper_FindNoHolding_InEitherOrderAsync`, `Grant_ForAnAlreadyCanceledToken_IsRefused_AndTheMessageCompletesCanceledAsync`, `Grant_ForACanceledToken_WithAStaleMemoryLookup_IsStillRefusedAsync`, `Reentry_OfAnExistingHolding_MakesNoCancellationCheckAsync`, `AGrantAndACancel_CommittingTogether_NeverLeaveAHoldingAsync`, `CancelNoticeArrivingLater_EndsTheHoldingInTheReceivingTransactionAsync`, `Grant_AfterTheCancelsRetention_IsMadeAsync`, `AnOperationHoldingItsLockForLongerThanAnyRetention_IsStillCancelableAsync`, `TheStandingRule_WithinItsLease_ReadsOnlyTheHolding_WithCancellationPresentAsync` (read-count test), `LockStoreContractTests` cases for both stores (ended by a cancel; fresh grant refused), `CancelOperation_FencedStepIsRefused_FencedWriteRaisesWhl01Async`, `CancelOperation_WaitersAreHandedTheKeyInTheSameStatementAsync`, `CancelOperation_UnfencedRunningReceptor_TokenIsCancellationRequestedAsync`, `InnerTokenCanceled_TheOperationsLockIsUntouchedAsync`, `InnerTokenCanceled_TheCarriedProbeReadsWhatItReadBeforeAsync` (the probe's SQL is byte-identical before and after), `ReleasesLock_ACanceledEndingEvent_ReleasesNothingAsync`, `CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync` (unchanged, and still passing), `ACancel_NeitherEndsNorChecks_ASessionOrOperatingModeHoldingAsync` |
 | 35 | **Tag hooks** (`IMessageTagProcessor`, `MessageTagRegistry`, `OpenTelemetrySpanHook`, `OpenTelemetryMetricHook`) | Invoked at each stage after its receptors; a hook with no `FireAt` fires at every stage. | No tag hook fires at a skipped stage. At the cancellation stage only hooks that name it fire; the built-in hooks are registered there and report the cancel. | `TagHooks_DoNotFireAtSkippedStagesAsync`, `TagHook_WithNoFireAt_DoesNotFireAtPostCancellationAsync`, `TagHook_NamingPostCancellation_FiresOnce_WithTheCancellationAsync`, `OpenTelemetryHooks_ReportACancelAsCanceledAsync` |
 | 36 | **Test awaiters** (`Whizbang.Testing` `LifecycleStageAwaiter`, `MultiHostPerspectiveAwaiter`) | Wait for a stage's receptor and time out when the stage does not fire. | Support the cancellation stage, so a test of a canceled message waits on the exact signal and not on a timeout. | `LifecycleStageAwaiter_AwaitsPostCancellationAsync` |
+| 37 | **Store-time effects** (`store_outbox_messages`, `_emit_event_store_chain`, `_wh_emit_received_events`, `store_inbox_messages`, `wh_append_event`, `stamp_pending_commit_sequences`, the triggers on `wh_event_store`) | Storing an event can seal its stream, queue older copies for deletion, create perspective and sink work, flag a rewind, link a collective, reopen an archived stream. | A canceled event triggers none of them (D44) and keeps everything that is the record itself (version, digests, commit sequence, body, subject ids, audit). An event canceled after it triggered an effect: the effect stands, and what had not completed is stopped. Listed effect by effect, with a test each, [where the rule is stated](#store-time-effects). | the tests in that section, and `StoreTimeEffects_EveryEffectInTheCatalog_IsEitherSuppressedOrKeptForACanceledEventAsync` (a guard over the store functions, so a new effect cannot be added unclassified) |
+| 38 | **The fleet gate** (heartbeat levels and `wh_open_stream_order_gate`'s pattern; the addressed-delivery handshake's capability level and the consumer directory) | A service of an earlier release ignores an unknown envelope mark. Levels are announced per instance in heartbeats and per service in the handshake. | Nothing is marked and no notice is sent until every instance of the service and every service in its directory announces the cancellation level. Before that a cancel is enforced locally and says so (`CanceledLocally`), or is unavailable (`NotAvailable`). | the tests [in that section](#fleet-gate) |
 
 ## Where the long-running check runs {#long-running-check}
 
@@ -1734,6 +1827,87 @@ change who owns it.
 A cancel is audited in every service that records it: who, when, the token, the reason and whether the system
 issued it.
 
+## Turning it on across a fleet {#fleet-gate}
+
+D46: cross-service cancel is turned on only once every service understands the canceled mark. A service of an
+earlier release ignores the mark, stores a canceled event as an ordinary one and applies it, permanently. So no
+service sends the mark, or the cancel notice, until the fleet can read them.
+
+The library already has both halves of this and the design reuses them; it adds no second mechanism.
+
+### Within one service: every instance {#fleet-gate-instances}
+
+Each instance already reports the levels it supports in its heartbeat metadata (`stored_form_level`,
+`partition_ownership_level`, `stream_order_level`, `integrity_level`), and a feature that must wait for every
+instance has a gate of this shape today: `wh_open_stream_order_gate()` counts the live instances that carry the
+marker and, when all do, latches a setting one way; an instance of an earlier release that starts afterward stands
+down. The source states the convention: a later feature that waits for the whole fleet announces itself under a
+marker of its own.
+
+- **Marker.** `cancellation_level` in the heartbeat metadata. Level 1 means the instance knows the canceled flag,
+  the mark and the token chain.
+- **Gate.** `wh_open_cancellation_gate()`, the same shape as the stream-order gate: open when every live instance of
+  the service is at level 1, latched one way, and an older instance that starts afterward stands down.
+- **Until it is open** cancellation is off in that service. Tokens are still stamped and travel, so nothing is lost
+  for later. `CancelAsync` returns `DistributedCancelResult.NotAvailable` and writes nothing.
+
+### Across services: every service {#fleet-gate-services}
+
+The addressed-delivery handshake already carries a capability level between services. Each `AddressedDeliveryHello`
+and `AddressedDeliveryHere` has an `IntegrityLevel`; a receiver records the latest level each service announced in
+its own database, a message without the field (an older release) reads as level 0, and a service's latest
+announcement replaces its previous one. The cancellation level travels the same way, as a field of its own (the
+source warns against unrelated features sharing one number):
+
+- **Field.** `CancellationLevel` on the hello and on each reply, recorded per service beside its integrity level.
+  Missing reads as 0.
+- **A service announces level 1 only once its own gate is open.** So one new instance never speaks for older copies
+  of its service that are still running during a rolling deploy.
+- **The fleet gate is open** for a service when every service in its consumer directory that has not been retired
+  has announced level 1. It is computed from the directory the publish path already holds in memory; nothing is
+  read per message.
+
+### What a cancel does before the gate is open
+
+| Fleet gate | `CancelAsync` | Events under the canceled token | The caller sees |
+|---|---|---|---|
+| **Open** | Record, in-service notification and cross-service notice, as designed. | Published with the canceled mark. | `Canceled` |
+| **Closed** (this service's own gate is open) | Record and in-service notification only. **No notice is queued.** The cancel is enforced in this service: its outbox, its inbox, its receptors, its perspectives. | Stored canceled here and applied by nothing here. Published **without** the mark, so every other service treats them as ordinary events. Commands under the token are not published, as for any cancel. | `CanceledLocally`, a new result value, so the caller knows other services were not told. Logged once per token, and counted. |
+| **This service's own gate is closed** | Nothing is written. | Ordinary. | `NotAvailable` |
+
+`DistributedCancelResult` gains `CanceledLocally` and `NotAvailable`. The gauge
+`whizbang.cancellation.fleet_gate_open` reports the gate per service, and `/whizbang/startup` shows each instance's
+`cancellationLevel` beside its integrity level, so an operator can see which service is holding the gate closed.
+
+### Opening and closing
+
+- **It opens by itself.** When the last service announces level 1, each service's directory reload makes its gate
+  open. Nothing is configured.
+- **It can close again**, because a service's latest announcement replaces its previous one. A service rolled back
+  to an earlier release, or a new service that announces level 0, closes the gate in every service that hears it.
+- **Closing affects only what happens next.** Cancels made while it was open stay cross-service: their records and
+  marks exist. Cancels made while it is closed are local. A marked event published while it was open is not
+  recalled.
+- **The gate is read when a cancel is issued and when a canceled event is published.** A token canceled while the
+  gate was open whose event is published after it closed is published without the mark.
+
+### Tests
+
+`FleetGate_ClosedUntilEveryInstanceOfTheServiceIsAtLevelOneAsync`,
+`FleetGate_AnOlderInstanceStartingAfterTheServiceGateOpened_StandsDownAsync`,
+`AService_AnnouncesLevelOne_OnlyOnceItsOwnGateIsOpenAsync`,
+`FleetGate_ClosedWhileAnyDirectoryServiceAnnouncedNothingAsync`,
+`FleetGate_OpensWhenTheLastServiceAnnouncesAsync`, `FleetGate_ARetiredService_DoesNotHoldItClosedAsync`,
+`FleetGate_ClosesWhenAServiceAnnouncesALowerLevelAsync`,
+`Cancel_WithTheFleetGateClosed_IsEnforcedLocally_QueuesNoNotice_ReturnsCanceledLocallyAsync`,
+`Cancel_WithTheFleetGateClosed_PublishesItsEventsWithoutTheMarkAsync`,
+`Cancel_WithTheServiceGateClosed_WritesNothing_ReturnsNotAvailableAsync`,
+`CancelsMadeWhileOpen_StayCrossService_AfterTheGateClosesAsync`,
+`AnOlderRelease_NeverReceivesAMarkedEvent_WhileItIsInTheDirectoryAsync`.
+
+What the handshake cannot show is [OQ25](#oq25).
+
+
 ## Cost
 
 | Message | Cost added |
@@ -1807,9 +1981,9 @@ stamp.
 |---|---|---|
 | **0. Prerequisites** | [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) merged. Every receptor invocation path passes a token. The cancellation path catalog and its guard. | A test per invocation path that the receptor receives a cancelable token. The guard: a worker registration or a completion call site missing from the catalog fails the build. |
 | **1. Model, stamp and chain** | `DistributedCancellationToken` and its string form, the chain on `EnvelopeMetadata`, ambient inheritance, nesting, `IDistributedCancellation.CreateSource`, `WithDistributedCancellation(None)`, `CancellationOptions`. No enforcement. | Chain round trip through outbox, transport and inbox on every transport. Inheritance for send, publish, local invoke, cascade, scheduled dispatch, composite children. Nesting: the inner chain holds the outer stamps, innermost first. `CreateSource` rejects a missing or non-positive lifetime. `CreateSource` at `MaxLinkDepth` throws and names the option; a longer received chain is honored whole. `CreateSource` of a standard token above the threshold warns, counts and succeeds. `WithDistributedCancellation(None)` removes the whole chain for that dispatch only. Options validation. |
-| **2. The canceled outcome and the cancellation stage** | `MessageProcessingStatus.Canceled`; `EventFlags.Canceled`, `applied_before_cancel` and the mark statement; the flag and the record in every event read (new function names; EF Core, Dapper and SQLite stores; the archive read-through); no perspective work for an event stored canceled; the one rule at every fold point, live and on rebuild, rewind and replay; the skipped unit (checkpoint advances, marked processed, no applied-ledger row); the coverage-gap predicate; the check before every receptor call in the shared admit step; the inbox and outbox completion SQL and the `outcome` column of `wh_lifecycle_completions` (new migration); `PostCancellationDetached` and `PostCancellationInline` with every stage list updated; the owner rule and the durable claim; `ILifecycleContext.Cancellation`; tracking ends; reconciliation; lock endings at the cancellation stage; the lock-holding operation as a token (the stamp at the lock gate, `token_match_keys` on the holding and its index, the end of a canceled token's holdings in the cancel's transaction, the refusal of a fresh grant for a canceled token, their serialization on the token key, the same two operations on the lock store contract, `ILocks.CancelOperationAsync`), with `_wh_lock_standing` and the carried probe unchanged; tag hooks (none at a skipped stage, only named hooks at the cancellation stage, the built-in OpenTelemetry hooks, `TagContext.Cancellation`); ledgers, metrics, run history. Driven by a test-only lookup. | Rows 5 to 12, 14, 16, 24, 25, 31, 32, 34 to 36 of [the table](#every-path), with the lookup faked. For each owner path (dispatcher, outbox, inbox, perspective worker): a receptor registered at the stage runs once, no other stage receptor runs after the cancel is found, and tracking ends. Two instances racing for one message fire the stage once. A guard test that every place enumerating stages knows the new pair. |
+| **2. The canceled outcome and the cancellation stage** | `MessageProcessingStatus.Canceled`; `EventFlags.Canceled`, `applied_before_cancel` and the mark statement; the flag and the record in every event read (new function names; EF Core, Dapper and SQLite stores; the archive read-through); no perspective work for an event stored canceled; the one rule at every fold point, live and on rebuild, rewind and replay; the skipped unit (checkpoint advances, marked processed, no applied-ledger row); the coverage-gap predicate; the check before every receptor call in the shared admit step; the flag test at each suppressed store-time effect, the flag name in `_wh_event_flags_from_names` and in the direct-append mask, first-in-stream by what a perspective applies; the inbox and outbox completion SQL and the `outcome` column of `wh_lifecycle_completions` (new migration); `PostCancellationDetached` and `PostCancellationInline` with every stage list updated; the owner rule and the durable claim; `ILifecycleContext.Cancellation`; tracking ends; reconciliation; lock endings at the cancellation stage; the lock-holding operation as a token (the stamp at the lock gate, `token_match_keys` on the holding and its index, the end of a canceled token's holdings in the cancel's transaction, the refusal of a fresh grant for a canceled token, their serialization on the token key, the same two operations on the lock store contract, `ILocks.CancelOperationAsync`), with `_wh_lock_standing` and the carried probe unchanged; tag hooks (none at a skipped stage, only named hooks at the cancellation stage, the built-in OpenTelemetry hooks, `TagContext.Cancellation`); ledgers, metrics, run history. Driven by a test-only lookup. | Rows 5 to 12, 14, 16, 24, 25, 31, 32, 34 to 36 of [the table](#every-path), with the lookup faked. For each owner path (dispatcher, outbox, inbox, perspective worker): a receptor registered at the stage runs once, no other stage receptor runs after the cancel is found, and tracking ends. Two instances racing for one message fire the stage once. A guard test that every place enumerating stages knows the new pair. |
 | **3. Record, fan-out and the memory lookup** | `wh_cancellations`, `CancelAsync` in one service, `TokenCanceledSignal`, the poll, the startup load, `MemoryCanceledTokenLookup`, the running registry, the five enforcement points, `DistributedOperationCanceledException`. | The shared behavioral suite, kind `Standard`, single service, two instances: an instance that did not issue the cancel learns of it by notification; with the notification transport disabled, by the poll within `PollInterval` on a fake clock; an instance started after the cancel never processes a canceled message. Nesting: canceling the outer cancels inner work, canceling the inner leaves outer work. Lifetime (D36): a caller-created token past its expiry is not checked and a cancel after it returns `Expired`; an owned token is cancelable however long its owner has lived (a schedule, a saga run and a lock-holding operation older than any retention); a cancel is forgotten after its retention plus the margin, and work arriving after that runs. Waiters get the exception carrying the token. Lookup-specific: the set drops an entry at expiry; the set never contains a long-running record. |
-| **4. Cross-service and security** | `DistributedCancelNotice` on the framework inbox topic, receipt, `IDistributedCancelAuthorizer` and its default, the canceled mark on a published event and its copy sites, the flag set at a receiver's insert, the canceled list on redelivery bundles. | Two services, two instances each: a cancel in A cancels work in B's outbox, B's inbox and a receptor running in B. An event under a canceled token is published and stored in B already canceled, is applied by no perspective and runs no receptor there, and fires B's cancellation stage once, with B's record absent and with B's record expired. Notice redelivery is idempotent. A service that was down when the cancel was issued enforces it on return. Same tenant allowed; other tenant rejected at the call and on receipt; system allowed by the default; a replaced authorizer is asked on receipt and its rejection writes no record; a record keyed for the wrong owner cancels nothing and does not block the owner's cancel. Integrity reports no gap. |
+| **4. Cross-service and security** | `DistributedCancelNotice` on the framework inbox topic, receipt, `IDistributedCancelAuthorizer` and its default, the canceled mark on a published event and its copy sites, the flag set at a receiver's insert, the canceled list on redelivery bundles. The fleet gate: `cancellation_level` in the heartbeat and its one-way service gate, `CancellationLevel` on the handshake, the gate over the consumer directory, `CanceledLocally` and `NotAvailable`. | Two services, two instances each: a cancel in A cancels work in B's outbox, B's inbox and a receptor running in B. An event under a canceled token is published and stored in B already canceled, is applied by no perspective and runs no receptor there, and fires B's cancellation stage once, with B's record absent and with B's record expired. Notice redelivery is idempotent. A service that was down when the cancel was issued enforces it on return. Same tenant allowed; other tenant rejected at the call and on receipt; system allowed by the default; a replaced authorizer is asked on receipt and its rejection writes no record; a record keyed for the wrong owner cancels nothing and does not block the owner's cancel. Integrity reports no gap. The fleet gate's tests. |
 | **5. The long-running lookup** | `DatabaseCanceledTokenLookup`, `long_running_token_keys` on `wh_outbox` and `wh_inbox_state`, the fetch column on both fetch functions, the second result of `wh_renew_held_leases` (new migration), the read on local dispatch. | The **same** behavioral suite as phases 2 to 4, now also run with kind `LongRunning`, and with chains that mix kinds. Lookup-specific: an `EXPLAIN` test that the fetch and the renewal plan no probe of `wh_cancellations` for rows with a null column; the claim functions are byte-identical before and after; a query-count test that a fetch and a renewal of long-running rows make no extra round trip; a running receptor is canceled by the renewal with the notification and poll disabled; a memory test that a long-running cancel adds nothing to the set. |
 | **6. Every path** | The remaining rows of [the table](#every-path): rebuild and rewind, repair, redrive, composites, coalescing, collectives, parking, multi-stream commands, backfill, audit, rewriters. | One locking test per row, each parameterized by kind, on both Postgres drivers. |
 | **7. Schedules** | Schedules and occurrences create and cancel their tokens. The schedule cancel of #3410 settles a canceled occurrence's dead letter as canceled. | Rows 23 and 24: an in-flight occurrence of a canceled schedule ends canceled at each point (drain, broker, inbox, running) and is not retried after a failure; an occurrence held only by its spawn lease is canceled by the schedule cancel; the dead letter of a canceled occurrence is settled as canceled, not held for review (row 12). An end-to-end test across two services. |
@@ -1879,6 +2053,11 @@ Every question earlier drafts of this page raised was decided on
 | A cancel that arrives between two receptors of one stage | D38: checked before every receptor call | [Before every receptor](#per-receptor-check) |
 | Whether a canceled event is applied | D39: recorded in every service's history, applied by nothing | [A canceled event](#canceled-event) |
 | An event already applied when the cancel arrives | D40: no undo; what is not completed is stopped, per piece of work | [Stop what is not completed](#per-work-rule) |
+| How rebuild gives the same per-consumer answer | D42: a column on the event row | [Making rebuild give the same answer](#rebuild-determinism) |
+| A perspective mid-apply when the event is marked | D43: counts as applied and finishes | [Making rebuild give the same answer](#rebuild-determinism) |
+| Effects that happen when an event is stored | D44: none for a canceled event | [What happens when a canceled event is stored](#store-time-effects) |
+| A canceled event in the audit ledger | D45: audited, marked canceled | [Row 30](#every-path) |
+| Services of different releases | D46: off across services until every service understands | [Turning it on across a fleet](#fleet-gate) |
 | How a canceled message is known to be a saga item's work | D26: a saga dispatch method records the item | [Dispatching an item](#saga-dispatch) |
 | How a continued, canceled item is counted | D27: the saga declares it; `Canceled` by default | [Counting a continued item](#counting-a-continued-item) |
 | What `Abandon` signals | D28: what the abandon deadline signals | [Declaring the response](#saga-cancellation-hook) |
@@ -1889,71 +2068,33 @@ Every question earlier drafts of this page raised was decided on
 
 ### Still open
 
-Making a canceled event "recorded, not applied" against the source left four things undetermined, and one choice
-of mechanism for the maintainer. Each lists options; none is chosen here. They are to be raised as `question`
-issues before the phase that needs them.
+One question remains. It lists options; none is chosen here. To be raised as a `question` issue before phase 4.
 
-**Pending the maintainer: the record that makes rebuild deterministic** is a column on the event row (recommended)
-or a separate table. Both are costed [where the record is described](#rebuild-determinism). The rule it implements
-is decided.
+### OQ25. A service the handshake has never heard from {#oq25}
 
-### OQ21. A perspective's apply that is in progress when the event is marked {#oq21}
+The fleet gate is "every service in this service's consumer directory has announced the cancellation level". The
+directory is built from what the handshake hears, and the source shows three ways a service can consume this
+service's events and not be in it:
 
-The per-work rule needs every unit to be either completed or not at the moment the event is marked canceled. A
-perspective's unit can be in between: its work row is leased and its runner is folding, or has written the model
-and not yet settled the row. The source does not show the model write and the settle of the work row committing as
-one transaction, so "not yet settled" does not prove "not yet written". Needed before phase 2.
+- a release from before the handshake existed never subscribes to its topic;
+- a service with addressed delivery turned off (`Whizbang:AddressedDelivery:Enabled = false`) does not announce;
+- the directory counts as **settled** once every entry held at start was heard from **or the handshake timeout
+  passed**, so settled is not proof that every peer answered.
 
-- **(a) A unit in progress is counted as applied (recommended).** A leased work row at the mark puts its perspective
-  in `applied_before_cancel`; the unit is let finish, including across a retry after a crash. Deterministic with no
-  new coordination. A fold that was a moment from done is completed, which is a narrow exception to "stop what is
-  not completed", of the kind a receptor already running is.
-- **(b) A unit in progress is stopped.** The mark locks the work row, and the runner's commit is made conditional on
-  the row not having been canceled, with the model write in the same transaction. Exactly "stop what is not
-  completed"; requires the model write and the settle to be atomic for every perspective store.
-- **(c) The mark waits.** The event is marked only once no unit of it is leased. Simple to reason about; a slow
-  perspective delays the mark, and units started meanwhile apply an event that is about to be canceled.
+For such a service the gate can open while it still cannot read the mark. Nothing in the library today is a
+declared list of the fleet's services: the operating-mode fleet view is also built from what is heard.
 
-### OQ22. Effects that happen when an event is stored, not when it is applied {#oq22}
-
-Three things the library does with an event at the moment it is stored, in the store's own transaction or soon
-after, are not "applying" it in the sense D39 uses, and the source has no rule for a canceled event. Needed before
-phase 2.
-
-| Effect | Today |
-|---|---|
-| **Sealing.** A terminal event (`EventFlags.Terminal`) seals its stream in the transaction that stores it, and later appends are refused. | A canceled terminal event would still seal the stream. |
-| **Superseding.** The reaper deletes an older copy once a newer one with the same key exists. | A canceled newer copy would still cause the older, applied copy to be deleted, and a later rebuild would have neither. |
-| **First in stream.** An event is "first in its local stream" by version. | If version 1 is canceled, the first event a perspective applies is not marked first. |
-
-- **(a) None of them, for a canceled event.** It does not seal, does not supersede, and "first" means the first
-  event not canceled. A canceled event is in the history and changes nothing else.
-- **(b) All of them.** They are part of recording the fact: the stream did end, the newer copy was raised.
-- **(c) Decide each.** For example: a canceled copy never supersedes (it would destroy applied state, which is an
-  undo), while sealing follows (b).
-
-### OQ23. A canceled event in the audit ledger {#oq23}
-
-`EventAudited` records are emitted from stored events and `AuditLedgerRebuild` re-emits them; both filter only
-ephemeral events. Nothing says whether a canceled event is audited. Needed before phase 6.
-
-- **(a) Audited, marked canceled.** The audit ledger is history, and the history has the event.
-- **(b) Not audited.** Auditing is functionality, and all functionality is skipped; the cancel itself is audited.
-- **(c) Audited as the cancel only:** one audit record for the cancel names the events it stopped.
-
-### OQ24. Services of different releases {#oq24}
-
-A service of an earlier release does not know the canceled mark or the flag. It stores a marked event unmarked and
-applies it, permanently: nothing later tells it the event was canceled. Within one service this is avoided by
-enabling cancellation only when every instance knows the flag. Between services of different releases it is not.
-Needed before phase 4.
-
-- **(a) Accept it and document it.** A service that has not been upgraded treats a canceled event as an ordinary
-  one. Its history has the event; its applied state differs, as it may anyway between services.
-- **(b) Publish the mark only to services known to understand it,** and withhold a canceled event from the others
-  until they do. They then have a gap that the integrity audit reports, which D39 set out to avoid.
-- **(c) Gate the feature on the fleet.** No service marks an event until every service that consumes its events
-  advertises support.
+- **(a) The directory as it is.** The gate means "every service that has ever announced". An unheard older service
+  applies a canceled event as an ordinary one; this is documented as a requirement that every service run a release
+  with the handshake before cancellation is relied on across services.
+- **(b) A declared fleet.** A configured list of the services that must announce before the gate opens. Exact; one
+  more thing to keep right in every environment.
+- **(c) An operator switch on top of the gate.** The gate stays closed until an operator turns cross-service cancel
+  on for the fleet (a fleet-wide setting carried the way an operating-mode change is); the announced levels can only
+  keep it closed, never open it alone.
+- **(d) Announce through the operating-mode topic as well,** which every service of a current release subscribes to
+  whatever its addressed-delivery setting, and take the stricter of the two views. Closes the second case, not the
+  first.
 
 ## Related
 
