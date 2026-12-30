@@ -159,6 +159,12 @@ and its lease renewal.
 **Recovery:** automatic. Nothing is lost in any of these paths; the worst case is the latency of one
 claim poll for the streams in the failed batch.
 
+## Scheduled retries {#scheduled-retries}
+
+Failed outbox and inbox rows receive an exponential backoff timestamp (`scheduled_for`) before becoming eligible again. When the system is idle and no active claim poll is firing, `DefaultBackupTickRegistrar` invokes `IWorkCoordinator.NotifyScheduledRetryDueAsync` inside `BackupTickCoordinator` to wake per-instance `NOTIFY` channels for streams whose `scheduled_for` deadline has elapsed. This bounds retry latency without continuous polling.
+
+{verified: DefaultBackupTickRegistrarTests.RegisteredTick_OnceReady_WakesTheStreamsWhoseRetriesAreDueAsync, DefaultBackupTickRegistrarTests.RegisteredTick_WhenNothingWasDue_StillCompletesQuietlyAsync}
+
 ## One lock order per work table {#one-lock-order-per-work-table}
 
 Two transactions that each hold a row the other waits for deadlock, and PostgreSQL ends one of them with `40P01`. That

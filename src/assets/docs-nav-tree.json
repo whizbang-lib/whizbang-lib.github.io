@@ -29,19 +29,24 @@
           "order": 2
         },
         {
+          "slug": "v1.0.0/getting-started/supported-frameworks",
+          "title": "Supported Frameworks",
+          "order": 3
+        },
+        {
           "slug": "v1.0.0/getting-started/quick-start",
           "title": "Quick Start Tutorial",
-          "order": 3
+          "order": 4
         },
         {
           "slug": "v1.0.0/getting-started/project-structure",
           "title": "Project Structure Guide",
-          "order": 4
+          "order": 5
         },
         {
           "slug": "v1.0.0/getting-started/glossary",
           "title": "Glossary",
-          "order": 5
+          "order": 6
         }
       ],
       "children": []
@@ -147,6 +152,29 @@
       "pages": [],
       "children": [
         {
+          "name": "event-store",
+          "title": "Event Store Ordering",
+          "order": 1,
+          "pages": [
+            {
+              "slug": "v1.0.0/fundamentals/event-store/version-ordering",
+              "title": "Stream version ordering",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/fundamentals/event-store/optimistic-concurrency",
+              "title": "Optimistic concurrency on appends",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/fundamentals/event-store/origin-version-order",
+              "title": "Origin version order",
+              "order": 3
+            }
+          ],
+          "children": []
+        },
+        {
           "name": "events",
           "title": "Events",
           "order": 1,
@@ -190,6 +218,41 @@
               "slug": "v1.0.0/fundamentals/events/event-upcasting",
               "title": "Event Upcasting",
               "order": 14
+            },
+            {
+              "slug": "v1.0.0/fundamentals/events/ephemeral-events",
+              "title": "Ephemeral Events",
+              "order": 15
+            },
+            {
+              "slug": "v1.0.0/fundamentals/events/stream-end-of-life",
+              "title": "Stream End of Life",
+              "order": 16
+            },
+            {
+              "slug": "v1.0.0/fundamentals/events/archive-store",
+              "title": "Archive Store",
+              "order": 17
+            },
+            {
+              "slug": "v1.0.0/fundamentals/events/closing-the-books",
+              "title": "Closing the Books",
+              "order": 18
+            },
+            {
+              "slug": "v1.0.0/fundamentals/events/superseding-events",
+              "title": "Superseding Events",
+              "order": 18
+            },
+            {
+              "slug": "v1.0.0/fundamentals/events/retired-event-types",
+              "title": "Retired Event Types",
+              "order": 19
+            },
+            {
+              "slug": "v1.0.0/fundamentals/events/type-definition-fingerprint",
+              "title": "Type Definition Fingerprints",
+              "order": 20
             }
           ],
           "children": []
@@ -213,6 +276,11 @@
               "slug": "v1.0.0/fundamentals/dispatcher/routing",
               "title": "Namespace-Based Routing",
               "order": 2
+            },
+            {
+              "slug": "v1.0.0/fundamentals/dispatcher/dispatch-policy",
+              "title": "Dispatch Policy",
+              "order": 3
             },
             {
               "slug": "v1.0.0/fundamentals/dispatcher/message-cascade",
@@ -324,6 +392,26 @@
               "slug": "v1.0.0/fundamentals/messaging/message-priority",
               "title": "Message Priority",
               "order": 8
+            },
+            {
+              "slug": "v1.0.0/fundamentals/messaging/stream-identity",
+              "title": "Stream Identity",
+              "order": 9
+            },
+            {
+              "slug": "v1.0.0/fundamentals/messaging/sequence-integrity",
+              "title": "Sequence Integrity",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/fundamentals/messaging/directed-messages",
+              "title": "Directed Messages",
+              "order": 11
+            },
+            {
+              "slug": "v1.0.0/fundamentals/messaging/publishing-events",
+              "title": "Publishing Events and Re-Emission Diagnostics",
+              "order": 12
             }
           ],
           "children": []
@@ -339,6 +427,16 @@
               "order": 2
             },
             {
+              "slug": "v1.0.0/fundamentals/receptors/receptor-priority",
+              "title": "Receptor Priority",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/fundamentals/receptors/raw-receptors",
+              "title": "Raw Receptors",
+              "order": 5
+            },
+            {
               "slug": "v1.0.0/fundamentals/receptors/lifecycle-receptors",
               "title": "Lifecycle Receptors",
               "order": 10
@@ -347,6 +445,11 @@
               "slug": "v1.0.0/fundamentals/receptors/exactly-once-firing",
               "title": "Exactly-Once Receptor Firing",
               "order": 11
+            },
+            {
+              "slug": "v1.0.0/fundamentals/receptors/command-refusal",
+              "title": "Command Refusal",
+              "order": 12
             }
           ],
           "children": []
@@ -360,6 +463,11 @@
               "slug": "v1.0.0/fundamentals/perspectives/multi-stream",
               "title": "Multi-Stream Perspectives",
               "order": 1
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/keyed-perspectives",
+              "title": "Keyed Perspectives",
+              "order": 2
             },
             {
               "slug": "v1.0.0/fundamentals/perspectives",
@@ -379,6 +487,11 @@
             {
               "slug": "v1.0.0/fundamentals/perspectives/event-completion",
               "title": "Event Completion Awaiter",
+              "order": 5
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/fold-on-read",
+              "title": "Reading a Stream's Model as of Its Latest Events",
               "order": 5
             },
             {
@@ -427,6 +540,16 @@
               "order": 11
             },
             {
+              "slug": "v1.0.0/fundamentals/perspectives/dictionary-members",
+              "title": "Dictionary Members",
+              "order": 12
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/document-keys",
+              "title": "Document Keys",
+              "order": 12
+            },
+            {
               "slug": "v1.0.0/fundamentals/perspectives/stream-locking",
               "title": "Perspective Stream Locking",
               "order": 12
@@ -435,6 +558,21 @@
               "slug": "v1.0.0/fundamentals/perspectives/rewind",
               "title": "Perspective Rewind",
               "order": 13
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/row-retention",
+              "title": "Perspective Row Retention",
+              "order": 14
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/pre-destruction-holds",
+              "title": "Pre-Destruction Holds",
+              "order": 15
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/write-modes",
+              "title": "Perspective Write Modes",
+              "order": 16
             },
             {
               "slug": "v1.0.0/fundamentals/perspectives/apply-exactly-once",
@@ -450,6 +588,21 @@
               "slug": "v1.0.0/fundamentals/perspectives/perspective-indexes",
               "title": "Perspective Indexes",
               "order": 34
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/query-translation",
+              "title": "Custom Query Translation",
+              "order": 34
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/cursor-inversion",
+              "title": "Perspective Cursor Inversion Detection",
+              "order": 35
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/typed-accessors",
+              "title": "Generated Typed Property Accessors",
+              "order": 36
             },
             {
               "slug": "v1.0.0/fundamentals/perspectives/association-info",
@@ -474,6 +627,11 @@
             {
               "slug": "v1.0.0/fundamentals/perspectives/polymorphic-types",
               "title": "Polymorphic Types in Perspectives",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/fundamentals/perspectives/read-contract",
+              "title": "The Read Contract",
               "order": 999
             },
             {
@@ -508,6 +666,16 @@
               "slug": "v1.0.0/fundamentals/sagas/continuations",
               "title": "Saga Continuations",
               "order": 3
+            },
+            {
+              "slug": "v1.0.0/fundamentals/sagas/commit-rollback",
+              "title": "Saga Commit and Rollback",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/fundamentals/sagas/closing-the-books",
+              "title": "Closing the Books",
+              "order": 5
             }
           ],
           "children": []
@@ -694,6 +862,11 @@
               "order": 7
             },
             {
+              "slug": "v1.0.0/fundamentals/security/effective-permissions",
+              "title": "Effective Permissions Store",
+              "order": 8
+            },
+            {
               "slug": "v1.0.0/fundamentals/security/scope-propagation",
               "title": "Scope Propagation",
               "order": 8
@@ -701,6 +874,11 @@
             {
               "slug": "v1.0.0/fundamentals/security/implementing-multi-tenancy",
               "title": "Implementing Multi-Tenancy",
+              "order": 9
+            },
+            {
+              "slug": "v1.0.0/fundamentals/security/jwt-claim-builder",
+              "title": "JWT Claim Builder",
               "order": 9
             },
             {
@@ -712,6 +890,26 @@
               "slug": "v1.0.0/fundamentals/security/message-security",
               "title": "Message Security Context Propagation",
               "order": 10
+            },
+            {
+              "slug": "v1.0.0/fundamentals/security/token-refresh",
+              "title": "Token Refresh Notifications",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/fundamentals/security/cryptography",
+              "title": "Cryptography and Post-Quantum Readiness",
+              "order": 11
+            },
+            {
+              "slug": "v1.0.0/fundamentals/security/subject-data-protection",
+              "title": "Subject Data Protection",
+              "order": 12
+            },
+            {
+              "slug": "v1.0.0/fundamentals/security/central-service",
+              "title": "Central Service",
+              "order": 13
             },
             {
               "slug": "v1.0.0/fundamentals/security/security-advisories",
@@ -833,6 +1031,16 @@
               "order": 5
             },
             {
+              "slug": "v1.0.0/fundamentals/work-coordinator/inbox-dispatch",
+              "title": "Inbox dispatch",
+              "order": 6
+            },
+            {
+              "slug": "v1.0.0/fundamentals/work-coordinator/per-stream-drain",
+              "title": "Per-stream drain",
+              "order": 6
+            },
+            {
               "slug": "v1.0.0/fundamentals/work-coordinator/app-signals",
               "title": "App signals",
               "order": 7
@@ -851,6 +1059,16 @@
               "slug": "v1.0.0/fundamentals/work-coordinator/failure-and-recovery",
               "title": "Failure and recovery",
               "order": 10
+            },
+            {
+              "slug": "v1.0.0/fundamentals/work-coordinator/backup-tick-coordinator",
+              "title": "Backup Tick Coordinator and Idle Activity Tracking",
+              "order": 12
+            },
+            {
+              "slug": "v1.0.0/fundamentals/work-coordinator/startup-ordering",
+              "title": "Startup ordering",
+              "order": 12
             }
           ],
           "children": []
@@ -864,6 +1082,88 @@
               "slug": "v1.0.0/fundamentals/signal-bus",
               "title": "System Signal Bus",
               "order": 20
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "storage",
+          "title": "Object Storage",
+          "order": 13,
+          "pages": [
+            {
+              "slug": "v1.0.0/fundamentals/storage/azure-blob",
+              "title": "Azure Blob Storage",
+              "order": 1
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "locks",
+          "title": "Named Locks",
+          "order": 14,
+          "pages": [
+            {
+              "slug": "v1.0.0/fundamentals/locks/named-locks",
+              "title": "Named Locks",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/fundamentals/locks/waiting",
+              "title": "Waiting and Deadlocks",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/fundamentals/locks/session-locks",
+              "title": "Session Locks",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/fundamentals/locks/sagas",
+              "title": "Saga Locks",
+              "order": 4
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "serialization",
+          "title": "Serialization",
+          "order": 15,
+          "pages": [
+            {
+              "slug": "v1.0.0/fundamentals/serialization/type-binding",
+              "title": "Type Binding",
+              "order": 1
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "temporal",
+          "title": "Temporal",
+          "order": 21,
+          "pages": [
+            {
+              "slug": "v1.0.0/fundamentals/temporal/temporal-engine",
+              "title": "Temporal Engine",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/fundamentals/temporal/pre-fire-hook",
+              "title": "Temporal Pre-Fire Hook",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/fundamentals/temporal/recurrence",
+              "title": "Temporal Recurrence",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/fundamentals/temporal/saga-deadlines",
+              "title": "Saga Deadlines",
+              "order": 4
             }
           ],
           "children": []
@@ -921,6 +1221,11 @@
           "order": 9
         },
         {
+          "slug": "v1.0.0/messaging/addressed-delivery",
+          "title": "Addressed Delivery",
+          "order": 10
+        },
+        {
           "slug": "v1.0.0/messaging/work-coordination",
           "title": "Work Coordination",
           "order": 10
@@ -961,6 +1266,16 @@
               "slug": "v1.0.0/messaging/transports",
               "title": "Transports Component",
               "order": 9
+            },
+            {
+              "slug": "v1.0.0/messaging/transports/transport-options",
+              "title": "Shared Transport Options",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/messaging/transports/message-headers",
+              "title": "Transport Message Headers and Envelope Deferral",
+              "order": 11
             },
             {
               "slug": "v1.0.0/messaging/transports/transport-consumer",
@@ -1115,9 +1430,19 @@
               "order": 7
             },
             {
+              "slug": "v1.0.0/apis/graphql/authorization",
+              "title": "GraphQL Authorization",
+              "order": 8
+            },
+            {
               "slug": "v1.0.0/apis/graphql/production-hardening",
               "title": "Production Hardening",
               "order": 8
+            },
+            {
+              "slug": "v1.0.0/apis/graphql/native-aot",
+              "title": "GraphQL and Native AOT",
+              "order": 9
             }
           ],
           "children": []
@@ -1127,6 +1452,11 @@
           "title": "Mutations",
           "order": 3,
           "pages": [
+            {
+              "slug": "v1.0.0/apis/mutations/command-endpoints",
+              "title": "Command Endpoints",
+              "order": 1
+            },
             {
               "slug": "v1.0.0/apis/mutations/hooks",
               "title": "Mutation Hooks",
@@ -1197,8 +1527,18 @@
               "order": 3
             },
             {
+              "slug": "v1.0.0/operations/configuration/startup-settings-report",
+              "title": "Startup Settings Report",
+              "order": 3
+            },
+            {
               "slug": "v1.0.0/operations/configuration/lens-services",
               "title": "AddLensServices",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/operations/configuration/sensitive-settings",
+              "title": "Sensitive Settings",
               "order": 4
             },
             {
@@ -1210,6 +1550,11 @@
               "slug": "v1.0.0/operations/configuration/empty-stream-id-policy",
               "title": "Empty Stream ID Policy",
               "order": 8
+            },
+            {
+              "slug": "v1.0.0/operations/configuration/connection-tuning",
+              "title": "Postgres Connection Tuning",
+              "order": 11
             }
           ],
           "children": []
@@ -1253,6 +1598,16 @@
               "slug": "v1.0.0/operations/observability/stuck-row-sentinel",
               "title": "Stuck Row Sentinel",
               "order": 8
+            },
+            {
+              "slug": "v1.0.0/operations/observability/apply-stacks",
+              "title": "The Apply-Stack View",
+              "order": 9
+            },
+            {
+              "slug": "v1.0.0/operations/observability/database-attribution",
+              "title": "Database Attribution",
+              "order": 9
             },
             {
               "slug": "v1.0.0/operations/observability/storage-dashboard",
@@ -1303,9 +1658,54 @@
               "order": 7
             },
             {
+              "slug": "v1.0.0/operations/infrastructure/maintenance",
+              "title": "Maintenance Cycle",
+              "order": 8
+            },
+            {
               "slug": "v1.0.0/operations/infrastructure/purging-streams",
               "title": "Purging Streams",
               "order": 9
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/capabilities",
+              "title": "Capabilities",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/settling-stream-starts",
+              "title": "Settling Stream Starts",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/storage-maintenance",
+              "title": "Storage Maintenance",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/backend-memory",
+              "title": "Backend Memory and Connection Sizing",
+              "order": 11
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/partitioned-ledgers",
+              "title": "Partitioned Ledgers",
+              "order": 11
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/postgres-extensions",
+              "title": "Postgres Extensions",
+              "order": 11
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/operational-retention",
+              "title": "Operational Retention",
+              "order": 12
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/resequencing-received-streams",
+              "title": "Re-sequencing Received Streams",
+              "order": 13
             }
           ],
           "children": []
@@ -1410,6 +1810,21 @@
               "slug": "v1.0.0/operations/workers/housekeeping-arbitration",
               "title": "Housekeeping Arbitration — Ranks, Idle Gating, and the Starvation Floor",
               "order": 6
+            },
+            {
+              "slug": "v1.0.0/operations/workers/inbox-dispatch-worker",
+              "title": "Inbox Dispatch Worker",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/operations/workers/orphan-inbox-janitor",
+              "title": "Orphan Inbox Janitor",
+              "order": 8
+            },
+            {
+              "slug": "v1.0.0/operations/workers/concurrency-governor",
+              "title": "Concurrency Governor",
+              "order": 9
             }
           ],
           "children": []
@@ -1430,9 +1845,34 @@
               "order": 3
             },
             {
+              "slug": "v1.0.0/operations/testing/read-model-sql",
+              "title": "Testing SQL Against Read Models",
+              "order": 4
+            },
+            {
               "slug": "v1.0.0/operations/testing/work-pump-smoke-test",
               "title": "Work-pump decomposition smoke test",
               "order": 4
+            },
+            {
+              "slug": "v1.0.0/operations/testing/chaos-injection",
+              "title": "Chaos Injection",
+              "order": 5
+            },
+            {
+              "slug": "v1.0.0/operations/testing/receptor-firing-observer",
+              "title": "Receptor Firing Observer",
+              "order": 6
+            },
+            {
+              "slug": "v1.0.0/operations/testing/multi-service-harness",
+              "title": "Multi-Service Harness",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/operations/testing/query-plans",
+              "title": "Query Plans",
+              "order": 8
             }
           ],
           "children": []
@@ -1446,6 +1886,16 @@
               "slug": "v1.0.0/operations/diagnostics/error-reference",
               "title": "Runtime Error Reference",
               "order": 1
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz049",
+              "title": "WHIZ049: A Model Declares More Than One Soft-Delete Marker",
+              "order": 49
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz301",
+              "title": "WHIZ301: A Strict Perspective Has A Collective Event Applied To Its Model",
+              "order": 301
             },
             {
               "slug": "v1.0.0/operations/diagnostics/whiz302",
@@ -1488,8 +1938,163 @@
               "order": 309
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/perspective-lives-disagree",
+              "title": "PerspectiveLivesDisagreeException: A Table and Its Model Disagree on Record Lives",
+              "order": 900
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/convention-bound-parameters",
+              "title": "Convention-bound parameters: suppressed unused-parameter findings",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/serializable-property-analyzer",
               "title": "Serializable Property Analyzer",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz001",
+              "title": "WHIZ001: Receptor Discovered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz002",
+              "title": "WHIZ002: No Message Handlers Found",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz003",
+              "title": "WHIZ003: Invalid Receptor Implementation (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz004",
+              "title": "WHIZ004: Command Stream ID Discovered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz005",
+              "title": "WHIZ005: Stream ID Must Be Guid (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz006",
+              "title": "WHIZ006: Multiple Stream ID Attributes",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz007",
+              "title": "WHIZ007: Perspective Discovered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz008",
+              "title": "WHIZ008: Perspective Model Size Warning",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz009",
+              "title": "WHIZ009: Missing StreamId Attribute",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz010",
+              "title": "WHIZ010: StreamId Discovered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz011",
+              "title": "WHIZ011: JSON Serializable Type Discovered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz012",
+              "title": "WHIZ012: Perspective Invoker Routing Generated",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz013",
+              "title": "WHIZ013: GenerateStreamId requires a settable StreamId",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz014",
+              "title": "WHIZ014: Receptor May Not Be Constructible by Dependency Injection",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz015",
+              "title": "WHIZ015: Generic Message Types Are Not Supported",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz016",
+              "title": "WHIZ016: Stream ID Override Has Nothing to Override",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz017",
+              "title": "WHIZ017: Stream ID Generation Opt-Out Cannot Hold Across Assemblies (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz018",
+              "title": "WHIZ018: Stream ID Inherits From A Type That Is Not A Strong ID",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz019",
+              "title": "WHIZ019: InheritFrom On A Stream ID That Is Not A Strong ID",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz020",
+              "title": "WHIZ020: WhizbangId Discovered (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz021",
+              "title": "WHIZ021: WhizbangId Must Be Partial",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz022",
+              "title": "WHIZ022: Topic Filter Discovered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz023",
+              "title": "WHIZ023: Enum Filter No Description (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz024",
+              "title": "WHIZ024: Duplicate WhizbangId Type Name",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz025",
+              "title": "WHIZ025: TopicFilter On Non-Command",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz026",
+              "title": "WHIZ026: No Topic Filters Found",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz027",
+              "title": "WHIZ027: Perspective Runner Generated",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz028",
+              "title": "WHIZ028: Perspective Runner Registry Generated",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz029",
+              "title": "WHIZ029: WhizbangId AcceptAnyVersion Disagrees",
               "order": 999
             },
             {
@@ -1503,6 +2108,131 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz032",
+              "title": "WHIZ032: Perspective Name Collision",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz033",
+              "title": "WHIZ033: Perspective Model Missing StreamId",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz034",
+              "title": "WHIZ034: InheritFrom Lists The Stream ID's Own Type",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz035",
+              "title": "WHIZ035: IHasStreamId Is Written Instead Of A Strong-ID Stream ID",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz036",
+              "title": "WHIZ036: Stream ID Is Ambiguous",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz037",
+              "title": "WHIZ037: A Constructed Or Parsed Guid Flows Into An Id",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz038",
+              "title": "WHIZ038: Saga Declares No Abandon Timeframe",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz039",
+              "title": "WHIZ039: WhizbangId AcceptAnyVersion With Versions",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz040",
+              "title": "WHIZ040: User Service Discovered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz041",
+              "title": "WHIZ041: Abstract Class Skipped",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz042",
+              "title": "WHIZ042: No User Services Found (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz043",
+              "title": "WHIZ043: WhizbangId Accepts No Version",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz044",
+              "title": "WHIZ044: WhizbangId Versions Outside 1 To 8",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz045",
+              "title": "WHIZ045: WhizbangId Declares IsAccepted",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz046",
+              "title": "WHIZ046: DeriveFrom On A WhizbangId That Refuses UUIDv7",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz047",
+              "title": "WHIZ047: Saga Projection Does Not Apply How A Run Ends",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz048",
+              "title": "WHIZ048: WhizbangId Versions Narrowed",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz050",
+              "title": "WHIZ050: Public API Missing Tests (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz051",
+              "title": "WHIZ051: Invalid Test Reference (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz052",
+              "title": "WHIZ052: Test Link Discovered (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz053",
+              "title": "WHIZ053: Failed to Load Documentation Map",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz054",
+              "title": "WHIZ054: Failed to Load Tests Map",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz055",
+              "title": "WHIZ055: Guid.NewGuid() Usage",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz056",
+              "title": "WHIZ056: Guid.CreateVersion7() Usage",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz057",
+              "title": "WHIZ057: Raw Guid Parameter (retired)",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz058",
               "title": "WHIZ058: GUID Call Intercepted",
               "order": 999
@@ -1513,8 +2243,28 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz060",
+              "title": "WHIZ060: Property uses non-serializable type 'object'",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz061",
+              "title": "WHIZ061: Property uses non-serializable type 'dynamic'",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz062",
               "title": "WHIZ062: Property Uses Non-Serializable Interface Type",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz063",
+              "title": "WHIZ063: Nested type contains non-serializable property",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz064",
+              "title": "WHIZ064: Vector Stays a JSON Array in the Stored Event Body",
               "order": 999
             },
             {
@@ -1528,6 +2278,11 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz072",
+              "title": "WHIZ072: Polymorphic Base Type Discovered",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz080",
               "title": "WHIZ080: Multiple Handlers for RPC Message",
               "order": 999
@@ -1538,6 +2293,111 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz099",
+              "title": "WHIZ099: MessageJsonContextGenerator Running",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz100",
+              "title": "WHIZ100: Apply method must be synchronous",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz101",
+              "title": "WHIZ101: Apply method cannot use async/await",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz102",
+              "title": "WHIZ102: Apply method cannot call database I/O",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz103",
+              "title": "WHIZ103: Apply method cannot call HTTP/network operations",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz104",
+              "title": "WHIZ104: Apply method should use event timestamps instead of reading the clock",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz105",
+              "title": "WHIZ105: Perspective injects non-pure service",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz106",
+              "title": "WHIZ106: Set-based apply must depend only on the row and the event",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz107",
+              "title": "WHIZ107: Apply never receives a null model",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz108",
+              "title": "WHIZ108: An overwrite-only perspective's Apply must not read its current model",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz109",
+              "title": "WHIZ109: Apply handles an event no perspective interface lists",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz110",
+              "title": "WHIZ110: Message Missing [PinnedId]",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz111",
+              "title": "WHIZ111: Perspective Missing [PinnedId]",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz112",
+              "title": "WHIZ112: Invalid [PinnedId] GUID",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz113",
+              "title": "WHIZ113: Method looks like a misspelled Apply",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz114",
+              "title": "WHIZ114: Two Apply methods handle the same event",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz115",
+              "title": "WHIZ115: Apply returns a shape its interface does not declare",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz116",
+              "title": "WHIZ116: Collective Apply does not match the shape the framework binds",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz117",
+              "title": "WHIZ117: Event is listed only by an interface that declares no Apply for it",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz118",
+              "title": "WHIZ118: DeriveFrom on a Strong Id With No Pinned Id",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz119",
+              "title": "WHIZ119: A Strong Id's Pinned Id Is Gone From the Compilation",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz120",
               "title": "WHIZ120: Pinned Type Renamed Without Ledger Acknowledgment",
               "order": 999
@@ -1545,6 +2405,166 @@
             {
               "slug": "v1.0.0/operations/diagnostics/whiz121",
               "title": "WHIZ121: Pinned-Type Ledger Entry Has No Living Type",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz122",
+              "title": "WHIZ122: Pinned-Type Ledger Could Not Be Parsed",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz123",
+              "title": "WHIZ123: A Strong Id Is Pinned Two Ways",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz124",
+              "title": "WHIZ124: Fan-out Targets does not name a key property",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz125",
+              "title": "WHIZ125: Fan-out key is not a physical field",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz126",
+              "title": "WHIZ126: Fan-out key is not indexed",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz127",
+              "title": "WHIZ127: Fan-out key cannot hold a stream id",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz128",
+              "title": "WHIZ128: Fan-out key is assigned by a set-based apply",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz129",
+              "title": "WHIZ129: Fan-out names a type the generated registry cannot reach",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz130",
+              "title": "WHIZ130: Perspective mixes ephemeral and Sourced Apply methods",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz131",
+              "title": "WHIZ131: Rebuild or rewind of an ephemeral-only perspective",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz132",
+              "title": "WHIZ132: Receptor turns an ephemeral message into a Sourced event",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz133",
+              "title": "WHIZ133: Stream mixes ephemeral and Sourced events",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz134",
+              "title": "WHIZ134: Ambiguous ephemeral composition",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz135",
+              "title": "WHIZ135: Event type is both ephemeral and superseding",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz136",
+              "title": "WHIZ136: Superseding event type has more than one key",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz137",
+              "title": "WHIZ137: Destruction value has not shipped",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz138",
+              "title": "WHIZ138: Superseding group's types disagree on their key",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz139",
+              "title": "WHIZ139: Read model keeps an allowed mixed-stream pair refused",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz140",
+              "title": "WHIZ140: Perspective shares stream event types with a group but joins none",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz141",
+              "title": "WHIZ141: Stream group has no announcing member with a row evictor",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz142",
+              "title": "WHIZ142: Bridge on a sole stream-group membership",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz143",
+              "title": "WHIZ143: Fan-out of a collective event",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz144",
+              "title": "WHIZ144: Data subject id is protected",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz145",
+              "title": "WHIZ145: Protected value used as an identifier or key",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz146",
+              "title": "WHIZ146: Protected member's subject is ambiguous",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz147",
+              "title": "WHIZ147: Protected member outside a command, event or perspective model",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz148",
+              "title": "WHIZ148: Data subject id has an unsupported type",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz149",
+              "title": "WHIZ149: Protected member has no data subject",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz150",
+              "title": "WHIZ150: Minted composite constructed outside the mint",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz151",
+              "title": "WHIZ151: Command type has more than one inbox receptor",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz152",
+              "title": "WHIZ152: Query over a protected member the database cannot answer",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz153",
+              "title": "WHIZ153: Protected model member cannot be stored sealed",
               "order": 999
             },
             {
@@ -1568,6 +2588,126 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz170",
+              "title": "WHIZ170: [InheritScope] on a Perspective Class Has No Effect",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz171",
+              "title": "WHIZ171: [InheritScope] With All-None Flags Gives Rows No Scope",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz180",
+              "title": "WHIZ180: Audit Settings Not Registered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz181",
+              "title": "WHIZ181: A [RequiresCapability] Receptor Cannot Be Registered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz182",
+              "title": "WHIZ182: An External-Effect Decorator Cannot Be Generated",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz183",
+              "title": "WHIZ183: A [LockDefinition] Class Must Be a Top-Level Partial Class",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz184",
+              "title": "WHIZ184: A Lock Definition Is Invalid",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz185",
+              "title": "WHIZ185: Two Lock Definitions Share a Name",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz186",
+              "title": "WHIZ186: Two Lock Definitions Share an Order",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz187",
+              "title": "WHIZ187: A Lock Use Cannot Be Registered",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz188",
+              "title": "WHIZ188: A Lock Use Waits Without a Timeout",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz189",
+              "title": "WHIZ189: A Command's Locks Disagree About Contention",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz190",
+              "title": "WHIZ190: A Command Takes One Read-Write Lock Both Shared and Exclusive",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz191",
+              "title": "WHIZ191: A Fenced Step Takes a Lock Out of Order",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz192",
+              "title": "WHIZ192: A Saga's Lock Is Invalid",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz193",
+              "title": "WHIZ193: A Saga Takes a Step-Range Lock Out of Order",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz194",
+              "title": "WHIZ194: Keyed perspective cannot be generated",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz199",
+              "title": "WHIZ199: Keyed perspective assigns a key property",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz200",
+              "title": "WHIZ200: An array of records stores the perspective model as one opaque document",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz201",
+              "title": "WHIZ201: A perspective model holds a circular reference and cannot be saved",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz202",
+              "title": "WHIZ202: A recursive type stores the perspective model as one opaque document",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz203",
+              "title": "WHIZ203: Keyed perspective routes a superseding or ephemeral event to many rows",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz204",
+              "title": "WHIZ204: Many-row change reads every row of its stream",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz205",
+              "title": "WHIZ205: Keyed perspective needs the EF Core PostgreSQL driver",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz300",
               "title": "WHIZ300: Inconsistent Perspective Model Types",
               "order": 999
@@ -1575,6 +2715,21 @@
             {
               "slug": "v1.0.0/operations/diagnostics/whiz400",
               "title": "WHIZ400: Invalid Type Argument for ILensQuery",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz401",
+              "title": "WHIZ401: Multi-Model ILensQuery References Unknown Perspective Model",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz402",
+              "title": "WHIZ402: Multi-Model ILensQuery Auto-Detected",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz403",
+              "title": "WHIZ403: ILensQuery Requested for a Model No Perspective Produces",
               "order": 999
             },
             {
@@ -1588,8 +2743,128 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz502",
+              "title": "WHIZ502: Transport Consumer Worker Hosted Outside AddTransportConsumer",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz600",
+              "title": "WHIZ600: Test Project Declares No WhizbangTestTags",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz601",
+              "title": "WHIZ601: Test Project Declares No WhizbangTestType",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz602",
+              "title": "WHIZ602: Test Project Declares an Unknown WhizbangTestType",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz603",
+              "title": "WHIZ603: IsNotNull() on a Nullable Value Cannot Fail",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz604",
+              "title": "WHIZ604: JsonDocument Created and Dropped Without Being Disposed",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz605",
+              "title": "WHIZ605: Test Class Without Exactly One Shard Category",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz606",
+              "title": "WHIZ606: Credential-Named Settings Property Is a Plain String",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz607",
+              "title": "WHIZ607: Type Name Read Outside the Shared Naming Code",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz608",
+              "title": "WHIZ608: Type-Naming Exception Without a Reason",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz609",
+              "title": "WHIZ609: Test Fixture Tears Down Twice",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz610",
+              "title": "WHIZ610: Type Name Read Before the Log Level Is Checked",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz611",
+              "title": "WHIZ611: Channel Wait Raced in Task.WhenAny Is Never Released (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz612",
+              "title": "WHIZ612: Wait Raced in Task.WhenAny by Hand Instead of on a WakeSet",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz613",
+              "title": "WHIZ613: A PeriodicTimer Tick's Answer Is Ignored, So a Stopped Timer Never Ends the Loop",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz614",
+              "title": "WHIZ614: Dapper Is Handed an NpgsqlConnection, So Its Commands Skip the Framework's Command",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz701",
+              "title": "WHIZ701: EF Core Perspective Discovery",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz702",
+              "title": "WHIZ702: EF Core Migration Files Discovery",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz703",
+              "title": "WHIZ703: No DbContext Found",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz711",
+              "title": "WHIZ711: DbContext overrides OnConfiguring",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz801",
+              "title": "WHIZ801: VectorField Invalid Type",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz802",
               "title": "WHIZ802: VectorField Invalid Dimensions",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz803",
+              "title": "WHIZ803: PhysicalField Complex Type (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz804",
+              "title": "WHIZ804: Table Storage Value Out Of Range",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz805",
+              "title": "WHIZ805: Split Mode No Physical Fields",
               "order": 999
             },
             {
@@ -1600,6 +2875,91 @@
             {
               "slug": "v1.0.0/operations/diagnostics/whiz808",
               "title": "WHIZ808: Split Class Model Cannot Be Copied",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz810",
+              "title": "WHIZ810: Perspective Model Contained a Dictionary Property (retired)",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz811",
+              "title": "WHIZ811: Perspective Model Contains Polymorphic Type",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz812",
+              "title": "WHIZ812: Perspective Model Declares a JSON Converter That Is Never Consulted",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz820",
+              "title": "WHIZ820: Table Name Exceeds Database Limit",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz821",
+              "title": "WHIZ821: Column Name Exceeds Database Limit",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz822",
+              "title": "WHIZ822: Index Name Exceeds Database Limit",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz823",
+              "title": "WHIZ823: Perspective Table Name Exceeds the Database Limit",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz824",
+              "title": "WHIZ824: Invalid Perspective Table Name",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz825",
+              "title": "WHIZ825: Two Perspective Models Share One Table Name",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz830",
+              "title": "WHIZ830: Stored-Form Migration Cannot Be Generated",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz831",
+              "title": "WHIZ831: Stored-Form Migration Never Runs",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz832",
+              "title": "WHIZ832: Stored-Form Declaration Inside a Collection Element",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz833",
+              "title": "WHIZ833: Stored-Form Migrations Share an Order",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz900",
+              "title": "WHIZ900: Perspective Sync in Inline Receptor",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz901",
+              "title": "WHIZ901: No stream model exists for this model",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz902",
+              "title": "WHIZ902: Receptor reads its own stream through a lens",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz903",
+              "title": "WHIZ903: [AwaitPerspectiveSync] on a command receptor",
               "order": 999
             }
           ],
@@ -1634,6 +2994,11 @@
               "slug": "v1.0.0/operations/deployment/deployment-strategies",
               "title": "Deployment Strategies",
               "order": 7
+            },
+            {
+              "slug": "v1.0.0/operations/deployment/restoring-an-environment-with-an-archive",
+              "title": "Restoring an Environment with an Archive",
+              "order": 8
             },
             {
               "slug": "v1.0.0/operations/deployment/scaling",
@@ -1672,6 +3037,114 @@
               "slug": "v1.0.0/operations/startup/startup-status",
               "title": "The Startup Status Surface",
               "order": 4
+            },
+            {
+              "slug": "v1.0.0/operations/startup/instance-exits",
+              "title": "Instance Exits",
+              "order": 5
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "performance",
+          "title": "Performance",
+          "order": 9,
+          "pages": [
+            {
+              "slug": "v1.0.0/operations/performance/build-cost",
+              "title": "Build Cost",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/operations/performance/profiling",
+              "title": "Profiling a Service Running Whizbang",
+              "order": 2
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "operating-mode",
+          "title": "Operating Mode",
+          "order": 10,
+          "pages": [
+            {
+              "slug": "v1.0.0/operations/operating-mode",
+              "title": "Operating Mode",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/modes-and-capabilities",
+              "title": "Modes and Capabilities",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/changing-the-mode",
+              "title": "Changing the Mode",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/environment-fence",
+              "title": "The Environment Fence",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/framework-behavior",
+              "title": "Framework Behavior",
+              "order": 5
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/observability",
+              "title": "Operating Mode Observability",
+              "order": 6
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/system-commands-and-events",
+              "title": "System Commands and Events",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/app-hooks",
+              "title": "Application Hooks",
+              "order": 8
+            }
+          ],
+          "children": [
+            {
+              "name": "runbooks",
+              "title": "Runbooks",
+              "order": 20,
+              "pages": [
+                {
+                  "slug": "v1.0.0/operations/operating-mode/runbooks/dr-drill",
+                  "title": "Disaster-Recovery Drill",
+                  "order": 1
+                },
+                {
+                  "slug": "v1.0.0/operations/operating-mode/runbooks/prod-data-in-lower-env",
+                  "title": "Production Data in a Lower Environment",
+                  "order": 2
+                },
+                {
+                  "slug": "v1.0.0/operations/operating-mode/runbooks/failover-promotion",
+                  "title": "Failover and Promotion",
+                  "order": 3
+                }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "locks",
+          "title": "Locks",
+          "order": 11,
+          "pages": [
+            {
+              "slug": "v1.0.0/operations/locks/lock-operations",
+              "title": "Lock Operations",
+              "order": 1
             }
           ],
           "children": []
@@ -1875,13 +3348,38 @@
             },
             {
               "slug": "v1.0.0/extending/internals/event-ordering-invariant",
-              "title": "Event Ordering Invariant",
+              "title": "Stream Order Rule",
               "order": 2
+            },
+            {
+              "slug": "v1.0.0/extending/internals/outbox-batch-strategy",
+              "title": "Outbox Batch Strategy",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/extending/internals/inbox-batch-strategy",
+              "title": "Inbox Batch Strategy",
+              "order": 4
             },
             {
               "slug": "v1.0.0/extending/internals/type-name-forms",
               "title": "Type-Name Forms",
               "order": 5
+            },
+            {
+              "slug": "v1.0.0/extending/internals/stream-affinity",
+              "title": "Per-Stream Receive Affinity",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/extending/internals/message-discard-policy",
+              "title": "Message Discard Policy and Reasons",
+              "order": 8
+            },
+            {
+              "slug": "v1.0.0/extending/internals/receptor-registry-query",
+              "title": "Receptor Registry Query",
+              "order": 8
             }
           ],
           "children": []
@@ -1905,6 +3403,24 @@
           "children": []
         }
       ]
+    },
+    {
+      "name": "upgrading",
+      "title": "Upgrading",
+      "order": 14,
+      "pages": [
+        {
+          "slug": "v1.0.0/upgrading/upgrade-guide",
+          "title": "Upgrade Guide",
+          "order": 1
+        },
+        {
+          "slug": "v1.0.0/upgrading/dotnet-10-to-11",
+          "title": "Moving from .NET 10 to .NET 11",
+          "order": 2
+        }
+      ],
+      "children": []
     },
     {
       "name": "migration-guide",
@@ -1993,6 +3509,31 @@
           "slug": "v1.0.0/resilience/stream-integrity",
           "title": "Stream Integrity",
           "order": 4
+        },
+        {
+          "slug": "v1.0.0/resilience/integrity-exclusions",
+          "title": "Integrity Exclusions",
+          "order": 5
+        },
+        {
+          "slug": "v1.0.0/resilience/circuit-breaker",
+          "title": "Circuit Breaker",
+          "order": 6
+        },
+        {
+          "slug": "v1.0.0/resilience/integrity-convergence-harness",
+          "title": "Integrity Convergence Harness",
+          "order": 6
+        },
+        {
+          "slug": "v1.0.0/resilience/legacy-composite-children",
+          "title": "Legacy Composite Children",
+          "order": 7
+        },
+        {
+          "slug": "v1.0.0/resilience/stream-rate-limiter",
+          "title": "Stream Rate Limiter",
+          "order": 7
         }
       ],
       "children": []
@@ -2398,6 +3939,11 @@
           "order": 39
         },
         {
+          "slug": "proposals/addressed-delivery",
+          "title": "Addressed Delivery",
+          "order": 40
+        },
+        {
           "slug": "proposals/system-management-surface",
           "title": "System Management Surface",
           "order": 999
@@ -2420,6 +3966,11 @@
           "order": 1
         },
         {
+          "slug": "contributors/gravity",
+          "title": "Gravity, the Design Principle Behind Whizbang's APIs",
+          "order": 2
+        },
+        {
           "slug": "contributors/test-status-pipeline",
           "title": "Live Test-Status Pipeline",
           "order": 3
@@ -2438,6 +3989,31 @@
           "slug": "contributors/perspective-query-pipeline",
           "title": "The Perspective Query Pipeline",
           "order": 5
+        },
+        {
+          "slug": "contributors/repository-checks",
+          "title": "Repository Checks and Diagnostic IDs",
+          "order": 5
+        },
+        {
+          "slug": "contributors/releases-and-versioning",
+          "title": "Release Versioning and the Version Rollup",
+          "order": 6
+        },
+        {
+          "slug": "contributors/type-naming",
+          "title": "Type Names in Library Code",
+          "order": 6
+        },
+        {
+          "slug": "contributors/loop-waits",
+          "title": "Loop Waits and the WakeSet",
+          "order": 7
+        },
+        {
+          "slug": "contributors/roslyn-builds",
+          "title": "Building the Analyzers and Generators",
+          "order": 7
         }
       ],
       "children": []
@@ -2486,6 +4062,29 @@
           "slug": "contributors/data-engines/worked-example-sqlite",
           "title": "Worked example - SQLite (polling-only, minimum-capability)",
           "order": 8
+        },
+        {
+          "slug": "contributors/data-engines/writing-migrations",
+          "title": "Writing SQL migrations",
+          "order": 9
+        }
+      ],
+      "children": []
+    },
+    {
+      "name": "testing",
+      "title": "Testing",
+      "order": 999,
+      "pages": [
+        {
+          "slug": "contributors/testing/loop-waits",
+          "title": "Testing Loop Waits",
+          "order": 1
+        },
+        {
+          "slug": "contributors/testing/test-infrastructure",
+          "title": "Container Test Infrastructure",
+          "order": 2
         }
       ],
       "children": []

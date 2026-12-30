@@ -91,7 +91,7 @@ Other ways to fix stored data, and when to use them instead:
 
 Put `[StoredForm]` on the property as it is **now**, and say what it **was**:
 
-```csharp{title="A property whose type changed" description="Status used to be an int. Rows written before the change hold a JSON number; the migration converts them to strings and leaves rows that already hold a string alone." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "stored-forms", "migrations"]}
+```csharp{title="A property whose type changed" description="Status used to be an int. Rows written before the change hold a JSON number; the migration converts them to strings and leaves rows that already hold a string alone." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "stored-forms", "migrations"] tests=["StoredFormMigrationGenerationTests.EachTypeChange_BecomesAStepFromTheFormerTypeToTheCurrentAsync"]}
 public record OrderModel {
   [StreamId]
   public Guid OrderId { get; init; }
@@ -113,7 +113,7 @@ public record OrderModel {
 A property removed from the model has nothing to carry an attribute, so its removal is declared on
 the model. Use one `[StoredFormRemoved]` per removed property:
 
-```csharp{title="Renames, removals and defaults together" description="The generator emits one journaled migration per declaration. Renames run first, then type conversions, then defaults, then removals." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "stored-forms", "migrations"]}
+```csharp{title="Renames, removals and defaults together" description="The generator emits one journaled migration per declaration. Renames run first, then type conversions, then defaults, then removals." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "stored-forms", "migrations"] tests=["StoredFormMigrationGenerationTests.RenamesDefaultsAndRemovals_AreGenerated_NestedPathsTooAsync"]}
 [StoredFormRemoved("LegacyCode")]
 [StoredFormRemoved("Shipping.Instructions")]
 public record CustomerModel {
@@ -360,7 +360,7 @@ parameterless constructor, and `TModel` has to be the model of a perspective. A 
 never run (its model is no perspective's, or the generated code cannot create it) is reported as
 **WHIZ831**. An abstract class is a base for migrations, not one, and is passed over.
 
-```csharp{title="A custom stored-form migration" description="Raw SQL for a change the generator does not cover: splitting one key into two. It runs once, journaled by its name, under the same lock and fence as the generated migrations." framework="NET10" category="Perspectives" difficulty="ADVANCED" tags=["perspectives", "stored-forms", "migrations", "sql"]}
+```csharp{title="A custom stored-form migration" description="Raw SQL for a change the generator does not cover: splitting one key into two. It runs once, journaled by its name, under the same lock and fence as the generated migrations." framework="NET10" category="Perspectives" difficulty="ADVANCED" tags=["perspectives", "stored-forms", "migrations", "sql"] tests=["StoredFormMigrationTests.ACustomMigration_RunsOnce_EvenThoughItsSqlIsNotIdempotentAsync"]}
 public sealed class SplitFullName : IStoredFormMigration<CustomerModel> {
   // Stable forever: the journal records the migration under this name.
   public string Name => "2026-10-customer-split-full-name";
@@ -404,7 +404,7 @@ a migration that does not state one has `Order` 0, so migrations written without
 class-name order. To place a migration, state it, and leave gaps (10, 20, 30) so a later migration can
 go between two earlier ones.
 
-```csharp{title="A custom migration with an explicit order" description="Order places a custom migration among the custom migrations of its table: lower runs first." framework="NET10" category="Perspectives" difficulty="ADVANCED" tags=["perspectives", "stored-forms", "migrations"]}
+```csharp{title="A custom migration with an explicit order" description="Order places a custom migration among the custom migrations of its table: lower runs first." framework="NET10" category="Perspectives" difficulty="ADVANCED" tags=["perspectives", "stored-forms", "migrations"] tests=["StoredFormMigrationGenerationTests.CustomMigrations_RunByTheirOrder_ThenByClassNameAsync"]}
 public sealed class BackfillRegion : IStoredFormMigration<CustomerModel> {
   public string Name => "2026-11-customer-backfill-region";
 
@@ -567,7 +567,7 @@ Stored-format rewrite: wh_per_new: stored-form migration wh_per_new.Code:default
 **From the application**, the generated schema extension lists every migration this build declares,
 merged with the journal:
 
-```csharp{title="Listing stored-form migrations from the application" description="Pending, Applied or Settled for every migration the build declares, with the journal's counts and times." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "stored-forms", "migrations", "status"]}
+```csharp{title="Listing stored-form migrations from the application" description="Pending, Applied or Settled for every migration the build declares, with the journal's counts and times." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "stored-forms", "migrations", "status"] tests=["StoredFormMigrationGenerationTests.TheMigrations_RunInTheRewritePhaseBeforeTheTemporalRewrite_AndStatusIsExposedAsync"]}
 var migrations = await dbContext.GetStoredFormMigrationStatusAsync(ct);
 foreach (var m in migrations) {
   Console.WriteLine($"{m.State,-8} {m.Name} ({m.Table}) {m.RowsConverted} row(s)");

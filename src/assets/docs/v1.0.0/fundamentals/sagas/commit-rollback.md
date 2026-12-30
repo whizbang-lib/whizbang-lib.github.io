@@ -58,7 +58,7 @@ durable, exactly-once source for the decision.
 
 ## Declaring it
 
-```csharp{title="Opting a saga in" description="One attribute; the generator registers the saga's outcome policy at assembly load." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "commit", "rollback", "attribute"]}
+```csharp{title="Opting a saga in" description="One attribute; the generator registers the saga's outcome policy at assembly load." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "commit", "rollback", "attribute"] tests=["SagaOutcomeGeneratorTests.ADeclaredSagaIsRegisteredAtLoadAsync", "SagaOutcomeGeneratorTests.AnExplicitPolicySurvivesGenerationAsync"]}
 [Saga("ConfigurationRollout")]
 [SignalsOutcome]
 public partial class ConfigurationRolloutSaga;
@@ -161,7 +161,7 @@ by the run's recorded [outcome](#recording-it-on-the-projection).
 
 Cancel the run with a reason:
 
-```csharp{title="Canceling a run" description="Decides the run's ending, signals rollback now, and refuses the run's new work." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "rollback", "cancel"]}
+```csharp{title="Canceling a run" description="Decides the run's ending, signals rollback now, and refuses the run's new work." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "rollback", "cancel"] tests=["SagaOutcomeTests.ACancelSignalsRollbackWithTheReasonAsync", "SagaOutcomeTests.ASecondCancelIsNotSignaledAgainAsync", "SagaCancelTests.Cancel_SagaWithoutSignalsOutcome_StillSignalsRollbackAsync"]}
 var result = await saga.CancelSagaAsync(ctx, "canceled by an operator", ct);
 // result.Status: Canceled, AlreadyCanceled, or AlreadyFinal (another ending won first).
 ```
@@ -220,7 +220,7 @@ watchdog's recovery path already needs.
 
 `BaseSagaModel.Outcome` holds the run's outcome once a perspective applies the signal:
 
-```csharp{title="Applying the outcome" description="The first outcome stands; a replayed or duplicated signal records nothing." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "perspective", "apply", "outcome"]}
+```csharp{title="Applying the outcome" description="The first outcome stands; a replayed or duplicated signal records nothing." framework="NET10" category="Sagas" difficulty="INTERMEDIATE" tags=["sagas", "perspective", "apply", "outcome"] tests=["SagaOutcomeTests.TheProjectionRecordsTheFirstOutcomeAsync"]}
 public ConfigurationRolloutModel Apply(ConfigurationRolloutModel model, SagaRolledBackEvent rolledBack) {
   SagaApplyHelper.TrackOutcome(model, rolledBack.Outcome, rolledBack.OccurredAt);
   return model;
