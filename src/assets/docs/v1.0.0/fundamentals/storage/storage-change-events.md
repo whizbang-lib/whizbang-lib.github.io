@@ -24,11 +24,13 @@ codeReferences:
   - src/Whizbang.Core/StorageChanges/StorageChangeOutbox.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeReader.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs
+  - src/Whizbang.Core/StorageChanges/StorageChangeWebhooks.cs
   - src/Whizbang.Core/StorageChanges/StorageChangeServiceCollectionExtensions.cs
   - src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs
   - src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs
   - src/Whizbang.Testing/Contracts/StorageChangeSourceContractTests.cs
 testReferences:
+  - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeWebhooksTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeEventsTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeCapabilitiesTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeWatchTests.cs
@@ -41,8 +43,10 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/StorageChanges/StorageChangeWorkerTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChangeLedgerSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChanges/StorageChangeSaveTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChanges/StorageChangeHandlingTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStorageChangeLedgerTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStorageChangeSaveTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStorageChangeHandlingTests.cs
   - tests/Whizbang.Testing.Tests/StorageChanges/InMemoryStorageChangeSourceTests.cs
   - tests/Whizbang.Testing.Tests/StorageChanges/InMemoryStorageChangeSourceContractTests.cs
 ---
@@ -61,11 +65,13 @@ flowchart LR
   V -->|"1. publish, writes held"| D["IDispatcher.PublishAsync"]
   D -->|"outbox messages"| V
   V -->|"2. one transaction"| T
+  O2 -->|"4. after the save"| H["the service's own receptors"]
   subgraph T["wh_save_storage_changes"]
     direction TB
     C[("position<br/>wh_storage_change_cursors")]
     L[("provider ids<br/>wh_storage_change_dispatched")]
     O[("events<br/>outbox and event store")]
+    O2[("events the service handles<br/>its inbox")]
   end
   V -->|"3. acknowledge"| S
 ```
@@ -284,11 +290,12 @@ the position it was read from.
 `StorageChangeSaveStep` is the one way a batch becomes events, whatever brought it. `SaveAsync(batch, readPosition)`:
 
 1. looks up which of the wanted changes were dispatched before, and skips them;
-2. publishes each other change through the dispatcher, in the order read, **with its outbox writes held**: the event, and
-   whatever this service's own handlers of it emit;
+2. publishes each other change through the dispatcher, in the order read, **with its outbox writes held** and none of this
+   service's handlers run;
 3. calls `wh_save_storage_changes`, one statement and so one transaction, which moves the position **only if it is still the
-   one the batch was read from**, claims the provider ids, and stores the held messages through `store_outbox_messages`, so the
-   events reach the outbox and the event store as any published event does;
+   one the batch was read from**, claims the provider ids, stores the held messages through `store_outbox_messages`, so the
+   events reach the outbox and the event store as any published event does, and puts the events this service handles in
+   [its own inbox](#handlers-run-from-the-inbox) through `store_inbox_messages`;
 4. acknowledges the batch to its provider, only after that.
 
 What each interruption leaves:
@@ -316,19 +323,39 @@ works the same on both Postgres drivers, holds the transaction for one round tri
 trigger to get wrong: `IStorageChangeLedger.SaveAsync` is the only way to record a position or an id, and it takes the events
 with them.
 
-**A change that cannot be published** stops its batch there. The changes before it are saved, without moving the position, so
-their handlers do not run again, and the failure is reported. The batch is not acknowledged, and the next attempt starts with
+**A change that cannot be published** stops its batch there. The changes before it are saved, without moving the position, and
+the failure is reported. The batch is not acknowledged, and the next attempt starts with
 the change that failed. A later change of the same object never overtakes it.
-
-**Handlers in the publishing service.** A service's own receptors of a storage change run as it is published, before the
-save, and what they emit through the dispatcher commits with the change or not at all. As with any handler, one whose
-handling did not commit runs again: a crash before the save, or a save another caller won, means the receptor ran for a
-change that is dispatched by a later attempt or by that caller. A receptor that acts outside the dispatcher (calls another
-service, for example) makes that act repeatable, as it does for any message.
 
 **An event that is published inside another handler's work** (a schedule's tick) gets an id of its own rather than one derived
 from that handling. A handling that is run again reads other changes, and an id derived from its place in the handling would
 make the store take a new change for a repeat.
+
+### Handlers run from the inbox {#handlers-run-from-the-inbox}
+
+{verified: StorageChangeHandlingTests.AHandler_RunsOnce_FromTheInbox_WithNoTransportAsync, StorageChangeHandlingTests.AHandler_RunsOnce_FromTheInbox_WhenNoOtherServiceSubscribesAsync, StorageChangeHandlingTests.AnEventThatComesBackFromTheTransport_IsNotHandledAgainAsync, StorageChangeHandlingTests.AFailingHandler_IsRetriedAndDeadLettered_AloneAsync, StorageChangeHandlingTests.AServiceThatStoppedAfterTheSave_HandlesTheChangeWhenItStartsAsync, StorageChangeHandlingTests.SeveralInstances_HandleEachChangeOnceAsync, DapperStorageChangeHandlingTests.AFailingHandler_IsRetriedAndDeadLettered_AloneAsync}
+
+A service's own receptors of a storage change run from its inbox, after the save. Nothing of the service runs before it, so
+a slow or failing receptor holds back neither its batch, nor the source's position, nor the acknowledgment, and a source that
+must answer its provider can answer as soon as the save commits.
+
+- **None is lost.** The event is put in the inbox by the transaction that stores it. If the service stops right after, an
+  instance runs the receptors when it next starts.
+- **Each event succeeds or fails by itself.** Its inbox message is
+  [completed only once its receptors succeeded](../work-coordinator/inbox-dispatch#completed-after-handling). One that fails is
+  retried with a growing delay and, after `Whizbang:Workers:InboxDispatch:MaxInboxAttempts` attempts, dead-lettered. A
+  retry runs the receptors that did not succeed, and possibly ones that did, so a receptor that acts outside the dispatcher
+  must tolerate a repeat, as it must for any message.
+- **Each event is handled once per service.** The inbox message carries the event's own id. When the event is also published
+  to a topic the service receives, the copy that comes back has the same id, and the inbox takes a message once. The instances
+  of a service share the inbox, and one of them claims each message.
+- **As the system.** The receptor runs under the context the event was published with, the system's for all tenants, which
+  strict message security accepts.
+
+An event no receptor, perspective or tag of the service consumes is not put in its inbox. Perspectives and other services
+receive the event as they receive any published one. The distribute lifecycle stages (`PreDistribute`, `Distribute`,
+`PostDistribute`) do not run for storage changes: the first runs before a message is stored, and a failure in the last would
+fail a batch that is saved.
 
 ### Without a database {#without-a-database}
 
@@ -337,7 +364,8 @@ make the store take a new change for a repeat.
 With no Postgres driver the ledger is in process (`InMemoryStorageChangeLedger`) and its guarantee is **best effort, within one
 process's lifetime**. Callers in the process take turns, so a change two of them hold at once is dispatched once, and a store
 that fails records nothing. It cannot span a restart or a second instance: a restart begins each source again from its
-beginning and dispatches what it finds there again. It suits tests and a service that can handle a change twice.
+beginning and dispatches what it finds there again. There is no inbox either: the service's receptors run as the event is
+published, as they do for any event published in process, and one that fails holds back its batch. It suits tests and a service that can handle a change twice.
 
 ## How a change becomes an event {#how-a-change-becomes-an-event}
 
@@ -379,6 +407,17 @@ A storage provider implements `IStorageChangeSource`:
 A provider package registers its source with `AddWhizbangStorageChangeSource`, deciding from its settings when the
 container is built (a `StorageChangeSourceSelection` with no source says why).
 
+### A source the provider calls {#a-source-the-provider-calls}
+
+{verified: StorageChangeWebhooksTests.ARequest_IsGivenToTheSourceItsProviderCalls_AndSavedOnceAsync, StorageChangeWorkerTests.ASourceItsProviderCalls_IsNotRead_AndTakesNoLockAsync}
+
+A provider that posts its changes to the service implements `IStorageChangeWebhookSource`, which adds
+`HandleAsync(request, save)`. Nothing reads such a source and it takes no lock: any instance answers a request, and the save
+keeps two that receive the same change from dispatching it twice. The source owns its provider's protocol. It checks who
+calls before it reads the body, and answers that a delivery was taken only after `save` returned. The web host's endpoint
+(`MapWhizbangStorageChanges`) hands each request to the service's one such source. A provider package refuses to start when
+its source is configured and `StorageChangeWebhooks.IsMapped` says no endpoint is.
+
 ### The provider contract {#the-provider-contract}
 
 Every source must pass `StorageChangeSourceContractTests` (in `Whizbang.Testing.Contracts`): the provider's test project
@@ -386,7 +425,7 @@ inherits it with a source loaded with recorded payloads and the changes it must 
 source reports exactly those changes in order, in reads no larger than asked; reports only kinds it declares, and that
 every declared kind is shown by a recorded change; names its provider, account and a provider id on every change; reads
 again from a saved position (replayable) or delivers an acknowledged change once (not replayable); and gives a fix for
-every capability it cannot serve. The in-memory source and both Azure sources pass it.
+every capability it cannot serve. The in-memory source and the Azure sources pass it.
 
 A source that cannot tell a new object from an overwrite declares `ObjectWritten` and reports each write as one. It never
 guesses: a watch for `ObjectCreated` relies on every one being new.

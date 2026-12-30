@@ -1008,7 +1008,7 @@ Unset, the account reports none, and the refusal of a watch with no source says 
 
 | Key | Type | Default | Environment variable | Purpose |
 |-----|------|---------|----------------------|---------|
-| `Source` | `ChangeFeed` or `EventGrid` | none (no changes) | `Whizbang__Storage__AzureBlob__Changes__Source` | The source: the change feed (ordered, replayable) or Event Grid through a Service Bus queue (pushed) |
+| `Source` | `ChangeFeed`, `EventGrid` or `EventGridWebhook` | none (no changes) | `Whizbang__Storage__AzureBlob__Changes__Source` | The source: the change feed (ordered, replayable) or Event Grid through a Service Bus queue (pushed) |
 | `ServiceUri` | `Uri?` | the shared account | `Whizbang__Storage__AzureBlob__Changes__ServiceUri` | The feature's own endpoint |
 | `ConnectionString` | [`SensitiveString?`](sensitive-settings.md) | the shared account | `Whizbang__Storage__AzureBlob__Changes__ConnectionString` | The feature's own connection string |
 | `BlobVersioning` | `bool` | `false` | `Whizbang__Storage__AzureBlob__Changes__BlobVersioning` | Blob versioning is enabled, so the change feed tells a create from an overwrite and reports both |
@@ -1016,6 +1016,12 @@ Unset, the account reports none, and the refusal of a watch with no source says 
 | `StartFrom` | `Now` or `Beginning` | `Now` | `Whizbang__Storage__AzureBlob__Changes__StartFrom` | Where the change feed source starts when no position is saved |
 | `QueueName` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__QueueName` | The Service Bus queue the Event Grid subscription delivers to; required for `EventGrid` |
 | `ReceiveWaitTime` | `TimeSpan` | `00:00:30` | `Whizbang__Storage__AzureBlob__Changes__ReceiveWaitTime` | How long one read of the queue waits for a delivery; positive |
+| `Webhook:TenantId` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__TenantId` | For `EventGridWebhook`: the Microsoft Entra tenant that issues Event Grid's token, a GUID |
+| `Webhook:Audience` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__Audience` | The token's audience |
+| `Webhook:AllowedApplicationId` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__AllowedApplicationId` | The only application whose token is accepted |
+| `Webhook:Authority` | `Uri` | `https://login.microsoftonline.com` | `Whizbang__Storage__AzureBlob__Changes__Webhook__Authority` | Microsoft Entra's https address |
+| `Webhook:SharedSecret` | [`SensitiveString?`](sensitive-settings.md) | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__SharedSecret` | Accept this secret instead of a token; at least 32 characters |
+| `Webhook:PreviousSharedSecret` | [`SensitiveString?`](sensitive-settings.md) | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__PreviousSharedSecret` | The secret before it, accepted too while it is being changed |
 
 ### Whizbang:Archive:AzureBlob (read for compatibility)
 

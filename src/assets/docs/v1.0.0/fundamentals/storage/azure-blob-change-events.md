@@ -8,21 +8,31 @@ category: Fundamentals
 order: 3
 description: >-
   Whizbang.Storage.AzureBlob reports an account's storage changes from the blob change feed (ordered, durable, replayable)
-  or from Event Grid delivered to a Service Bus queue (pushed, low latency). Choose the source with
+  or from Event Grid, delivered to a Service Bus queue or posted straight to the service (pushed, low latency). Choose the source with
   Whizbang:Storage:AzureBlob:Changes:Source; each declares what it can report, so the same watch is accepted or refused per
   source.
-tags: 'azure-blob, storage-changes, change-feed, event-grid, service-bus, Whizbang:Storage:AzureBlob:Changes, blob-versioning, hierarchical-namespace'
+tags: 'azure-blob, storage-changes, change-feed, event-grid, service-bus, webhook, entra-id, shared-secret, Whizbang:Storage:AzureBlob:Changes, blob-versioning, hierarchical-namespace'
 codeReferences:
   - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs
   - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs
   - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs
   - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridSource.cs
   - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridMapping.cs
+  - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridCapabilities.cs
+  - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridWebhookSource.cs
+  - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs
+  - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookEndpointCheck.cs
+  - src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookOptions.cs
+  - src/Whizbang.Hosting.AspNet/StorageChangeEndpoints.cs
   - src/Whizbang.Storage.AzureBlob/AzureBlobStorageConfiguration.cs
   - src/Whizbang.Storage.AzureBlob/AzureBlobStorageServiceCollectionExtensions.cs
 testReferences:
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobEventGridSourceTests.cs
+  - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobEventGridWebhookSourceTests.cs
+  - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs
+  - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs
+  - tests/Whizbang.Hosting.AspNet.Component.Tests/StorageChangeEndpointsTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeSubjectsTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeConfigurationTests.cs
 ---
@@ -30,7 +40,7 @@ testReferences:
 # Azure Blob Change Events
 
 `Whizbang.Storage.AzureBlob` reports the changes to an Azure Blob Storage account as
-[storage change events](storage-change-events), from one of two sources. Both are configured under
+[storage change events](storage-change-events), from one of three sources. All are configured under
 `Whizbang:Storage:AzureBlob:Changes`, on the package's account (or one the section names), and activate with no
 registration call.
 
@@ -45,15 +55,22 @@ registration call.
 | Deletes | Reported | Reported |
 | Renames | Not recorded | Reported on an account with the hierarchical namespace |
 | Container changes | Not recorded | Not published |
+| Read by | One instance at a time | One instance at a time |
 | Declares | `ObjectPropertiesChanged`, `ObjectDeleted`, `Ordered`, `Replayable`, and `ObjectWritten` (or, with `BlobVersioning`, `ObjectCreated` and `ObjectContentUpdated`) | `ObjectWritten`, `ObjectDeleted`, `Push` (plus `ObjectRenamed` with `HierarchicalNamespace`) |
 
-```mermaid{caption="The change feed source reads the account's change feed from its saved position; the Event Grid source receives the subscription's deliveries from a Service Bus queue with the transport's client. Either hands provider-neutral changes to the save step." tests=["AzureBlobChangeFeedSourceTests.WithVersioning_EveryRecordBecomesItsChange_AndSnapshotsArePassedOverAsync", "AzureBlobEventGridSourceTests.Read_ReportsWritesDeletesAndRenames_InBothSchemasAsync"]}
+The **webhook** source is Event Grid posting straight to the service, with no queue between. It reports exactly what the
+Event Grid column says, any instance answers a delivery, and nothing reads it
+(see [the webhook source](#the-webhook-source)).
+
+```mermaid{caption="The change feed source reads the account's change feed from its saved position; the Event Grid source receives the subscription's deliveries from a Service Bus queue with the transport's client; the webhook source receives them as requests. Each hands provider-neutral changes to the save step." tests=["AzureBlobChangeFeedSourceTests.WithVersioning_EveryRecordBecomesItsChange_AndSnapshotsArePassedOverAsync", "AzureBlobEventGridSourceTests.Read_ReportsWritesDeletesAndRenames_InBothSchemasAsync"]}
 flowchart LR
   A[(Storage account)] -->|"change feed<br/>($blobchangefeed)"| CF["AzureBlobChangeFeedSource<br/>(continuation token)"]
   A -->|"blob events"| EG["Event Grid subscription"]
   EG --> Q[(Service Bus queue)]
   Q -->|"ServiceBusClient<br/>(the transport's)"| EGS["AzureBlobEventGridSource<br/>(peek-lock, complete on ack)"]
+  EG -->|"POST"| W["AzureBlobEventGridWebhookSource<br/>(200 once saved)"]
   CF --> R["StorageChangeSaveStep"]
+  W --> R
   EGS --> R
 ```
 
@@ -62,7 +79,9 @@ flowchart LR
 Use the **change feed** when the service needs every change, in order, and must not miss one across a restart: an index of
 a container, an audit of an object's history, anything that tells a new object from an overwrite. Use **Event Grid** when
 it needs to react quickly to a write or a delete (or, with the hierarchical namespace, a rename) and can do without order or
-replay. A service that only needs to know that a file landed or changed watches `ObjectWritten`, which either source serves
+replay. Deliver to a **queue** when the service already has Service Bus or may be away for longer than Event Grid keeps
+trying (a day at most); use the **webhook** when the service has an HTTPS address Event Grid can reach and should need no
+queue. A service that only needs to know that a file landed or changed watches `ObjectWritten`, which every source serves
 (see [watching for writes](storage-change-events#watching-for-writes)).
 
 Each source declares only what is true of it, so the same watch is accepted by one and refused by the other. A watch for
@@ -105,7 +124,7 @@ tests: ["AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnThe
 
 | Key | Type | Default | Purpose |
 |---|---|---|---|
-| `Whizbang:Storage:AzureBlob:Changes:Source` | `ChangeFeed` or `EventGrid` | none | The source. Unset, the account reports no changes. |
+| `Whizbang:Storage:AzureBlob:Changes:Source` | `ChangeFeed`, `EventGrid` or `EventGridWebhook` | none | The source. Unset, the account reports no changes. |
 | `Whizbang:Storage:AzureBlob:Changes:ServiceUri` | URI | the shared account's | This feature's own account endpoint. |
 | `Whizbang:Storage:AzureBlob:Changes:ConnectionString` | string (sensitive) | the shared account's | This feature's own connection string. |
 | `Whizbang:Storage:AzureBlob:Changes:BlobVersioning` | bool | `false` | Blob versioning is enabled on the account, so the change feed tells a create from an overwrite; `false` reports both as writes. |
@@ -113,6 +132,12 @@ tests: ["AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnThe
 | `Whizbang:Storage:AzureBlob:Changes:StartFrom` | `Now` or `Beginning` | `Now` | Where the change feed source starts when no position is saved. |
 | `Whizbang:Storage:AzureBlob:Changes:QueueName` | string | none | The Service Bus queue the Event Grid subscription delivers to; required for `EventGrid`. |
 | `Whizbang:Storage:AzureBlob:Changes:ReceiveWaitTime` | time span | `00:00:30` | How long one read of the queue waits for a delivery. |
+| `Whizbang:Storage:AzureBlob:Changes:Webhook:TenantId` | GUID | none | The Microsoft Entra tenant that issues Event Grid's token. |
+| `Whizbang:Storage:AzureBlob:Changes:Webhook:Audience` | string | none | The audience of that token: the application id or id URI the event subscription names. |
+| `Whizbang:Storage:AzureBlob:Changes:Webhook:AllowedApplicationId` | string | none | The only application whose token is accepted: the tenant's `Microsoft.EventGrid` application. |
+| `Whizbang:Storage:AzureBlob:Changes:Webhook:Authority` | https URI | `https://login.microsoftonline.com` | Microsoft Entra's address, for another Azure cloud. |
+| `Whizbang:Storage:AzureBlob:Changes:Webhook:SharedSecret` | string (sensitive) | none | Accept this secret instead of a token; at least 32 characters. |
+| `Whizbang:Storage:AzureBlob:Changes:Webhook:PreviousSharedSecret` | string (sensitive) | none | The secret before it, accepted too while it is being changed. |
 
 `BlobVersioning` and `HierarchicalNamespace` state facts about the account. Set them only when they are true: a source
 declares what they say, and a watch relies on it.
@@ -173,19 +198,104 @@ delivered again by Service Bus once its lock expires, and what was already dispa
 delivery that is not a storage event is dead-lettered with the reason `NotAStorageEvent` (see the
 [error reference](../../operations/diagnostics/error-reference#storage-change-delivery-dead-lettered)).
 
+## The webhook source {#the-webhook-source}
+
+{verified: AzureBlobEventGridWebhookSourceTests.ADelivery_IsAnswered200_OnceItsChangesAreSaved_InBothSchemasAsync, AzureBlobWebhookConfigurationTests.AServiceWithNoEndpoint_DoesNotStart_AndOneWithItDoesAsync, StorageChangeEndpointsTests.TheEndpoint_CarriesTheRequestToTheSource_AndItsAnswerBackAsync, StorageChangeWorkerTests.ASourceItsProviderCalls_IsNotRead_AndTakesNoLockAsync}
+
+```csharp{title="Map the webhook's endpoint" description="The endpoint Event Grid posts to; the source checks each caller itself." category="Configuration" difficulty="BEGINNER" tags=["azure-blob", "event-grid", "webhook"] tests=["StorageChangeEndpointsTests.TheEndpoint_CarriesTheRequestToTheSource_AndItsAnswerBackAsync"]}
+app.MapWhizbangStorageChanges();   // /whizbang/storage-changes, or a route of your own
+```
+
+### Setup {#webhook-setup}
+
+1. Reference `Whizbang.Hosting.AspNet` and map the endpoint as above. Event Grid posts to HTTPS addresses only. A service
+   with `Source` set to `EventGridWebhook` and no endpoint mapped does not start. It is checked once the host's other
+   services have started, because a host may map its endpoints that late.
+2. Set `Source` to `EventGridWebhook`, say [who may post](#who-may-post), and set `HierarchicalNamespace` when the account
+   has it. Deploy: Event Grid calls the endpoint as the subscription is created.
+3. Create the Event Grid subscription on the storage account with a **Web Hook** endpoint, in the Event Grid or the
+   CloudEvents 1.0 schema, and the event types the [Event Grid source](#event-grid-setup) names.
+4. Give the subscription a [dead-letter location](https://learn.microsoft.com/en-us/azure/event-grid/manage-event-delivery):
+   without one, an event Event Grid gives up on is dropped.
+
+If the host's fallback authorization policy refuses callers it does not know, add `.AllowAnonymous()` to the mapped
+endpoint: the source checks the caller, and the policy would refuse Event Grid before it does.
+
+### Who may post {#who-may-post}
+
+{verified: AzureBlobWebhookAuthenticationTests.EventGridsToken_IsAccepted_InEitherVersion_AndTheKeysAreReadOnceAsync, AzureBlobWebhookAuthenticationTests.ATokenWithAClaimThatIsNotEventGrids_IsRefusedAsync, AzureBlobWebhookAuthenticationTests.TheSharedSecret_IsAccepted_AsIsTheOneBeforeItAsync, AzureBlobWebhookConfigurationTests.ASourceNobodyCouldBeCheckedFor_IsRefusedAtStart_WithoutShowingTheSecretAsync, AzureBlobEventGridWebhookSourceTests.ACallerThatProvesNothing_IsAnswered401_BeforeTheBodyIsRead_AndLearnsNothingAsync}
+
+The endpoint is public, so the source accepts only a caller that proves it is Event Grid, in one of two ways. With neither
+configured, or both, the service does not start.
+
+**A Microsoft Entra token**, the way to prefer: nothing secret is kept anywhere. Set up
+[Microsoft Entra delivery](https://learn.microsoft.com/en-us/azure/event-grid/secure-webhook-delivery) and set `TenantId`,
+`Audience` (as the token carries it, which is what the subscription names) and `AllowedApplicationId`, the application id of
+the tenant's **Microsoft.EventGrid** service principal
+([how to find it](https://learn.microsoft.com/en-us/azure/event-grid/scripts/powershell-webhook-secure-delivery-microsoft-entra-app);
+it differs between Azure clouds). The token must be signed by a key the tenant publishes, issued by the tenant, for the
+audience, to that application, and in its lifetime, give or take five minutes for the clocks. The keys are read when first
+needed, once a day, and when a token names a new one.
+
+**A shared secret**, when Microsoft Entra delivery is not possible: set `SharedSecret`, and give the subscription a
+[delivery property](https://learn.microsoft.com/en-us/azure/event-grid/delivery-properties) named `Authorization`, marked
+secret, with the value `Bearer` and the secret. A header rather than a query parameter, because addresses are written to
+access logs. The secret is compared in constant time and never logged. To change it, move the old one to
+`PreviousSharedSecret`, update the subscription, then remove it.
+
+A caller that proves nothing is answered 401 with no body, before its request's body is read. Why is in the service's log.
+
+**The one request that needs no proof** is the CloudEvents schema's handshake, an `OPTIONS` request. The
+[protocol](https://learn.microsoft.com/en-us/azure/event-grid/end-point-validation-cloud-events-schema) does not
+authenticate it, so the source cannot require it. Its answer only agrees to be posted to, is the same for every caller, and
+lets nobody in: each delivery after it is checked. The Event Grid schema's
+[handshake](https://learn.microsoft.com/en-us/azure/event-grid/end-point-validation-event-grid-events-schema) is an
+ordinary `POST` and is checked like a delivery.
+
+### What Event Grid is answered {#webhook-answers}
+
+{verified: AzureBlobEventGridWebhookSourceTests.WhatWasNotSaved_IsAnswered503_SoEventGridDeliversItAgainAsync, AzureBlobEventGridWebhookSourceTests.ABodyThatIsNotAnEvent_IsAnswered400_WhichEventGridDoesNotDeliverAgainAsync, AzureBlobEventGridWebhookSourceTests.ABodyPastTheBound_IsAnswered413_AndNotReadToItsEndAsync, AzureBlobEventGridWebhookSourceTests.TheEventGridSchemasHandshake_IsAnsweredWithItsCodeAsync, AzureBlobEventGridWebhookSourceTests.TheCloudEventsHandshake_IsAnsweredWithTheOriginItNames_AndNoProofAskedAsync}
+
+The status decides whether Event Grid
+[delivers again](https://learn.microsoft.com/en-us/azure/event-grid/delivery-and-retry): it retries every error but 400, 401,
+403 and 413, for up to a day.
+
+| Status | When | Then Event Grid |
+|---|---|---|
+| 200 | The delivery's events are saved, by this request or an earlier one; or the handshake is answered | Is done |
+| 503 | They were not saved: the database is away, the caller's token could not be checked because the tenant's keys could not be read, or the [availability gate](../../resilience/database-availability-middleware) holds the service | Delivers again, after 30 seconds or more |
+| 400 | The body is not a storage event delivery | Dead-letters or drops it |
+| 413 | The body has more than 2 MB (Event Grid keeps a batch under 1 MB, and a storage event is a few kilobytes) | Dead-letters or drops it |
+| 401 | The caller did not prove it is Event Grid | Dead-letters or drops it |
+
+Because a refused event is not delivered again, a wrong `Audience` or secret loses events until it is corrected; the
+dead-letter location keeps them. For the same reason, a token that cannot be checked is answered 503, not 401.
+
+The service's own receptors of the events run [from its inbox](storage-change-events#handlers-run-from-the-inbox), after the
+answer, so a slow one does not use up the 30 seconds Event Grid waits.
+
+### Where the parts are {#webhook-parts}
+
+The protocol (who may post, the handshakes, the statuses) is in `Whizbang.Storage.AzureBlob` and uses no web framework, so a
+service that reads the change feed takes no dependency on ASP.NET Core. `Whizbang.Hosting.AspNet` holds only the endpoint,
+which passes a request to whichever provider's source is configured and knows none of them. `Whizbang.Core` holds the
+contract between them ([a source the provider calls](storage-change-events#a-source-the-provider-calls)).
+
 ## The events each source reports {#the-events-each-source-reports}
 
-Both sources read the blob from the event's subject (`/blobServices/default/containers/{container}/blobs/{path}`), and a
+Every source reads the blob from the event's subject (`/blobServices/default/containers/{container}/blobs/{path}`), and a
 rename from its URLs, decoded. The location's provider is `azure-blob` and its account the storage account's name. A
-source's name, which keys its saved position and its reader lock, is `azure-blob:{account}:change-feed` or
-`azure-blob:{account}:event-grid:{queue}`.
+source's name, which keys its saved position, its dispatched ids and its reader lock, is `azure-blob:{account}:change-feed`,
+`azure-blob:{account}:event-grid:{queue}` or `azure-blob:{account}:event-grid-webhook`. A change delivered both to the queue
+and to the webhook, while a service moves from one to the other, is therefore dispatched once by each.
 
 ## Dependency notes {#dependency-notes}
 
 The change feed source uses `Azure.Storage.Blobs.ChangeFeed`, MIT licensed and published by Microsoft only as a preview;
 the package holds it at the newest preview that depends on a stable `Azure.Storage.Blobs`. It reads the change feed's Avro
 files with its own reader (no reflection-based serializer) and is not marked trimmable. The Event Grid source parses
-deliveries with `System.Text.Json`'s `JsonDocument`, with no serializer.
+deliveries with `System.Text.Json`'s `JsonDocument`, with no serializer. The webhook source adds no package: it checks a token
+with .NET's own cryptography.
 
 ## Related
 

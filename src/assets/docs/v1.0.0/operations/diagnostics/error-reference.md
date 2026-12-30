@@ -1264,14 +1264,21 @@ writes serves ([watching for writes](../../fundamentals/storage/storage-change-e
 [Choosing a source](../../fundamentals/storage/azure-blob-change-events#choosing-a-source).
 
 ### An Azure Blob change source setting it cannot run {#azure-blob-change-source-refused}
-{verified: AzureBlobChangeConfigurationTests.AValueThatCannotBeRead_IsRefused_NamingTheKeyAsync, AzureBlobChangeConfigurationTests.AnEventGridSourceWithNoQueue_OrAWaitThatIsNotPositive_IsRefusedAtStartAsync, AzureBlobChangeConfigurationTests.TheEventGridSource_WithNoServiceBusClient_SaysToRegisterTheTransportAsync}
+{verified: AzureBlobChangeConfigurationTests.AValueThatCannotBeRead_IsRefused_NamingTheKeyAsync, AzureBlobChangeConfigurationTests.AnEventGridSourceWithNoQueue_OrAWaitThatIsNotPositive_IsRefusedAtStartAsync, AzureBlobChangeConfigurationTests.TheEventGridSource_WithNoServiceBusClient_SaysToRegisterTheTransportAsync, AzureBlobWebhookConfigurationTests.ASourceNobodyCouldBeCheckedFor_IsRefusedAtStart_WithoutShowingTheSecretAsync, AzureBlobWebhookConfigurationTests.AServiceWithNoEndpoint_DoesNotStart_AndOneWithItDoesAsync}
 
 ```text
-Whizbang:Storage:AzureBlob:Changes:Source is '{Value}'; it is ChangeFeed or EventGrid.
+Whizbang:Storage:AzureBlob:Changes:Source is '{Value}'; it is ChangeFeed, EventGrid or EventGridWebhook.
 Whizbang:Storage:AzureBlob:Changes:StartFrom is '{Value}'; it is Now or Beginning.
 Whizbang:Storage:AzureBlob:Changes:Source is EventGrid, and Whizbang:Storage:AzureBlob:Changes:QueueName is not set. Name the Service Bus queue the Event Grid subscription delivers the account's blob events to.
 Whizbang:Storage:AzureBlob:Changes:ReceiveWaitTime is '{Value}', which is not a positive time span.
 Whizbang:Storage:AzureBlob:Changes:Source is EventGrid, which reads the Event Grid subscription's Service Bus queue with the Azure Service Bus transport's client, and no ServiceBusClient is registered. Reference Whizbang.Transports.AzureServiceBus and register the transport.
+Whizbang:Storage:AzureBlob:Changes:Source is EventGridWebhook, and nothing says who may post to it. Set TenantId, Audience and AllowedApplicationId in Whizbang:Storage:AzureBlob:Changes:Webhook to accept Event Grid's Microsoft Entra token, or Whizbang:Storage:AzureBlob:Changes:Webhook:SharedSecret.
+Whizbang:Storage:AzureBlob:Changes:Webhook sets both SharedSecret and {Keys}. Keep the Microsoft Entra settings, or the shared secret, not both.
+Whizbang:Storage:AzureBlob:Changes:Webhook does not set {Keys}. The tenant, the audience and the allowed application are all needed to check Event Grid's token.
+Whizbang:Storage:AzureBlob:Changes:Webhook:TenantId is '{Value}'; it is the id of one tenant, a GUID.
+Whizbang:Storage:AzureBlob:Changes:Webhook:Authority is '{Value}'; it is an https address.
+Whizbang:Storage:AzureBlob:Changes:Webhook:SharedSecret and PreviousSharedSecret have at least 32 characters.
+Whizbang:Storage:AzureBlob:Changes:Source is EventGridWebhook, and no endpoint is mapped for Event Grid to post to. Call app.MapWhizbangStorageChanges() (Whizbang.Hosting.AspNet).
 ```
 
 **Source**: `Whizbang.Storage.AzureBlob`'s binding and start validation of `Whizbang:Storage:AzureBlob:Changes`, and the
@@ -1279,7 +1286,8 @@ selection of the account's storage change source when the container is built.
 
 **What happens next**: the host does not start.
 
-**Fix**: correct the named key, or register the Azure Service Bus transport for the Event Grid source. See
+**Fix**: correct the named key, register the Azure Service Bus transport for the Event Grid source, or map the endpoint of the
+webhook source. See
 [Azure Blob change events](../../fundamentals/storage/azure-blob-change-events#configuration).
 
 ### A delivery on the Event Grid queue is not a storage event {#storage-change-delivery-dead-lettered}
@@ -1299,6 +1307,26 @@ source does not read (it reads the Event Grid and CloudEvents 1.0 schemas).
 
 **Fix**: send only the subscription's deliveries to the queue, in one of the two schemas. Inspect the dead-lettered
 message to see what sent it.
+
+### An Event Grid request the webhook did not take {#storage-change-webhook-not-taken}
+{verified: AzureBlobEventGridWebhookSourceTests.ACallerThatProvesNothing_IsAnswered401_BeforeTheBodyIsRead_AndLearnsNothingAsync, AzureBlobEventGridWebhookSourceTests.ABodyThatIsNotAnEvent_IsAnswered400_WhichEventGridDoesNotDeliverAgainAsync, AzureBlobEventGridWebhookSourceTests.ABodyPastTheBound_IsAnswered413_AndNotReadToItsEndAsync, AzureBlobEventGridWebhookSourceTests.WhatWasNotSaved_IsAnswered503_SoEventGridDeliversItAgainAsync}
+
+```text
+Storage changes: a request to source {Source} was refused (401), because {Reason}; Event Grid does not deliver a refused event again
+Storage changes: a delivery to source {Source} has more than {Bytes} bytes and was not taken (413)
+Storage changes: a delivery to source {Source} is not an Event Grid storage event and was not taken (400): {Reason}
+Storage changes: a delivery to source {Source} was not saved; Event Grid is asked to deliver it again (503)
+Storage changes: the tenant's signing keys could not be read again; the known ones stay in use, and are asked for again in {Seconds}s
+```
+
+**Source**: `Whizbang.Storage.AzureBlob`'s webhook source, logged at `Warning`.
+
+**What happens next**: after a 503, Event Grid delivers again, for up to a day. After any other, it does not: the event is in
+the subscription's dead-letter location, or dropped when it has none.
+
+**Fix**: for a 401 of Event Grid's own requests, correct what `{Reason}` names (the audience, the application, the tenant or
+the secret); a 401 of anyone else's is the check working. For a 503, the logged exception says what is away. See
+[What Event Grid is answered](../../fundamentals/storage/azure-blob-change-events#webhook-answers).
 
 ## Build-time diagnostics (WHIZ###)
 
