@@ -32,7 +32,7 @@ sequenceDiagram
 
     Coord-->>CW: WorkBatch
     alt Has work
-        CW->>Channels: Distribute (Outbox→IWorkChannelWriter, Inbox→IInboxChannelWriter, Perspective→IPerspectiveChannelWriter)
+        CW->>Channels: Distribute stream ids (Outbox→IOutboxDrainChannel, Inbox→IInboxDrainChannel, Perspective→IPerspectiveDrainChannel)
     end
 
     CW->>CW: Adaptive backoff (250ms → cap)

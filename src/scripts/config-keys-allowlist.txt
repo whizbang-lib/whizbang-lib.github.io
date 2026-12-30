@@ -17,6 +17,7 @@ Whizbang:Database:RoleAssignment:Enabled                # configuration-referenc
 Whizbang:Database:RoleAssignment:HoldLegacySessionLock  # configuration-reference#removed-keys lists it as a removed key (#2044): the legacy-lock bridge is gone
 Whizbang:Database:Stamper:AdvisoryLockKey               # configuration-reference#removed-keys lists it as a removed key (#2044): the stamper takes no lock of its own
 Whizbang:Database:PartitionAssigner:Enabled             # configuration-reference#removed-keys and partition-assignment list it as a removed key (#2559): the partition assigner always runs
+Whizbang:Workers:OutboxPublish                           # configuration-reference#outboxdrainworkeroptions names the section as removed with the channel-based outbox publisher (whizbang#3397)
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key

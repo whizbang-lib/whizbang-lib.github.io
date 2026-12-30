@@ -377,7 +377,7 @@ var receipt = await _dispatcher.PublishAsync(new OrderCreated(/* ... */));
 
 // Framework internals (workers): work is claimed via
 // IWorkCoordinator.ClaimWorkAsync(ClaimWorkRequest, ct), which returns a
-// WorkBatch of OutboxWork / InboxWork / PerspectiveWork, and completions
+// WorkBatch of claimed stream ids whose rows the drain workers fetch, and completions
 // are flushed via FlushCompletionsAsync(FlushCompletionsRequest, ct).
 ```
 

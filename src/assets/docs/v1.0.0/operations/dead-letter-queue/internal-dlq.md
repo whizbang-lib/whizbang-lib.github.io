@@ -20,7 +20,6 @@ codeReferences:
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Core/Observability/DeadLetterLog.cs
   - src/Whizbang.Core/Workers/DeadLetterLoggingOptions.cs
@@ -30,7 +29,6 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerDeadLetterTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerControlPlaneDropLogTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeadLetterFilterTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/V502DefaultsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerDeadLetterLogTests.cs
@@ -168,7 +166,6 @@ Callers:
 | `InboxDrainWorker` unreadable rows | `attempts > MaxInboxAttempts` on a row whose envelope it cannot read, which never reaches the dispatch worker ([unreadable rows](../workers/inbox-dispatch-worker#unreadable-rows)) | `InboxDispatchWorkerOptions.MaxInboxAttempts` (default 10) |
 | `MaintenanceWorker` exhausted inbox rows | `attempts > MaxInboxAttempts` on a row the claim kept charging that no dispatcher concluded; control-plane rows are dropped instead ([exhausted rows are concluded](../observability/stuck-row-sentinel#exhausted-rows-are-concluded)) | `InboxDispatchWorkerOptions.MaxInboxAttempts` (default 10), at most `MaintenanceWorkerOptions.ExhaustedInboxConcludeLimit` (default 500) per cycle |
 | `OutboxDrainWorker` pre-publish gate | `attempts > MaxOutboxAttempts`, checked before any publish attempt | `OutboxDrainWorkerOptions.MaxOutboxAttempts` (default 10) |
-| `OutboxPublishWorker` post-failure promotion | `attempts >= MaxOutboxAttempts` after a publish failure | `OutboxPublishWorkerOptions.MaxOutboxAttempts` (default 10) |
 | `PerspectiveWorker.FilterDeadLetteredAsync` | `failures > MaxPerspectiveEventAttempts` (apply failures; `attempts` counts leases and is diagnostic only) | `PerspectiveWorkerOptions.MaxPerspectiveEventAttempts` (default 10) |
 
 The perspective check runs at the drainer's **pre-deserialization** boundary
@@ -191,8 +188,6 @@ fallback differs per worker:
 - **Outbox (drain gate)**: falls through to the publish attempt — better to
   attempt delivery than leave the row stuck; the next failure cycle retries
   the DLQ move.
-- **Outbox (publish worker)**: falls through to the failure channel so
-  `attempts` bumps and the next claim retries the move via the drain gate.
 - **Perspective**: the row stays in the apply set and in
   `wh_perspective_events`; the next claim cycle retries the move.
 
@@ -211,9 +206,9 @@ A failed attempt that will be retried is logged at Warning and gets no record; a
 [dead-lettered messages](../observability/logging-categories#dead-lettered-messages) for every path that
 logs it and the lines it replaced.
 
-{verified: InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_MovedToTheDeadLetterStore_LogsOneErrorRecordWithTypeAndLastErrorAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_RowAlreadyGone_LogsNoRecordAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_DeadLetterMoveThrows_LogsTheRecordForTheTerminalCompletionAsync, PrePublishGateForensicPreservationTests.PrePublishGate_Promotes_LogsTheDeadLetterRecordAtErrorAsync, OutboxPublishWorkerDlqPromotionTests.SingularPublish_AttemptsAtCap_LogsTheDeadLetterRecordAtErrorWithTypeAndErrorAsync, PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MovedToDeadLetters_LogsTheDeadLetterRecordAtErrorAsync, PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MoveThrows_LogsNoRecordAsync}
+{verified: InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_MovedToTheDeadLetterStore_LogsOneErrorRecordWithTypeAndLastErrorAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_RowAlreadyGone_LogsNoRecordAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_DeadLetterMoveThrows_LogsTheRecordForTheTerminalCompletionAsync, PrePublishGateForensicPreservationTests.PrePublishGate_Promotes_LogsTheDeadLetterRecordAtErrorAsync, PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MovedToDeadLetters_LogsTheDeadLetterRecordAtErrorAsync, PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MoveThrows_LogsNoRecordAsync}
 
-**Upgrade note.** The record replaces the inbox's EventId 5, the outbox publish worker's EventId 6, the
+**Upgrade note.** The record replaces the inbox's EventId 5, the
 outbox drain worker's EventId 10 and the perspective worker's dead-letter Warning, all of which were
 Warnings. An alert keyed on Error may now fire for dead letters; set `Whizbang:DeadLetterLogging:Level`
 to `Warning` to keep the old severity, and key a log query on EventId 1901 instead of the retired ones.

@@ -14,7 +14,6 @@ tags: >-
   distributed-systems
 codeReferences:
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Workers/BatchStrategyShutdownFlush.cs
   - src/Whizbang.Core/Workers/BatchBuffer.cs
@@ -28,7 +27,6 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FetchOutboxBatchSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CompleteOutboxPublishedSqlTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/BatchStrategyShutdownFlushTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/DispatchWorkerShutdownTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/BatchBufferTests.cs
@@ -223,7 +221,7 @@ sequenceDiagram
 
 **Workflow**:
 1. **Claim work**: `ClaimWorker` polls `claim_work` (adaptive cadence: 250 ms base, 10 s backoff cap, 5 s relaxed when LISTEN/NOTIFY is healthy) — a NOTIFY from the storing transaction wakes it immediately
-2. **Drain**: `OutboxDrainWorker` fetches leased bodies per stream and publishes in stream-FIFO order via `IMessagePublishStrategy`; `OutboxPublishWorker` fires Pre/Post Outbox lifecycle stages
+2. **Drain**: `OutboxDrainWorker` fetches leased bodies per stream and publishes in stream-FIFO order via `IMessagePublishStrategy`, firing the Pre/Post Outbox lifecycle stages around each publish
 3. **Report**: completions batch through `OutboxCompletionFlushWorker` → `complete_outbox_published`; failures batch through `FailureFlushWorker` → `report_failures`
 4. **Retry**: failed messages stay in the outbox (lease released, attempts incremented) until they succeed or exceed `MaxOutboxAttempts` (default 10, then dead-lettered to `wh_dead_letters`)
 
@@ -361,8 +359,8 @@ await coordinator.ReportFailuresAsync(
 ```
 
 **Retry Logic**:
-- Attempts 1 through `MaxOutboxAttempts` (default 10): retry (lease released, row re-claimable; transport-not-ready failures re-buffer with a lease renewal instead of counting as attempts)
-- Beyond `MaxOutboxAttempts`: `OutboxPublishWorker`/`OutboxDrainWorker` promote the row to `wh_dead_letters`
+- Attempts 1 through `MaxOutboxAttempts` (default 10): retry (lease released, row re-claimable; while the transport reports not ready, the rows are held with their leases renewed instead of being failed)
+- Beyond `MaxOutboxAttempts`: `OutboxDrainWorker` promotes the row to `wh_dead_letters`
 
 **Monitoring**:
 ```sql{title="Retry Strategy (2)" description="Monitoring:" category="Architecture" difficulty="BEGINNER" tags=["Messaging", "Sql", "Retry", "Strategy"]}

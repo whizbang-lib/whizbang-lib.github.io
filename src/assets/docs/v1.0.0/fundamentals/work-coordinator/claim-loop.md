@@ -159,7 +159,7 @@ loop:
   await wake (semaphore released by NOTIFY signal | local channel produce | adaptive timeout)
   using hold = await RunPermit.EnterAsync(ct)   ← waits while the run permit is closed; a stop ends the loop
   workBatch = await coordinator.ClaimWorkAsync(req, ct)
-  if workBatch.OutboxWork ∪ InboxWork ∪ PerspectiveStreamIds is non-empty:
+  if workBatch.InboxWork ∪ OutboxStreamIds ∪ InboxStreamIds ∪ PerspectiveStreamIds is non-empty:
     consecutiveEmptyPolls = 0
     OnBatchClaimed(workBatch)         ← downstream wiring (channels)
   else:
@@ -421,11 +421,15 @@ The notice the loop does act on is `whizbang.outbox_acquisition_full=true`, rais
 
 ## Distribution to channels
 
-When `claim_work` returns work, the C# coordinator deserializes envelopes and produces an `OutboxWork`/`InboxWork`/`PerspectiveStreamIds` shape. `ClaimWorker.OnBatchClaimed` fires; downstream consumers (or DI-wired channel writers in production) route to:
+When `claim_work` returns work, the C# coordinator builds a `WorkBatch`: claimed stream ids for the outbox, the inbox and the perspectives, and no outbox rows. `ClaimWorker.OnBatchClaimed` fires; downstream consumers (or DI-wired channel writers in production) route to:
 
-- `OutboxWork` → `IWorkChannelWriter` → consumed by `OutboxPublishWorker`
+- `OutboxStreamIds` → `IOutboxDrainChannel` → consumed by `OutboxDrainWorker`, which fetches each stream's rows
+- `InboxStreamIds` → `IInboxDrainChannel` → consumed by `InboxDrainWorker`
 - `InboxWork` → `IInboxChannelWriter` → consumed by inbox dispatch path
-- `PerspectiveStreamIds` → `IPerspectiveChannelWriter` → consumed by `PerspectiveProcessWorker`
+- `PerspectiveStreamIds` → `IPerspectiveDrainChannel` → consumed by `PerspectiveWorker`
+
+`IWorkChannelWriter` carries no work. It holds two wake signals: `SignalNewWorkAvailable`, which a flush raises after it stores rows and which wakes this loop, and `SignalNewPerspectiveWorkAvailable`, which the perspective worker listens for.
+{verified: ClaimWorkerTests.Distribute_OutboxStreamIds_RoutedToOutboxDrainChannelAsync, ClaimWorkerTests.Distribute_OutboxDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync, ClaimWorkerTests.Distribute_InboxDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync, ClaimWorkerTests.Distribute_PerspectiveDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync}
 
 Stream order within a partition is preserved by the SQL function; the channel itself preserves FIFO.
 

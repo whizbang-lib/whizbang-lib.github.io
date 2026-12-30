@@ -31,7 +31,6 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1691_TheDrainPublishesAStreamOnlyAsAPrefix.sql
   - src/Whizbang.Data.Postgres/Migrations/1692_ARowParkedForGoodDoesNotHoldItsStream.sql
   - src/Whizbang.Data.Postgres/Migrations/930_AFailureFlushTakesItsRowsInOnePass.sql
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Messaging/InFlightDrainMarkers.cs
   - src/Whizbang.Core/Workers/ClaimWorkerOptionsValidator.cs
   - src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs
@@ -57,7 +56,7 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimDrainStoresTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxDrainPrefixSqlTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PrePublishGateForensicPreservationTests.cs
 ---
 
 # Per-stream drain
@@ -126,17 +125,16 @@ A row that keeps failing holds the rest of its stream until it is published, or 
 [dead-lettered](../../operations/dead-letter-queue/internal-dlq). The usual cause is a message sent to a topic that does
 not exist. Its stream stops visibly rather than going out with a hole in it; every other stream goes on.
 
-With the defaults that lasts about 40 minutes:
+With the defaults that lasts a little over 40 minutes:
 
-- **Attempts.** `Whizbang:Workers:OutboxPublish:MaxOutboxAttempts` and `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts`
-  are both 10 by default. The publish worker dead-letters the row when its tenth attempt fails; the drain dead-letters a
-  row it is handed past its own cap.
+- **Attempts.** `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts` is 10 by default. The row is tried ten times, and the
+  drain dead-letters it, before any publish, when it is claimed an eleventh time.
 - **Waits.** Each failure defers the retry by 30 seconds times 2 to the power of the row's attempts, at most five
   minutes. The first attempt is already counted when it fails, so the waits are 1, 2 and 4 minutes, then 5 minutes each:
-  37 minutes over the nine retries, plus the time the attempts take.
+  42 minutes over the ten waits, plus the time the attempts take.
 
-Once the row is dead-lettered, the rows behind it are claimed and published in order. With either setting `null`, that
-worker does not dead-letter; with both `null`, the row is retried, and holds its stream, for as long as it fails. A
+Once the row is dead-lettered, the rows behind it are claimed and published in order. With the setting `null`, the row
+is never dead-lettered: it is retried, and holds its stream, for as long as it fails. A
 transport that is not ready charges no attempt, so an outage does not run a row out of attempts.
 
 To see which rows are holding a stream now:

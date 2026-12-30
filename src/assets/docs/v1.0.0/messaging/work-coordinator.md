@@ -240,7 +240,6 @@ partition_number := abs(hashtext(stream_id::TEXT)) % partition_count;
 
 ```csharp{title="WorkBatch" description="Result of ClaimWorkAsync" category="Architecture" difficulty="INTERMEDIATE" tags=["Messaging", "C#", "WorkBatch"] unverified="verified by EFCoreClaimWorkTests, which is outside the current coverage map"}
 public record WorkBatch {
-    public required List<OutboxWork> OutboxWork { get; init; }
     public required List<InboxWork> InboxWork { get; init; }
     public required List<PerspectiveWork> PerspectiveWork { get; init; }
 
