@@ -92,6 +92,18 @@ The inbox lease keeper reads no key of its own: `Whizbang:Workers:LeaseRenewal:E
 
 Cadence must satisfy `IntervalSeconds < AbandonStaleInstanceThresholdSeconds / 3` to keep peers from falsely flagging this instance stale.
 
+## Backup ticks (`BackupTickCoordinatorOptions`) {#backup-tick-coordinator}
+
+Controls the idle-gated `BackupTickCoordinator` sweep that runs registered fallback ticks (such as `scheduled-retry`) only after sustained inactivity:
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `IdleThreshold` | `TimeSpan` | `00:00:30` | Inactivity duration before transitioning from `Asleep` to `Polling`. |
+| `PollingInterval` | `TimeSpan` | `00:00:10` | Cadence while polling when PostgreSQL `NOTIFY` is healthy. |
+| `FastPollingInterval` | `TimeSpan` | `00:00:01` | Cadence while polling when `INotifySignalingGate` reports `NOTIFY` degraded. |
+
+See [Backup Tick Coordinator](backup-tick-coordinator.md) for state transitions and activity hook registration.
+
 ## `Whizbang:Workers:<Worker>:Flusher` (per-flusher Nagle tuning)
 
 Each flusher has the same option shape: `BatchFlusherOptions { ChannelCapacity, MaxBatchSize, CoalesceWindowMs, ImmediateFlushThreshold }`.
