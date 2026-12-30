@@ -22,7 +22,7 @@ waiting in an inbox, or running in a receptor, in any service the scope traveled
 [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) (canceling a schedule cancels its undelivered
 occurrences) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) (sagas arm their deadlines
 through the saga deadline scheduler). The questions earlier drafts of this page raised were decided on the issue the
-same day (D9 to D30) and are stated below as design. What is still undetermined is listed under
+same day (D9 to D33) and are stated below as design. What is still undetermined is listed under
 [Open questions](#open-questions) and is not decided on this page.
 :::
 
@@ -74,7 +74,7 @@ Recorded on [whizbang#3411](https://github.com/whizbang-lib/whizbang/issues/3411
 | D16 | **The cancel notice uses the existing framework inbox topic.** |
 | D17 | **A standard scope has a configurable lifetime threshold that warns**, not a cap that throws. |
 | D18 | **A waiting caller receives a subclass of `OperationCanceledException` that carries the scope**, named `DistributedOperationCanceledException` (name provisional). |
-| D19 | **Named locks:** a lock whose releasing event is never produced because its operation was canceled is released at the cancellation stage. |
+| D19 | **Named locks:** a lock whose releasing event is never produced because its operation was canceled is released. *D31 moves the release from the cancellation stage to the cancel itself.* |
 | D20 | **Tag hooks:** built-in hooks handle cancellation explicitly; any other hook fires at the cancellation stage only if it names that stage. |
 | D21 | **Sagas:** a saga whose item or deadline is canceled by an enclosing scope is told the item was canceled, outside the scope, and decides for itself, through a cancellation hook on the saga API (compensate, continue, abandon). |
 | D22 | **Perspective worker and long-running scopes:** a keyed read, only for events that carry a long-running stamp. |
@@ -82,10 +82,13 @@ Recorded on [whizbang#3411](https://github.com/whizbang-lib/whizbang/issues/3411
 | D24 | **Nesting depth** is configurable as a global default and per scope when it is opened. |
 | D25 | **Schedules:** an in-flight occurrence whose schedule was canceled must end up canceled; this design delivers that ([whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) leaves the case here). |
 | D26 | **Which saga item was canceled:** a saga dispatch method records the item, so dispatching an item the saga way is all an author does. |
-| D27 | **How a continued, canceled item is counted:** the saga declares it, as part of its cancellation response: as failed (which rolls back by default), or as a `Canceled` state that is settled and not failed. |
+| D27 | **How a continued, canceled item is counted:** the saga declares it, as part of its cancellation response. It counts as `Canceled` by default (a settled state that is not a failure), so a saga that declares nothing about counting commits when no other item failed. A saga can declare that it counts as failed instead. |
 | D28 | **`Abandon`** signals what the abandon deadline signals. |
-| D29 | **A lock when only part of its operation is canceled** is released only when no live work still carries the grant. |
+| D29 | *Superseded by D32 and D33.* A lock when only part of its operation is canceled is released only when no live work still carries the grant. |
 | D30 | **The dead letter of a canceled message** has the canceled disposition everywhere, including the schedule cancel of [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) once this is built. |
+| D31 | **Canceling cancels the live work too, and releases the lock.** An operation that holds a named lock is a cancellation scope. Canceling it cancels all work in flight under it, wherever that work is, and releases the lock at the cancel, without waiting for that work to drain: everything left in the scope is canceled and cannot run, so nothing in it holds the lock any longer. Stored events of a canceled operation do not carry its grant. |
+| D32 | **For a canceled scope, nothing counts as live work.** This replaces the question of what counts as live work for a canceled operation. |
+| D33 | **When only an inner scope of a lock-holding operation is canceled and the operation goes on,** the lock stays held while its uncanceled work continues, the canceled pieces stop counting as carriers, and a stored event counts only while it still has perspective work or an outbox row outstanding. |
 
 ## The model
 
@@ -111,6 +114,7 @@ messages inside it.
 | Schedule occurrence | the fire | the occurrence id (already the outbox message id of the occurrence) | `ScheduleOccurrenceLifetime` |
 | Saga run | saga initiation; put on item work by the [saga dispatch method](#saga-dispatch) | the saga id (already the run's stream id) | the saga's `AbandonAfter` when set, else `SagaRunLifetime` |
 | Saga deadline | arming a deadline through `ISagaDeadlineScheduler` | `DeadlineScheduleId(sagaStreamId, deadlineName)` | `SagaDeadlineLifetime`, measured from the deadline instant |
+| Lock-holding operation | acquiring a named lock (`[TakesLock<T>]`, or the explicit API) | the operation id (already on the grant as `o`) | `LockOperationLifetime`, measured from the holding's `acquired_at` |
 | Caller-opened | `ICancellationScopes.Open(lifetime)` | new `TrackedGuid` | the argument, which has no default |
 
 A schedule occurrence is inside its schedule's scope and a saga deadline is inside its saga run's scope: canceling
@@ -397,10 +401,12 @@ public sealed class CancellationOptions {
   public TimeSpan ScheduleOccurrenceLifetime { get; set; } = TimeSpan.FromHours(1);
   public TimeSpan SagaRunLifetime { get; set; } = TimeSpan.FromHours(24);   // used when the saga sets no AbandonAfter
   public TimeSpan SagaDeadlineLifetime { get; set; } = TimeSpan.FromHours(1);
+  public TimeSpan LockOperationLifetime { get; set; } = TimeSpan.FromHours(1);
 
   // Kinds of framework-created scopes.
   public CancellationScopeKind ScheduleScopeKind { get; set; } = CancellationScopeKind.Standard;
   public CancellationScopeKind SagaRunScopeKind { get; set; } = CancellationScopeKind.Standard;
+  public CancellationScopeKind LockOperationScopeKind { get; set; } = CancellationScopeKind.Standard;
 }
 ```
 
@@ -711,7 +717,7 @@ ended instead:
 | **Startup reconciliation** (`PerspectiveWorker`, `OrphanedLifecycleEventsSql`) | Fires all four terminal stages for an event of the last 30 minutes with no marker whose perspectives have all caught up. | The canceled marker suppresses it. For an event with no marker (the crash gap) reconciliation reads the durable canceled outcome (`wh_receptor_handled`), and the scope's record while it is unexpired, and fires the cancellation stage instead of the four. It never fires the skipped stages for a canceled message. |
 | **Perspective waits** (`PerspectiveSyncAwaiter`, `AppendAndWaitEventStoreDecorator`, `DispatchOptions.WaitForPerspectives`) | Complete on the apply (`MarkApplied`, the applied-event ledger), not on a stage. | Unchanged: the fold runs, so the wait completes as today. If the waiting caller's own scope is the canceled one, its wait is linked to the scope's token and ends first with `DistributedOperationCanceledException`. |
 | **Request/response waits** (`IRequestResponseStore.WaitForResponseAsync`, `InProcessTransport.SendAsync`) | Complete only when a response is saved; `InProcessTransport` waits on the caller's token with no timeout of its own. Not a stage dependency, but a canceled handler never replies. | The caller is inside every scope its request carries, so the wait is linked to the chain at the dispatch seam and ends with `DistributedOperationCanceledException` when the caller's instance learns of the cancel. It does not wait for a reply that will not come. |
-| **Lock endings** (`[ReleasesLock<T>]`, `ReceptorInvoker._endLocksAsync`) | Hard-wired to `PostLifecycleInline`. It is not a receptor; it runs before receptor lookup. | The ending also runs at `PostCancellationInline`: the event is a published fact that the operation ended, and `EndAsync` is idempotent. A lock whose ending event is never produced is released there too (D19): see [Named locks](#named-locks). |
+| **Lock endings** (`[ReleasesLock<T>]`, `ReceptorInvoker._endLocksAsync`) | Hard-wired to `PostLifecycleInline`. It is not a receptor; it runs before receptor lookup. | The ending also runs at `PostCancellationInline`, for an ending event in a canceled inner scope of an operation that goes on: the event is a published fact that the operation ended, and `EndAsync` is idempotent. A canceled operation's lock is not released here but at the cancel itself (D31): see [Named locks](#named-locks). |
 | **Tag hooks** (`IMessageTagProcessor`, `MessageTagRegistry`) | A separate mechanism from receptors, invoked by `ReceptorInvoker` at each stage; a hook with no `FireAt` fires at every stage. The collective path relies on terminal-stage tags for a completion notification. | No hook fires at a skipped stage. At the cancellation stage the built-in hooks report the cancel and any other hook fires only if it names the stage (D20): see [Tag hooks](#tag-hooks). |
 | **Saga item recovery** (`SagaItemCompletedRecoveryHandler`, `SagaItemFailedRecoveryHandler`) | Generated receptors at `PostAllPerspectivesInline`. | Not run. When the saga's own run was canceled nothing is waiting on them. When an enclosing scope was canceled and the saga was not, the saga is told the item was canceled and its author decides (D21): see [The saga cancellation hook](#saga-cancellation-hook). |
 | **Saga control messages** (watchdog tick, reclaim, cancel handlers at `PreInboxInline`) | Stage receptors: a canceled tick would run nothing. | The closing tick, `SagaCanceledEvent`, the rollback and `CancelSagaCommand` are dispatched outside every scope, so they are never canceled. Deadlines armed through the saga deadline scheduler are inside the run's scope by design. |
@@ -722,47 +728,122 @@ ended instead:
 
 ### Named locks {#named-locks}
 
-Two cases, one release point (D19), one condition (D29):
+D31: an operation that holds a named lock **is** a cancellation scope. Canceling it cancels all work in flight under
+it, wherever that work is, and releases the lock at the cancel.
 
-- **The ending event exists and is in a canceled scope.** It is published as a fact and reaches
-  `PostCancellationInline` where it would have reached `PostLifecycleInline`; the lock ending runs there, as it
-  would have, with no further condition.
-- **The ending event is never produced**, because the operation's command was canceled before a receptor produced
-  it. A canceled message carries the operation's lock grant on its envelope (`LockGrantCarrier`, the
-  `whizbang.locks` hop metadata). At `PostCancellationInline` of a canceled message whose handler did not run, the
-  framework ends the holding of each grant it carries with `NamedLocks.EndAsync`, **but only when no live work
-  still carries that grant**. If live work remains, the holding stays: that work may still produce the ending
-  event, and until it does the lock is the operation's.
+**How the grant and the scope relate: one operation id, two carriers that travel together.** A holding's grant
+already rides every message the operation causes, in the hop metadata under `whizbang.locks`, as
+`[{"t": token, "l": lock, "o": operation}]`, and it travels with the cascade, which is the inheritance rule of the
+cancellation chain. The operation's scope is an ordinary stamp in that chain whose `Id` is the grant's `o`:
 
-**How "no live work carries the grant" is determined.** The library already answers a close question for the
-lease: `_wh_lock_carried(token, since)` decides whether an expired lease is renewed, and it finds carriers by
-position, not by time. Each holding records where the inbox, the outbox and the event store stood when it was
-granted (`inbox_arrived_through`, `outbox_emitted_through`, `events_inserted_through`, `events_stamped_through`),
-and two partial indexes hold only the rows whose metadata carries some grant (`idx_inbox_lock_carriers`,
-`idx_outbox_lock_carriers`). From that state:
+- **Opened where the lock is taken.** The lock gate acquires after the receptor interceptors admit the receptor and
+  before the receptor runs, in the receptor's own scope. At that point it appends the operation's stamp to the
+  ambient chain, beside the grant it adds to `LockGrantCarrier`. A redelivery that re-enters its holding re-enters
+  the same scope: the stamp's expiry is the holding's `acquired_at` plus `LockOperationLifetime`, so every message
+  of the operation carries the same stamp whichever delivery produced it.
+- **No second representation.** The grant is not turned into a stamp and no stamp field is added to the grant. The
+  stamp is the one envelope representation of a scope (D8), so the operation is enforced by the shared enforcement
+  points, lookups, authorizer and lifetime rule, with no lock-specific path. The grant keeps its one job: carrying
+  the fencing token.
+- **Tied by the id.** From a holding, the scope's reference is built from its own row (the operation id, the owner
+  tenant, `acquired_at`). From a canceled scope, its holdings are the ones recorded with its match key (below).
+- **Canceled through the API that owns it,** like the other framework scopes: `ILocks.CancelOperationAsync(
+  operationId, reason, cancellationToken)` in the service that owns the holding builds the reference and calls the
+  shared cancel. Any service holding the reference can call `ICancellationScopes.CancelAsync`.
+- **A saga's holdings** (`[HoldsLock<T>]`) belong to the saga run's scope; canceling the run already releases them
+  in `BaseSagaService`, and now also cancels the work under them.
 
-| Carrier | Already tracked | Counts as live work |
+An operation nested in a wider scope is canceled when the wider scope is (D11), so each holding records the match
+keys of its whole chain at the grant, not only its own.
+
+#### How the one standing rule learns of a cancel {#standing-rule}
+
+Whether a holding still holds is decided by one rule, `_wh_lock_standing(token)`, which the fence
+(`wh_lock_assert`, `wh_lock_is_held`), the renewals, the takeover and the reaper all ask; a guard test
+(`CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync`) fails when any other function
+asks whether a holding is carried or compares a lease. The cancel is taught to that rule and to nothing else:
+
+1. **The holding records its scope.** `wh_lock_holdings` gains `scope_match_keys UUID[] NULL`, written by
+   `_wh_lock_hold` in the insert it already makes (it already writes the four positions there). It is null for a
+   session holding and the operating mode's, which are not operations.
+2. **The rule gains one standing, `canceled`, judged first.** Inside `_wh_lock_standing`, before the lease is read:
+   a holding whose `scope_match_keys` match an unexpired `wh_cancellations` row is `canceled`. It does not hold. A
+   holding with a null column skips the check.
+
+| Standing | The holding | Holds? | What happens to it |
+|---|---|---|---|
+| **`canceled`** (new) | An operation's or a saga's holding whose scope, or a scope enclosing it, has a cancellation record | No | Vacated as `canceled`; its key goes to its waiters |
+| `held`, `carried`, `expired`, `holder_dead` | As today | As today | As today |
+
+3. **The cancel asks the rule now.** The transaction that writes the cancellation record (the issuer's, and each
+   receiving service's) runs the existing vacate for the holdings recorded with that match key. The vacate asks the
+   rule, is told `canceled`, vacates, and hands the key to its waiters in the same statement, as any release does.
+   In a service that owns no such holding it finds nothing.
+
+So "the lock is released at the cancel" is the rule's own verdict, acted on by the path that already acts on
+`expired`, at the moment the record exists. Nothing is written a second time:
+
+- The carried probe (`_wh_lock_carried`) is not consulted for a canceled holding, so the rule never has to decide
+  that a canceled operation's stored events, pending rows or work in other services "do not carry" its grant. For a
+  canceled scope nothing counts as live work (D32) because the question is not asked.
+- No function outside the rule reads `wh_cancellations` to judge a holding, compares a lease, or asks whether a
+  holding is carried, so the guard test holds as written. It gains the new column and table in the rule's allowed
+  reads.
+- The fence, a renewal, a takeover and the reaper give the same answer in whichever order they run, as they do for
+  `expired`: a canceled holding is gone everywhere. The in-memory store follows the same rule.
+
+**Cost.** A grant writes one more column in the insert it already makes. The rule makes one primary-key probe of
+`wh_cancellations` per key for an operation's or a saga's holding each time it is asked, including for a holding
+within its lease, which today stops at the lease. No probe for session or operating-mode holdings, and nothing on
+the claim, fetch, emit or completion path.
+
+#### Why it is safe to release before the leftover work is discarded {#release-before-drain}
+
+The lock is released at the cancel while rows of the canceled operation may still sit in outboxes, on the broker and
+in inboxes. That is safe for work that has not started, and for fenced work, for three reasons:
+
+1. **Leftover work cannot run.** Every message of the operation carries its stamp. Whenever it reaches an
+   enforcement point (an outbox drain, an inbox dispatch, a local dispatch, a stage) it completes as canceled and no
+   receptor is started. It does not need the lock, because it does nothing.
+2. **A fenced step fails its fence.** A `[RequiresLock<T>]` step asks the rule before its receptor runs and is
+   refused with `lock-lost`. It would have been canceled first in any case.
+3. **A fenced write fails its fence.** `wh_lock_assert(token)` raises `WHL01` in the write's own transaction, and
+   `ILocks.IsHeldAsync(token)` answers false, from the moment the record exists in the lock's database.
+
+**An unfenced receptor already running under the old grant** is the one thing that can still act:
+
+- Its `CancellationToken` is canceled as soon as its instance learns of the cancel. A receptor that honors the token
+  stops.
+- A receptor that ignores the token runs to its end (D3). The lock may already belong to the next holder, so its
+  unfenced writes can land beside that holder's for the rest of its run. What it dispatches is canceled.
+- The same is true of a message of the operation that reaches a receptor in another service during that service's
+  staleness window, before its cancellation record arrives.
+
+This needs nothing new. It is the exposure an unfenced receptor already has when its holding is forced or its lease
+runs out, and the library's answer is the one it gives there: a write that must not land after its holding was lost
+carries the token and checks it with `wh_lock_assert`. The cancel does not wait for such a receptor, by D31. The
+released lock page must say so beside the fencing section: a cancel guarantees exclusion for fenced writes and
+fenced steps, and for unfenced code only as far as that code honors its token.
+
+#### When only an inner scope is canceled {#inner-scope-canceled}
+
+D33: a scope opened inside a lock-holding operation can be canceled while the operation itself goes on. The
+operation's scope is not canceled, so the rule does not say `canceled`. The lock stays held while the operation's
+uncanceled work continues, and the carried probe, which only the rule calls, changes in two ways:
+
+| Carrier | Today | Under D33 |
 |---|---|---|
-| An inbox row above the grant's arrival position that carries the grant | Yes, through `idx_inbox_lock_carriers` | While it is unsettled. That includes a row whose receptor is running, which is leased and not yet processed. A row completed as canceled does not count. |
-| An outbox row above the grant's emission position that carries the grant | Yes, through `idx_outbox_lock_carriers` | While it is unsettled. A row completed as canceled does not count. |
-| An event stored since the grant that carries the grant | Yes, by insert order and commit sequence | [OQ20](#oq20) |
-| A message on the broker, or in another service's inbox, that carries the grant | No: a holding and its probe see one database | [OQ20](#oq20) |
+| An inbox or outbox row above the grant's position that carries the grant | Counts while the row exists | Does not count once it is completed as canceled. An uncanceled row counts as today. |
+| An event stored since the grant that carries the grant | Counts for as long as it is stored | Counts only while it still has perspective work outstanding (an unprocessed `wh_perspective_events` row) or an outbox row outstanding. An event recorded as canceled does not count. |
 
-The release check is the existing probe's inbox and outbox walks with one added condition (the row is unsettled),
-run in the transaction that settles the canceled message, so two carriers settling at once cannot both conclude
-the other is still live. It runs only for a canceled message that carries a grant: never on the claim, fetch, emit
-or completion path of any other message.
+- **The canceled pieces stop counting** when they are settled as canceled. A row of a canceled inner scope that has
+  not reached its enforcement point yet still counts until it does, which is as long as it takes to be fetched.
+- **When nothing counts any longer** the holding is no longer `carried`: at the end of its lease the rule says
+  `expired` and the reaper vacates it, as today. Nothing releases it early, because the operation was not canceled.
+- **An ending event in the canceled inner scope** is still published as a fact and still releases the lock, at
+  `PostCancellationInline`.
 
-Two consequences follow from D29 and are part of the design:
-
-- **A canceled row stops renewing the lease.** Today the probe counts any carrier row it finds. A row completed as
-  canceled is excluded from it, so canceled work cannot keep a holding alive.
-- **If the last live carrier completes normally and no ending event came,** nothing is canceled at that moment, so
-  no cancellation stage runs the check. The holding is then vacated by the existing lease reaper, which uses the
-  same probe.
-
-A released lock wakes its waiters as any release does. The release is recorded with the cancel as its cause, so the
-lock's history tells a cancel from the operation's own ending.
+What D33 leaves open is [OQ20](#oq20).
 
 ### Tag hooks {#tag-hooks}
 
@@ -822,15 +903,15 @@ public enum SagaCancellationResponse {
 }
 
 public enum SagaCanceledItemCount {
-  Failed = 0,    // the item counts as a failed item (the default)
-  Canceled = 1,  // the item is settled and is not a failure
+  Canceled = 0,  // the item is settled and is not a failure (the default)
+  Failed = 1,    // the item counts as a failed item
 }
 
 [Saga("BulkImport", AbandonAfter = "1.00:00:00")]
 [SignalsOutcome]
 [RespondsToCancellation(
   OnItemCanceled = SagaCancellationResponse.Continue,
-  CountCanceledItemAs = SagaCanceledItemCount.Canceled,
+  CountCanceledItemAs = SagaCanceledItemCount.Failed,
   OnDeadlineCanceled = SagaCancellationResponse.Compensate)]
 public partial class BulkImportSaga;
 ```
@@ -860,37 +941,40 @@ which of two ways a continued, canceled item is counted (D27):
 
 | `CountCanceledItemAs` | The item | The run, when every item is settled | Under `[SignalsOutcome]` |
 |---|---|---|---|
-| **`Failed`** (default) | Is failed through the saga's own `FailItemAsync`, with the cancel as its error message. It has the saga's `ItemFailedEvent` and the state `Failed`. No new state is involved. | `CompletedWithFailures` | Rolls back, unless the saga declares `OnCompletedWithFailures = SagaOutcome.Commit` |
-| **`Canceled`** | Takes a new state, `SagaItemState.Canceled`, which is settled and is not a failure. Its terminal event is `SagaItemCanceledEvent`. | `Completed` when no item failed; `CompletedWithFailures` when another item did | Commits when no item failed |
+| **`Canceled`** (default) | Takes a new state, `SagaItemState.Canceled`, which is settled and is not a failure. Its terminal event is `SagaItemCanceledEvent`. | `Completed` when no item failed; `CompletedWithFailures` when another item did | Commits when no item failed |
+| **`Failed`** | Is failed through the saga's own `FailItemAsync`, with the cancel as its error message. It has the saga's `ItemFailedEvent` and the state `Failed`. | `CompletedWithFailures` | Rolls back, unless the saga declares `OnCompletedWithFailures = SagaOutcome.Commit` |
+
+**The default is `Canceled`, and it is member 0.** This default is deliberately different from the other saga
+policies. `SagaOutcomePolicy` rolls back a partly failed run unless the saga says otherwise, `SagaLockLoss` defaults
+to `Rollback`, and the cancellation response itself defaults to `Compensate`: each of those picks the cautious
+member when the author says nothing. The maintainer chose the other way here, for one reason: **a saga that chose
+to continue should commit unless something actually failed.** `CountCanceledItemAs` is read only after the saga, or
+its decider, has already answered `Continue`. Counting the item as failed by default would send that run to
+`CompletedWithFailures` and, under `[SignalsOutcome]`, to a rollback, which undoes the decision the author just
+made. The cautious default is still there, one step earlier: a saga that declares nothing about cancellation gets
+`Compensate`, and never reaches the count.
+
+A saga that wants a continued cancel to count against the run says so with `CountCanceledItemAs = Failed`, and then
+`OnCompletedWithFailures` decides the outcome as it does for any failed item.
 
 **The shape: a second property, not a second `Continue`.** The alternative was two responses, `Continue` and
 `ContinueAsFailed`. A property reads better beside `[SignalsOutcome]` for three reasons:
 
 1. **The two attributes then answer one question each, in the same grammar.** `OnItemCanceled = Continue` says the
-   run goes on; `CountCanceledItemAs = Canceled` says what that item is; `OnCompletedWithFailures = Commit` says
-   what a partly failed run does. Each is an `On...` or `...As` property with an enum value, and the outcome can be
-   read off the three without knowing a compound name.
+   run goes on; `CountCanceledItemAs = Failed` says what that item is; `OnCompletedWithFailures = Commit` says what
+   a partly failed run does. Each is an `On...` or `...As` property with an enum value, and the outcome can be read
+   off the three without knowing a compound name.
 2. **`SagaCancellationResponse` is shared with `OnDeadlineCanceled`,** and a deadline is not counted. A
    `ContinueAsFailed` member would be a value that is meaningless for one of the two properties that take the enum.
 3. **Counting is a property of the saga, not of one decision.** A decider returns `Continue()` per item; if it
    could also choose the count per item, one run could hold canceled items counted both ways and its final status
    could not be read from its declaration. D27 says the saga declares it, so the decision struct carries no count.
 
-**The default is `Failed`**, for the reasons the existing defaults give:
-
-- **Every existing saga policy defaults to the conservative member 0.** `SagaOutcomePolicy` rolls back a partly
-  failed run unless the saga says otherwise ("a saga that tolerates gaps says so"), `SagaLockLoss` defaults to
-  `Rollback`, and the response itself defaults to `Compensate`. An item that did not do its work is, unless the
-  author states otherwise, not a success.
-- **`Failed` composes with what a saga already declared.** A saga that wrote `[SignalsOutcome]` and nothing else
-  gets a rollback after a continued cancel, which is what it gets today for any item that did not complete. Counting
-  as `Canceled` by default would commit a run with unfinished items for a saga that never asked for that.
-- **`Failed` needs nothing new from a saga that does not opt in:** no new state in its projection, no new event on
-  its item streams.
-
-`SagaItemState.Canceled` is set only by the framework, never through `UpdateItemAsync`. Adding it touches each place
-that counts settled items (the three completion tests above, `SagaItemAggregate`, `SagaItemTerminalOutcome`,
-`SagaItemModel.IsTerminal`) and `ISagaItemTerminalReader`, which must read `SagaItemCanceledEvent` as terminal.
+`SagaItemState.Canceled` is set only by the framework, never through `UpdateItemAsync`. Because it is the default,
+every saga gains it: adding it touches each place that counts settled items (the three completion tests above,
+`SagaItemAggregate`, `SagaItemTerminalOutcome`, `SagaItemModel.IsTerminal`) and `ISagaItemTerminalReader`, which must
+read `SagaItemCanceledEvent` as terminal. A saga projection written before the state exists never sees it unless the
+saga dispatches items the saga way and answers `Continue`.
 
 ### Dispatching an item {#saga-dispatch}
 
@@ -1158,7 +1242,7 @@ kind ([Test plan](#test-plan)).
 | 15 | **Repair** (`RepairDrainWorker`, `RequestRedeliveryCommand`, `RedeliveryPump`, `RepairReceptorGate`) | The origin's `RedeliveryPump` publishes a bundle straight to the transport, with no outbox row. `RepairReceptorGate` runs `[RunOnRepair]` receptors when `wh_receptor_handled` lacks the event. | A repaired or redelivered copy of a canceled message never runs a receptor: `wh_receptor_handled` records the canceled outcome, so the gate reads it as handled. This holds after the cancellation record expired. | `Repair_OfACanceledEvent_RunsNoReceptorAsync`, `Repair_AfterTheRecordExpired_RunsNoReceptorAsync` |
 | 16 | **Retention and cleanup** (`wh_perform_maintenance`, `MaintenanceWorker`) | Purges outbox and inbox rows on `processed_at IS NOT NULL`, whatever the status; debug mode keeps them. Dedup rows are kept for their own retention. | A canceled row is purged on the same schedule and kept in debug mode, with its canceled status readable. Its dedup row is kept, so a redelivery of the same message is deduplicated and not processed. `wh_cancellations` rows are deleted past `expires_at + RecordRetentionMargin`. | `Maintenance_PurgesCanceledRowsOnSchedule_KeepsThemInDebugModeAsync`, `Maintenance_RemovesExpiredCancellationRecordsAsync`, `Redelivery_OfACanceledMessage_IsDeduplicatedAsync` |
 | 17 | **Orphan inbox janitor** (`purge_orphan_inbox`) | Deletes unleased, unprocessed rows of unhandled types. | Unchanged for rows it owns; a canceled row is processed and is not its concern. | `OrphanInboxJanitor_IgnoresCanceledRowsAsync` |
-| 18 | **Sagas** (`BaseSagaService`, `SagaCancelRouter`, watchdog and abandon ticks, `SagaItemCompletionReconciler`, `PostgresClosedRunReclaimer`, the generated recovery handlers) | `CancelSagaAsync` publishes `SagaCanceledEvent`, releases locks, publishes the rollback and arms a closing tick; in-flight work carries on. An item is settled only when `Completed` or `Failed`; a canceled item command emits no terminal event, so the run stalls until `AbandonAfter`. The recovery handlers run at `PostAllPerspectivesInline`; the tick and cancel handlers at `PreInboxInline`. | **The run's own scope canceled:** canceling a saga run also cancels its scope. `SagaCanceledEvent`, the rollback, the closing tick and `CancelSagaCommand` are dispatched outside every scope, so the cancel cannot cancel its own cleanup. **An enclosing scope canceled:** the saga is told once per canceled item through `SagaItemCanceledEvent`, outside the scope, and applies the declared or decided response ([the saga cancellation hook](#saga-cancellation-hook)): `Compensate` (the default) ends the run and signals its rollback; `Continue` settles the item, counted as the saga declares (`Failed` by default, or the new `Canceled` state); `Abandon` ends the run as abandoned and signals what the abandon deadline signals. Item work is known as an item because it was sent with `DispatchItemAsync` or `DispatchItemsAsync`, which also put it in the run's scope; an item command sent with `IDispatcher` is not reported and behaves as today. A run whose items were dispatched the saga way never waits for `AbandonAfter` because of a cancel. | `SagaCancel_CancelsInFlightWorkInEveryServiceAsync`, `SagaCancel_ItsOwnCleanupIsOutsideTheScopeAsync`, `EnclosingCancel_ItemCanceled_SagaIsToldOnce_OutsideTheScopeAsync`, `EnclosingCancel_NothingDeclared_CompensatesAsync`, `DispatchItems_RecordsEachItem_StampsTheRunScope_AndPublishesItemsDispatchedAsync`, `DispatchItem_OnAClosedRun_IsRefusedAsync`, `ItemDispatchedWithIDispatcher_Canceled_SagaIsNotToldAsync`, `SagaCancel_CancelsItemsDispatchedTheSagaWayAsync`, `EnclosingCancel_Continue_CountedAsFailedByDefault_RunEndsCompletedWithFailuresAsync`, `EnclosingCancel_Continue_CountedAsCanceled_RunEndsCompleted_AndCommitsAsync`, `EnclosingCancel_Continue_CountedAsCanceled_AnotherItemFailed_RunEndsCompletedWithFailuresAsync`, `EnclosingCancel_DeclaredAbandon_SignalsTheRollbackAndAbandonedContinuationsAsync`, `EnclosingCancel_DeclaredAbandon_RunEndsAbandonedAsync`, `EnclosingCancel_Decider_DecidesPerItem_AndCanDeferToTheDeclaredResponseAsync`, `EnclosingCancel_DeciderThrows_LogsAndAppliesTheDeclaredResponseAsync`, `EnclosingCancel_ManyItemsAtOnce_RunEndsOnceAsync`, `EnclosingCancel_RunAlreadyFinal_DoesNothingAsync`, `OwnRunCancel_DoesNotInvokeTheHookAsync` |
+| 18 | **Sagas** (`BaseSagaService`, `SagaCancelRouter`, watchdog and abandon ticks, `SagaItemCompletionReconciler`, `PostgresClosedRunReclaimer`, the generated recovery handlers) | `CancelSagaAsync` publishes `SagaCanceledEvent`, releases locks, publishes the rollback and arms a closing tick; in-flight work carries on. An item is settled only when `Completed` or `Failed`; a canceled item command emits no terminal event, so the run stalls until `AbandonAfter`. The recovery handlers run at `PostAllPerspectivesInline`; the tick and cancel handlers at `PreInboxInline`. | **The run's own scope canceled:** canceling a saga run also cancels its scope. `SagaCanceledEvent`, the rollback, the closing tick and `CancelSagaCommand` are dispatched outside every scope, so the cancel cannot cancel its own cleanup. **An enclosing scope canceled:** the saga is told once per canceled item through `SagaItemCanceledEvent`, outside the scope, and applies the declared or decided response ([the saga cancellation hook](#saga-cancellation-hook)): `Compensate` (the default) ends the run and signals its rollback; `Continue` settles the item, counted as the saga declares (the new `Canceled` state by default, or `Failed`); `Abandon` ends the run as abandoned and signals what the abandon deadline signals. Item work is known as an item because it was sent with `DispatchItemAsync` or `DispatchItemsAsync`, which also put it in the run's scope; an item command sent with `IDispatcher` is not reported and behaves as today. A run whose items were dispatched the saga way never waits for `AbandonAfter` because of a cancel. | `SagaCancel_CancelsInFlightWorkInEveryServiceAsync`, `SagaCancel_ItsOwnCleanupIsOutsideTheScopeAsync`, `EnclosingCancel_ItemCanceled_SagaIsToldOnce_OutsideTheScopeAsync`, `EnclosingCancel_NothingDeclared_CompensatesAsync`, `DispatchItems_RecordsEachItem_StampsTheRunScope_AndPublishesItemsDispatchedAsync`, `DispatchItem_OnAClosedRun_IsRefusedAsync`, `ItemDispatchedWithIDispatcher_Canceled_SagaIsNotToldAsync`, `SagaCancel_CancelsItemsDispatchedTheSagaWayAsync`, `EnclosingCancel_Continue_CountedAsCanceledByDefault_RunEndsCompleted_AndCommitsAsync`, `EnclosingCancel_Continue_CountedAsCanceled_AnotherItemFailed_RunEndsCompletedWithFailuresAsync`, `EnclosingCancel_Continue_DeclaredCountAsFailed_RunEndsCompletedWithFailures_AndRollsBackAsync`, `SagaCanceledItemCount_DefaultIsCanceledAsync`, `EnclosingCancel_DeclaredAbandon_SignalsTheRollbackAndAbandonedContinuationsAsync`, `EnclosingCancel_DeclaredAbandon_RunEndsAbandonedAsync`, `EnclosingCancel_Decider_DecidesPerItem_AndCanDeferToTheDeclaredResponseAsync`, `EnclosingCancel_DeciderThrows_LogsAndAppliesTheDeclaredResponseAsync`, `EnclosingCancel_ManyItemsAtOnce_RunEndsOnceAsync`, `EnclosingCancel_RunAlreadyFinal_DoesNothingAsync`, `OwnRunCancel_DoesNotInvokeTheHookAsync` |
 | 19 | **Saga deadlines** (`ISagaDeadlineScheduler`, after [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412)) | Deadlines are delayed outbox rows today and cannot be moved or canceled. `ISagaDeadlineScheduler` is registered and nothing in the saga framework calls it. | Canceling a deadline, or its saga run, cancels a deadline occurrence that already fired and is in flight. The run's own backstops (watchdog tick, abandon deadline) carry `[deadline, saga run]` only and are never canceled by an enclosing scope. An author-named deadline in flight when an enclosing scope is canceled ends canceled and the saga is told through `OnDeadlineCanceled`. A deadline that has not fired is untouched by an enclosing cancel. | `SagaDeadline_CanceledAfterFiring_DoesNotRunItsReceptorAsync`, `EnclosingCancel_DoesNotCancelTheWatchdogOrAbandonDeadlineAsync`, `EnclosingCancel_AuthorDeadlineInFlight_SagaIsTold_AndAppliesItsResponseAsync`, `EnclosingCancel_DeadlineNotYetFired_StillFiresAsync` |
 | 20 | **Composites** (`ICompositeEvent`, `InboxDispatchWorker._fanoutCompositeAsync`, `CompositeInboxFanout`) | A composite is wire-only and is expanded into child inbox rows; `FanoutDirective.Skip` completes one with no children. | A composite in a canceled scope is still expanded, so child events are stored as facts (see row 2); each child carries the stamp and is canceled at its own dispatch. | `Composite_ScopeCanceled_ChildrenInheritTheStamp_AndAreCanceledAsync` |
 | 21 | **Coalescing and superseding** (`CoalesceShipWorker`, the superseding reaper) | Folds pending outbox singles into a composite; a coalesced single gets `processed_at` with no status bit. Neither depends on a lifecycle stage: the reaper gates on perspective work, cursors, snapshots and holds. | Members with different chains are never coalesced together. A canceled command single is completed as canceled before coalescing, not folded; a canceled event single is shipped as a fact. Nothing to release at the cancellation stage. | `Coalesce_DoesNotMixScopesAsync`, `Coalesce_SkipsCanceledCommandSinglesAsync` |
@@ -1174,7 +1258,7 @@ kind ([Test plan](#test-plan)).
 | 31 | **Metrics** (`whizbang.transport.inbox.messages_*`, `whizbang.transport.outbox.messages_*`) | Counters for processed, discarded, failed, published. | New counters `whizbang.transport.inbox.messages_canceled`, `whizbang.transport.outbox.messages_canceled`, `whizbang.cancellation.scopes_canceled`, `whizbang.cancellation.receptors_canceled`, `whizbang.cancellation.standard_lifetime_warnings`, and a gauge `whizbang.cancellation.cached_scopes`. A canceled message is not counted as failed; a canceled event that was published is counted as published and as canceled. | `Metrics_CanceledIsCountedOnce_AndNotAsFailedAsync` |
 | 32 | **Ledgers** (`wh_receptor_handled`, `wh_lifecycle_completions`, `wh_perspective_applied`, `wh_message_deduplication`) | Record handled, completed, applied and seen. `wh_lifecycle_completions` has no outcome column and is written only by the perspective worker. | `wh_receptor_handled` records the canceled outcome; `wh_lifecycle_completions` records outcome canceled and is the durable once-per-service claim, written by whichever path owns the stage; `wh_perspective_applied` records applies as usual; the dedup row is kept. | `Ledgers_RecordTheCanceledOutcomeAsync`, `LifecycleCompletions_TheSecondOwnerDoesNotFireAsync` |
 | 33 | **Archival, body offload, data protection, purge** (`BodyClaimRehydrator`, envelope rewriters, `PostgresStreamPurger`, `PostgresBookCloser`) | Rewrite, move or remove stored messages; none dispatches. | Unchanged. The stamp is preserved by every rewriter, so it is still enforceable after a restore. | `Rewriters_PreserveTheStampAsync` |
-| 34 | **Named locks** (`[ReleasesLock<T>]`, `ReceptorInvoker._endLocksAsync`, `NamedLocks`, `LockGrantCarrier`, `_wh_lock_carried`) | A lock ending is hard-wired to `PostLifecycleInline` of the ending event. An expired lease is renewed while `_wh_lock_carried` finds an inbox or outbox row above the grant's positions, or an event stored since the grant, that carries the grant. | The ending runs at `PostCancellationInline` too. A canceled message whose handler did not run releases the holding of each grant it carries at the same stage, but only when no unsettled inbox or outbox row still carries that grant (D29); otherwise the holding stays. A row completed as canceled never counts as a carrier, for the release and for lease renewal. Waiters are woken. Stored events and work outside this database: [OQ20](#oq20). | `ReleasesLock_EndingEventInCanceledScope_ReleasesTheLockAsync`, `Lock_WholeOperationCanceledBeforeItsEndingEvent_IsReleasedAtPostCancellationAsync`, `Lock_PartOfTheOperationCanceled_LiveWorkStillCarriesTheGrant_IsNotReleasedAsync`, `Lock_ARunningReceptorCarriesTheGrant_CountsAsLiveWorkAsync`, `Lock_TwoCarriersCanceledAtOnce_IsReleasedExactlyOnceAsync`, `Lock_CanceledRows_DoNotRenewTheLeaseAsync`, `Lock_ReleasedByCancel_WakesWaitersAsync`, `LockReleaseCheck_ReadsOnlyCarrierRowsSinceTheGrantAsync` |
+| 34 | **Named locks** (`[TakesLock<T>]`, `[ReleasesLock<T>]`, `[RequiresLock<T>]`, `NamedLocks`, `LockGrantCarrier`, `_wh_lock_standing`, `_wh_lock_carried`, `wh_lock_assert`) | A holding is judged by one rule: `held` within its lease; past it, `carried` while a pending inbox or outbox row, or any event stored since the grant, carries the grant; otherwise `expired`. Canceling does not exist for an operation. | **The operation canceled (or a scope enclosing it):** the operation is a scope; its work in flight is canceled everywhere and the rule answers `canceled`, so the holding is vacated and its key handed to its waiters in the transaction that writes the cancellation record, without waiting for the work to drain. A fenced step is refused `lock-lost` and a fenced write raises `WHL01`. An unfenced receptor already running has its token canceled and, if it ignores it, can finish beside the next holder. **Only an inner scope canceled:** the lock stays held while uncanceled work continues; rows completed as canceled and events recorded as canceled stop counting; a stored event counts only while it has perspective work or an outbox row outstanding (D33). Work the database cannot see: [OQ20](#oq20). | `LockOperation_IsStampedAsAScope_WhereTheLockIsTaken_AndOnReentryAsync`, `CancelOperation_CancelsItsWorkInEveryService_AndReleasesTheLockAtTheCancelAsync`, `CancelOperation_ReleasesBeforeLeftoverRowsAreSettledAsync`, `CancelOfAnEnclosingScope_ReleasesTheNestedOperationsLockAsync`, `CancelOperation_WithinItsLease_StandingIsCanceledAsync`, `TheFenceTheRenewalTheTakeoverAndTheReaper_JudgeACanceledHoldingAlike_InEitherOrderAsync`, `CancelOperation_FencedStepIsRefused_FencedWriteRaisesWhl01Async`, `CancelOperation_WaitersAreHandedTheKeyInTheSameStatementAsync`, `CancelOperation_UnfencedRunningReceptor_TokenIsCanceledAsync`, `InnerScopeCanceled_LockStaysHeld_WhileUncanceledWorkContinuesAsync`, `InnerScopeCanceled_CanceledRowsAndEventsStopCountingAsync`, `AStoredEvent_CountsOnlyWhileItHasPerspectiveWorkOrAnOutboxRowAsync`, `ReleasesLock_EndingEventInACanceledInnerScope_ReleasesTheLockAsync`, `CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync` (still holds, with the cancellation read inside the rule), `TheStandingRule_ProbesNoCancellation_ForASessionOrOperatingModeHoldingAsync` |
 | 35 | **Tag hooks** (`IMessageTagProcessor`, `MessageTagRegistry`, `OpenTelemetrySpanHook`, `OpenTelemetryMetricHook`) | Invoked at each stage after its receptors; a hook with no `FireAt` fires at every stage. | No tag hook fires at a skipped stage. At the cancellation stage only hooks that name it fire; the built-in hooks are registered there and report the cancel. | `TagHooks_DoNotFireAtSkippedStagesAsync`, `TagHook_WithNoFireAt_DoesNotFireAtPostCancellationAsync`, `TagHook_NamingPostCancellation_FiresOnce_WithTheCancellationAsync`, `OpenTelemetryHooks_ReportACancelAsCanceledAsync` |
 | 36 | **Test awaiters** (`Whizbang.Testing` `LifecycleStageAwaiter`, `MultiHostPerspectiveAwaiter`) | Wait for a stage's receptor and time out when the stage does not fire. | Support the cancellation stage, so a test of a canceled message waits on the exact signal and not on a timeout. | `LifecycleStageAwaiter_AwaitsPostCancellationAsync` |
 
@@ -1362,7 +1446,7 @@ stamp.
 |---|---|---|
 | **0. Prerequisites** | [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) merged. Every receptor invocation path passes a token. The cancellation path catalog and its guard. | A test per invocation path that the receptor receives a cancelable token. The guard: a worker registration or a completion call site missing from the catalog fails the build. |
 | **1. Model, stamp and chain** | `CancellationScopeRef` and its string form, the chain on `EnvelopeMetadata`, ambient inheritance, nesting, `ICancellationScopes.Open`, `WithoutCancellationScope`, `CancellationOptions`. No enforcement. | Chain round trip through outbox, transport and inbox on every transport. Inheritance for send, publish, local invoke, cascade, scheduled dispatch, composite children. Nesting: the inner chain holds the outer stamps, innermost first. `Open` rejects a missing or non-positive lifetime. `Open` at `MaxScopeDepth` throws and names the option; a longer received chain is honored whole. `Open` of a standard scope above the threshold warns, counts and succeeds. `WithoutCancellationScope` removes the whole chain for that dispatch only. Options validation. |
-| **2. The canceled outcome and the cancellation stage** | `MessageProcessingStatus.Canceled`; the inbox and outbox completion SQL and the `outcome` column of `wh_lifecycle_completions` (new migration); `PostCancellationDetached` and `PostCancellationInline` with every stage list updated; the owner rule and the durable claim; `ILifecycleContext.Cancellation`; tracking ends; reconciliation; lock endings, the release of a lock whose ending event is never produced when no live work carries its grant, and canceled rows excluded from lease renewal; tag hooks (none at a skipped stage, only named hooks at the cancellation stage, the built-in OpenTelemetry hooks, `TagContext.Cancellation`); ledgers, metrics, run history. Driven by a test-only lookup. | Rows 6 to 12, 16, 24, 25, 31, 32, 34 to 36 of [the table](#every-path), with the lookup faked. For each owner path (dispatcher, outbox, inbox, perspective worker): a receptor registered at the stage runs once, no other stage receptor runs after the cancel is found, and tracking ends. Two instances racing for one message fire the stage once. A guard test that every place enumerating stages knows the new pair. |
+| **2. The canceled outcome and the cancellation stage** | `MessageProcessingStatus.Canceled`; the inbox and outbox completion SQL and the `outcome` column of `wh_lifecycle_completions` (new migration); `PostCancellationDetached` and `PostCancellationInline` with every stage list updated; the owner rule and the durable claim; `ILifecycleContext.Cancellation`; tracking ends; reconciliation; lock endings at the cancellation stage; the lock-holding operation as a scope (the stamp at the lock gate, `scope_match_keys` on the holding, the `canceled` standing inside `_wh_lock_standing`, the vacate in the cancel's transaction, `ILocks.CancelOperationAsync`); the carried probe's two changes for a canceled inner scope; tag hooks (none at a skipped stage, only named hooks at the cancellation stage, the built-in OpenTelemetry hooks, `TagContext.Cancellation`); ledgers, metrics, run history. Driven by a test-only lookup. | Rows 6 to 12, 16, 24, 25, 31, 32, 34 to 36 of [the table](#every-path), with the lookup faked. For each owner path (dispatcher, outbox, inbox, perspective worker): a receptor registered at the stage runs once, no other stage receptor runs after the cancel is found, and tracking ends. Two instances racing for one message fire the stage once. A guard test that every place enumerating stages knows the new pair. |
 | **3. Record, fan-out and the memory lookup** | `wh_cancellations`, `CancelAsync` in one service, `ScopeCanceledSignal`, the poll, the startup load, `MemoryCanceledScopeLookup`, the running registry, the five enforcement points, `DistributedOperationCanceledException`. | The shared behavioral suite, kind `Standard`, single service, two instances: an instance that did not issue the cancel learns of it by notification; with the notification transport disabled, by the poll within `PollInterval` on a fake clock; an instance started after the cancel never processes a canceled message. Nesting: canceling the outer cancels inner work, canceling the inner leaves outer work. Lifetime rule (expired stamp is not checked; cancel after expiry returns `Expired`; record removed after the margin). Waiters get the exception carrying the scope. Lookup-specific: the set drops an entry at expiry; the set never contains a long-running record. |
 | **4. Cross-service and security** | `CancelScopeNotice` on the framework inbox topic, receipt, `ICancelScopeAuthorizer` and its default, the canceled mark on a published event. | Two services, two instances each: a cancel in A cancels work in B's outbox, B's inbox and a receptor running in B. An event in a canceled scope is published, stored and folded in B, runs no receptor there, and fires B's cancellation stage once, with B's record absent and with B's record expired. Notice redelivery is idempotent. A service that was down when the cancel was issued enforces it on return. Same tenant allowed; other tenant rejected at the call and on receipt; system allowed by the default; a replaced authorizer is asked on receipt and its rejection writes no record; a record keyed for the wrong owner cancels nothing and does not block the owner's cancel. Integrity reports no gap. |
 | **5. The long-running lookup** | `DatabaseCanceledScopeLookup`, `long_running_scope_keys` on `wh_outbox` and `wh_inbox_state`, the fetch column on both fetch functions, the second result of `wh_renew_held_leases` (new migration), the read on local dispatch. | The **same** behavioral suite as phases 2 to 4, now also run with kind `LongRunning`, and with chains that mix kinds. Lookup-specific: an `EXPLAIN` test that the fetch and the renewal plan no probe of `wh_cancellations` for rows with a null column; the claim functions are byte-identical before and after; a query-count test that a fetch and a renewal of long-running rows make no extra round trip; a running receptor is canceled by the renewal with the notification and poll disabled; a memory test that a long-running cancel adds nothing to the set. |
@@ -1418,50 +1502,54 @@ Every question earlier drafts of this page raised was decided on
 | The broker path of the notice | D16: the existing framework inbox topic | [The cross-service notice](#cross-service-notice) |
 | A maximum lifetime for a standard scope | D17: a threshold that warns | [Choosing the kind](#choosing-the-kind) |
 | What a waiting caller receives | D18: `DistributedOperationCanceledException` | [Canceling a scope](#canceling-a-scope) |
-| A named lock whose ending event is never produced | D19: released at the cancellation stage | [Named locks](#named-locks) |
+| A named lock whose ending event is never produced | D19, D31: released at the cancel | [Named locks](#named-locks) |
 | Tag hooks at the cancellation stage | D20: built-in hooks explicitly; others only if they name it | [Tag hooks](#tag-hooks) |
 | A saga whose work is canceled by an enclosing scope | D21: told outside the scope; decides through a cancellation hook | [The saga cancellation hook](#saga-cancellation-hook) |
 | The long-running answer in the perspective worker | D22: a keyed read for events with a long-running stamp | [At the fetch](#long-running-check) |
 | Stage receptors outside the scope; one owner; the completions table as the claim; the canceled mark | D23: accepted | [The cancellation stage](#cancellation-stage) |
 | An in-flight occurrence of a canceled schedule | D25: ends canceled, not retried | [First consumers](#first-consumers) |
 | How a canceled message is known to be a saga item's work | D26: a saga dispatch method records the item | [Dispatching an item](#saga-dispatch) |
-| How a continued, canceled item is counted | D27: the saga declares it; `Failed` by default | [Counting a continued item](#counting-a-continued-item) |
+| How a continued, canceled item is counted | D27: the saga declares it; `Canceled` by default | [Counting a continued item](#counting-a-continued-item) |
 | What `Abandon` signals | D28: what the abandon deadline signals | [Declaring the response](#saga-cancellation-hook) |
-| Part of a lock-holding operation is canceled | D29: released only when no live work carries the grant | [Named locks](#named-locks) |
+| Canceling a lock-holding operation | D31, D32: the operation is a scope; its work is canceled and its lock released at the cancel; nothing counts as live work | [Named locks](#named-locks) |
+| Only an inner scope of a lock-holding operation is canceled | D33: the lock stays held; canceled pieces stop counting; a stored event counts only with work outstanding | [When only an inner scope is canceled](#inner-scope-canceled) |
 | The dead letter of a canceled message | D30: the canceled disposition everywhere, including #3410's schedule cancel | [Row 12](#every-path) |
 
 ### Still open
 
-Specifying D29 against the source left one thing the library's existing state cannot answer. It lists options;
-none is chosen here. It is to be raised as a `question` issue before phase 2.
+D31 to D33 settle what the earlier form of this question asked for a canceled operation: nothing counts as live
+work, and the lock is released at the cancel. Two things remain for the case D33 covers, an operation that goes on
+after an inner scope was canceled. Options are listed; none is chosen here. To be raised as a `question` issue
+before phase 2.
 
-### OQ20. Lock carriers the pending rows do not show {#oq20}
+### OQ20. The carried probe after D33: which holdings, and work the database cannot see {#oq20}
 
-D29 releases a canceled operation's lock only when no live work still carries the grant. Unsettled inbox and outbox
-rows in the lock's own database are live work and are already indexed. Two kinds of carrier are not settled by
-that state:
+D33 says a stored event counts as a carrier only while it has perspective work or an outbox row outstanding, in the
+setting of an operation whose inner scope was canceled. Two points follow from the source.
 
-- **Events stored since the grant.** `_wh_lock_carried` counts any such event that carries the grant, for as long
-  as it is stored, because work can continue from an event after its outbox row is gone. For the release that is
-  too much: an operation whose first step stored an event and whose second step was canceled would count as carried
-  forever, the lock would not be released by the cancel, and the lease would keep being renewed, which is the case
-  D19 exists for. Nothing recorded today says whether a stored event still has work to come.
-- **Work outside this database.** A message published to the broker and not yet received, or waiting in another
-  service's inbox, carries the grant where the holding's database cannot see it.
+**1. Which holdings the narrower event rule applies to.** The rule cannot tell from a holding that one of its
+inner scopes was canceled: an inner scope is opened after the grant and is not recorded on the holding.
 
-Options:
+- **(a) Every holding.** The probe counts a stored event only while it has work outstanding, for all operations'
+  and sagas' holdings. One rule; it changes passive renewal for operations that were never canceled (see point 2).
+- **(b) Only events in a canceled scope stop counting.** An event recorded as canceled does not count; every other
+  stored event counts as today, for as long as it is stored. No change for uncanceled operations; an operation whose
+  remaining work was canceled stays `carried` for as long as an earlier, uncanceled event of it is stored.
+- **(c) Holdings with a recorded inner cancel.** A cancel of an inner scope marks the holdings whose grant its
+  canceled messages carry, and the narrower rule applies to marked holdings only. Exact to D33's wording; adds a
+  write per canceled grant-carrying message.
 
-- **(a) Rows only.** Live work is unsettled inbox and outbox rows in this database. Stored events and work
-  elsewhere do not hold the lock against a cancel. Simple and fully determined; a lock can be released while a
-  carrier is on the broker or in another service.
-- **(b) Rows, plus events with work still pending.** An event stored since the grant counts while it has
-  unprocessed perspective work (`wh_perspective_events`) or an unsettled outbox row. Closes most of the first gap
-  from existing tables; work elsewhere is still unseen.
-- **(c) Count the carriers.** The holding gains a count of live carriers, incremented when a carrier is stored and
-  decremented when it settles, in this and every service the grant travels to (a settle notice back to the lock's
-  service). Exact; adds a write to every grant-carrying store and settle, and a cross-service message.
-- **(d) Keep today's probe.** Any event stored since the grant holds the lock. A cancel then releases a lock only
-  for an operation that stored nothing after its grant; the rest are left to an operator.
+**2. Uncanceled work the lock's database cannot see.** A message of the operation that is on the broker, or in
+another service's inbox, carries the grant where the probe cannot find it. Today that case is covered, crudely, by
+counting every event stored since the grant. Under the narrower event rule a holding could be judged not carried,
+and vacated at the end of its lease, while such a message is still to be handled.
+
+- **(a) Accept it.** A lock can lapse while an uncanceled step is in flight in another service; that step's fence
+  then refuses it. Fenced operations stay correct; unfenced ones can overlap.
+- **(b) Count an event while the message it caused is unanswered.** The outbox row's settlement is not enough; the
+  operation's holding stays `carried` until a later message of the operation arrives. Needs a way to pair the two.
+- **(c) Count the carriers.** The holding keeps a count of live carriers across services (a settle notice back to
+  the lock's service). Exact; adds a write to every grant-carrying store and settle, and a cross-service message.
 
 ## Related
 
@@ -1476,4 +1564,5 @@ Options:
 - [Stream Integrity](../v1.0.0/resilience/stream-integrity.md): the audit and repair a cancel must not disturb
 - [Dead Letter Recovery](../v1.0.0/operations/dead-letter-queue/recovery.md): redrive of a message in a canceled scope
 - [Scope Propagation](../v1.0.0/fundamentals/security/scope-propagation.md): how the security scope a cancel is checked against travels
+- [Named Locks](../v1.0.0/fundamentals/locks/named-locks.md#one-standing-rule): the one standing rule a cancel is taught to, fencing and passive renewal
 - [Gravity](../contributors/gravity.md): why the token a receptor already has is the whole receptor-side API
