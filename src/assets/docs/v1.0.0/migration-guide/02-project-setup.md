@@ -69,6 +69,12 @@ Add the Whizbang packages from NuGet.org:
 </ItemGroup>
 ```
 
+The EF Core data layer brings EF Core and the Npgsql provider for your target framework: EF Core 10 on `net10.0`, EF
+Core 11 on `net11.0`. If the project already references `Microsoft.EntityFrameworkCore` or
+`Npgsql.EntityFrameworkCore.PostgreSQL` directly (Marten projects often reference Npgsql), keep those references on the
+same major version as the target framework, or remove them and let Whizbang's dependencies bring them; see
+[EF Core version](../data/efcore-integration#efcore-version).
+
 ## Configuration Changes
 
 ### Program.cs Migration

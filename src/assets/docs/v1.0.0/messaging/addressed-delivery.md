@@ -215,7 +215,8 @@ and a message without the field (an older release) reads as level 0
 | Level | Constant | Meaning |
 |-------|----------|---------|
 | 0 | `IntegrityCapability.NONE` | Nothing announced: an older release, or a driver that answers no integrity asks. |
-| 1 | `IntegrityCapability.NAMES_COMPOSITE_CHILD_IDS` | On request, it names the id it holds a composite child under, at the position a consumer holds the child under its own legacy id. The PostgreSQL drivers register this level. |
+| 1 | `IntegrityCapability.NAMES_COMPOSITE_CHILD_IDS` | On request, it names the id it holds a composite child under, at the position a consumer holds the child under its own legacy id. |
+| 2 | `IntegrityCapability.SETS_ASIDE_LEGACY_TWINS` | Level 1, and in that correspondence it sets aside a legacy child the consumer holds beside the origin's own copy of the same child (a twin), so the twin's siblings can be placed ([an earlier origin cannot set a twin aside](../resilience/legacy-composite-children#an-earlier-origin-cannot-set-a-twin-aside)). The PostgreSQL drivers register this level {verified: IntegrityLevelHeartbeatSqlTests.ThePostgresDriver_BeatsAtTheLevelItRegistered_AndRegistersTheReportStepAsync} {verified: AddressedDeliveryHandshakeTests.IntegrityCapability_KnowsTheLevelThatSetsALegacyTwinAside_AboveTheOneThatNamesIdsAsync}. |
 
 **One source, three carriers.** An instance's level is the one its driver registered
 (`IntegrityCapabilityAnnouncement`), negotiated, or 0 without a registration

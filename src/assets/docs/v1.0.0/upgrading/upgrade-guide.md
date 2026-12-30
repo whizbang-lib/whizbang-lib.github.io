@@ -26,10 +26,14 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
   - src/Whizbang.Data.Postgres/Migrations/1396_DocumentKeysMoveToTheModelsKeys.sql
   - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
+  - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
   - tests/Whizbang.Generators.Tests/GeneratedSqlUtf8LiteralTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
 lastMaintainedCommit: '078dc17d1'
 ---
 
@@ -754,9 +758,27 @@ These matter to services that run [stream integrity](../resilience/stream-integr
   Benchmarks showed no measurable difference in time or allocations. The `net10.0` build is unchanged.
 - **Who is affected:** anyone who reads live stacks of Whizbang frames in a profiler or debugger on
   .NET 11.
-- **What to do:** nothing. See [runtime async on .NET 11](../operations/performance/profiling.md#runtime-async).
+- **What to do:** on .NET 11.0.0 or 11.0.1, set `DOTNET_TC_QuickJit=0` for the process, or go straight to
+  a release that carries [the change that turned it off](#runtime-async-off). Those two runtimes can lose a
+  local variable across an `await` in code compiled with runtime async. On .NET 10, nothing.
 
 ## Unreleased
+
+### The .NET 11 build no longer uses runtime async {#runtime-async-off}
+
+*[#3384](https://github.com/whizbang-lib/whizbang/issues/3384)*
+
+- **What changed:** the `net11.0` build of every package is compiled to ordinary async state machines again,
+  as the `net10.0` build always was. From 0.4521.0 until this change it used .NET 11's runtime async, and
+  .NET 11.0.0 and 11.0.1 can miscompile such code: a local variable is null or zero after an `await`, and
+  nothing throws at that point ([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)).
+  The API, the measured cost and exception stack traces do not change. Live stacks of Whizbang frames show
+  `MoveNext` frames again.
+- **Who is affected:** applications that target `net11.0`. An application on `net10.0` never ran runtime async.
+- **What to do:** upgrade, and remove `DOTNET_TC_QuickJit=0` if you set it only for this. If you cannot
+  upgrade yet, set it until you do; the start is slower. If you turned runtime async on in your own projects,
+  turn it off until every host has a .NET 11 runtime with the fix (expected in 11.0.2): the fault applies to
+  [your code](../operations/performance/profiling.md#runtime-async-your-code) too.
 
 ### An exclusion on an absorbed namespace is no longer applied at the broker {#absorbed-namespace-exclusion}
 
@@ -1170,17 +1192,34 @@ SELECT wh_append_event(
   [Dapper base stores](../extending/extensibility/custom-storage.md#dapper-base-stores) and
   [Native AOT](../operations/deployment/native-aot.md#dapper).
 
-### The SQLite stores apply their own schema {#sqlite-schema-initializer}
+### `Whizbang.Sagas` registers its messages from generated code {#sagas-generated-registration}
 
-*[#3181](https://github.com/whizbang-lib/whizbang/issues/3181)*
+*[#3248](https://github.com/whizbang-lib/whizbang/issues/3248)*
 
-- **What changed:** the schema file embedded in `Whizbang.Data.Dapper.Sqlite` created `wh_*` tables its stores never
-  used, and nothing applied it. It now creates exactly the tables and indexes the stores use (`whizbang_event_store`,
-  `whizbang_request_response` and `whizbang_sequences`), and the new `SqliteSchemaInitializer` applies it. Every
-  statement in it is idempotent. Existing SQLite databases keep their tables and data.
+- **What changed:** `Whizbang.Sagas` kept its message registration by hand (`SagasJsonContext` and a hand-written
+  catalog). It is now built with the same message generators a consumer's assembly uses, so every message it declares
+  is registered by its generated module initializer: its wire name, its envelope, its former names and its polymorphic
+  routes. `SagasJsonContext` is removed. The former name of `SagaCompletionStalledEvent` is kept in the package's
+  pinned-type ledger, so messages stored under it still resolve.
+- **Who is affected:** code that named `SagasJsonContext` directly. Hosts resolve saga messages through the combined
+  JSON options and are not affected.
+- **What to do:** replace any direct use of `SagasJsonContext` with the combined options
+  (`JsonContextRegistry.CreateCombinedOptions()`), which include every saga message.
+
+### The SQLite stores apply their own schema, with the `wh_` table names {#sqlite-schema-initializer}
+
+*[#3181](https://github.com/whizbang-lib/whizbang/issues/3181), [#3247](https://github.com/whizbang-lib/whizbang/issues/3247)*
+
+- **What changed:** the schema file embedded in `Whizbang.Data.Dapper.Sqlite` created tables its stores never used,
+  and nothing applied it. It now creates exactly the tables and indexes the stores use, and the new
+  `SqliteSchemaInitializer` applies it. Every statement in it is idempotent. The SQLite tables also take the names every
+  other driver uses: `wh_event_store`, `wh_request_response` and `wh_sequences`, in place of `whizbang_event_store`,
+  `whizbang_request_response` and `whizbang_sequences`.
 - **Who is affected:** hosts on the SQLite stores, which wrote their own DDL for those tables.
 - **What to do:** call `await new SqliteSchemaInitializer(connectionFactory).InitializeSchemaAsync()` on every start,
-  before the stores are used, in place of your own DDL. There is no registration call for SQLite. See
+  before the stores are used, in place of your own DDL. There is no upgrade step for the rename: a SQLite database
+  created by an earlier release keeps its `whizbang_*` tables, which the stores no longer read, so create a new
+  database or rename those tables yourself. There is no registration call for SQLite. See
   [The SQLite stores](../data/drivers.md#sqlite-driver).
 
 ### A perspective row written through the store fills its promoted columns {#store-writes-fill-promoted-columns}
@@ -1275,3 +1314,152 @@ SELECT wh_append_event(
   ([the Dapper driver's schema initialization](../data/drivers.md#dapper-named-schema)) is unchanged.
 
 {verified: GeneratedSqlUtf8LiteralTests.PerspectiveSchemas_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync, GeneratedSqlUtf8LiteralTests.TheSchemaExtensions_CarryThePerspectiveDdlOnlyAsUtf8LiteralsAsync}
+
+### `PerspectiveRow<TModel>` members are settable, and none is required {#perspective-row-settable}
+
+*[#3176](https://github.com/whizbang-lib/whizbang/issues/3176)*
+
+- **What changed:** every member of `PerspectiveRow<TModel>` (`Id`, `Data`, `Metadata`, `Scope`, `CreatedAt`,
+  `UpdatedAt`, `Version`, `DeletedId`, `DeletedAt`) is `{ get; set; }`, and none is `required` or `init`. EF Core's
+  query precompiler assigns each member after it builds a row, which an `init` or `required` member refuses. A new
+  warning, [WHIZ206](../operations/diagnostics/whiz206.md), reports a get-only or init-only collection in a perspective
+  model, only in a native AOT build of a project on the EF Core driver. A JIT build behaves as before.
+- **Who is affected:** code that builds `PerspectiveRow<TModel>` itself (tests, fixtures, a hand-written store) and
+  relied on the compiler to require a member in an object initializer; and, once it publishes as native AOT on the EF
+  Core driver, a perspective model with a get-only or init-only collection.
+- **What to do:** object initializers still compile; set every member your code relies on, since a member left out now
+  keeps its default instead of failing the build. Give each collection WHIZ206 reports a public setter. See
+  [Native AOT: models and queries](../operations/deployment/native-aot-models-and-queries.md).
+
+{verified: PerspectiveRowSettableMembersTests.NoMember_IsRequiredAsync, PerspectiveRowSettableMembersTests.EveryMember_HasAPublicSetter_ThatIsNotInitOnlyAsync, PerspectiveModelCollectionSetterAnalyzerTests.AnInitOnlyList_IsReportedAtItsProperty_AdvisingASetterAsync}
+
+### A `net11.0` application built with an early .NET 11 SDK runs without the quick JIT compile {#net11-quick-jit}
+
+*[#3391](https://github.com/whizbang-lib/whizbang/issues/3391)*
+
+- **What changed:** .NET 11.0.0 and 11.0.1 can lose a local variable across an `await` in a method the JIT compiled
+  quickly. The packages now set `TieredCompilationQuickJit=false` for a `net11.0` application whose SDK bundles a runtime
+  older than 11.0.2, and a process that runs exposed anyway logs one warning at startup, WHIZ713.
+- **Who is affected:** applications that target `net11.0`, and any process that runs on .NET 11.0.0 or 11.0.1. Native AOT
+  applications are not.
+- **What to do:** nothing; the start is a little slower until you build with a fixed SDK. If WHIZ713 is logged, follow
+  [what it says](../operations/deployment/dotnet-11-quick-jit.md#startup-warning). To keep the quick compile on, set
+  `TieredCompilationQuickJit` yourself or [opt out](../operations/deployment/dotnet-11-quick-jit.md#opt-out).
+
+{verified: RuntimeAsyncJitFaultTests.EveryCombinationOfTheFourConditions_IsExposedOnlyWhenAllHoldAsync, WhizbangStartupLoggerTests.HostStart_OnAnAffectedRuntime_WarnsOnceNamingTheCauseAndTheFixAsync}
+
+### The `net11.0` build depends on EF Core 11 and Npgsql 11 {#net11-efcore-11}
+
+*[#3167](https://github.com/whizbang-lib/whizbang/issues/3167)*
+
+- **What changed:** each target framework's build now carries its own dependency floors. The `net11.0` build of the
+  EF Core driver depends on EF Core and EF Core Relational 11.0.1, `Npgsql` 11.0.0 and
+  `Npgsql.EntityFrameworkCore.PostgreSQL` 11.0.0, and every `net11.0` package on `Microsoft.Extensions.*` 11.0.1. The
+  `net10.0` build is unchanged: EF Core 10.0.16, `Npgsql` 10.0.1, the provider 10.0.0. `Pgvector.EntityFrameworkCore`
+  stays at 0.3.0 on both.
+- **Who is affected:** applications that target `net11.0`. An application on `net10.0` gets nothing new.
+- **What to do:** on `net11.0`, a direct reference to any of those packages must be on version 11 (lift a pin on
+  EF Core 10 or the Npgsql provider 10, or remove it). Read [what differs between the
+  lines](../data/efcore-integration.md#efcore-version): some generated SQL and two exception types. Nothing stored is
+  rewritten.
+
+{verified: EntityFrameworkCore10LineTests.LoadedPackages_AreTheEfCore10LineAsync, EntityFrameworkCore11LineTests.LoadedPackages_AreTheEfCore11LineAsync}
+
+### Plaintext protected members are rebuilt once on upgrade {#protected-storage-record}
+
+*[#3186](https://github.com/whizbang-lib/whizbang/issues/3186)*
+
+- **What changed:** migration 1561 records the stored form (plaintext or ciphertext) of each `[Protected]` member of a
+  perspective model, and a member whose storage changes is queried as ciphertext until a rebuild has rewritten its
+  rows, which the service now queues itself. Nothing recorded the form before, so at the first start of this release
+  every **plaintext** protected member on a table that already holds rows converts once: it is opened on read, and a
+  filter or sort on it is refused with `ProtectedDataException`, until a blue-green rebuild of its perspective
+  (requested by `protected-storage`) has rewritten the table. Ciphertext members, and plaintext members on empty
+  tables, are settled at once. A member still converting is also erased like a plaintext one.
+- **Who is affected:** services with perspective models that have a `Storage = ProtectedStorage.Plaintext` member, or
+  run under `Whizbang:DataProtection:DefaultProjectionStorage` set to `Plaintext`, on tables with rows.
+- **What to do:** plan for one blue-green rebuild of each such perspective after the upgrade (disk space and staging
+  load as for any [blue-green rebuild](../fundamentals/perspectives/rebuild.md#blue-green)), and for queries that filter
+  or sort on those members failing until it finishes. Deploy without a mixed fleet, or expect the rebuild to wait until
+  the instances of the previous release are gone ([rolling upgrades](../operations/startup/rolling-upgrades.md#protected-member-storage)).
+  See [changing a member's storage](../fundamentals/security/subject-data-protection.md#changing-a-members-storage).
+
+{verified: ProtectedFormsSqlTests.Reconcile_AFirstRecord_OfAPlaintextMemberOnATableWithRows_IsConvertingAndQueuesItsRebuildAsync, ProtectedFormsSqlTests.Reconcile_AFirstRecord_OnAnEmptyTable_OrOfACiphertextMember_IsSettledAsync, ProtectedFormsSqlTests.Reconcile_ALiveInstanceOfAnEarlierRelease_HoldsTheRebuildUntilItIsGoneAsync}
+
+### The canonical temporal JSON reader/writers are top-level types; regenerate a compiled model {#canonical-temporal-reader-writers}
+
+*[#3320](https://github.com/whizbang-lib/whizbang/issues/3320), [#3327](https://github.com/whizbang-lib/whizbang/issues/3327)*
+
+- **What changed:** a compiled model of a Whizbang context (`dotnet ef dbcontext optimize`) now compiles and loads. The
+  canonical temporal JSON reader/writers of the EF Core driver were nested types, which the generated model could not
+  construct (CS1729); they are now top-level types in the same namespace,
+  `Whizbang.Data.EFCore.Postgres.Perspectives`:
+
+  | Before | Now |
+  |---|---|
+  | `CanonicalTemporalJsonReaderWriters.Instant` | `CanonicalInstantJsonReaderWriter` |
+  | `CanonicalTemporalJsonReaderWriters.OffsetInstant` | `CanonicalOffsetInstantJsonReaderWriter` |
+  | `CanonicalTemporalJsonReaderWriters.Day` | `CanonicalDayJsonReaderWriter` |
+  | `CanonicalTemporalJsonReaderWriters.TimeOfDay` | `CanonicalTimeOfDayJsonReaderWriter` |
+  | `CanonicalTemporalJsonReaderWriters.Duration` | `CanonicalDurationJsonReaderWriter` |
+
+  `CanonicalTemporalJsonReaderWriters.TypeFor` is unchanged. The event body's `EventData` also has a sentinel the
+  Npgsql provider renders as valid JSON, so the compiled model no longer throws `JsonReaderException` while it
+  initializes. The stored form of every date, time and duration, and every stored event body, is unchanged.
+- **Who is affected:** code that names one of those reader/writers directly, and any application with a compiled model
+  generated by an earlier release.
+- **What to do:** rename the types as above, and regenerate the compiled model. See
+  [compiled models compile and load](../operations/deployment/native-aot.md#compiled-model).
+
+{verified: CompiledModelCompilationTests.GeneratedContext_CompiledModel_CompilesAsync, CompiledModelCompilationTests.GeneratedContext_CompiledModel_NamesTheReaderWriterByItsInstanceAsync, CompiledModelLoadTests.GeneratedContext_CompiledModel_LoadsInAProcessOfItsOwnAsync}
+
+### `JsonbContainmentSql.TryBuild` takes the provider's expression factory {#jsonb-containment-trybuild}
+
+*[#3317](https://github.com/whizbang-lib/whizbang/issues/3317)*
+
+- **What changed:** every jsonb containment test a perspective filter compiles to is built by the Npgsql provider's
+  public `NpgsqlSqlExpressionFactory.Contains`, so `JsonbContainmentSql.TryBuild` now takes that factory as its first
+  argument. The SQL is the same statement with the same plan; the only textual change is that a containment test inside
+  `AND` or `OR` is no longer wrapped in its own parentheses.
+- **Who is affected:** code that calls `JsonbContainmentSql.TryBuild` directly, and tests that compare generated SQL
+  text exactly.
+- **What to do:** pass the factory first,
+  `TryBuild((NpgsqlSqlExpressionFactory)sqlExpressionFactory, member, value)`, and drop the extra parentheses from
+  expected SQL. See [JSONB containment](../fundamentals/perspectives/jsonb-containment.md#provider-versions).
+
+{verified: ContainmentOperatorConstructionTests.EveryContainmentBuilder_CallsThePublicFactoryAsync}
+
+### A stalled Azure Service Bus receiver is replaced later, and alone {#receive-liveness-confirmation}
+
+*[#3331](https://github.com/whizbang-lib/whizbang/issues/3331)*
+
+- **What changed:** the receive-liveness watchdog replaces a silent subscription only when the same message has stayed the
+  oldest one waiting for `ReceiveLivenessStallConfirmation`, a new option. Before, one reading was enough, and every
+  subscription of the instance was established again. Now only the stalled one is. With the defaults a stalled
+  receiver is replaced 15 to 17 minutes after its last message, where it was 5 to 6.
+- **Who is affected:** services on Azure Service Bus that rely on a stall being recovered quickly, and any that set
+  `MaxAutoLockRenewalDuration` to unlimited: their stalls are only logged until the option is set.
+- **What to do:** to recover sooner, set
+  `Whizbang:Transports:AzureServiceBus:ReceiveLivenessStallConfirmation` to a shorter time, no less than your longest
+  message handling time. With unlimited lock renewal, set it. Code that subscribes to the transport directly should
+  handle `ISubscription.OnDisconnected`, or a stall still establishes every subscription again. See
+  [receive liveness](../messaging/transports/azure-service-bus.md#receive-liveness).
+
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_BacklogStaysPastTheConfirmationTime_RecoversAtTheDocumentedDelayAsync, ReceiveLivenessWatchdogTests.StallConfirmation_NotSetWithUnlimitedRenewal_NeverConfirmsAsync, AzureServiceBusTransportLivenessWiringTests.StalledSubscription_WithADisconnectListener_IsTheOnlyOneReportedAsync}
+
+### A failed inbox message holds back the later ones already leased {#inbox-stream-prefix}
+
+*[#3346](https://github.com/whizbang-lib/whizbang/issues/3346), migration 1800.*
+
+- **What changed:** when an inbox message fails, the inbox drain no longer fetches the later messages of its kind
+  (commands or events) on its stream before its retry, even those its instance had already leased. They wait until the
+  message succeeds or is dead-lettered, and the wait is charged no attempt. Messages one fetch had already handed to the
+  dispatcher are still dispatched.
+- **Who is affected:** services where a handler can keep failing on one message: the later messages of its kind on that
+  stream now wait for it. Other streams, and the other kind on the same stream, go on.
+- **What to do:** nothing for the order itself. If a stream stops moving, `wh_report_inbox_rows_awaiting_head()` names the
+  failed message that holds it, with its last error; fix the cause. See
+  [an inbox stream is dispatched only as a prefix](../fundamentals/work-coordinator/per-stream-drain.md#an-inbox-stream-is-dispatched-only-as-a-prefix)
+  and [the report](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
+
+{verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}

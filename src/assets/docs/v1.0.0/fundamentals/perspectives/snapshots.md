@@ -104,7 +104,7 @@ The commit-sequence variants anchor snapshots to the event store's `commit_seque
 
 The snapshot/rewind pattern follows this lifecycle:
 
-1. **Normal processing**: Events arrive in order. After every N events (configurable), the perspective runner serializes the current model state and calls `CreateSnapshotAsync`.
+1. **Normal processing**: Events arrive in order. After every N events applied to the stream since its newest snapshot (see [The interval](#the-interval)), the perspective runner serializes the current model state and calls `CreateSnapshotAsync`.
 2. **Late-arriving event detected**: The `PerspectiveWorker` sees `RewindRequired` status on a work item and identifies the `RewindTriggerEventId`.
 3. **Restore from snapshot**: The runner calls `GetLatestSnapshotBeforeAsync` with the late event's ID to find the nearest safe restore point.
 4. **Replay**: Events are replayed from the snapshot's position through the current cursor, including the late-arriving event in its correct chronological position.
@@ -113,6 +113,21 @@ The snapshot/rewind pattern follows this lifecycle:
 A snapshot is the model as it was applied, including the fields a `Split` model keeps only in their
 columns, so a rewind from it writes those columns back with their values. See
 [Reading promoted fields back](physical-fields.md#reading-promoted-fields-back).
+
+### The interval {#the-interval}
+
+`SnapshotEveryNEvents` (and `EphemeralSnapshotEveryNEvents` for an ephemeral perspective) counts the events applied to a
+stream since its newest snapshot, however many drains, instances or restarts they arrive across. The count is stored
+with the perspective row, in its metadata (`EventsSinceSnapshot`), and travels in the row's own read and write, so a
+drain that takes no snapshot makes no extra round trip.
+
+- A drain is never split: one that passes the interval takes one snapshot, at its last event, and the count starts
+  again.
+- A rewind ends in a snapshot, so the count starts again from it. A rebuild counts the events it folds.
+- A row that records no count, because an earlier release wrote it or snapshots were off, starts counting at its next
+  event. An upgrade therefore never writes a burst of snapshots: at most one is written per interval of events applied.
+- A snapshot deferred because a collective was in flight before the row was read stays due, and the next drain takes it.
+  One deferred by the check after the row's write is taken within one more interval.
 
 ## Methods
 
@@ -242,6 +257,11 @@ public class PerspectiveSnapshotOptions {
   public SnapshotUpgradePolicy UpgradePolicy { get; set; } = SnapshotUpgradePolicy.RebuildFromEvents;
 }
 ```
+
+**The interval counts within one drain.** Each drain of a stream gets a runner of its own, which keeps the count, so a stream
+whose events arrive a few at a time keeps the snapshot it was bootstrapped with, however long it grows
+([#3360](https://github.com/whizbang-lib/whizbang/issues/3360)). A version cap does not depend on it: it
+[takes the snapshots it needs](../events/stream-end-of-life#a-version-cap-takes-the-snapshots-it-needs) before it cuts.
 
 Configure via dependency injection:
 

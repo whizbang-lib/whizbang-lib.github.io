@@ -9,11 +9,16 @@ tags: contributing, testing, docker, containers, ci, diagnostics
 codeReferences:
   - src/Whizbang.Testing/Containers/ProcessRunner.cs
   - src/Whizbang.Testing/Containers/ContainerSetupReport.cs
+  - src/Whizbang.Testing/Containers/ServiceBusEmulatorHost.cs
+  - src/Whizbang.Testing/Containers/HostSlot.cs
+  - scripts/lib/TestFixtureImages.psm1
   - src/Whizbang.Testing/TestTimeouts.cs
   - samples/ECommerce/tests/ECommerce.AzureServiceBus.Integration.Tests/FailureDiagnostics.cs
 testReferences:
   - tests/Whizbang.Core.Integration.Tests/Testing/ProcessRunnerTests.cs
   - tests/Whizbang.Testing.Tests/Containers/ContainerSetupReportTests.cs
+  - tests/Whizbang.Testing.Integration.Tests/Containers/ServiceBusEmulatorHostTests.cs
+  - tests/Whizbang.Testing.Integration.Tests/Containers/HostSlotTests.cs
   - tests/Whizbang.Testing.Tests/TestTimeoutsTests.cs
   - samples/ECommerce/tests/ECommerce.AzureServiceBus.Integration.Tests/Infrastructure/EmulatorConfigurationTests.cs
 ---
@@ -43,12 +48,27 @@ read from CI, and the fixture's own cleanup removes the containers whose logs wo
 2. When setup throws, the fixture captures each container's `docker logs` **before** its cleanup, then calls
    `WriteAsync(directory, fileName, failure, logs)`. The report holds the step it stopped on, every step before it, the
    exception, and each log (a container with no output says so).
-3. The fixture writes it to `TestResults/<name>-setup-<port>.log` beside the test assembly. The Service Bus workflow
+3. The fixture writes it to `TestResults/<fixture>-setup-<name>.log` (such as
+   `servicebus-emulator-setup-transport-0.log`) beside the test assembly. The Service Bus workflow
    prints every `*-setup-*.log` under `TestResults` into the job log when the job fails, raises an error annotation
    with its first line, and uploads it with the TRX files.
 
 The capture runs on its own short deadline, because the setup's token may be the deadline that just failed it. A
 report that cannot be written is logged as such and never replaces the setup's own exception.
+
+## Service Bus emulator host {#service-bus-emulator-host}
+
+`ServiceBusEmulatorHost` starts the Azure Service Bus emulator and its SQL Server for one test run at a time. A run holds one of sixteen slots per suite for as long as it uses the emulator, and the containers, compose project and network are named after the suite and the slot (`whizbang-test-servicebus-transport-0`), so two runs on one machine never share an emulator or remove each other's.
+
+The hold is a listening loopback port (21700 to 21715 for the e-commerce sample, 21720 to 21735 for the transport tests). The operating system releases it when the process ends, so a killed run holds nothing.
+
+A run takes the lowest free slot. The emulator in slot 0 stays running after its run, once a message has gone through it, and the next run reuses it when the configuration and the SQL Server image are the same. An emulator in any other slot existed only because runs overlapped, and is removed when its run ends. A killed run leaves its emulator running; the next run to take that slot reuses or replaces it. An emulator can also be up and no longer work, so a suite can pass `StartAsync` a health check: it is asked before an emulator is reused, and one that fails it is replaced. The transport tests ask for a topic that does not exist and expect a prompt "not found". Docker picks the emulator's host port, so read `ConnectionString` after `StartAsync`.
+
+{verified: ServiceBusEmulatorHostTests.TwoRunsAtOnce_EachHaveAnEmulatorOfTheirOwn_AndTheOneThatEndsLeavesTheOtherAloneAsync, ServiceBusEmulatorHostTests.ARunThatFollowsAnother_ReusesItsEmulator_AlsoFromAnotherCheckoutAsync, ServiceBusEmulatorHostTests.ARunThatFollowsOneWithAnotherConfiguration_ReplacesItsEmulatorAsync, ServiceBusEmulatorHostTests.AnEmulatorToReuse_IsAskedWhetherItWorks_AndReplacedWhenItDoesNotAsync, ServiceBusEmulatorHostTests.AnEmulatorItsRunNeverSaidWorks_IsRemovedAsync, HostSlotTests.TwoRunsAtOnce_HoldDifferentSlotsAsync, HostSlotTests.ARunThatFollowsAnother_TakesTheSameSlot_WhileALaterOneIsStillHeldAsync}
+
+## Fixture images {#fixture-images}
+
+`Run-Tests.ps1` pulls the images the selected projects' fixtures start before any test runs, so no test's timeout has to cover a download. A pull that fails is a warning: the start that needs the image pulls it again. A run that includes no integration tests pulls nothing. `scripts/lib/TestFixtureImages.psm1` reads the list from the source: write an image as a constant of an `*Images` class in `src/Whizbang.Testing/Containers`, or as a digest-pinned constant in the project.
 
 ## Waits end before their test's timeout {#bounded-waits}
 
@@ -65,6 +85,14 @@ wait goes through `Scale`, so no test carries a number of its own.
 The e-commerce suites' counted perspective wait names the streams, how many of their events were applied ("N of M"),
 and what each perspective applied.
 
+## The last tests of a long run {#the-last-tests-of-a-long-run}
+
+A class that passes alone but times out on ordinary statements in a full run, or ends the test process with exit code
+137, and is always the class that runs last, is usually paying for what the earlier tests left in memory. Look for what
+the process still holds rather than raising the timeout. Pattern 13 of `ai-docs/flaky-tests.md` in the library repository,
+"The Last Tests of a Long Run Pay for What the First Ones Left in Memory", shows how to find the holder: a live heap
+reading taken twice during the run, then `gcroot` on a type whose count tracks the finished tests.
+
 ## Service Bus failure diagnostics {#servicebus-failure-diagnostics}
 
 The test report keeps only the last megabyte of a test's output, and a broker error storm can fill that on its own. So a
@@ -79,5 +107,6 @@ The Service Bus workflow uploads these files as an artifact when the job fails o
 
 The emulator's `Config-Named.json` must declare every subscription the hosts open, including the control topics
 (`whizbang.operating-mode`, `whizbang.addressed-delivery`). `EmulatorConfigurationTests` fails when one is missing. The
-fixture's topics check also fails when any host was told an entity is missing. A reused emulator container is labeled
-with a hash of its config and recreated when the config changes.
+fixture's topics check also fails when any host was told an entity is missing. In both Service Bus
+suites the emulator container is labeled with a hash of its config (`whizbang.config-sha256`) and recreated when the
+config changes.

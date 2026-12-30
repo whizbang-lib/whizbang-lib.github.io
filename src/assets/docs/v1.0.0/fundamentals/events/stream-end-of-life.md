@@ -69,6 +69,11 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ImmediateWorkCoordinatorStrategyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ScopedWorkCoordinatorStrategyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Lifecycle/StreamDispositionStepTests.cs
+  - tests/Whizbang.Core.Component.Tests/Lifecycle/StreamDispositionConcurrencyTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchiveUploadAheadTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/LaneSessionReuseTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamPolicyBacklogSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamPolicyPickCostSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamDispositionSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamDispositionTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/StreamLifecycleOptionsBinderTests.cs
@@ -221,8 +226,9 @@ write per stream per batch and nothing more.
   {verified: StreamLifecycleLedgerSqlTests.ConcurrentBatchesOnDifferentStreams_NeitherWaitsForTheOtherAsync}
 - **Heap-only updates.** PostgreSQL rewrites a row in place on its own page, with no index maintenance, when no indexed
   column changes and the page has room. So the only indexed columns besides the key are `state`,
-  `disposition_due_at` and `sealed_at` (the predicate of the [sealed streams' index](#what-sealing-costs)), none of
-  which an ordinary append writes, and the table has `fillfactor = 45` so each page keeps room
+  `disposition_due_at` and `sealed_at` (the predicate of the [sealed streams' index](#what-sealing-costs)), and
+  `stream_type` and `first_appended_at` (the [open streams' index](#what-a-pick-reads)), none of which an ordinary append
+  changes, and the table has `fillfactor = 45` so each page keeps room
   for a new version of every row on it (see [What it costs](#what-it-costs)). An append changes `last_version`, `approx_bytes` and, only when the UTC hour changes,
   `last_appended_bucket`.
   {verified: StreamLifecycleLedgerSqlTests.AppendWithinTheHour_IsAHeapOnlyUpdate_WhileAnIndexedColumnChangeIsNotAsync, StreamLifecycleLedgerSqlTests.TheLedger_IndexesOnlyItsKeyStateAndDueTime_AndLeavesRoomOnEachPageAsync}
@@ -526,6 +532,23 @@ flowchart TD
 | One stream's failure is logged and deferred, and the next stream still runs; a shutdown propagates and defers nothing. | One broken stream must not hold back the sweep; cancellation is not a failure. | {verified: StreamDispositionStepTests.AFinalSnapshotThatFails_Defers_AndNothingIsDisposedAsync, StreamDispositionStepTests.Cancellation_Propagates_AndDefersNothingAsync} |
 | The step runs on the host's registered `TimeProvider` (the system clock otherwise). | The grace is the host's to measure, and a test host's fake clock decides it. | {verified: StreamDispositionStepTests.FromServices_UsesTheHostsClockAndLogger_OrTheSystemClockAndNoLogAsync} |
 
+### Several streams at once {#several-streams-at-once}
+
+{verified: StreamDispositionConcurrencyTests.Uploads_OverlapUpToTheLimit_AndTheNextStreamStartsOnlyWhenOneEndsAsync, StreamDispositionConcurrencyTests.HoweverManyStreamsAreInFlight_TheDatabaseIsUsedByOneCallAtATime_OnTheOneKeptConnectionAsync, StreamDispositionConcurrencyTests.EachStream_KeepsItsOwnOrder_AndAScopeOfItsOwnFromItsHookToItsRecordAsync, StreamDispositionConcurrencyTests.ACanceledPass_MovesNoStreamWhoseUploadIsUnderWay_AndEndsTheirScopesAsync, LaneSessionReuseTests.TheStep_WithFourUploadsUnderWay_HoldsTwoIdleConnectionsAsync}
+
+The step has up to `Whizbang:StreamLifecycle:MaxStreamsInFlight` streams in flight (8 by default). Only sending an
+archive's objects to storage overlaps. All database work runs one call at a time, on one session the step keeps open for
+its run, so a higher limit needs memory, never a larger connection pool.
+
+Each stream keeps its order: the gates, its final snapshots, the hook, the archive, the record. A failure defers only its
+own stream. A step that is stopped waits for the uploads under way and moves none of their streams, so each stream is
+archived or as it was. An object already sent stays unnamed until a retry finds it or the orphan sweep removes it.
+
+A stream over 1,000 events or 8 MiB, one partly archived already, and the first archive of a process upload inside their
+transaction. Archives kept in the database, purges and version caps have no upload to overlap.
+
+Each stream has its own service scope, so an `IDestructionHook` registered per scope is a new instance for each stream.
+
 ### The final snapshot {#the-final-snapshot}
 
 {verified: StreamDispositionStepTests.AReadyStream_GetsItsFinalSnapshot_ThenTheHook_ThenIsArchivedWhole_ThenItsScheduleIsClearedAsync}
@@ -615,8 +638,10 @@ prefix, for the version cap), and `CloseBooks` [closes the stream's books](closi
 another, as for [every destruction](#dispositions).
 
 A [run stream](archive-store#run-streams) (a saga run's stream) is the one exception: an open run is never picked by
-`IdleTtl`, `MaxAge` or `TenantByteCap`, which end the whole stream, until its closed claim exists. A quiet open run is a
-stall its watchdog and abandon deadline resolve. `KeepTailVersions` still applies, because a prefix cut leaves the stream
+`IdleTtl`, `MaxAge` or `TenantByteCap`, which end the whole stream, until its closed claim exists, or its own events
+show that it [ended before closed claims](archive-store#a-run-that-ended-before-closed-claims) were taken. A quiet open run
+is a stall its watchdog and abandon deadline resolve. A run recorded under another event's type is
+[corrected first](#runs-typed-as-something-else), never ended by that type's policy. `KeepTailVersions` still applies, because a prefix cut leaves the stream
 appendable.
 
 ```csharp{title="Archive idle orders, keep a ledger's tail" description="appsettings: order streams idle for ninety days are archived whole; ledger streams keep their newest thousand versions hot and archive the rest." category="Configuration" difficulty="INTERMEDIATE" tags=["stream-lifecycle", "end-of-life", "policies", "configuration"] unverified="configuration shape; the binding is verified in StreamLifecycleOptionsBinderTests"}
@@ -688,6 +713,125 @@ flowchart TD
 | A purge by policy says who (`stream-disposition`) and why (the trigger). | A purge must say who asked and why. | {verified: StreamDispositionStepTests.Purge_TheHookFirst_ThenTheStreamIsSealedIfUnchanged_ThenPurged_SayingWhichTriggerAsync} |
 | One picked stream's failure is logged and deferred, and the next pick still runs. | One broken stream must not hold back the sweep. | {verified: StreamDispositionStepTests.APickedStreamThatFails_IsLoggedAndDeferred_AndTheNextPickStillRunsAsync} |
 
+### Runs typed as something else {#runs-typed-as-something-else}
+
+{verified: RunStreamTypedAsItemSqlTests.ARunStoredWithAnItemEventFirst_IsNotPurgedByTheItemPolicy_HoweverOldAsync, RunStreamTypedAsItemSqlTests.TheSameRun_IsArchivedByTheRunsOwnPolicy_OnceItIsClosedAndIdle_AndNotBeforeAsync, RunStreamTypedAsItemSqlTests.AnOrdinaryItemStream_IsStillPurgedOnTime_AndNotBeforeAsync, RunStreamTypedAsItemSqlTests.AStreamWhoseRunTypeCannotBeTold_IsKept_AndLoggedAsync, RunStreamTypedAsItemSqlTests.AnOlderInstanceRunningBesideANewerOne_CannotPurgeARunTheNewerOneCorrectedAsync}
+
+The lifecycle ledger records a stream's type from the first event stored for it. For a saga run that is normally the
+run's initiated event, but a service can receive an item event, or the run's completion, before it. The recorded type is
+therefore never trusted when a policy decides whether to end a stream. What the stream holds decides:
+
+1. It holds an event of a declared run stream type (the saga's initiated event): it is a run of that type.
+2. The closed claim of a run exists for it: it is that run.
+3. It holds another event a run stores on its own stream (items dispatched, completed, hook events, and for a `[Saga]`
+   the reset event): it is the run of the one saga that declares that event.
+4. It holds only an event any saga's run can hold (the framework's own saga events, an initiated event of a `[Saga]` no
+   longer in the code, an event several sagas share): it is a run, but not which one is known.
+
+In cases 1 to 3 the recorded type is corrected, a warning names the stream, and the run's own policy applies from then
+on, after a hold of one day: it is ended once it is closed and its trigger is met. The hold stops an instance that picked
+the stream by its old type just before the correction. In case 4 the stream is kept: no policy is offered it for a
+day, then it is checked again, with a warning each time. If such a stream was already sealed, it is archived (the default
+action), never purged.
+
+**A service that only receives runs.** It registers no saga and needs no configuration. The generated message catalog of
+every assembly that declares a saga's events registers each event that implements a run interface of
+`Whizbang.Sagas.Contracts`: `ISagaInitiatedEvent` makes the event a run stream type of its own (a derived event is a type
+of its own); `ISagaItemsDispatchedEvent`, `ISagaCompletedEvent`, `ISagaHookEvent`, `ISagaOutcomeEvent`,
+`ISagaCompletionStalledEvent`, `ISagaCompletionWatchdogTickEvent`, `ISagaContinuationRequestedEvent` and
+`ISagaStreamEvent` make a stream some run's without saying which (case 4 unless the opening event is there too).
+`ISagaItemEvent` and `ISagaResetEvent` name an item and never do; neither does `ISagaEvent` alone. The contracts must be
+built with this version's generator. Knowing a run from its contracts changes no setting: `AppendToArchived` stays what the
+service configured, and no closed claim is asked for, so the service's own run policy archives an idle run as before. Only
+the service that runs the saga has closed claims, and there an open run is still never ended.
+
+**The hold.** A corrected stream is offered to no policy for one day, once. The hold is not renewed for a stream whose type
+is known. It ends in the first maintenance cycle after the day; cycles clear `SweepBatchSize` ended holds each, so after an
+upgrade that corrected many streams at once the last ones wait a day plus (corrected / `SweepBatchSize`) cycles. A run whose type
+cannot be told is held again, a day at a time.
+
+**An event type retired from the contracts.** A stream that still holds a known opening event is recognized by it, whatever
+else it holds. Once a run type was declared to a service's database under this version, it stays known there. If the opening
+event itself was retired before, any other known run event keeps the stream, and so does an opening event whose name ends
+in `+InitiatedEvent` or `SagaInitiatedEvent` in a service that loads `Whizbang.Sagas`.
+
+Item events (started, completed, failed) never make a stream a run, because an item may have a stream of its own.
+
+**Existing rows.** The maintenance step walks the ledger once, in batches of `Whizbang:StreamLifecycle:SweepBatchSize` (at
+most twenty a cycle), and again when a new run type is declared. No policy has to be enabled for it.
+
+**Rolling deploys.** The check is in the database functions every version calls, so an instance of the version before
+cannot purge a run either. Until an instance of the new version has run its maintenance step once and declared the run
+types, no policy picks a stream and no sealed stream is disposed of. If the old instance holds the maintainer role during
+a long rollout, policies wait until a new one takes it.
+
+**A saga removed from the code.** Declarations are stored in `wh_run_stream_declarations` and never removed by the
+framework, so a saga that was declared once under this version stays recognized. For one removed earlier:
+- a `[Saga]` run is recognized by its initiated event's name (`...+InitiatedEvent`, `...SagaInitiatedEvent`) or a framework saga event, and kept;
+- a run of a hand-written saga that holds neither cannot be recognized. Register its type and events by name at startup
+  (`RunStreamDeclarations.Register` and `RegisterEvents`) before enabling a policy for the event types it may be recorded as;
+- a policy configured for the retired run stream type itself still applies to streams recorded under that type.
+To release a stream kept this way, register its run type, or purge it explicitly with `whizbang streams purge`.
+An operator may delete a row of `wh_run_stream_declarations` that was declared by mistake.
+
+**Custom ledgers.** `IStreamDispositionLedger.DeclareRunStreamsAsync` is new and required.
+
+**What an application without sagas pays.** Two reads of a one-row table per function call, three calls a cycle.
+
+### What a pick reads {#what-a-pick-reads}
+
+{verified: StreamPolicyPickCostSqlTests.APick_ReadsWhatItReturns_NotTheLedger_HoweverItIsPlannedAsync, StreamPolicyPickCostSqlTests.ThePick_IsWhatItWasBeforeTheIndex_ForEveryTriggerAndLimitAsync, StreamPolicyPickCostSqlTests.AStreamTypedAsAnotherEventOfARun_AfterNothingWasLeftToCorrect_IsStillCorrectedAsync}
+
+A policy's streams are found through `idx_stream_lifecycle_open_type`: the open streams with no disposition scheduled, by
+type and first append. A pick reads about the streams it returns, not the ledger, and next to nothing when no stream is
+past its policy.
+
+Picks are returned least recently appended first, but no index holds that order, because every append would have to write
+it. A stream's newest append is never before its first, so the first append bounds the read instead. An append changes no
+column the index names, so its ledger update stays heap-only.
+
+A type with `TenantByteCap` is read whole, because the cap is a sum over its streams. A type with `KeepTailVersions` is
+read until enough streams over the cap are found, which can be all of them.
+
+The index is built on the first maintenance cycle after the upgrade, without blocking writes. In our measurement it took
+about 4 seconds and 220 MB for 1.8 million streams. Until it is valid the step reads the whole ledger, as before. The
+Dapper driver does not build the framework's indexes; create this one yourself on a large ledger:
+
+```sql{title="Create the open-stream index on a Dapper host" description="Lets the end-of-life step find a policy's streams without reading the whole lifecycle ledger." category="Operations" difficulty="INTERMEDIATE" tags=["stream-lifecycle", "index", "maintenance"] tests=["StreamPolicyPickCostSqlTests.APick_ReadsWhatItReturns_NotTheLedger_HoweverItIsPlannedAsync"]}
+CREATE INDEX CONCURRENTLY idx_stream_lifecycle_open_type
+  ON wh_stream_lifecycle (stream_type, first_appended_at)
+  WHERE state = 'Active' AND sealed_at IS NULL AND disposition_due_at IS NULL;
+```
+
+### A version cap takes the snapshots it needs {#a-version-cap-takes-the-snapshots-it-needs}
+
+{verified: VersionCapSnapshotIntegrationTests.AnIdleStreamOverItsCap_WhoseNewestSnapshotIsBelowTheCut_IsTrimmedOnOneCycleAsync, VersionCapSnapshotIntegrationTests.ARewindAfterTheCut_RestoresFromTheNewSnapshot_AndNeedsNothingArchivedAsync, VersionCapSnapshotIntegrationTests.APerspectiveBehindTheStreamsTip_StillDefersTheCut_AndNothingIsRemovedAsync}
+
+A version cap (`KeepTailVersions`) cuts a stream's prefix. An archiving cut refuses a prefix that holds the newest snapshot
+of any perspective (`snapshot_in_range`), so a rewind never needs the archive. A stream that is still written to gets newer
+snapshots in time. One that is not never would, so before it cuts the step takes the snapshots the cut needs: for each
+perspective with no snapshot above the cut, its row as it is now, at the stream's newest event. A perspective whose newest
+snapshot already lies above the cut gets none.
+
+The cut waits, and is tried again after `DestructionRetryBackoffSeconds`, while a perspective whose newest snapshot lies in
+the prefix:
+
+- owes the stream work, or has not read an event of a type it handles;
+- has a collective in flight, so its row cannot be snapshotted yet;
+- had its snapshot refused by its runner, so nothing was written;
+- had its stream appended to while the snapshot was taken. That snapshot is removed again, because the row may already have
+  held the new event.
+
+A purging or compacting cut waits for the same reasons. Before, it removed those snapshots and left the perspective with no
+place to rewind from.
+
+What a perspective this service no longer runs, one with no row, or a service with snapshots off holds in the prefix is left
+to the cut's own rules: an archiving cut still refuses it.
+
+Design choice, with its lock: the snapshot is taken at the stream's newest event, not at the cursor's, because a snapshot's
+version says which events it holds. Locked by
+`VersionCapSnapshotIntegrationTests.APerspectiveThatReadsNoneOfTheTail_IsCurrentThere_AndDoesNotHoldTheCutAsync`.
+
 ## Sagas reclaim through these primitives {#sagas}
 
 {verified: ClosedRunReclaimTests.Reclaim_PerItemStreams_PurgesEveryItemStreamAndKeepsTheClosingEventAsync, ClosedRunReclaimTests.Reclaim_Archive_SealsTheItemStreamsAndArchivesThePrefixAsync}
@@ -718,6 +862,11 @@ closing existed.
 | `TerminalEventsTests`, `MessageTypeCatalogGeneratorTests` | `[TerminalEvent]` registered by the generator, inherited, never on a command |
 | `StreamSealingEmitCostScenarioTests` | the cost of the sealed-stream check on the outbox emit chain, measured with and without it |
 | `StreamDispositionStepTests` | the scheduled disposition: scheduling, readiness, the final snapshot, the hook's veto, each disposition, failures and cancellation |
+| `StreamDispositionConcurrencyTests` | several streams in flight: the limit, one database call at a time, each stream's order, failures and a stopped step |
+| `ObjectArchiveUploadAheadTests` | an archive's objects sent before its transaction: what is sent ahead, what is not, and a stream that changed meanwhile |
+| `LaneSessionReuseTests` | the one session the step keeps open for its run |
+| `StreamPolicyBacklogSqlTests` | the count of streams past their policy: what it counts, its cap and what it reads |
+| `StreamPolicyPickCostSqlTests` | what a pick reads, that it picks what it did before the index, and that a wrongly typed run is still corrected |
 | `StreamDispositionSqlTests` | the ledger's scheduling (later of seal and now), the due streams and their readiness, the step end to end, the driver's registration |
 | `DapperStreamDispositionTests` | the Dapper driver's ledger and step, a NewGeneration append and the parked cursor it resumes from |
 | `StreamLifecycleOptionsBinderTests` | `FinalizeGrace` and `SweepBatchSize`: defaults, edges and refusals |

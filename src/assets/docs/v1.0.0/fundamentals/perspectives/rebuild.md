@@ -13,6 +13,8 @@ tags: >-
   perspectives, rebuild, blue-green, event-replay, migration,
   read-models, operational
 codeReferences:
+  - src/Whizbang.Core/Perspectives/IPerspectiveRewriteSettlement.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PerspectiveProtectedForms.cs
   - src/Whizbang.Core/Perspectives/IPerspectiveRebuilder.cs
   - src/Whizbang.Core/Perspectives/PerspectiveRowUnchanged.cs
   - src/Whizbang.Core/Perspectives/IPerspectiveRowDigest.cs
@@ -55,6 +57,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/870_EachServiceKeepsALedgerOfItsOperations.sql
   - src/Whizbang.Core/Perspectives/CollectiveReplayLosses.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderBlueGreenTests.Settlement.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/RebuildCreatedAtIntegrationTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveSnapshotFloorTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderTests.cs
@@ -397,6 +400,29 @@ holds every exclusive duty as a role assignment (#2044). The maintenance cycle's
 [blue-green rewrite](../../operations/infrastructure/storage-maintenance#blue-green-rewrite) reads the same duty and
 passes the table over while another instance holds it.
 
+#### The kept table has a time limit {#the-kept-table-has-a-time-limit}
+
+{verified: KeptPerspectiveTableRetentionTests.AKeptTableOlderThanTheRetention_IsDropped_AndANewerOneIsNotAsync, KeptPerspectiveTableRetentionTests.AKeptTableWithNoRecordedAge_IsGivenOne_AndIsNotDroppedAtOnceAsync, KeptPerspectiveTableRetentionTests.ATableThatMerelyEndsInTheSuffix_IsNeverDropped_HoweverOldAsync, KeptPerspectiveTableRetentionTests.ADropThatCannotGetItsLock_GivesUp_AndTheNextCallDropsItAsync}
+
+A blue-green rebuild keeps the table it replaced as the way back, with the suffix `_bg_old`. Maintenance drops it once
+`Whizbang:Workers:Maintenance:KeptPerspectiveTableRetention` (default 14 days) has passed since the swap. The drop waits at
+most `KeptPerspectiveTableDropLockTimeout` (default 2 seconds) for its lock and is tried again on a later cycle.
+
+See what is kept, and until when:
+
+```sql{title="Kept perspective tables" description="Lists the tables blue-green rebuilds kept and when each is dropped." category="Operations" unverified="operator query over the view's columns; the drop itself is verified in KeptPerspectiveTableRetentionTests"}
+SELECT table_name, live_table, kept_at, drop_after, proven, note, pg_size_pretty(pg_total_relation_size(table_oid))
+FROM wh_kept_perspective_tables ORDER BY kept_at;
+```
+
+Only a table the swap made is ever dropped. The swap records each one by its identity, so another table that takes the name
+is not it. A table from before this release is accepted when the swap's renames show on it: it has the previous name of a
+registered perspective table, its primary key has the previous name of that table's, and so has every other index. It gets
+the whole retention from the first cycle that finds it. Any other table with the suffix is recorded with `proven = false` and
+the reason, warned about once, and never dropped. Drop it by hand if nothing needs it.
+
+To keep a replaced table for good, rename it. To keep none, set `BlueGreenRebuildOptions.KeepPreviousTable` to false.
+
 ### In-Place
 
 Truncate the active table and replay all events directly. Faster but causes temporary data unavailability during replay.
@@ -423,6 +449,22 @@ var result = await rebuilder.RebuildStreamsAsync("OrderPerspective", corruptedSt
 ```
 
 **Best for**: Targeted fixes for specific aggregates.
+
+### Coverage catch-up {#coverage-catch-up}
+
+{verified: PerspectiveRebuilderIntegrationTests.ABacklogPastTheCatchUpThreshold_IsRepairedInBulk_ThroughTheRebuildQueueAsync, PerspectiveCoverageCatchUpTests.ACatchUp_RebuildsThePerspectivesGapStreams_InBatchesOfTheConfiguredSize_UntilTheWalkEndsAsync}
+
+`RebuildMode.CoverageCatchUp` rebuilds only the streams the perspective has a
+[coverage gap](../../resilience/stream-integrity#phase-l-local-perspective-coverage-audit) on: settled history it
+should fold and holds no cursor for. It is handed to the background queue as one operation, which walks the store for
+the perspective's gap streams and rebuilds them in batches of `Whizbang:StreamIntegrity:CoverageCatchUpBatchStreams`,
+each batch a recorded rebuild of selected streams admitted as heavy work. The integrity audit queues one for a
+perspective whose backlog passes `CoverageCatchUpThreshold`
+([a large backlog is caught up in bulk](../../resilience/stream-integrity#a-large-backlog-is-caught-up-in-bulk)); an
+operator can send the rebuild command in this mode too. A command in this mode that names streams rebuilds those streams.
+
+**Best for**: A perspective added to, or fixed in, a service with a long history, where most rows exist and only some
+streams were never folded.
 
 ### Write-behind models are flushed first {#write-behind-flush}
 
@@ -556,6 +598,25 @@ flowchart LR
     O --> C
 ```
 
+**What a batch holds is bounded.** Each folded row holds its stream's events, and the
+[collectives folded among them](../messaging/collective-events#replays-hold-one-copy-of-each-collective), until it is
+written. So once the rows folded so far hold `Whizbang:Perspectives:Rebuild:MaxFoldedEventsHeld` events (default 20,000)
+they are written, and the batch goes on with the rest. A row that alone folds more is written on its own. Zero or less
+writes every batch's rows together. The rows, cursors and counts are the same either way.
+{verified: PerspectiveRebuilderBatchedWriteTests.Rebuild_InPlace_WritesTheRowsItFolded_OnceTheyHoldTheMostEventsAsync, PerspectiveRebuilderBatchedWriteTests.Rebuild_InPlace_InAHostWithNoRebuildOptions_WritesItsRowsTogetherUnderTheDefaultsAsync}
+
+```json{title="Bound the folded events a rebuild holds" description="Writes the rows a rebuild in place has folded once they hold 5,000 events, instead of the default 20,000." category="Configuration" difficulty="INTERMEDIATE" tags=["Perspectives", "Rebuild", "Memory", "Configuration"] tests=["PerspectiveRebuilderBatchedWriteTests.Rebuild_InPlace_WritesTheRowsItFolded_OnceTheyHoldTheMostEventsAsync"]}
+{
+  "Whizbang": {
+    "Perspectives": {
+      "Rebuild": {
+        "MaxFoldedEventsHeld": 5000
+      }
+    }
+  }
+}
+```
+
 **Each row ends as the per-row write left it.** The fold, the stamp, the cursor, the counts and the progress are the
 same as a rebuild that writes each row on its own:
 
@@ -595,7 +656,8 @@ of 4, 8 and 12 selected streams, each in two batches, counting every statement t
 | 12 | 22 (calculated) | 13 |
 
 Before, every stream added a write of its own. Now each batch writes its rows with one statement per write shape (one
-for the batch's new rows and one for its existing ones), at most two per batch whatever the batch holds, so a rebuild's
+for the batch's new rows and one for its existing ones), at most two per batch unless its rows fold more than
+`MaxFoldedEventsHeld` events between them, so a rebuild's
 statements grow with its batches, not its streams, as a blue-green rebuild's already do.
 
 ## Archived data {#archived-data}
@@ -1021,10 +1083,12 @@ says what was asked for (the perspective, the mode, the streams or all of them),
 times it was started, the counts its last attempt reported, why it failed, and when it was requested, started, finished
 and is next due.
 
-The rebuild request handler records every rebuild it accepts, whichever way the rebuild runs. It is the one path that
-requests a rebuild: an operator's `RebuildPerspectiveCommand` and the integrity audit's coverage-gap repair both go
-through it, so both get a row without opting in. The audit's rows are recorded as requested by `integrity-audit`
-(`OperationRequesters.INTEGRITY_AUDIT`); a command that names no `RequestedBy` is recorded as `operator`.
+The rebuild request handler records every rebuild it accepts, whichever way the rebuild runs. An operator's
+`RebuildPerspectiveCommand` and the integrity audit's coverage-gap repair both go through it, so both get a row without
+opting in. The audit's rows are recorded as requested by `integrity-audit` (`OperationRequesters.INTEGRITY_AUDIT`); a
+command that names no `RequestedBy` is recorded as `operator`. The one rebuild the framework queues by itself, after a
+protected member's storage changed, goes onto the same background queue and is recorded as requested by
+`protected-storage` ([below](#protected-storage-rebuilds)).
 
 ```mermaid{caption="The states of a rebuild in the operations ledger: a queued rebuild is claimed by a live instance, handed back when its host stops, retried after a failed attempt, and reaped once finished and past the retention." tests=["OperationLedgerSqlTests.RequestAsync_Queued_IsRecordedRequested_AndOnceAsync", "OperationLedgerSqlTests.ClaimAsync_TakesTheOldestQueuedOperation_AndLeasesItAsync", "OperationLedgerSqlTests.ReleaseAsync_HandsTheOperationBack_WithoutCountingTheAttemptAsync", "OperationLedgerSqlTests.FinishAsync_WithARetry_QueuesItAgain_AndItIsNotClaimedBeforeItIsDueAsync", "OperationLedgerSqlTests.ClaimAsync_AnOperationThatLostItsHolderOnItsLastAttempt_IsAbandonedAsync", "RebuildRequestsAreRecordedTests.ARebuildRunHereThatRefusesItsStreams_IsFinishedRefused_WithTheRebuildsErrorAsync", "OperationLedgerSqlTests.ReapAsync_DeletesOnlyFinishedOperationsPastTheRetention_UpToTheLimitAsync"]}
 stateDiagram-v2
@@ -1088,6 +1152,44 @@ owner. Its row is recorded under the run's own id and stays `Running` while the 
 the background worker settles a row whose run has completed: `Succeeded` when no stream failed, otherwise `Failed`
 with the first stream's error. Such a row reports only how many streams were rebuilt and how many failed, since each
 stream succeeds or fails on its owner. A row whose run is no longer recorded is abandoned.
+
+### Rebuilds a protected member's storage change queues {#protected-storage-rebuilds}
+
+{verified: PerspectiveProtectedFormsTests.Reconcile_ADefaultChangedToPlaintext_ConvertsTheMember_QueuesItsRebuild_AndIsGuardedAsCiphertextAsync, PerspectiveProtectedFormsTests.Registration_QueuesOnTheServicesRebuildQueue_AndReadsItsPerspectivesAsync, ProtectedFormsSqlTests.Reconcile_QueuesARebuildAgain_OnlyOnceTheLastIsNoLongerActiveAndTheRetryDelayPassedAsync}
+
+When the stored form of a `[Protected]` member of a perspective model changes, the rows written before still hold the
+old form, and the member is queried as ciphertext until every row is rewritten
+([changing a member's storage](../security/subject-data-protection#changing-a-members-storage)). The service queues
+that rewrite itself: a whole blue-green rebuild of each perspective over the table, on the background rebuild queue a
+`RebuildPerspectiveCommand`'s blue-green rebuild is handed to, recorded in `wh_operations` with `requested_by`
+`protected-storage` (`OperationRequesters.PROTECTED_STORAGE`). Like any queued rebuild it survives a restart and is run
+by one instance.
+
+- **One per change.** However many instances reconcile at once, one rebuild is queued: the reconcile is serialized
+  across the fleet by a transaction lock.
+- **Retried after 5 minutes.** A rebuild that ends without settling the member (it failed, or another instance still
+  wrote the old form) is queued again only once it is no longer active and 5 minutes have passed since it was
+  requested.
+- **Held for a mixed fleet.** It is not queued while a live instance writes another form, or runs a release that does
+  not declare its forms; the reconcile that runs every 30 seconds queues it once that instance is gone.
+
+#### Settlement after a whole rebuild {#rewrite-settlement}
+
+{verified: PerspectiveRebuilderBlueGreenTests.Settlement_AWholeBlueGreenRebuild_BeginsBeforeItReplays_AndSettlesAfterItsSwapAsync, PerspectiveRebuilderBlueGreenTests.Settlement_ABlueGreenRebuildThatRefusedAStream_StillSettles_ForTheSwapDropsItsRowAsync, PerspectiveRebuilderBlueGreenTests.Settlement_AWholeInPlaceRebuild_SettlesOnlyWhenItRefusedNoStreamAsync, PerspectiveRebuilderBlueGreenTests.Settlement_ARebuildOfNamedStreams_OrOneThatFails_SettlesNothingAsync, PerspectiveRebuilderBlueGreenTests.Settlement_ThatFails_IsLogged_AndNeverFailsTheRebuildAsync}
+
+Any whole rebuild settles a converting member, not only the one the service queued: an operator's rebuild of the
+perspective does too. The rebuilder asks what waits on a rewrite of every row (`IPerspectiveRewriteSettlement`) before
+it replays anything, so a change made during the rebuild is never taken as rewritten, and settles it once the rebuild
+has rewritten every row:
+
+| Rebuild | Settles |
+|---|---|
+| Blue-green, of every stream | After its swap, even when it refused a stream: the swapped-in table holds only the rows it replayed |
+| In place, of every stream | Only when it refused no stream, since a refused (state-based) stream's row is left as it was |
+| Of named streams, or one that fails | Nothing |
+
+A settlement that fails is logged as a Warning and never fails the rebuild; the member stays converting until the next
+whole rebuild.
 
 ### Reading an operation {#reading-an-operation}
 

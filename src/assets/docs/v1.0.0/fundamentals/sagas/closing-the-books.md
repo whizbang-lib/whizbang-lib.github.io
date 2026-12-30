@@ -71,7 +71,8 @@ codeReferences:
   - src/Whizbang.Hosting.AspNet/DeadLetterOperatorEndpoints.cs
   - src/Whizbang.Sagas/Services/ClosedRunScanCursor.cs
   - src/Whizbang.Sagas/SagaRunStreams.cs
-  - src/Whizbang.Sagas/Generated/SagasMessageTypeCatalog.cs
+  - src/Whizbang.Sagas/Generated/SagasJsonContextInitializer.cs
+  - src/Whizbang.Sagas/.whizbang/pinned-type-ledger.json
 testReferences:
   - tests/Whizbang.Generators.Tests/Sagas/SagaProjectionClosingAnalyzerTests.cs
   - tests/Whizbang.Generators.Tests/Sagas/SagaGeneratorItemEventsTests.cs
@@ -234,8 +235,9 @@ up to the closing event. A rebuild of the run's projection then sees only this e
 reconstructs the closed row from it alone: the same status, counts, outcome and times the live row had.
 
 `SagaClosedEvent`, like every message the saga framework publishes, is in the message-type catalog of any service that
-runs sagas (#2766), so the receive path derives its flags and the audit resolves its type;
-`SagasMessageTypeCatalogTests` fails when a framework message type is missing from it.
+runs sagas (#2766), so the receive path derives its flags and the audit resolves its type. The catalog is generated
+when `Whizbang.Sagas` is built ([#3248](https://github.com/whizbang-lib/whizbang/issues/3248)), so a message added to the
+package is in it with no list to update; `SagasMessageTypeCatalogTests` fails when one is not.
 
 ## Recovery reads closure first {#recovery-reads-closure-first}
 
@@ -555,7 +557,8 @@ saga generator emits, and a hand-written saga when it is registered with
   still wins.
 - **An open run is not archived for being quiet.** An end-of-life policy on the run stream type (configured, or a
   `[StreamEndOfLife]` the initiated event inherits from the saga's event base) picks a run for `IdleTtl`, `MaxAge` or
-  `TenantByteCap` only once its [closed marker](#the-closed-marker) exists. A quiet open run is resolved by the
+  `TenantByteCap` only once its [closed marker](#the-closed-marker) exists, or its own events show that it
+  [ended before closed claims](#runs-that-ended-before-closed-claims) were taken. A quiet open run is resolved by the
   [watchdog](#stalled-runs) and the [abandon deadline](#abandon-timeframe).
 - **Runs stuck before the upgrade recover on their own.** Their held `StreamArchived` dead letters are moved onto the
   restore path by the archive restore step, the stream is restored, and the dead letters are redriven, in every
@@ -568,6 +571,22 @@ The run stream type is the CLR name, without its assembly, of the event that ope
 common `SagaInitiatedEvent` class, say) share its stream type; each keeps its own closed claim, and a run is closed
 once its own saga's claim exists. A saga on a type derived from the shared one opens streams of the derived type,
 which the ledger records apart.
+
+### Runs that ended before closed claims {#runs-that-ended-before-closed-claims}
+
+{verified: SagaRunStreamGeneratorTests.GeneratedSagas_RegisterTheEventsThatEndARun_AndThoseThatOpenItAgainAsync, EndedRunWithoutClaimSqlTests.ARunWhoseStreamShowsItEnded_WithNoClosedClaim_IsArchivedOncePastItsIdleTime_AndNotBeforeAsync}
+
+A run that finished before the framework took closed claims has none, and nothing takes one for it afterwards. Its own stream
+answers instead: once its newest deciding event ends the run and it has been quiet for `Whizbang:StreamLifecycle:EndedRunGrace`
+(7 days by default), its policy may end it like any closed run. The full rule is under
+[a run that ended before closed claims](../events/archive-store#a-run-that-ended-before-closed-claims).
+
+A generated saga registers its events by itself, as does one added with `AddSagaService`. A service that implements
+`ISagaRunStreamOwner` itself calls `SagaRunStreams.Register<TInitiated, TCompleted, TReset>(sagaName)`; with the one-type form
+its completed runs are not found.
+
+A run stored with another event first, so recorded under that event's type, is recognized by what it holds and
+[never ended as something else](../events/stream-end-of-life#runs-typed-as-something-else).
 
 ## Reclaiming progress {#reclaiming-progress}
 

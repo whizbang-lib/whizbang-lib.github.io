@@ -292,6 +292,14 @@ the position walk, then the stream versions); since #3068 each one fails on its 
 the failure to the cycle, so a source that keeps failing shows here too
 ([filling missing origin positions](../../resilience/stream-integrity#filling-missing-origin-positions)).
 
+## Running the cycle now {#running-the-cycle-now}
+
+An operator can run any of the cycle's tasks, or any registered step, without waiting for the interval:
+`RunMaintenanceNowCommand` names the tasks by the names in the list above, and the instance holding the maintainer duty
+runs them on its next tick, behind the idle gate unless the command passes over it. Each task's outcome is recorded on
+the request, and the request can report back with a completion event. See
+[run scheduled work on demand](run-on-demand.md#running-maintenance-now).
+
 ## Shared vector fields {#shared-vectors}
 {verified: SharedVectorReclaimSqlTests.TheMaintenanceStep_SweepsEverySharedField_UntilEachWalkFinishesAsync, SharedVectorReclaimSqlTests.TheMaintenanceStep_ConvertsAFieldTurnedSharedOverInlineRows_InBatchesThatResumeAsync, SharedVectorTurnOffTests.ATurnOff_ResumesAcrossRestarts_Settles_AndItsObjectsGoOnlyOnceEveryLiveInstanceReadThatAsync}
 

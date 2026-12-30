@@ -13,6 +13,10 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Core/Workers/InboxHandlerWorker.cs
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
+  - src/Whizbang.Data.Postgres/Migrations/1710_InboxAndPerspectiveWritersLockInOneOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/1711_AnInboxClaimLeasesAStreamOnlyFromItsFirstRow.sql
+  - src/Whizbang.Data.Postgres/Migrations/1712_APerspectiveClaimLocksItsRowsInOnePass.sql
+  - src/Whizbang.Data.Postgres/Migrations/1713_BulkWritersLockTheirRowsInOrder.sql
   - src/Whizbang.Data.Postgres/PostgresDeadlockRetry.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/FailureFlushWorkerTests.cs
@@ -20,6 +24,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PoisonOutboxLoopSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxCanonicalLockOrderSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkCanonicalLockOrderSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxPerspectiveLockOrderStressSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/BulkWriterLockOrderSqlTests.cs
 ---
 
 # Failure and recovery
@@ -156,6 +164,47 @@ claim poll for the streams in the failed batch.
 Failed outbox and inbox rows receive an exponential backoff timestamp (`scheduled_for`) before becoming eligible again. When the system is idle and no active claim poll is firing, `DefaultBackupTickRegistrar` invokes `IWorkCoordinator.NotifyScheduledRetryDueAsync` inside `BackupTickCoordinator` to wake per-instance `NOTIFY` channels for streams whose `scheduled_for` deadline has elapsed. This bounds retry latency without continuous polling.
 
 {verified: DefaultBackupTickRegistrarTests.RegisteredTick_OnceReady_WakesTheStreamsWhoseRetriesAreDueAsync, DefaultBackupTickRegistrarTests.RegisteredTick_WhenNothingWasDue_StillCompletesQuietlyAsync}
+
+## One lock order per work table {#one-lock-order-per-work-table}
+
+Two transactions that each hold a row the other waits for deadlock, and PostgreSQL ends one of them with `40P01`. That
+cannot happen over one table's rows when every transaction takes them in one ascending order of one key, so claims,
+failure flushes, completions, lease renewals and lease releases take each table's rows in that table's order:
+
+| Table | Order | Why this key |
+|---|---|---|
+| `wh_outbox` | `(stream_id, created_at, message_id)` | A stream's run is one contiguous range. |
+| `wh_inbox_state` | `message_id` | The primary key, which a handler commit already sorted by. |
+| `wh_perspective_events` | `(stream_id, perspective_name, event_id)` | The unique key: a stream's perspective is one contiguous range. |
+| `wh_active_streams` | `stream_id` | The primary key. |
+
+A stream's perspective work rows come before its cursor. Repairs, rewinds, archiving, resequencing and maintenance are
+outside this rule: they write perspective work rows in whatever order the plan reads them.
+{verified: InboxCanonicalLockOrderSqlTests.TwoFailureFlushes_OverTheSameRowsInOppositeOrders_DoNotDeadlockAsync, PerspectiveWorkCanonicalLockOrderSqlTests.TwoFailureFlushes_OverTheSameRowsInOppositeOrders_DoNotDeadlockAsync, PerspectiveWorkCanonicalLockOrderSqlTests.CompletePerspectiveCursorWork_AndAFlushOfTheSamePair_DoNotDeadlockAsync, InboxPerspectiveLockOrderStressSqlTests.ConcurrentInboxClaimsFailuresCompletionsRenewalsAndReleases_NeverDeadlockAsync, InboxPerspectiveLockOrderStressSqlTests.ConcurrentPerspectiveClaimsFailuresCompletionsRenewalsAndReleases_NeverDeadlockAsync}
+
+An inbox or perspective claim skips a row another session holds instead of waiting for it, and a later claim takes it.
+Because `SKIP LOCKED` can still wait in
+[one narrow engine race](#concurrent-drains-and-a-deadlock), each of these claims also locks its whole batch in the
+table's order, in one pass.
+{verified: InboxCanonicalLockOrderSqlTests.ClaimWork_TheInboxAcquisitionAndItsRenewal_LockInOneMessageIdPassAsync, InboxCanonicalLockOrderSqlTests.Claim_ARowAnotherSessionHolds_IsSkippedNotWaitedOnNotReplaced_AndTakenOnALaterClaimAsync, PerspectiveWorkCanonicalLockOrderSqlTests.ClaimWork_ThePerspectiveAcquisition_LocksInOneCanonicalPassAsync, PerspectiveWorkCanonicalLockOrderSqlTests.Claim_ARowAnotherSessionHolds_IsSkippedNotWaitedOnNotReplaced_AndTakenOnALaterClaimAsync}
+
+### Bulk writers lock in order too {#bulk-writers}
+
+A partition handover rewrites the [intake owner](partition-assignment.md#the-intake-owner) of the rows it moves, a change
+of the partition count renumbers the pending rows, and a [stream purge](../../operations/infrastructure/purging-streams.md)
+deletes a stream's rows. Each locks its rows in the table's order before it writes them.
+{verified: BulkWriterLockOrderSqlTests.ABulkWriterAndACompletion_OverTheSameOutboxRows_DoNotDeadlockAsync, BulkWriterLockOrderSqlTests.TheRecomputeAndThePurge_TakeTheirOutboxRowsInCanonicalOrderAsync, BulkWriterLockOrderSqlTests.TheRewrite_LocksEachTablesRowsInItsOrder_BeforeItWritesThemAsync}
+
+The handover's rewrite and the renumbering can reach thousands of rows, so they work in batches of 1000 rows, each batch
+its own transaction, and neither holds thousands of rows while a completion waits. A handover's rewrite never waits for a
+row: it passes over one that is held and comes back for it.
+{verified: BulkWriterLockOrderSqlTests.Ack_ARowAnotherSessionHolds_IsPassedOverWithoutWaiting_AndRewrittenAfterwardsAsync, BulkWriterLockOrderSqlTests.Ack_OfMoreRowsThanABatch_RewritesABatch_AndTheRestFollowsInBatchesOfItsOwnAsync, BulkWriterLockOrderSqlTests.Recompute_ThroughTheCoordinator_RenumbersEveryTableInBatches_AndCountsEachRowOnceAsync}
+
+If the process stops between two batches of a handover, the next [safety sweep](claim-loop.md#the-safety-sweep) finishes
+the rewrite. Until then the rows it had not reached are not claimed; their streams wait, in order. A batch that fails is
+logged at Warning (`The intake-owner rewrite of a partition flip stopped after {Rewritten} rows; ...`) and is left to the
+sweep the same way.
+{verified: BulkWriterLockOrderSqlTests.AFlipLeftUnfinished_IsFinishedByTheSafetySweep_ThroughTheCoordinatorAsync, BulkWriterLockOrderSqlTests.FinishingARewrite_ThatFails_IsLogged_AndLeavesTheFlipToTheNextSweepAsync}
 
 ## Pinned-connection drops (NOT applicable in current design)
 

@@ -109,9 +109,10 @@ public enum MessageFailureReason {
 }
 ```
 
-`AwaitingStreamHead` (30) is a waiting state, not a failure. An inbox row shows it while it is held back behind an
+`AwaitingStreamHead` (30) is a waiting state, not a failure. An inbox row an instance leases shows it while it is held back behind an
 earlier event of its stream that is not yet stored; it costs no attempt, never dead-letters the row, and clears when
-the row is stored. See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
+the row is stored. `wh_report_inbox_rows_awaiting_head()` lists the rows that wait for their stream head, leased or not.
+See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 {verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync}
 
 `SecurityContextRequired` (35) and `SecurityContextEstablishmentFailure` (10) are different failures. Reason 35 is a
@@ -151,7 +152,10 @@ Attempts at failure time:
 
 Note: the failure functions record the error and release the lease but do **not** increment `attempts` — attempt counting happens solely at claim time (`claim_orphaned_outbox` / `claim_orphaned_inbox` set `attempts = attempts + 1`), so each claim-process-fail cycle counts exactly once.
 
-One exception to the backoff schedule: a failing temporal-schedule occurrence whose schedule declares an at-most-once delivery guarantee is parked terminally (`scheduled_for = 'infinity'`, never claimable again) instead of retried, with the failure durably recorded in `wh_schedule_runs`. All other messages take the exponential-backoff path above.
+One exception to the backoff schedule: a failing temporal-schedule occurrence whose schedule declares an at-most-once delivery guarantee is parked terminally (`scheduled_for = 'infinity'`, never claimable again) instead of retried, with the failure durably recorded in `wh_schedule_runs`. A parked row holds back nothing on its stream. All other messages take the exponential-backoff path above.
+
+A failed message that waits for its retry holds back the later messages of its stream until it succeeds or is dead-lettered. In the inbox that applies to a stream's commands and events separately. See [a stream moves from its first row](../fundamentals/work-coordinator/claim-loop.md#a-stream-moves-from-its-first-row).
+{verified: InboxStreamPrefixClaimSqlTests.Claim_ARetryOnItsWay_HoldsTheRowsAfterItAsync, InboxStreamPrefixClaimSqlTests.Claim_ACommandAndAnEventOfOneStream_NeverWaitForEachOtherAsync}
 
 ## Failure Processing Flow {#failure-flow}
 
@@ -224,7 +228,7 @@ When message M1 in stream S fails, what happens to messages M2, M3, M4 that come
 The work-pump decomposition removed the legacy single batch API through which a caller could release rows by completing them with `Status = 0`. This area changed in two ways:
 
 1. The `Status = 0` release branch still exists in SQL (`process_outbox_completions`, migration `013`), but nothing in the current release calls that function: outbox completions flow through `CompleteOutboxPublishedAsync`, which deletes the row. Releasing the rows behind a failure is now automatic, done by the failure report itself (below).
-2. `claim_orphaned_outbox` enforces a stream-ordering check: a later message cannot be claimed while an **earlier** unprocessed message in the same stream has `scheduled_for` in the future. Releasing downstream leases therefore does not let the stream skip past a scheduled failed message; downstream messages become claimable only once the failed message's `scheduled_for` elapses or its row is removed.
+2. `claim_orphaned_outbox` enforces a stream-ordering check: a later message cannot be claimed while an **earlier** message in the same stream failed and waits for its retry. Releasing downstream leases therefore does not let the stream skip past a scheduled failed message; downstream messages become claimable only once the failed message's `scheduled_for` elapses or its row is removed.
 
 The built-in mechanism that actually unblocks a stream today is dead-letter promotion (below), which deletes the failed row from the work table. The rest of this section describes the release the failure report performs.
 :::
@@ -241,6 +245,8 @@ The built-in mechanism that actually unblocks a stream today is dead-letter prom
 - M2, M3: Leases cleared (`instance_id = NULL`, `lease_expiry = NULL`), attempt refunded
 - M2, M3: Status unchanged (still `Stored`)
 - M2, M3: Unowned, but the claim's ordering rule keeps them behind M1 until M1's `scheduled_for` elapses or M1 leaves the work table (for example by dead-letter promotion)
+
+The drain keeps the same order when it fetches: it returns a stream only up to its first pending row the instance does not hold, so a row leased after the failure is not published ahead of the retry ([a stream is published only as a prefix](../fundamentals/work-coordinator/per-stream-drain#a-stream-is-published-only-as-a-prefix)).
 
 ### Cascade Release Sequence Diagram
 

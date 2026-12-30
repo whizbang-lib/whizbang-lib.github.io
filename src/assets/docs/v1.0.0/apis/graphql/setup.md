@@ -323,6 +323,21 @@ See [Strong ID operators](filtering.md#strong-ids). Sorting does not change: a s
 
 Update client queries and filters, and regenerate generated client types against the new schema.
 
+## Query Engine {#query-engine}
+
+Generated lens fields run on Whizbang's SQL engine by default; `Whizbang:Core:QueryEngine` set to `EFCore` keeps them
+on Entity Framework Core. See [GraphQL query engines](query-engines.md) for what each engine supports.
+
+`AddWhizbangLensQueries()` adds the GraphQL `Query` type when the schema has none, so a schema made only of lens fields
+needs no query type of its own; a query type the host registers is used as it is.
+
+```csharp{title="A schema of lens fields only" description="No AddQueryType needed: the lens registration adds the Query type" category="API" difficulty="BEGINNER" tags=["Apis", "Graphql", "Setup"]}
+builder.Services
+    .AddGraphQLServer()
+    .AddWhizbangLenses()
+    .AddWhizbangLensQueries();
+```
+
 ## What Gets Registered
 
 `AddWhizbangLenses()` registers:

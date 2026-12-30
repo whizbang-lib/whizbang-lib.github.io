@@ -14,6 +14,9 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/JsonbContainmentRewriter.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/JsonbContainmentSwitch.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/ProviderCapabilities.cs
+  - src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/IEntityFrameworkCoreLine.cs
+  - src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore10/EntityFrameworkCore10Line.cs
+  - src/Whizbang.Data.EFCore.Postgres/EntityFrameworkCoreLines/EFCore11/EntityFrameworkCore11Line.cs
   - src/Whizbang.Data.EFCore.Postgres/Configuration/PerspectiveQueryTranslationOptions.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/PhysicalFieldQueryInterceptor.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/PhysicalJsonbContainmentRewriter.cs
@@ -28,7 +31,11 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/CanonicalTemporalJsonReaderWriters.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveDocumentSerialization.cs
   - src/Whizbang.Generators.Shared/Models/JsonIndexInfo.cs
+  - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/ContainmentSqlRewriter.cs
+  - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/JsonbContainmentSql.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EntityFrameworkCoreLines/EFCore10/EntityFrameworkCore10LineTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EntityFrameworkCoreLines/EFCore11/EntityFrameworkCore11LineTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/PerspectiveIndexSetupTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/CanonicalTemporalStorageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CanonicalTemporalConventionTests.cs
@@ -54,6 +61,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/PerspectiveDateFormatLockTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/ContainmentTypeEligibilityProbeTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/DictionaryMemberStorageTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/ListMembershipContainmentSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/ListMembershipContainmentIntegrationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/ContainmentOperatorConstructionTests.cs
 ---
 
 # JSONB Containment Queries
@@ -124,6 +134,7 @@ query's results never change. Only its plan does.
 | A promoted `[PhysicalField]` property | Its own column | The physical-field pass claims it first |
 | A filter on a promoted jsonb `[PhysicalField]` (an object, a list or a dictionary) | Containment on that column | Its own GIN index answers it; see [jsonb columns](physical-fields.md#jsonb-filters) |
 | `row.Data.Tags.ContainsKey(k)` on a dictionary member | Containment of a pair, `data @> {"Tags": [{"Key": k}]}` | A dictionary is stored as key/value pairs; see [dictionary keys](#dictionary-keys) |
+| `row.Data.Tags.Contains(tag)` on a list member, at any depth of nested objects | Containment of the root document, `data @> {"Tags": [tag]}` | The GIN index on `data` answers it; see [list membership](#list-membership) |
 
 {verified: JsonbContainmentSqlMatrixTests.CompiledSql_SendsTheFilterWhereExpectedAsync, GinContainmentIntegrationTests.MissingKey_IsWhereContainmentAndExtractionDisagreeAsync}
 
@@ -137,6 +148,41 @@ comparison keeps the extraction form.
 An unexpected expression tree falls back to the comparison the query originally expressed. The worst
 case is a lost index, never a wrong answer.
 
+
+## List membership {#list-membership}
+
+{verified: ListMembershipContainmentIntegrationTests.AListMembershipFilter_IsAnsweredByTheDocumentIndexAsync, ListMembershipContainmentIntegrationTests.ANumberListAndANestedList_AreAnsweredByTheDocumentIndexAsync, ListMembershipContainmentIntegrationTests.AValueEveryListHolds_MatchesTheProvidersRowsAsync, ListMembershipContainmentIntegrationTests.ANullValue_IsAnsweredAsTheProvidersFormIsAsync, ListMembershipContainmentIntegrationTests.ANegatedFilter_MatchesTheProvidersRowsAsync}
+
+A filter that asks whether a list member of the document holds a value, `r.Data.Tags.Contains(tag)`, used to compile to
+the provider's test of the extracted list, which no index on the column can answer, so the database read every row:
+
+```sql{title="A list membership filter, as the provider compiles it" description="Containment of the extracted list: the GIN index on data cannot answer it." category="Perspectives" difficulty="INTERMEDIATE" tags=["jsonb", "query-translation", "indexing", "lists"]}
+WHERE (data -> 'Tags') @> to_jsonb(@tag)          -- Seq Scan
+```
+
+It now compiles to containment of the root document, which the GIN index on `data` answers:
+
+```sql{title="The same filter, as root-document containment" description="The list is named inside the containment document, so the GIN index on data answers it." category="Perspectives" difficulty="INTERMEDIATE" tags=["jsonb", "gin", "query-translation", "indexing", "lists"]}
+WHERE data @> jsonb_build_object('Tags', jsonb_build_array(to_jsonb(@tag)))  -- Bitmap Index Scan
+```
+
+This applies on both EF Core lines and whichever mechanism the rewrite runs as, for a list of strings, numbers or identifiers, and
+for a list at any depth of nested objects (`r.Data.Address.Zones.Contains(zone)`). The rows returned are the same as
+before, including for a list that holds a null, a document without the list, and a negated filter.
+
+| Shape | Compiles to |
+|---|---|
+| `r.Data.Tags.Contains(tag)`, a parameter or a literal, alone or beside other filters | Root-document containment |
+| The same under `!` | The provider's form, as before |
+| A `null` value | The provider's form, which the database refuses as before |
+| A value read from the row itself | The provider's form |
+| A list inside an element of a collection | The provider's form |
+| A membership test in a projection | The provider's form |
+| The containment rewrite turned [off](#turning-it-off), or a model that has not opted in | The provider's form |
+
+{verified: ListMembershipContainmentSqlTests.AListMember_ContainingAParameter_IsRootContainmentAsync, ListMembershipContainmentSqlTests.AListMember_ContainingALiteral_IsRootContainmentAsync, ListMembershipContainmentSqlTests.ListsOfNumbersAndIdentifiers_AreRootContainmentAsync, ListMembershipContainmentSqlTests.AListInANestedObject_IsRootContainmentAsync, ListMembershipContainmentSqlTests.AListMember_BesideAnotherFilter_IsRootContainmentAsync, ListMembershipContainmentSqlTests.ANullValue_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.ANegatedMembership_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AValueFromTheRow_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AListInsideACollectionElement_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AMembershipInAProjection_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.WithTheRewriteOff_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AModelNotOptedIn_KeepsTheProvidersFormAsync}
+
+Nothing changes in the query you write.
 
 ## Dictionary keys {#dictionary-keys}
 
@@ -496,21 +542,47 @@ The rewrite also stands down on its own when a model has not registered the tran
 consumer that has not opted in is never surprised.
 {verified: JsonbContainmentSqlMatrixTests.WithoutRegistration_TheRewriteStandsDownAsync}
 
-## Provider versions
+## Provider versions {#provider-versions}
 
-The rewrite reaches into the provider's expression tree and emits an operator through a type in the
-Npgsql provider's internal namespace. That is the right trade today, because there is no public seam
-for emitting an arbitrary operator and the alternative is a full scan. It is also the kind of thing
-that breaks quietly on an upgrade.
+The rewrite reaches into the provider's expression tree. Every containment test it emits is built by
+the provider's public `NpgsqlSqlExpressionFactory.Contains`, the same call the provider's own
+`EF.Functions.JsonContains` translation makes, on both EF Core lines. The SQL is the same statement
+with the same plan as when the test was built through the provider's internal arbitrary-operator
+expression; the only textual change is that a containment test inside `AND` or `OR` is no longer
+wrapped in its own parentheses. The internal expression is still used only for the few operators the
+public factory cannot build, and a test fails if any other builder uses it. Reaching into the
+provider's tree is still the kind of thing that breaks quietly on an upgrade.
+{verified: ContainmentOperatorConstructionTests.EveryContainmentBuilder_CallsThePublicFactoryAsync, ContainmentOperatorConstructionTests.TheInternalExpression_IsBuiltOnlyForTheOperatorsThePublicFactoryCannotBuildAsync}
+
+Code that calls `JsonbContainmentSql.TryBuild` itself passes the provider's expression factory first,
+`TryBuild((NpgsqlSqlExpressionFactory)sqlExpressionFactory, member, value)`; see the
+[upgrade guide](../../upgrading/upgrade-guide#jsonb-containment-trybuild).
 
 So the versions it was verified against are recorded, the loaded versions are readable at run time,
-and a test fails if they disagree.
+and a test fails if they disagree. Each EF Core line has its own verified range, and the library is
+compiled once per line ([EF Core version](../../data/efcore-integration#efcore-version)):
+
+| Target framework | EF Core verified | Npgsql provider verified |
+|---|---|---|
+| `net10.0` | [10.0.0, 11.0.0) | [10.0.0, 11.0.0) |
+| `net11.0` | [11.0.0, 12.0.0) | [11.0.0, 12.0.0) |
+
+{verified: EntityFrameworkCore10LineTests.VerifiedRanges_AreTheEfCore10LineAsync, EntityFrameworkCore11LineTests.VerifiedRanges_AreTheEfCore11LineAsync, EntityFrameworkCore10LineTests.IsValidated_IsTrueOnlyWhenBothVersionsAreInsideTheEfCore10RangesAsync, EntityFrameworkCore11LineTests.IsValidated_IsTrueOnlyWhenBothVersionsAreInsideTheEfCore11RangesAsync}
+
+The rewrite is required on both lines. The Npgsql provider 11 translates its own
+`EF.Functions.JsonContains` over a perspective's `data` column, but neither provider compiles an
+ordinary member comparison such as `r.Data.Status == "Open"` into containment, which is what the
+rewrite does.
 
 ```csharp{title="Ask what the loaded provider can do" description="Reports the loaded versions, the verified ranges, and whether the framework still has to do the rewrite itself." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["diagnostics", "versions", "provider", "query-translation"] tests=["ProviderCapabilitiesTests.Describe_NamesBothLoadedVersionsAsync", "ProviderCapabilitiesTests.Combination_IsReportedAsVerifiedAsync"]}
 logger.LogInformation("Perspective query translation: {Capabilities}",
   ProviderCapabilities.Describe());
 
-// EF Core 10.0.2 (verified [10.0.0, 11.0.0)), Npgsql 10.0.0 (verified [10.0.0, 11.0.0)),
+// On net10.0:
+// EF Core 10.0.16 (verified [10.0.0, 11.0.0)), Npgsql 10.0.0 (verified [10.0.0, 11.0.0)),
+// containment rewrite required, combination verified
+// On net11.0:
+// EF Core 11.0.1 (verified [11.0.0, 12.0.0)), Npgsql 11.0.0 (verified [11.0.0, 12.0.0)),
 // containment rewrite required, combination verified
 ```
 

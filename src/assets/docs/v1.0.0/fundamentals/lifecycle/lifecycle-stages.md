@@ -53,6 +53,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Messaging/DetachedLifecycleWorkTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/BatchStrategyShutdownFlushTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/DetachedStagesShutdownTests.cs
+  - tests/Whizbang.Core.Component.Tests/Shutdown/EndedApplyDetachedStageHostStopTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseDetachedStageTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/DispatchWorkerShutdownTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/StrategyFlushShutdownTests.cs
 lastMaintainedCommit: '01f07906'
@@ -1066,6 +1068,7 @@ stage and the message. With nothing in flight the stop does not wait at all.
 | Lifecycle tracking (local dispatch, outbox publish, the perspective worker, transport receipt) | Every `*Detached` stage it advances to | The host's `DetachedLifecycleWork`, drained by the stop-time flush |
 | Inbox dispatch, outbox drain, perspective, Service Bus and transport consumer workers | The detached stages each starts directly | The worker's own `StopAsync` |
 | Destruction stages | `PreDestructionDetached`, `PostDestructionDetached` | The host's `DetachedLifecycleWork` |
+| The perspective runner | The `PrePerspectiveDetached` and `PostPerspectiveDetached` stages an apply starts | The apply, at its end, and the host's `DetachedLifecycleWork` |
 | Tag handling | Tag handlers, which outlive the stage that starts them | The host's `DetachedLifecycleWork` |
 
 Every one of them is registered by `TryAddWhizbangDefaults`, which `AddWhizbang` and every standalone registration
@@ -1079,6 +1082,34 @@ The stages lifecycle tracking starts were not waited for at all, and every detac
 began, so a `PostLifecycle` or `PostAllPerspectives` detached receptor could stop partway through on every rolling
 deploy ([#2683](https://github.com/whizbang-lib/whizbang/issues/2683)).
 :::
+
+**The stages a perspective apply starts.** An apply starts its `PrePerspectiveDetached` and `PostPerspectiveDetached`
+stages in the background and waits for them before it completes. An apply that fails or is canceled can end before its
+stage does. A stopping host still waits for that stage, within the same grace period.
+
+- The stages run on the host's detached-stage token, not on the apply's lease. A lease that ends stops the apply's wait,
+  not the stage.
+- A stage that fails is logged at Error with its stage, perspective and stream. If its apply is still waiting for it,
+  the apply fails too.
+- A stage the host's stop ends is logged at Information, and one its own receptor cancels at Warning.
+
+{verified: EndedApplyDetachedStageHostStopTests.AnApplyThatFails_LeavesItsDetachedStage_ToTheHostsStopAsync, EndedApplyDetachedStageHostStopTests.AnApplyTheStopCancels_LeavesItsDetachedStage_ToTheHostsStopAsync, RunnerBaseDetachedStageTests.AStage_NeverRunsOnItsApplysTokenAsync, RunnerBaseDetachedStageTests.AStageThatFails_AfterItsApplyFailed_IsLogged_AndTheApplysExceptionStandsAsync, RunnerBaseDetachedStageTests.AStageThatFails_WhileItsApplyWaitsForIt_StillFailsTheApplyAsync, RunnerBaseDetachedStageTests.AStageTheHostsStopEnds_IsLoggedAsNotFinished_NotAsAFailureAsync, RunnerBaseDetachedStageTests.AStageItsReceptorCancels_IsLoggedAtWarning_WithItsExceptionAsync}
+
+**The terminal stages of a perspective batch.** `PostAllPerspectives` and `PostLifecycle` run in the background after a
+batch is applied, so the next batch is applied without waiting for their receptors. A stopping host waits for those of
+every batch, and of the [write-behind](../perspectives/write-modes#write-behind) flush the stop itself makes, for as long
+as its shutdown timeout (`HostOptions.ShutdownTimeout`) allows. The stop also cancels the token a batch's inline stages run
+on, so a receptor that watches it ends early.
+{verified: PerspectiveWorkerDrainModeLifecycleTests.Stop_WaitsForTheTerminalStagesOfEveryBatch_NotOnlyTheLastStartedAsync, PerspectiveWorkerDrainModeLifecycleTests.Stop_WaitsForTerminalStagesStartedOutsideTheConsumerLoopsAsync, PerspectiveWorkerDrainModeLifecycleTests.Stop_WithATerminalStageThatOutlastsTheShutdownLimit_EndsAtTheLimitAsync}
+
+**What becomes of an event whose stages were cut short.** Its completion marker is written only after
+`PostLifecycleInline`, so it has none, and the next start of an instance that hosts the perspectives replays its
+`PostAllPerspectives` and `PostLifecycle` stages from the first one: a receptor that had already run runs again. The
+replay looks back 30 minutes from the start, by when the event was stored, and replays at most 2,000 events per start,
+oldest first. An event stored earlier than that is not replayed, and its cut stages are lost. A detached stage or a tag
+handler cut short after its grace period is not replayed either once the event's inline stages finished: the marker does
+not wait for it. The log names the stage and the message.
+{verified: PerspectiveWorkerStartupAndMaintenanceTests.Startup_OrphanedLifecycles_ReplaysTerminalStagesAndRecordsCompletionAsync, EFCoreWorkCoordinatorLifecycleAndJanitorTests.GetOrphanedLifecycleEventsAsync_AllPerspectivesCaughtUpNoCompletionMarker_ReturnsEventAsync, EFCoreWorkCoordinatorLifecycleAndJanitorTests.GetOrphanedLifecycleEventsAsync_CompletionMarkerExists_ReturnsEmptyAsync}
 
 A detached receptor that throws `OperationCanceledException` itself (its own timeout, say) did not finish either. That is
 logged at Warning with the stage and the message id (`... was canceled by its receptor before it finished`), and a tag

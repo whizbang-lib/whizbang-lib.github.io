@@ -11,8 +11,8 @@ description: >-
   How to profile a service that runs Whizbang: the triage order from dotnet-counters to dotnet-trace
   to Linux perf, the Whizbang meters and traces to start from for a slow outbox drain, an inbox
   backlog or perspective lag, when to go to the database instead, lock contention and allocation
-  traces, what runtime async on the .NET 11 build changes in stack traces and measured cost, and the
-  runtime settings a host can try and measure.
+  traces, why the .NET 11 build does not use runtime async and what to do on a version that did, and
+  the runtime settings a host can try and measure.
 tags: >-
   profiling, performance, dotnet-counters, dotnet-trace, perf, contention, allocations, thread pool,
   server gc, DATAS, sockets, runtime settings, runtime async, net11.0, stack traces
@@ -32,6 +32,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Notifications/NotifyMetrics.cs
   - src/Whizbang.Observability/DependencyInjection/WhizbangMeterRegistration.cs
 testReferences:
+  - tests/Whizbang.Core.Component.Tests/Packaging/RuntimeAsyncGuardTests.cs
   - tests/Whizbang.Core.Tests/Observability/TransportMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/PerspectiveMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/WorkCoordinatorMetricsTests.cs
@@ -374,28 +375,58 @@ less, try the GC settings below and measure; they are cheaper to try and to undo
 
 ## Runtime async on .NET 11 {#runtime-async}
 
-Every Whizbang package carries a `net10.0` and a `net11.0` build. From 0.4521.0 the `net11.0` build is
-compiled with .NET 11's runtime async: the runtime suspends and resumes Whizbang's async methods itself,
-instead of running a state machine the compiler generates for each method. The `net10.0` build is
-unchanged, because .NET 10 has no runtime support for it, and the source generators and analyzers
-(`netstandard2.0`) run inside the compiler and are unaffected. NuGet picks the build that matches the
-application's target framework, so an application on .NET 11 runs the runtime-async build and an
-application on .NET 10 does not.
+Runtime async is a .NET 11 feature: the runtime suspends and resumes an async method itself, instead of
+running a state machine the compiler generates for the method. **The Whizbang packages do not use it.**
+Every build of every package, `net10.0` and `net11.0`, runs its async methods on compiler-generated state
+machines, and a library test fails when one is compiled any other way.
+{verified: RuntimeAsyncGuardTests.NoLibraryAssembly_IsCompiledWithRuntimeAsyncAsync}
 
-What a service on .NET 11 sees:
+It was on for a while. The `net11.0` build used runtime async from 0.4521.0 until
+[#3384](https://github.com/whizbang-lib/whizbang/issues/3384) turned it off, development alphas between
+the two included. The `net10.0` build never used it.
 
-| Where you look | What changes |
-|---|---|
-| A live stack: a profiler's sampled stacks, a debugger's call stack, `new StackTrace()` | It shows Whizbang's real call chain, the awaiting method and the methods that called it, instead of compiler-generated `MoveNext` frames. Group and read sampled stacks by method name as before. |
-| An exception's stack trace (`Exception.StackTrace`, `ToString()`, logs, the `exception` event on a span) | Nothing. It looks the same as before. |
-| Caller information on message hops | Nothing. It is captured at compile time through `[CallerMemberName]`, `[CallerFilePath]` and `[CallerLineNumber]`, not by walking the stack; Whizbang reads no stack trace at run time. |
-| Time and allocations | No measurable difference (below). |
+### Why it is off {#runtime-async-off}
 
-The change was measured before it shipped: BenchmarkDotNet, in process, short job, on the same server
-and commit, with runtime async off and on. The dispatcher, executor, multi-stream executor, batch
-flusher, void receptor and throughput benchmarks showed no measurable difference in time or
-allocations: means moved within their error bars, and allocations on the dispatcher, executor and
-receptor paths were identical. A selection:
+On .NET 11.0.0 and 11.0.1 the runtime's JIT compiler can leave a local variable out of what a
+runtime-async method saves when it suspends
+([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)). After the `await` the
+variable is null or zero, nothing throws at that point, and the method goes on with the wrong value.
+Once a method has been compiled that way, every call that suspends is wrong until the runtime compiles
+the method again.
+
+The fix ([dotnet/runtime#138991](https://github.com/dotnet/runtime/pull/138991)) was merged into .NET 11's
+servicing branch on December 10, 2026. It is not in 11.0.1 and is expected in 11.0.2. The packages run on
+whatever .NET 11 runtime a host has installed, so they stay on state machines until the lowest .NET 11
+runtime Whizbang supports has the fix.
+
+### If you run an affected version {#runtime-async-affected}
+
+:::warning[0.4521.0 on .NET 11.0.0 or 11.0.1]
+An application is exposed when both are true: it targets `net11.0` with a Whizbang version from 0.4521.0
+up to the release that carries #3384, and it runs on .NET 11.0.0 or 11.0.1. An application on `net10.0` is
+not affected.
+:::
+
+- **Best: upgrade Whizbang** to the release that carries #3384. Nothing else changes.
+- **Until then, set `DOTNET_TC_QuickJit=0`** in the environment of the process. It makes the JIT compile
+  every method fully optimized on its first call, and the upstream report found that the failure does not
+  happen then. The cost is a slower start, because the quick first compilation is what it turns off.
+- Moving the host to a .NET 11 runtime that has the fix also ends the exposure.
+
+### What turning it off changes {#runtime-async-effects}
+
+| Where you look | On state machines (now) | With runtime async (0.4521.0 until #3384) |
+|---|---|---|
+| A live stack: a profiler's sampled stacks, a debugger's call stack, `new StackTrace()` | Whizbang's async methods appear as compiler-generated `MoveNext` frames, as on .NET 10 | The real call chain, the awaiting method and the methods that called it |
+| An exception's stack trace (`Exception.StackTrace`, `ToString()`, logs, the `exception` event on a span) | The same | The same |
+| Caller information on message hops | The same. It is captured at compile time through `[CallerMemberName]`, `[CallerFilePath]` and `[CallerLineNumber]`, not by walking the stack; Whizbang reads no stack trace at run time. | The same |
+| Time and allocations | No measurable difference (below) | No measurable difference |
+
+Little is lost by leaving it off. BenchmarkDotNet, in process, short job, on the same server and commit,
+with runtime async off and on: the dispatcher, executor, multi-stream executor, batch flusher, void
+receptor and throughput benchmarks showed no measurable difference in time or allocations. Means moved
+within their error bars, and allocations on the dispatcher, executor and receptor paths were identical. A
+selection:
 
 | Benchmark | Off | On |
 |---|---:|---:|
@@ -406,32 +437,37 @@ receptor paths were identical. A selection:
 | `Throughput_InProcessTransport_100K_SmallMessagesAsync` | 339 ms | 334 ms |
 | `BatchedPublish_100K_FireAndForgetAsync` | 204 ms | 177 ms |
 
-A short job on a shared machine cannot resolve small differences, so no gain is claimed. Measure your
-own service with the tools above if it matters to you.
+A short job on a shared machine cannot resolve small differences, so neither a gain nor a loss is
+claimed. Measure your own service with the tools above if it matters to you.
 
 ### Your own code {#runtime-async-your-code}
 
-Whizbang's choice covers only the Whizbang assemblies, which are compiled before you receive them.
-Your projects are compiled with your own settings, and runtime-async methods and state-machine methods
-await each other freely, so a .NET 11 application calls Whizbang without changing anything. There is
-no switch that changes how the Whizbang `net11.0` assemblies were compiled; an application that must
-run Whizbang on state machines targets `net10.0`.
+Whizbang's choice covers only the Whizbang assemblies, which are compiled before you receive them. Your
+projects are compiled with your own settings, and runtime-async methods and state-machine methods await
+each other freely. There is no switch that changes how the Whizbang assemblies were compiled.
 
-On .NET 11 runtime async is opt-in for your code (it is planned to be on by default in .NET 12), and
-it needs no `EnablePreviewFeatures` on `net11.0`. Whizbang turns it on in its own build the way below,
-for `net11.0` and later only, with `UseRuntimeAsync=false` as the per-project way out. A solution can
-do the same in its `Directory.Build.targets`:
+:::warning[The same fault applies to your code]
+The runtime fault is not in Whizbang: it can happen in any method compiled with runtime async, yours
+included. Do not turn runtime async on for code that can run on .NET 11.0.0 or 11.0.1. If you already
+turned it on, for example with an earlier version of the snippet on this page, turn it off, or set
+`DOTNET_TC_QuickJit=0` on every host until all of them run a .NET 11 runtime that has the fix.
+:::
 
-```xml{title="Runtime async for net11.0 projects, with a per-project opt-out" description="Turns runtime async on for every project that targets net11.0 or later, unless the project sets UseRuntimeAsync to false. A net10.0 or netstandard2.0 build is left alone." category="Performance" difficulty="INTERMEDIATE" tags=["runtime async", "net11.0", "msbuild", "Directory.Build.targets"] unverified="build configuration; mirrors the library's own Directory.Build.targets"}
+On .NET 11 runtime async is opt-in (it is planned to be on by default in .NET 12), and it needs no
+`EnablePreviewFeatures` on `net11.0`. Once every host you deploy to has the fix, a solution can offer it
+in its `Directory.Build.targets`, for `net11.0` and later only and off unless a project asks. Whizbang's
+own build does the same:
+
+```xml{title="Runtime async on net11.0, for a project that opts in" description="Turns runtime async on for a project that sets UseRuntimeAsync to true, in its net11.0 or later build only. A net10.0 or netstandard2.0 build is left alone." category="Performance" difficulty="INTERMEDIATE" tags=["runtime async", "net11.0", "msbuild", "Directory.Build.targets"] unverified="build configuration; mirrors the library's own Directory.Build.targets"}
 <Project>
-  <PropertyGroup Condition="'$(TargetFramework)' != '' and '$(UseRuntimeAsync)' != 'false' and $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))">
+  <PropertyGroup Condition="'$(TargetFramework)' != '' and '$(UseRuntimeAsync)' == 'true' and $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))">
     <Features>$(Features);runtime-async=on</Features>
   </PropertyGroup>
 </Project>
 ```
 
-Set `<UseRuntimeAsync>false</UseRuntimeAsync>` in a project file to keep that project's own code on
-state machines. It changes nothing in the Whizbang packages.
+Set `<UseRuntimeAsync>true</UseRuntimeAsync>` in a project file to compile that project's own code with
+runtime async. It changes nothing in the Whizbang packages.
 
 The [.NET 10 to .NET 11 move](../../upgrading/dotnet-10-to-11.md) lists what else changes, and what
 does not, when an application changes its target framework.

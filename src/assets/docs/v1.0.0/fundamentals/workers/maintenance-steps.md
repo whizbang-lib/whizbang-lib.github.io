@@ -135,9 +135,10 @@ default). Work that must keep moving on such a service, but is light and bounded
 (`Whizbang:Workers:Maintenance:IntervalMinutes`, 10 minutes by default), on the instance holding the
 [maintainer duty](../../operations/startup/capabilities-and-duties), **ahead of the idle gate**:
 
-```mermaid{caption="Each maintenance tick: the work every instance does, the maintainer's ungated work including the tick steps, and only then the idle gate and the pass's steps." tests=["MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync","MaintenanceWorkerTickStepTests.ATickStep_DoesNotRunOnAnInstanceThatDoesNotHoldTheMaintainerDutyAsync"]}
+```mermaid{caption="Each maintenance tick: the run requests, the work every instance does, the maintainer's ungated work including the tick steps, and only then the idle gate and the pass's steps." tests=["MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync","MaintenanceWorkerTickStepTests.ATickStep_DoesNotRunOnAnInstanceThatDoesNotHoldTheMaintainerDutyAsync"]}
 flowchart TD
-  T[Maintenance tick] --> E[Every instance: integrity gauges,<br/>sealed-epoch refold drain]
+  T[Maintenance tick] --> R[Maintainer: run requests that do not<br/>wait for the gate, on no lane slot]
+  R --> E[Every instance: integrity gauges,<br/>sealed-epoch refold drain]
   E --> M{This instance's turn<br/>as maintainer?}
   M -- no --> Z[Tick ends]
   M -- yes --> U[Ungated maintainer work:<br/>health report, policies, lease sweep]
@@ -189,6 +190,11 @@ services.AddMaintenanceTickStep<OutboundAskStep>();
 - **Isolated by name.** The tick steps run in registration order. One that throws is logged under its `Name` and
   counted as a failed task, and the next tick step and the pass still run. A step that cannot be constructed fails the
   tick steps as one task, `maintenance_tick_steps`, and the pass still runs. A shutdown stops the tick.
+- **It borrows no heavy slot.** A tick step and a pass step run on the tick's heavy
+  [maintenance lane](../../operations/configuration/configuration-reference#the-maintenance-lane) slot. Neither may run
+  work that borrows a heavy slot itself: at the default lane size it would wait for the slot the tick holds
+  ([#3344](https://github.com/whizbang-lib/whizbang/issues/3344)). Give such work a
+  [run-now action](../../operations/infrastructure/run-on-demand) instead.
 - **No pass context.** A tick step is not part of a pass, so it has no `Trigger`, `Admission`, `Pass` or `Role`; it runs
   only where the maintainer runs.
 - **With none registered** the tick runs exactly as before.
@@ -223,6 +229,7 @@ The context is a record with init-only properties, so a test builds one with an 
 | `FirstAfterStart` | The first pass this process ran since the host started |
 | `Interval` | Every later pass, on the configured interval |
 | `Direct` | A step run directly, outside the cycle ([running a step directly](#running-a-step-directly)) |
+| `OnDemand` | A pass a run request asked for ([run scheduled work on demand](../../operations/infrastructure/run-on-demand#running-maintenance-now)): it runs only the tasks and steps the requests name, and is not one of the interval's passes, so `Pass` is the count of those so far {verified: MaintenanceRunRequestTests.APassOverTheGate_GivesItsStepsTheOnDemandTriggerAndThePassedOverAdmissionAsync} |
 
 A tick is a pass only when it runs the steps. A tick the idle gate deferred, or one that was another instance's turn
 under the maintainer duty, runs nothing and is not counted, so `FirstAfterStart` is the first pass that ran its steps,
@@ -252,6 +259,7 @@ server-wide admission of heavy work ([heavy work after a start](../../operations
 | `Unmeasured` | Settledness could not be measured (the backend does not report it, or the reading failed), so the pass ran as it would without the gate |
 | `ForcedAfterDeferrals` | The service did not settle once across the deferral window (`Whizbang:Housekeeping:MaxDeferral`), so the pass was [forced through](../../operations/workers/housekeeping-arbitration) |
 | `Ungated` | No gate was asked: the host registers no housekeeping coordinator, or the step was run directly |
+| `PassedOver` | A run request passed over the idle gate (`SkipIdleGate`): the service may be busy, so a step with heavy, optional work may leave it for a settled pass, as under `ForcedAfterDeferrals` {verified: MaintenanceRunRequestTests.APassOverTheGate_GivesItsStepsTheOnDemandTriggerAndThePassedOverAdmissionAsync} |
 
 A forced pass runs while the service is busy. A step whose work is heavy and can wait returns early on
 `ForcedAfterDeferrals` and does it on a settled pass; work that must not wait forever (space that has to be reclaimed)
