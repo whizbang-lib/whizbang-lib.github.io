@@ -22,7 +22,7 @@ waiting in an inbox, or running in a receptor, in any service the token traveled
 [whizbang#3410](https://github.com/whizbang-lib/whizbang/issues/3410) (canceling a schedule cancels its undelivered
 occurrences) and [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) (sagas arm their deadlines
 through the saga deadline scheduler). The questions earlier drafts of this page raised were decided on the issue the
-same day and the next (D9 to D48) and are stated below as design. What is still undetermined is listed under
+same day and the next (D9 to D50) and are stated below as design. What is still undetermined is listed under
 [Open questions](#open-questions) and is not decided on this page.
 :::
 
@@ -79,7 +79,7 @@ scope or a dependency-injection scope.
 | `OperationCanceledException` | What a receptor's own awaits throw from its token. The framework's awaits throw `DistributedOperationCanceledException`, a subclass that names the token. | [Canceling a token](#canceling-a-token) |
 | A method that ignores its token | A receptor that ignores its token: it is not stopped and its run stands. What it passes its token to (the work it dispatches) is still canceled. | [A running receptor](#a-running-receptor) |
 | `cts.Dispose()` | Disposing a source: stops stamping new work. It does not cancel. | [Creating a source](#creating-a-source) |
-| `finally` and `using`: cleanup runs when the work is canceled | Cleanup still runs for canceled work. A canceled lock-release event still releases its lock (D47), and a lock-holding operation's lock ends when the operation's own token, or one above it, is canceled. The framework's own cleanup (ending tracking, settling rows and their leases, completing waiters) runs on every outcome. | [Cleanup runs on cancel](#cleanup-on-cancel) |
+| `finally` and `using`: cleanup runs when the work is canceled | Cleanup still runs for canceled work. A canceled lock-release event still releases its lock (D47), and a lock-holding operation's lock ends when the operation's own token, or one above it, is canceled. The framework's own cleanup (ending tracking, settling rows and their leases, completing waiters) runs on every outcome. | [Releases, not outcomes](#release-or-outcome) |
 
 **Where the distributed token must differ, and why.**
 
@@ -146,6 +146,8 @@ Recorded on [whizbang#3411](https://github.com/whizbang-lib/whizbang/issues/3411
 | D46 | **Mixed releases:** cross-service cancel is turned on only once every service understands the canceled mark. |
 | D47 | **A canceled lock-release event still releases its lock:** releasing is cleanup, and cleanup runs when work is canceled. |
 | D48 | **A service the fleet gate has never heard from:** an operator switch sits on top of the gate. Cross-service cancel is off until it is turned on, and the announced levels can only keep it closed. |
+| D49 | **One rule decides what a canceled event still does.** A **release** gives back something held (a lock, a lease, a waiter, a tracking entry) and runs on cancel, as a `finally` block does. An **outcome** claims that something finished (a stream sealed, a saga run closed, a saga item settled) and does not run on cancel. Every effect declares which it is, and a guard test fails when one is added unclassified. Under it the lock release is the only event-driven effect that runs for a canceled event. The principle underneath: every held resource has an owner, and canceling the owner releases it. |
+| D50 | **A saga run's own safety nets** (its watchdog tick and its abandon deadline) are never canceled by an enclosing token, so a stuck run can always end. Deadlines the saga's author names are canceled and reported to the saga. |
 
 ## The model
 
@@ -1021,6 +1023,92 @@ Two further consequences have their own sections: [what happens when a canceled 
 stored](#store-time-effects) and [services of different releases](#fleet-gate).
 
 
+## What a canceled event still does: releases, not outcomes {#release-or-outcome}
+
+D49. One rule decides what still happens for a canceled event, and everything on this page about it follows from
+that rule:
+
+- A **release** gives back something that is held: a lock, a lease, a waiter, a tracking entry. A release **runs
+  on cancel**, as a `finally` block does.
+- An **outcome** claims that something finished: a stream sealed, a saga run closed, a saga item settled, an older
+  copy superseded, an event applied. An outcome **does not run on cancel**, because canceled work did not finish.
+
+**The principle underneath: every held resource has an owner, and canceling the owner releases it.** A row's lease
+is owned by the handling of that row; canceling the handling settles the row and the lease is gone. A waiter is
+owned by the caller's wait; canceling the wait ends it. A tracking entry is owned by the message's lifecycle;
+canceling the message ends the entry. A named lock is owned by its operation; canceling the operation ends the
+lock.
+
+**Why the named lock is the one release an event carries.** Every other held resource is released directly when
+its owner is canceled, with no event involved. The named lock is too, when its owner is canceled: the operation's
+lock ends at the operation's cancel. But in normal running a named lock is not released by its owner finishing; it
+is released by an **ending event** (`[ReleasesLock<T>]`). So there is one case where the release hangs on an event
+and not on the owner: only an inner token is canceled, the operation goes on and is not canceled, and the event
+that would have released its lock is among the canceled work. If a canceled event skipped everything, that
+release would be swallowed and the lock would hang on an owner that is never canceled and an event that never
+applies. The release is a `finally`, so it runs. No other resource has its release wired to an event, which is why
+the lock release is the only event-driven effect that runs for a canceled event.
+
+### Every effect, classified {#effects-classified}
+
+Every effect this page lists, from the store-time effects, the cleanup list and the paths that end things:
+
+| Effect | Category | For a canceled event or message |
+|---|---|---|
+| A named lock released by a `[ReleasesLock<T>]` event | **Release** | Runs, at the cancellation stage. The only release an event carries. |
+| A lock-holding operation's lock, when the operation's token or one above it is canceled | **Release** | Runs, at the cancel. |
+| The holdings a receptor's invocation acquired, when the receptor throws | **Release** | Runs (`compensated`), as today. |
+| A saga's locks, when the saga run is canceled | **Release** | Runs, in `CancelSagaAsync`, as today. |
+| The lease on an outbox, inbox or perspective work row | **Release** | Runs: the row is settled as canceled and nothing stays leased. |
+| A waiter: a perspective wait, a request/response wait, a local invoke awaiting a result | **Release** | Runs: the wait ends, with `DistributedOperationCanceledException` where the caller is under the token. |
+| A lifecycle tracking entry | **Release** | Runs: the cancellation stage completes it, or the path abandons it. |
+| The running registry's entry for an invocation | **Release** | Runs when the invocation ends. |
+| The all-perspectives gate's signal for a unit | **Release** | Runs for a skipped unit, so nothing waits on it. |
+| A receptor's run | **Outcome** | Does not run. |
+| A stage's receptors, including the perspective and terminal stages | **Outcome** | Do not run. |
+| Tag hooks at the skipped stages | **Outcome** | Do not run. |
+| A perspective's apply | **Outcome** | Does not run, except for a perspective that had completed it before the cancel. |
+| Dispatching further work | **Outcome** | Does not happen. |
+| Creating perspective work, and the collective sink row | **Outcome** | Not created for an event stored canceled. |
+| Sealing a stream by a terminal event, and refusing the rest of its batch | **Outcome** | Does not run. A canceled terminal event seals nothing. |
+| Closing a saga run by a stored ending event | **Outcome** | Does not run. A canceled ending event closes nothing; the run ends by its own cancel, its abandon deadline or its watchdog. |
+| Settling a saga item by an item-ending event | **Outcome** | Does not run. The saga learns of a canceled item through its cancellation hook and settles it by its declared response. |
+| The saga item recovery handlers | **Outcome** | Do not run. |
+| Superseding: queuing older copies, dropping an inbound copy, the reap, the backfill | **Outcome** | Does not run. An applied copy is never removed because of a canceled one. |
+| Flagging a cursor for rewind for a late event | **Outcome** | Does not run. |
+| Linking a collective as an ordering predecessor | **Outcome** | Does not run. |
+| Reopening an archived stream | **Outcome** | Does not run. |
+| The perspective doorbell | **Outcome** | Not rung; there is no work to wake for. |
+| Tracking an emitted event for a perspective wait | **Outcome** | Not tracked: it would be a claim that work is coming. |
+| Counting as "first in stream" | **Outcome** | A canceled event a perspective does not apply is not its first. |
+
+What is neither is the **record itself**: the event's row, version, digest folds, commit sequence, body, subject
+ids, deduplication row, audit record and the canceled outcome in the ledgers. Those are not effects of the event on
+anything; they are the event being in the history, and they are always written
+([kept for a canceled event](#store-time-effects)).
+
+The three effects confirmed to stay suppressed are outcomes: closing a saga run by a canceled ending event, sealing
+a stream by a canceled terminal event, and settling a saga item by a canceled item-ending event.
+
+### The guard
+
+The category is declared in code, not remembered. Each effect of a stored event, in C# and in the store
+functions, is entered in one catalog with its category: `Release`, `Outcome`, or `Record` for the writes that are
+the record itself. This is the store-time effects catalog the page already specifies, extended from "suppressed or
+kept" to the category that decides it, and from the store functions to the effects that run later (the stage
+receptors, the lock ending, the saga handlers).
+
+`CanceledEventEffects_EveryEffectDeclaresReleaseOutcomeOrRecord_AndBehavesAsItsCategorySaysAsync` fails when:
+
+- an effect exists in the source that is not in the catalog (a new flag test, a new call from a store chain, a new
+  handler at a stage);
+- an effect is in the catalog with no category;
+- an effect's behavior for a canceled event does not match its category: an `Outcome` that runs, or a `Release`
+  that does not.
+
+So a new effect cannot be added without someone deciding, where the effect is written, whether it gives back
+something held or claims that something finished.
+
 ## The cancellation stage {#cancellation-stage}
 
 D10: no stage receptor runs for a message under a canceled token, and one new terminal stage fires instead, so
@@ -1265,8 +1353,8 @@ stops the work; it does not skip the cleanup. Releasing a lock is cleanup, so **
 event still releases its lock.**
 
 The event is otherwise exactly [a canceled event](#canceled-event): it is recorded in the history, no receptor
-runs for it, no perspective applies it, and it triggers no store-time effect. The lock release is the one thing it
-still does.
+runs for it, no perspective applies it, and it triggers no store-time effect. Its lock release still runs because
+it is a release, not an outcome ([releases, not outcomes](#release-or-outcome)).
 
 | | |
 |---|---|
@@ -1284,7 +1372,7 @@ What that means for each way the ending event can come to be canceled:
 | The operation's own token, or one above it | Canceled with everything else under the operation. | Already ended at the cancel (D31). The ending event's release finds nothing to do. |
 | Only an inner token, under which the ending event was raised | Canceled. Its release still runs. | Released at the event's cancellation stage, as it would have been at `PostLifecycle`. The operation said it ended, and saying so is cleanup. |
 
-**The framework's other cleanup already runs on cancel.** Checked against this page's path table and its list of
+**The framework's other releases already run on cancel.** Checked against this page's path table and its list of
 store-time effects, these are the things that are cleanup in the same sense, and each already happens for canceled
 work:
 
@@ -1299,9 +1387,8 @@ work:
 | The once-per-service claim and the completion marker | Written with the cancellation stage. |
 | The running registry's entry for an invocation | Removed when the invocation ends, however it ends. |
 
-No other cleanup is added by this decision. Effects that act on something else (sealing a stream, superseding a
-copy, ending a saga run by a stored ending event) are consequences, not cleanup, and stay suppressed for a canceled
-event (D44).
+Each of these is a release. What a canceled event does not do is an outcome; the full classification is in
+[every effect, classified](#effects-classified).
 
 #### When only an inner token is canceled {#inner-token-canceled}
 
@@ -1650,11 +1737,11 @@ sequenceDiagram
 ### Deadlines
 
 After [whizbang#3412](https://github.com/whizbang-lib/whizbang/issues/3412) a saga has two kinds of deadline, and
-they are stamped differently on purpose:
+they are stamped differently on purpose (D50):
 
 | Deadline | Chain it carries | Canceled by a parent token? |
 |---|---|---|
-| **The run's own backstops** (the completion watchdog tick, the abandon deadline) | `[deadline, saga run]` only | No. They are armed outside the chain the saga was started in, so an enclosing cancel can never remove the thing that ends a stuck run. Only the saga's own cancel reaches them. |
+| **The run's own backstops** (the completion watchdog tick, the abandon deadline) | `[deadline, saga run]` only | No, never. A run's safety nets are not canceled by an enclosing token, so a stuck run can always end (D50). They are armed outside the chain the saga was started in, so an enclosing cancel can never remove the thing that ends a stuck run. Only the saga's own cancel reaches them. |
 | **A deadline the author names** (`ISagaDeadlineScheduler.SetDeadlineAsync` with the author's event type) | `[deadline, saga run]` plus the chain the saga was started in | Yes. If it has already fired and is in flight when the parent token is canceled, its occurrence ends canceled and the saga is told through `OnDeadlineCanceled`. |
 
 A deadline that has not fired when the parent token is canceled is not touched by that cancel: nothing is in
@@ -1736,7 +1823,7 @@ kind ([Test plan](#test-plan)).
 | 34 | **Named locks** (`[TakesLock<T>]`, `[ReleasesLock<T>]`, `[RequiresLock<T>]`, `NamedLocks`, `LockGrantCarrier`, `_wh_lock_standing`, `_wh_lock_carried`, `wh_lock_assert`) | A holding is judged by one rule: `held` within its lease; past it, `carried` while a pending inbox or outbox row, or any event stored since the grant, carries the grant; otherwise `expired`. Canceling does not exist for an operation. | **The operation canceled (or a token enclosing it):** the operation is a token; its work in flight is canceled everywhere, and the transaction that writes the cancellation record ends its holdings (reason `canceled`) and hands the key to its waiters, without waiting for the work to drain. The standing rule is unchanged and gains no read: afterward there is no holding, so it does not hold and nothing carries it. A fresh grant for an already-canceled token is refused in the grant's own statement. A fenced step is refused `lock-lost` and a fenced write raises `WHL01`. An unfenced receptor already running has its token canceled and, if it ignores it, can finish beside the next holder. **Only an inner token canceled:** nothing about the lock changes (D35). The work using the inner token is canceled; the holding, its standing and its passive renewal are exactly today's, and a row completed as canceled is treated as any completed row. **A canceled ending event** still releases its lock, at its cancellation stage: releasing is cleanup (D47). | `LockOperation_IsStampedAsATokenSource_WhereTheLockIsTaken_AndOnReentryAsync`, `CancelOperation_CancelsItsWorkInEveryService_AndReleasesTheLockAtTheCancelAsync`, `CancelOperation_ReleasesBeforeLeftoverRowsAreSettledAsync`, `CancelOfAnParentToken_ReleasesTheNestedOperationsLockAsync`, `CancelOperation_EndsAHoldingWithinItsLeaseAsync`, `AfterACancel_TheFenceTheRenewalTheTakeoverAndTheReaper_FindNoHolding_InEitherOrderAsync`, `Grant_ForAnAlreadyCanceledToken_IsRefused_AndTheMessageCompletesCanceledAsync`, `Grant_ForACanceledToken_WithAStaleMemoryLookup_IsStillRefusedAsync`, `Reentry_OfAnExistingHolding_MakesNoCancellationCheckAsync`, `AGrantAndACancel_CommittingTogether_NeverLeaveAHoldingAsync`, `CancelNoticeArrivingLater_EndsTheHoldingInTheReceivingTransactionAsync`, `Grant_AfterTheCancelsRetention_IsMadeAsync`, `AnOperationHoldingItsLockForLongerThanAnyRetention_IsStillCancelableAsync`, `TheStandingRule_WithinItsLease_ReadsOnlyTheHolding_WithCancellationPresentAsync` (read-count test), `LockStoreContractTests` cases for both stores (ended by a cancel; fresh grant refused), `CancelOperation_FencedStepIsRefused_FencedWriteRaisesWhl01Async`, `CancelOperation_WaitersAreHandedTheKeyInTheSameStatementAsync`, `CancelOperation_UnfencedRunningReceptor_TokenIsCancellationRequestedAsync`, `InnerTokenCanceled_TheOperationsLockIsUntouchedAsync`, `InnerTokenCanceled_TheCarriedProbeReadsWhatItReadBeforeAsync` (the probe's SQL is byte-identical before and after), `ReleasesLock_ACanceledEndingEvent_StillReleasesItsLock_AtPostCancellationAsync`, `ReleasesLock_ACanceledEndingEvent_RunsNoReceptor_AndIsAppliedByNoPerspectiveAsync`, `ReleasesLock_ACanceledEndingEvent_ReleasesByItsOperationId_OrByWhatItsCascadeCarriesAsync`, `ReleasesLock_ACanceledEndingEvent_OfAnAlreadyCanceledOperation_FindsNothingToDoAsync`, `ReleasesLock_ACanceledEndingEvent_IsNotReleasedAgainOnReplayAsync`, `CoordinationSourceGuardTests.ANamedLockHolding_IsJudgedByTheOneStandingRuleAsync` (unchanged, and still passing), `ACancel_NeitherEndsNorChecks_ASessionOrOperatingModeHoldingAsync` |
 | 35 | **Tag hooks** (`IMessageTagProcessor`, `MessageTagRegistry`, `OpenTelemetrySpanHook`, `OpenTelemetryMetricHook`) | Invoked at each stage after its receptors; a hook with no `FireAt` fires at every stage. | No tag hook fires at a skipped stage. At the cancellation stage only hooks that name it fire; the built-in hooks are registered there and report the cancel. | `TagHooks_DoNotFireAtSkippedStagesAsync`, `TagHook_WithNoFireAt_DoesNotFireAtPostCancellationAsync`, `TagHook_NamingPostCancellation_FiresOnce_WithTheCancellationAsync`, `OpenTelemetryHooks_ReportACancelAsCanceledAsync` |
 | 36 | **Test awaiters** (`Whizbang.Testing` `LifecycleStageAwaiter`, `MultiHostPerspectiveAwaiter`) | Wait for a stage's receptor and time out when the stage does not fire. | Support the cancellation stage, so a test of a canceled message waits on the exact signal and not on a timeout. | `LifecycleStageAwaiter_AwaitsPostCancellationAsync` |
-| 37 | **Store-time effects** (`store_outbox_messages`, `_emit_event_store_chain`, `_wh_emit_received_events`, `store_inbox_messages`, `wh_append_event`, `stamp_pending_commit_sequences`, the triggers on `wh_event_store`) | Storing an event can seal its stream, queue older copies for deletion, create perspective and sink work, flag a rewind, link a collective, reopen an archived stream. | A canceled event triggers none of them (D44) and keeps everything that is the record itself (version, digests, commit sequence, body, subject ids, audit). An event canceled after it triggered an effect: the effect stands, and what had not completed is stopped. Listed effect by effect, with a test each, [where the rule is stated](#store-time-effects). | the tests in that section, and `StoreTimeEffects_EveryEffectInTheCatalog_IsEitherSuppressedOrKeptForACanceledEventAsync` (a guard over the store functions, so a new effect cannot be added unclassified) |
+| 37 | **Store-time effects** (`store_outbox_messages`, `_emit_event_store_chain`, `_wh_emit_received_events`, `store_inbox_messages`, `wh_append_event`, `stamp_pending_commit_sequences`, the triggers on `wh_event_store`) | Storing an event can seal its stream, queue older copies for deletion, create perspective and sink work, flag a rewind, link a collective, reopen an archived stream. | A canceled event triggers none of them (D44): each is an outcome (D49) and keeps everything that is the record itself (version, digests, commit sequence, body, subject ids, audit). An event canceled after it triggered an effect: the effect stands, and what had not completed is stopped. Listed effect by effect, with a test each, [where the rule is stated](#store-time-effects). | the tests in that section, and `CanceledEventEffects_EveryEffectDeclaresReleaseOutcomeOrRecord_AndBehavesAsItsCategorySaysAsync` (the guard: an effect added unclassified, or behaving against its category, fails) |
 | 38 | **The fleet gate** (heartbeat levels and `wh_open_stream_order_gate`'s pattern; the addressed-delivery handshake's capability level and the consumer directory) | A service of an earlier release ignores an unknown envelope mark. Levels are announced per instance in heartbeats and per service in the handshake. | Nothing is marked and no notice is sent until an operator turns cross-service cancel on for the service (off by default) **and** every instance of the service and every service in its directory announces the cancellation level. The levels can only keep it closed. Before that a cancel is enforced locally and says so (`CanceledLocally`), or is unavailable (`NotAvailable`). | the tests [in that section](#fleet-gate) |
 
 ## Where the long-running check runs {#long-running-check}
@@ -2145,6 +2232,8 @@ Every question earlier drafts of this page raised was decided on
 | Services of different releases | D46: off across services until every service understands | [Turning it on across a fleet](#fleet-gate) |
 | A canceled lock-release event | D47: it still releases its lock; releasing is cleanup | [Cleanup runs on cancel](#cleanup-on-cancel) |
 | A service the handshake has never heard from | D48: an operator switch on top of the gate, off by default | [The operator switch](#cross-service-switch) |
+| What a canceled event still does | D49: releases run, outcomes do not; every effect declares which it is | [Releases, not outcomes](#release-or-outcome) |
+| A saga run's watchdog tick and abandon deadline under an enclosing cancel | D50: never canceled | [Deadlines](#saga-cancellation-hook) |
 | How a canceled message is known to be a saga item's work | D26: a saga dispatch method records the item | [Dispatching an item](#saga-dispatch) |
 | How a continued, canceled item is counted | D27: the saga declares it; `Canceled` by default | [Counting a continued item](#counting-a-continued-item) |
 | What `Abandon` signals | D28: what the abandon deadline signals | [Declaring the response](#saga-cancellation-hook) |
