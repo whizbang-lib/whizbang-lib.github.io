@@ -585,7 +585,7 @@ When a process crashes after perspectives advance past an event but before `Post
 - `GetOrphanedLifecycleEventsAsync`: scans a bounded lookback window (capped by `maxOrphans`) for events whose registered perspectives have all advanced past the event without a completion marker, returning `OrphanedLifecycleEvent` envelopes for replay (falling back to `JsonElement` if typed envelope deserialization is unavailable).
 - `CleanupLifecycleCompletionsAsync`: prunes old completion markers past the retention period.
 
-{verified: EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_NoJsonElementTypeInfo_FallsBackToRawEnvelopeAsync, EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_CompletionsTableMissing_LogsAndYieldsEmptyAsync}
+{verified: EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_NoJsonElementTypeInfo_FallsBackToJsonDocumentParseAsync, EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_CompletionsTableMissing_LogsWarningAndReturnsEmptyAsync}
 
 ---
 

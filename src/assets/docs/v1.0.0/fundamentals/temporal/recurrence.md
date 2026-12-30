@@ -41,7 +41,7 @@ using Whizbang.Core.Temporal;
 var cron = CronExpression.Parse("0 9 * * MON-FRI");
 var eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
 
-var nextUtc = cron.NextOccurrenceAfter(DateTimeOffset.UtcNow, eastern);
+var nextUtc = cron.NextFireAfter(DateTimeOffset.UtcNow, eastern);
 ```
 
 Malformed or null expressions fail immediately with `FormatException` or `ArgumentNullException` {verified: CronExpressionTests.Parse_RejectsMalformedAsync, CronExpressionTests.Parse_RejectsNullAsync}.

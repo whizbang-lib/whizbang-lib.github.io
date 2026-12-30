@@ -45,9 +45,10 @@ var inner = new AdaptiveConcurrencyGovernor(floor: 2, ceiling: 16);
 var governor = new ObservedConcurrencyGovernor("perspective-drain", inner, governorMetrics);
 
 governor.Observe(new GovernorSignal(
-  CompletedCount: 10,
-  HadBacklog: true,
-  HadContention: false));
+  QueuedItems: 25,
+  Contended: false,
+  Elapsed: TimeSpan.FromMilliseconds(40),
+  CompletedItems: 10));
 
 var width = governor.CurrentWidth;
 ```

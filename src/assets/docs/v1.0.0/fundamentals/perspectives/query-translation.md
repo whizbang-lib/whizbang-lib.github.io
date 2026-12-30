@@ -20,9 +20,9 @@ testReferences:
 
 ## Composition Order
 
-When both the framework and a consumer plugin offer a translation for a LINQ method call, EF Core selects the first translator that matches. Whizbang intentionally evaluates framework translators first so perspective queries cannot have their semantics altered by a consumer plugin, then evaluates consumer plugins in registration order {verified: ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_InExpectedOrderAsync}.
+When both the framework and a consumer plugin offer a translation for a LINQ method call, EF Core selects the first translator that matches. Whizbang intentionally evaluates framework translators first so perspective queries cannot have their semantics altered by a consumer plugin, then evaluates consumer plugins in registration order {verified: ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_EitherCallOrderAsync}.
 
-```mermaid{caption="EF Core resolves Whizbang's built-in translators before consumer plugins added with AddWhizbangQueryTranslator<TPlugin>." tests=["ConsumerTranslatorSeamTests.AConsumersTranslator_ReachesTheGeneratedSqlAsync", "ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_InExpectedOrderAsync"]}
+```mermaid{caption="EF Core resolves Whizbang's built-in translators before consumer plugins added with AddWhizbangQueryTranslator<TPlugin>." tests=["ConsumerTranslatorSeamTests.AConsumersTranslator_ReachesTheGeneratedSqlAsync", "ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_EitherCallOrderAsync"]}
 flowchart LR
     LINQ["LINQ Method Call"] --> WB["Whizbang Translators"]
     WB -->|Matched| SQL["PostgreSQL SQL"]

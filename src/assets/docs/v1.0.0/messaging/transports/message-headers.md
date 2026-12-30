@@ -20,7 +20,7 @@ testReferences:
 
 Whizbang transports extract only `MessageHeaders` (routing metadata) and raw payload bytes before durably persisting inbound rows into `wh_inbox`. Typed payload deserialization is deferred until inbox dispatch so malformed payloads are recorded in `wh_inbox` with structured diagnostics instead of vanishing at the broker boundary.
 
-```mermaid{caption="Transport receive lifts MessageHeaders for deduplication and routing, stores opaque payload bytes in wh_inbox, and settles the broker message." tests=["AsbMessageHeaderReaderTests.Read_ValidMessageWithLiftedHeaders_ReturnsHeadersWithBodyBytesAsync", "AsbMessageHeaderReaderTests.Read_MalformedJsonBody_ButLiftedHeaders_StillReturnsHeadersAsync"]}
+```mermaid{caption="Transport receive lifts MessageHeaders for deduplication and routing, stores opaque payload bytes in wh_inbox, and settles the broker message." tests=["AsbMessageHeaderReaderTests.Read_ValidMessageWithLiftedHeaders_ReturnsHeadersWithBodyBytesPreservedAsync", "AsbMessageHeaderReaderTests.Read_MalformedJsonBody_ButLiftedHeaders_StillReturnsHeadersAsync"]}
 sequenceDiagram
     participant Broker as Broker Message
     participant Reader as Header Reader
@@ -43,7 +43,7 @@ sequenceDiagram
 - Even when the payload body itself contains malformed JSON, valid lifted headers still store the message cleanly for inbox-level failure tracking {verified: AsbMessageHeaderReaderTests.Read_MalformedJsonBody_ButLiftedHeaders_StillReturnsHeadersAsync}.
 - Only messages missing both `EnvelopeType` and a resolvable `MessageId` return `null` so the transport dead-letters unroutable broker payloads {verified: AsbMessageHeaderReaderTests.Read_MissingEnvelopeTypeProperty_ReturnsNullAsync, AsbMessageHeaderReaderTests.Read_NoMessageIdAnywhere_ReturnsNullAsync}.
 
-```csharp{title="Extract MessageHeaders from an Azure Service Bus message" description="Reads lifted routing headers without full typed payload deserialization." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["transports", "azure-service-bus", "headers"] tests=["AsbMessageHeaderReaderTests.Read_ValidMessageWithLiftedHeaders_ReturnsHeadersWithBodyBytesAsync"]}
+```csharp{title="Extract MessageHeaders from an Azure Service Bus message" description="Reads lifted routing headers without full typed payload deserialization." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["transports", "azure-service-bus", "headers"] tests=["AsbMessageHeaderReaderTests.Read_ValidMessageWithLiftedHeaders_ReturnsHeadersWithBodyBytesPreservedAsync"]}
 var headers = headerReader.Read(receivedMessage);
 if (headers is null) {
   // Missing EnvelopeType or MessageId: dead-letter unroutable message at broker
