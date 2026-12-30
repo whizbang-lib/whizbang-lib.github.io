@@ -137,7 +137,7 @@ kind, the interval, the cron expression, the time zone and `StartAt`.
 | A recurring schedule that reached its bounds stays completed. | Registering it again fired it once more past its bound at every restart. | {verified: ScheduleRegistrationTests.ACompletedRecurringSchedule_StaysCompletedUnchanged_AndIsReopenedByAChangedBoundAsync} |
 
 `StartAt` is part of the cadence, so give a recurring schedule a fixed one or none: a start computed at each startup
-("now plus five minutes") is a changed definition every time. The start is recorded from migration 1610 on, so a
+("now plus five minutes") is a changed definition every time. The start is recorded from migration 1871 on, so a
 schedule that names one, stored by an earlier release, is taken as changed the first time it is registered.
 
 `UpdateAsync` recomputes the next fire, as before, and what it sets is what the next registration is compared with. An

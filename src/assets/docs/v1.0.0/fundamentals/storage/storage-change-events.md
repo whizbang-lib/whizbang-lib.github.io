@@ -277,7 +277,7 @@ readers of one source at the same moment, as when a lock lapses while its holder
 ## Checkpoints and deduplication {#checkpoints-and-deduplication}
 
 A ledger per source keeps its position and the provider ids of the changes dispatched. The Postgres drivers keep it in the
-service's database (`wh_storage_change_cursors` and `wh_storage_change_dispatched`, migration 1600). Provider ids older than
+service's database (`wh_storage_change_cursors` and `wh_storage_change_dispatched`, migration 1870). Provider ids older than
 the deduplication window are forgotten, at most once an hour per instance.
 
 One read resumes at the saved position, passes over every change no watch wants, and hands the batch to the save step, with
