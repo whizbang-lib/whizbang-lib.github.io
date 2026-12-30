@@ -195,7 +195,7 @@ public class CreateOrderReceptor(
 
 ## Publishing from Outbox
 
-### The Publish Pipeline
+### The Publish Pipeline {#publish-pipeline}
 
 Publishing is handled by a set of cooperating background workers (all registered automatically):
 
@@ -237,6 +237,13 @@ Stopping does not lose what the outbox side is still holding ([#1721](https://gi
 {verified: DispatchWorkerShutdownTests.AnOutboxDetachedStage_InFlight_HostStopWaitsForItAsync, BatchStrategyShutdownFlushTests.OnceTheHostHasStopped_BothBatchersAreFlushed_InboxFirstAsync, BatchStrategyShutdownFlushTests.DetachedLifecycleWorkStillRunning_IsWaitedFor_BeforeTheHostFinishesStoppingAsync}
 
 The whole sequence, and how long it can take, is in [Detached Work When the Host Stops](../fundamentals/lifecycle/lifecycle-stages.md#host-stop).
+
+### Processing hooks {#processing-hooks}
+
+`OutboxPublishWorker` exposes two synchronization events used in integration tests and worker coordination:
+
+- `OnOutboxMessagePublished` (`OutboxMessagePublishedHandler`, receiving `OutboxMessagePublishedEvent` with `MessageId` and optional `Destination`) fires after a message is published to the transport.
+- `OnWorkProcessingIdle` (`WorkProcessingIdleHandler`) fires after a publish loop batch completes with no remaining pending work in the channel.
 
 ### The Bounded Buffer {#bounded-buffer}
 

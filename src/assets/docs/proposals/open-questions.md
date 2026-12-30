@@ -148,8 +148,8 @@ Focus on:
 - [**Deployment & Operations**](./deployment-operations.md) - Production deployment and operational patterns
 
 ### Foundation Documents
-- [**Philosophy**](../philosophy.md) - Core principles and design philosophy
-- [**Architecture**](../roadmap/architecture.md) - Overall system architecture
+- [**Introduction & Philosophy**](../v1.0.0/getting-started/introduction.md) - Core principles and design philosophy
+- [**Architecture Overview**](../v1.0.0/README.md) - Overall system architecture
 
 ---
 
