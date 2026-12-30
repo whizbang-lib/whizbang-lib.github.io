@@ -307,7 +307,7 @@ The time to live of an ephemeral event dispatched with a future `ScheduledFor` s
 is stored: the event does not exist for its consumers until then. An event scheduled further ahead than its time to
 live is therefore still there when its time comes.
 
-Set `Whizbang:Ephemeral:ScheduledTimeToLiveStart` to `WhenStored` to count from the store time (the default is
+Set `EphemeralOptions.ScheduledTimeToLiveStart` to `WhenStored` to count from the store time (the default is
 `WhenDue`). An event with no `ScheduledFor`, or one already due when it is stored, counts from the store time either
 way. An expiry already stamped on a stored event is not rewritten when the setting changes.
 

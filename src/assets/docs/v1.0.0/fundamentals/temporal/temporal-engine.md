@@ -273,7 +273,7 @@ table leaves room on each page so it is a heap-only update.
 
 ### How much history is kept {#how-much-history-is-kept}
 
-`Whizbang:Workers:Maintenance:Retention:ScheduleRunHistory` chooses what is kept for a service:
+`MaintenanceRetentionOptions.ScheduleRunHistory` chooses what is kept for a service:
 
 | Value | Kept |
 |---|---|
