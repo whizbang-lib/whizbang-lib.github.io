@@ -1375,6 +1375,11 @@ The claim loop that distributes outbox/inbox/perspective work. **Configure:** bo
 | `LeaseGraceSeconds` | `int` | `30` | `Whizbang__Workers__LeaseHandle__LeaseGraceSeconds` | Seconds before SQL `lease_expiry` at which the in-process token cancels |
 | `MaxRenewalsPerWork` | `int` | `6` | `Whizbang__Workers__LeaseHandle__MaxRenewalsPerWork` | Cap on successful deadline extensions per work item |
 
+A receptor that needs longer than this cap allows states its own maximum with `[LongRunning]`, and the framework's own
+long-running receptors take theirs from `BuiltInReceptorOptions` (`OffloadedBodyKeyRewrapMaxDuration`,
+`ScheduledIntegritySweepMaxDuration`, `ScheduledPrefixTruncateMaxDuration`). See
+[Long-Running Receptors](../../fundamentals/receptors/long-running-receptors#the-frameworks-own-receptors).
+
 ### LeaseRenewalWorkerOptions
 
 **Configure:** bound automatically from `Whizbang:Workers:LeaseRenewal` — no registration call needed. `services.Configure<LeaseRenewalWorkerOptions>(…)` still applies and runs before configuration, so a configuration key overrides it. **Details:** no dedicated page yet.

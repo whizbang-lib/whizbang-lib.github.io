@@ -153,6 +153,12 @@ whose completion is handed to the commit channel, gets a fresh set of renewals. 
 row can wait queued for roughly seven half-leases (about 17 minutes) before it lapses.
 {verified: InboxChannelWriterHeldRowsTests.Sweep_StartingDispatch_GivesTheRowAFreshSetOfRenewalsAsync}
 
+A row whose inline stage runs a receptor declared
+[`[LongRunning]`](../receptors/long-running-receptors) gets its own cap while it is dispatching, in place of this
+one: enough renewals to keep the lease for the receptor's stated maximum, one per half lease. Rows that are queued or
+waiting for their commit keep the cap above.
+{verified: InboxChannelWriterRenewalAllowanceTests.ARowWithAnAllowance_IsRenewedUpToIt_NotToTheSweepsCapAsync, InboxChannelWriterRenewalAllowanceTests.OnceItsCommitIsPending_TheRowIsBackUnderTheSweepsCapAsync}
+
 When a row has used every renewal it is allowed in its state, it stops being held and the lapse is
 logged with the row's id, message type, renewals used and what the lapse means:
 

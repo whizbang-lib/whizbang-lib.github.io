@@ -142,14 +142,23 @@ The framework's receptors that do long work inline are registered with a declara
 registered at. Each has a default maximum, and a host changes it through the property of `BuiltInReceptorOptions`
 named below. A value is read once, when the receptor is registered at startup.
 
-@@BUILTIN_DECLARED@@
+| Built-in receptor | `BuiltInReceptorOptions` property | Default maximum | Why it is long |
+|---|---|---|---|
+| Offloaded-body key re-wrap (`RewrapOffloadedBodyKeysCommand`) | `OffloadedBodyKeyRewrapMaxDuration` | 24 hours | The run walks every body the store holds. A run that is stopped starts again from the first body and skips those already on the current key |
+| Scheduled stream-integrity check (`ScheduledIntegritySweep`) | `ScheduledIntegritySweepMaxDuration` | 4 hours | The full-history comparison walks the service's stored streams |
+| Scheduled prefix truncate (`ScheduledPrefixTruncate`) | `ScheduledPrefixTruncateMaxDuration` | 1 hour | A truncate that archives uploads the stream's whole prefix, and the destruction hooks run with it |
 
 Every value must be positive. A value of zero or less stops the host at startup with an `InvalidOperationException`
 that names the setting: a built-in receptor's maximum cannot be turned off either.
 
 The built-in receptors whose work is bounded are registered **without** a declaration and keep the default cap:
 
-@@BUILTIN_UNDECLARED@@
+| Built-in receptor | Why it needs no declaration |
+|---|---|
+| Archive replica backfill (`ArchiveReplicaBackfillCommand`) | It runs one budgeted repair |
+| Scheduled subject erasure (`ScheduledSubjectErasure`) | It is one statement and one lookup |
+| Audit rebuild request (`RequestAuditRebuildCommand`) | It pages a capped selection |
+| Redelivery request and backfill window answer | They are deferred at every stage to the maintainer's integrity delivery drain, so the receptor itself does no long work inline |
 
 A test holds both lists, so a built-in receptor does not move from one to the other without a decision.
 
@@ -175,5 +184,5 @@ by the outbox drain of the service that fired them, which the declaration does n
 - [WHIZ904: a receptor's long-running declaration is invalid](../../operations/diagnostics/whiz904)
 - [Lifecycle receptors](lifecycle-receptors)
 - [Inbox dispatch: held rows](../work-coordinator/inbox-dispatch#held-rows)
-- [Inbox pattern: retry and failure handling](../../messaging/inbox-pattern#retry--failure-handling)
+- [Inbox pattern: when a receptor throws](../../messaging/inbox-pattern#when-a-receptor-throws)
 - [Temporal engine](../temporal/temporal-engine)
