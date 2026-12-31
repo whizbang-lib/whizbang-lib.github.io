@@ -15611,6 +15611,11 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
+        "testMethod": "Composite_ChildWithAFieldThisBuildDoesNotHave_KeepsItThroughFanoutAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityCheckpointWireSerializationTests.cs",
         "testMethod": "IntegrityCheckpoint_FromAnOlderOriginWithoutOwnedDomains_ReadsAsEmptyAsync",
         "linkSource": "XmlTag"
@@ -20407,6 +20412,41 @@
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedSourceTests.cs",
         "testMethod": "Constructor_RefusesAMissingPartAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedStartTests.cs",
+        "testMethod": "AChange_InAnHourTheFeedPublishesLater_IsDeliveredAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedStartTests.cs",
+        "testMethod": "AChange_AfterQuietHoursTheFeedHasNoSegmentFor_IsDeliveredAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedStartTests.cs",
+        "testMethod": "TwoInstances_StartingAtOnce_StartFromOneTime_AndDeliverTheChangeOnceAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedStartTests.cs",
+        "testMethod": "AFeedThatCannotBeReadYet_KeepsTheStart_SoAChangeMadeMeanwhileIsDeliveredAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedStartTests.cs",
+        "testMethod": "AChange_JustAfterTheStart_IsDelivered_ThoughItsSegmentBeganBeforeAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedStartTests.cs",
+        "testMethod": "TheStart_IsAPositionOfItsOwn_ThatNoTokenCanBeTakenForAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeFeedStartTests.cs",
+        "testMethod": "AStartThatCannotBeRead_IsRefused_SayingWhatItIsAndWhatToDoAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -38940,6 +38980,11 @@
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_MustExistAttribute_AllEventsWithAttribute_GeneratesNullCheckForAllAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
+        "testMethod": "PerspectiveRunnerGenerator_MustExistAttribute_NullModelThrowsAtRuntimeAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -118593,6 +118638,11 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
+        "testMethod": "Message_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/FoldedVersionPrefixTests.cs",
         "testMethod": "Folded_AheadOfAnEarlierVersion_IsNoPrefixUntilItIsFoldedAsync",
         "linkSource": "XmlTag"
@@ -148623,6 +148673,11 @@
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/ServiceBusConsumerSourceIdentityTests.cs",
         "testMethod": "HandleMessage_StoresTheProducersServiceIdAndCommitSequence_FromTheEnvelopeAsync",
         "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/ServiceBusConsumerSourceIdentityTests.cs",
+        "testMethod": "HandleMessage_WithThePayloadAsSent_StoresItAndNotThisBuildsReadingOfItAsync",
+        "linkSource": "XmlTag"
       }
     ],
     "Classify": [
@@ -151303,6 +151358,31 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
         "testMethod": "StoreRefusesAMessageAndCustodyIsUnavailable_TheBatchFailsAfterStoringTheRestAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
+        "testMethod": "Message_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
+        "testMethod": "OffloadedMessage_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
+        "testMethod": "DeadLetteredMessage_WithAFieldThisBuildDoesNotHave_KeepsItInItsBodyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
+        "testMethod": "UnstorableMessage_WithAFieldThisBuildDoesNotHave_KeepsItInItsBodyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs",
+        "testMethod": "Composite_ChildWithAFieldThisBuildDoesNotHave_KeepsItThroughFanoutAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -156255,6 +156335,36 @@
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Transports/ReceivedEnvelopeReaderTests.cs",
         "testMethod": "TryRead_NullOptions_ThrowsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Transports/ReceivedEnvelopeReaderTests.cs",
+        "testMethod": "TryReadTyped_AFieldThisBuildDoesNotHave_IsInTheReceivedPayloadAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Transports/ReceivedEnvelopeReaderTests.cs",
+        "testMethod": "TryReadTyped_APayloadWrittenTwice_IsTheOneTheSerializerReadsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Transports/ReceivedEnvelopeReaderTests.cs",
+        "testMethod": "TryReadTyped_ABodyTheTypedReadRejects_ReturnsNeitherAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Transports/ReceivedEnvelopeReaderTests.cs",
+        "testMethod": "TryReadTyped_ATypeThatIsNotAnEnvelope_ReturnsNeitherAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Transports/ReceivedEnvelopeReaderTests.cs",
+        "testMethod": "TryReadTyped_NullArguments_ThrowAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Transports/ReceivedEnvelopeReaderTests.cs",
+        "testMethod": "PayloadOf_AnEnvelopeWithNoPayload_IsNullAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -304392,70 +304502,70 @@
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_IsClaimHeaderPresentWithNullValue_IsNotAClaim_ReturnsProcessAsync",
-        "testLine": 124,
+        "testLine": 126,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_PoisonVerdictWithoutDetail_DescribesTheQuarantineByItsReasonAsync",
-        "testLine": 147,
+        "testLine": 149,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_OffloadedClaimMessage_OriginalHandledLocally_ReturnsProcessNotDropAsync",
-        "testLine": 175,
+        "testLine": 177,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_OffloadedClaimMessage_WithOriginalEnvelopeTypeAndBoolTrueClaim_ReturnsClaimEnvelopeAsync",
-        "testLine": 228,
+        "testLine": 230,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_RegistryMisses_BinderResolves_ReturnsProcessAsync",
-        "testLine": 293,
+        "testLine": 295,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_RegistryMisses_BinderAlsoMisses_FallsThroughToDeadLetterAsync",
-        "testLine": 320,
+        "testLine": 322,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_TypeInfoMisses_NoRawReceptor_FallsThroughToDeadLetterAsync",
-        "testLine": 355,
+        "testLine": 357,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_TypeInfoMisses_RawReceptorButMalformedBody_FallsThroughToDeadLetterAsync",
-        "testLine": 369,
+        "testLine": 371,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_BinderBindsButOptionsCannotResolve_ReturnsDeadLetterInsteadOfThrowingAsync",
-        "testLine": 385,
+        "testLine": 387,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AsbReceiveDecisionMakerTests.cs",
         "testMethod": "Decide_CompositePayload_NoLocalConsumer_ReturnsProcessNotDropAsync",
-        "testLine": 449,
+        "testLine": 451,
         "testClass": "AsbReceiveDecisionMakerTests",
         "linkSource": "Convention"
       }
@@ -310887,309 +310997,316 @@
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
-        "testMethod": "PerspectiveRunnerGenerator_NoMustExistAttribute_NoNullCheckGeneratedAsync",
+        "testMethod": "PerspectiveRunnerGenerator_MustExistAttribute_NullModelThrowsAtRuntimeAsync",
         "testLine": 1397,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
+        "testMethod": "PerspectiveRunnerGenerator_NoMustExistAttribute_NoNullCheckGeneratedAsync",
+        "testLine": 1434,
+        "testClass": "PerspectiveRunnerGeneratorTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_MustExistAttribute_ErrorMessageIncludesContextAsync",
-        "testLine": 1435,
+        "testLine": 1472,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_ModelActionReturn_GeneratesActionHandlingAsync",
-        "testLine": 1489,
+        "testLine": 1526,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_NullableModelReturn_GeneratesNoChangeCheckAsync",
-        "testLine": 1531,
+        "testLine": 1568,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_TupleReturn_GeneratesHybridHandlingAsync",
-        "testLine": 1574,
+        "testLine": 1611,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_ApplyResultReturn_GeneratesFullHandlingAsync",
-        "testLine": 1615,
+        "testLine": 1652,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_MixedReturnTypes_GeneratesCorrectlyAsync",
-        "testLine": 1661,
+        "testLine": 1698,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_NestedClasses_GeneratesUniqueHintNamesAsync",
-        "testLine": 1717,
+        "testLine": 1754,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_PerspectiveWith10Events_GeneratesRunnerAsync",
-        "testLine": 1794,
+        "testLine": 1831,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_PerspectiveWith25Events_GeneratesRunnerAsync",
-        "testLine": 1852,
+        "testLine": 1889,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_ModelMissingStreamId_EmitsWarningAsync",
-        "testLine": 1899,
+        "testLine": 1936,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_ModelHasStreamId_NoWarningAsync",
-        "testLine": 1942,
+        "testLine": 1979,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_VectorField_GeneratesUpsertWithPhysicalFieldsAsync",
-        "testLine": 1986,
+        "testLine": 2023,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_PhysicalField_GeneratesUpsertWithPhysicalFieldsAsync",
-        "testLine": 2033,
+        "testLine": 2070,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_NoPhysicalFields_UsesSimpleUpsertAsync",
-        "testLine": 2084,
+        "testLine": 2121,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_MultiplePhysicalFields_GeneratesAllFieldsAsync",
-        "testLine": 2132,
+        "testLine": 2169,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_VectorFieldWithCustomColumnName_UsesCustomNameAsync",
-        "testLine": 2189,
+        "testLine": 2226,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_StaticProperty_NotIncludedInPhysicalFieldsAsync",
-        "testLine": 2233,
+        "testLine": 2270,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_PostPerspectiveDetached_EstablishesSecurityContextAsync",
-        "testLine": 2282,
+        "testLine": 2319,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_IPerspectiveWithActionsFor_GeneratesRunnerAsync",
-        "testLine": 2351,
+        "testLine": 2388,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_MixedInterfaces_BothDetectedAsync",
-        "testLine": 2399,
+        "testLine": 2436,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_IPerspectiveWithActionsFor_MultipleEventVariant_GeneratesRunnerAsync",
-        "testLine": 2487,
+        "testLine": 2524,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_DeleteAction_GeneratesCorrectHandlingAsync",
-        "testLine": 2543,
+        "testLine": 2580,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_PurgeAction_GeneratesCorrectHandlingAsync",
-        "testLine": 2586,
+        "testLine": 2623,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_IPerspectiveWithActionsForOnly_GeneratesRunnerAsync",
-        "testLine": 2629,
+        "testLine": 2666,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "Generator_WithIScopeEvent_GeneratesScopeHandlingCodeAsync",
-        "testLine": 2704,
+        "testLine": 2741,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "Generator_WithIPerspectiveScopeFor_GeneratesApplyScopeCallAsync",
-        "testLine": 2744,
+        "testLine": 2781,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "Generator_WithIScopeEventWithoutIPerspectiveScopeFor_UsesDirectScopeAsync",
-        "testLine": 2793,
+        "testLine": 2830,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "Generator_WithIScopeEventAndIPerspectiveFor_GeneratesBothCallsAsync",
-        "testLine": 2834,
+        "testLine": 2871,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_SplitModeRecordModel_StripsPhysicalFieldsWithExpressionAsync",
-        "testLine": 2897,
+        "testLine": 2934,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_SplitModeClassModel_StripsPhysicalFieldsByMutationAsync",
-        "testLine": 2949,
+        "testLine": 2986,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_SplitModeRecordModel_RegistersTheCopyOfItsColumnsWithAWithExpressionAsync",
-        "testLine": 3001,
+        "testLine": 3038,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_SplitModeClassModel_RegistersTheCopyOfItsColumnsByAssignmentAsync",
-        "testLine": 3055,
+        "testLine": 3092,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_ExtractedModeAndSplitWithoutPhysicalFields_RegisterNoCopyAsync",
-        "testLine": 3100,
+        "testLine": 3137,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_JsonOnlyMode_DoesNotStripPhysicalFieldsAsync",
-        "testLine": 3152,
+        "testLine": 3189,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_InheritScopeWithOnCreate_UsesConfiguredFlagsAsync",
-        "testLine": 3201,
+        "testLine": 3238,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_InheritScopeWithoutOnCreate_DefaultsToEveryFieldAsync",
-        "testLine": 3240,
+        "testLine": 3277,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_NoInheritScope_DefaultsToAllFieldsAsync",
-        "testLine": 3281,
+        "testLine": 3318,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_InheritScope_ResolvesEveryWriteThroughScopeInheritanceAsync",
-        "testLine": 3320,
+        "testLine": 3357,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_GlobalPerspective_GeneratesRunnerAsync",
-        "testLine": 3365,
+        "testLine": 3402,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_EventWithInheritedStreamId_GeneratesExtractStreamIdAsync",
-        "testLine": 3419,
+        "testLine": 3456,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_CreateEmptyModel_UsesDirectConstructionWithoutReflectionAsync",
-        "testLine": 3471,
+        "testLine": 3508,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_StronglyTypedStreamId_ConstructsViaFromFactoryAsync",
-        "testLine": 3517,
+        "testLine": 3554,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs",
         "testMethod": "PerspectiveRunnerGenerator_RequiredModelMembers_AreInitializedSoGeneratedCodeCompilesAsync",
-        "testLine": 3568,
+        "testLine": 3605,
         "testClass": "PerspectiveRunnerGeneratorTests",
         "linkSource": "Convention"
       }
@@ -362345,7 +362462,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362368,7 +362485,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362391,7 +362508,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362414,7 +362531,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362437,7 +362554,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362460,7 +362577,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362483,7 +362600,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362506,7 +362623,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362529,7 +362646,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362552,7 +362669,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
-        "sourceLine": 17,
+        "sourceLine": 25,
         "sourceSymbol": "AzureBlobChangeFeedSource",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362601,6 +362718,69 @@
         "linkSource": "XmlTag"
       }
     ],
+    "AzureBlobChangeFeedStartTests.AChange_InAnHourTheFeedPublishesLater_IsDeliveredAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureBlobChangeFeedStartTests.AChange_AfterQuietHoursTheFeedHasNoSegmentFor_IsDeliveredAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureBlobChangeFeedStartTests.TwoInstances_StartingAtOnce_StartFromOneTime_AndDeliverTheChangeOnceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureBlobChangeFeedStartTests.AFeedThatCannotBeReadYet_KeepsTheStart_SoAChangeMadeMeanwhileIsDeliveredAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureBlobChangeFeedStartTests.AChange_JustAfterTheStart_IsDelivered_ThoughItsSegmentBeganBeforeAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureBlobChangeFeedStartTests.TheStart_IsAPositionOfItsOwn_ThatNoTokenCanBeTakenForAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureBlobChangeFeedStartTests.AStartThatCannotBeRead_IsRefused_SayingWhatItIsAndWhatToDoAsync": [
+      {
+        "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "AzureBlobChangeFeedSource",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnTheSharedAccountAsync": [
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
@@ -362611,7 +362791,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362627,7 +362807,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362643,7 +362823,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362659,7 +362839,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362675,7 +362855,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362691,7 +362871,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362707,7 +362887,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362723,7 +362903,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362739,7 +362919,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362755,7 +362935,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362771,7 +362951,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362787,7 +362967,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362803,7 +362983,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
-        "sourceLine": 52,
+        "sourceLine": 55,
         "sourceSymbol": "AzureBlobChangeOptions",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -394744,6 +394924,21 @@
         "linkSource": "Convention"
       }
     ],
+    "PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_NullModelThrowsAtRuntimeAsync": [
+      {
+        "sourceFile": "src/Whizbang.Generators/PerspectiveInfo.cs",
+        "sourceLine": 32,
+        "sourceSymbol": "PerspectiveInfo",
+        "sourceType": "Record",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Generators/KeyedPerspectiveRunnerGenerator.cs",
+        "sourceSymbol": "PerspectiveRunnerGenerator",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
     "PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_NoMustExistAttribute_NoNullCheckGeneratedAsync": [
       {
         "sourceFile": "src/Whizbang.Generators/PerspectiveInfo.cs",
@@ -417136,7 +417331,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1248,
+        "sourceLine": 1253,
         "sourceSymbol": "_quarantinePoisonRedeliveriesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -417159,7 +417354,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1249,
+        "sourceLine": 1254,
         "sourceSymbol": "_quarantinePoisonRedeliveriesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -524487,14 +524682,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 85,
+        "sourceLine": 100,
         "sourceSymbol": "BuildRedelivery",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 133,
+        "sourceLine": 148,
         "sourceSymbol": "Build",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569618,10 +569813,35 @@
         "linkSource": "XmlTag"
       }
     ],
+    "ServiceBusConsumerSourceIdentityTests.HandleMessage_WithThePayloadAsSent_StoresItAndNotThisBuildsReadingOfItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
+        "sourceLine": 26,
+        "sourceSymbol": "ReceivedInboxMessageBuilder",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "TransportConsumerWorkerUnstorableMessageTests.Message_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
+        "sourceLine": 37,
+        "sourceSymbol": "MessageEnvelope",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "TransportConsumerWorker",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "ConsumerPriorityClassificationTests.Receive_StoresTheDeclaredNumber_WhenTheDefaultChainAcceptsItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 33,
+        "sourceLine": 48,
         "sourceSymbol": "Classify",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569630,7 +569850,7 @@
     "ConsumerPriorityClassificationTests.Receive_ReadsAnUndeclaredNumberAsStandardAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 33,
+        "sourceLine": 48,
         "sourceSymbol": "Classify",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569639,7 +569859,7 @@
     "ConsumerPriorityClassificationTests.Receive_AHostReceiveHook_LowersTheNumber_AndTheRowCarriesItsAnswerAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 33,
+        "sourceLine": 48,
         "sourceSymbol": "Classify",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569648,7 +569868,7 @@
     "ConsumerPriorityClassificationTests.Receive_WithNoChainRegistered_StoresTheDeclaredNumbersEffectiveValueAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 33,
+        "sourceLine": 48,
         "sourceSymbol": "Classify",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569657,14 +569877,14 @@
     "ReceivedInboxMessageBuilderRedeliveryTests.BuildRedelivery_IsTheRowADeliveryOfTheSameEnvelopeIsBuiltAs_NamingItsDeadLetterAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 52,
+        "sourceLine": 67,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 84,
+        "sourceLine": 99,
         "sourceSymbol": "BuildRedelivery",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569673,14 +569893,14 @@
     "ReceivedInboxMessageBuilderRedeliveryTests.BuildRedelivery_OfARowThatRecordedItsEnvelopeType_NamesThePayloadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 52,
+        "sourceLine": 67,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 84,
+        "sourceLine": 99,
         "sourceSymbol": "BuildRedelivery",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569689,14 +569909,14 @@
     "ReceivedInboxMessageBuilderRedeliveryTests.BuildRedelivery_OfATypeTheCatalogDoesNotName_IsNotAnEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 52,
+        "sourceLine": 67,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 84,
+        "sourceLine": 99,
         "sourceSymbol": "BuildRedelivery",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569705,14 +569925,14 @@
     "ReceivedInboxMessageBuilderRedeliveryTests.ClassifiesAsEvent_WithoutACatalog_FallsBackToThePayloadsMarkerAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 52,
+        "sourceLine": 67,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 84,
+        "sourceLine": 99,
         "sourceSymbol": "BuildRedelivery",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569721,14 +569941,14 @@
     "ReceivedInboxMessageBuilderRedeliveryTests.BuildRedelivery_OfAnEnvelopeForAnotherMessage_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 52,
+        "sourceLine": 67,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 84,
+        "sourceLine": 99,
         "sourceSymbol": "BuildRedelivery",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569737,14 +569957,14 @@
     "ReceivedInboxMessageBuilderRedeliveryTests.BuildRedelivery_OfAnEmptyEnvelope_IsRefusedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 52,
+        "sourceLine": 67,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 84,
+        "sourceLine": 99,
         "sourceSymbol": "BuildRedelivery",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569753,7 +569973,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.WithAPerspective_AReceptorOnlyEvent_IsAnEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569769,7 +569989,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.WithNoPerspectives_AConsumedEvent_IsAnEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569785,7 +570005,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.AVersionQualifiedName_IsMatchedByItsTypeAndAssemblyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569801,7 +570021,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.AConsumedCommand_IsNotAnEvent_WhateverItsPayloadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569817,7 +570037,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.ATypeTheRegistryDoesNotKnow_FallsBackToThePayloadsMarkerAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569833,7 +570053,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.WithNoRegistry_APerspectiveEvent_IsStillAnEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569849,7 +570069,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.AnUnconsumedTypeTheCatalogDeclaresAnEvent_IsAnEvent_EvenAsJsonAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569865,7 +570085,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.AnUnconsumedTypeTheCatalogDeclaresACommand_IsNotAnEvent_WhateverItsPayloadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569881,7 +570101,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.AnUnconsumedPlainMessage_IsNotAnEventAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569897,7 +570117,7 @@
     "ReceivedInboxMessageBuilderClassificationTests.ATypeKnownByAFormerName_IsClassifiedByItsCatalogEntryAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 53,
+        "sourceLine": 68,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569913,7 +570133,7 @@
     "ConsumedEventReachesEventStoreTests.WithAPerspectiveOnAnotherEvent_AReceptorOnlyEvent_IsCopiedIntoTheEventStoreAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 54,
+        "sourceLine": 69,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -569922,7 +570142,7 @@
     "ConsumedEventReachesEventStoreTests.WithNoPerspectives_AConsumedEvent_IsCopiedIntoTheEventStoreAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ReceivedInboxMessageBuilder.cs",
-        "sourceLine": 54,
+        "sourceLine": 69,
         "sourceSymbol": "ClassifiesAsEvent",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -570999,7 +571219,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_DropQuiet_CompletesTheMessageAndRunsTheStagesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571015,7 +571235,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_DeadLetterOrQuarantine_MovesTheRowWithoutRetryAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571031,7 +571251,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_DeadLetter_NoDeadLetterStore_FailsTheRowInsteadOfCompletingItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571047,7 +571267,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_DeadLetter_RowAlreadyGone_IsTerminalWithoutCompletionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571063,7 +571283,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_DeadLetter_NoDeadLetterStoreRegisteredAtAll_FailsTheRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571079,7 +571299,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_DeadLetter_StoreFails_FailsTheRowInsteadOfCompletingItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571095,7 +571315,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_Throw_FailsTheDeliveryForTheBrokersRetryPolicyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571111,7 +571331,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_NoInterceptorRegistered_SkipsTheAdmissionCheckAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571127,7 +571347,7 @@
     "ServiceBusConsumerWorkerReceptorDenialTests.Deliver_AsksAboutTheInboxStagesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 500,
+        "sourceLine": 501,
         "sourceSymbol": "_withoutDeniedWorkAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571143,7 +571363,7 @@
     "ServiceBusConsumerWorkerCommandRefusalTests.Stages_PreInboxReceptorRefuses_CompletesAndNoPostInboxReceptorRunsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 565,
+        "sourceLine": 566,
         "sourceSymbol": "RunInboxStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571152,7 +571372,7 @@
     "ServiceBusConsumerWorkerCommandRefusalTests.Stages_NoRefusal_EveryStageRunsOnTheOneParsedEnvelopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 565,
+        "sourceLine": 566,
         "sourceSymbol": "RunInboxStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571161,7 +571381,7 @@
     "ServiceBusConsumerWorkerCommandRefusalTests.Stages_NoReceptorInvoker_StillCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 565,
+        "sourceLine": 566,
         "sourceSymbol": "RunInboxStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571170,7 +571390,7 @@
     "ServiceBusConsumerWorkerCommandRefusalTests.Stages_AHandlingTokenCanceledAfterTheDetachedStageStarted_LeavesTheStageRunningAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 565,
+        "sourceLine": 566,
         "sourceSymbol": "RunInboxStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571179,7 +571399,7 @@
     "ServiceBusConsumerWorkerCommandRefusalTests.Stages_ADetachedStageTheHostsStopEnds_IsLoggedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 565,
+        "sourceLine": 566,
         "sourceSymbol": "RunInboxStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571188,7 +571408,7 @@
     "ServiceBusConsumerWorkerCommandRefusalTests.Stages_ADetachedStageInFlightAtStop_RunsOutTheGraceThenIsLoggedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 565,
+        "sourceLine": 566,
         "sourceSymbol": "RunInboxStagesAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -571197,7 +571417,7 @@
     "LifecycleTrackingEndsOnFailureTests.ServiceBusConsumer_PostLifecycleStageThrows_EndsItsTrackingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-        "sourceLine": 701,
+        "sourceLine": 702,
         "sourceSymbol": "InvokePostLifecycleForEventAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -573749,6 +573969,49 @@
         "linkSource": "XmlTag"
       }
     ],
+    "TransportConsumerWorkerUnstorableMessageTests.OffloadedMessage_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "TransportConsumerWorker",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "TransportConsumerWorkerUnstorableMessageTests.DeadLetteredMessage_WithAFieldThisBuildDoesNotHave_KeepsItInItsBodyAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "TransportConsumerWorker",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "TransportConsumerWorkerUnstorableMessageTests.UnstorableMessage_WithAFieldThisBuildDoesNotHave_KeepsItInItsBodyAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "TransportConsumerWorker",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "TransportConsumerWorkerUnstorableMessageTests.Composite_ChildWithAFieldThisBuildDoesNotHave_KeepsItThroughFanoutAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
+        "sourceLine": 51,
+        "sourceSymbol": "TransportConsumerWorker",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/CompositeInboxFanout.cs",
+        "sourceLine": 493,
+        "sourceSymbol": "List",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "TransportConsumerWorkerSubscriptionStatusChangedTests.SubscriptionStatusChanged_EveryDestinationSubscribes_RaisedPendingToHealthyAfterTheStateIsRecordedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
@@ -573961,7 +574224,7 @@
     "TransportConsumerWorkerControlClassReceiveTests.ControlMessage_ComparisonThrows_DropsWithoutDeadLetteringAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1057,
+        "sourceLine": 1058,
         "sourceSymbol": "_compareAndDiscardControlMessageAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -573970,7 +574233,7 @@
     "TransportConsumerWorkerControlClassReceiveTests.ControlMessage_ReceptorDenied_IsNotComparedAndDropsWithoutDeadLetteringAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1092,
+        "sourceLine": 1093,
         "sourceSymbol": "_controlComparisonDeniedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -573979,14 +574242,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.OwnedEvent_FromThisService_IsDiscardedUnconditionallyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -573995,14 +574258,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.OwnedEvent_ThisServiceDeferredToItsDelivery_IsNotDiscardedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -574011,14 +574274,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.OwnedEvent_FromOtherService_IsStillDiscardedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -574027,14 +574290,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.OwnedCommand_FromThisService_IsDiscardedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -574043,14 +574306,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.OwnedCommand_FromOtherService_IsProcessedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -574059,14 +574322,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.NonOwnedEvent_IsNotDiscardedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -574075,14 +574338,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.OwnedEvent_FromOtherService_WhenThisServiceKnowsNoEvent_IsNotDiscardedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -574091,14 +574354,14 @@
     "TransportConsumerWorkerOwnedEventDiscardTests.NoOwnedDomains_AllMessagesPassThroughAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1154,
+        "sourceLine": 1155,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-        "sourceLine": 1804,
+        "sourceLine": 1813,
         "sourceSymbol": "_isKnownEventType",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580678,14 +580941,14 @@
     "SubscribeBatchTests.TransportMessage_IsValueTypeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580701,14 +580964,14 @@
     "SubscribeBatchTests.TransportMessage_CarriesEnvelopeAndTypeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580724,14 +580987,14 @@
     "SubscribeBatchTests.TransportMessage_EnvelopeType_CanBeNullAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580747,14 +581010,14 @@
     "SubscribeBatchTests.SubscribeBatchAsync_ReturnsActiveSubscriptionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580777,14 +581040,14 @@
     "SubscribeBatchTests.Constructor_NullClock_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580800,14 +581063,14 @@
     "SubscribeBatchTests.SubscribeBatchAsync_BatchHandlerReceivesPublishedMessagesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580823,14 +581086,14 @@
     "SubscribeBatchTests.SubscribeBatchAsync_SlideWindowFlushesPartialBatchAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580853,14 +581116,14 @@
     "SubscribeBatchTests.SubscribeBatchAsync_WithCanceledToken_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580876,14 +581139,14 @@
     "SubscribeBatchTests.SubscribeBatchAsync_DisposedSubscription_StopsReceivingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580899,14 +581162,14 @@
     "SubscribeBatchTests.SubscribeBatchAsync_BatchHandlerError_DoesNotLoseMessagesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580929,14 +581192,14 @@
     "SubscribeBatchTests.ITransport_DoesNotHaveSubscribeAsyncMethodAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 21,
+        "sourceLine": 22,
         "sourceSymbol": "struct",
         "sourceType": "Record",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 122,
+        "sourceLine": 133,
         "sourceSymbol": "SubscribeBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580952,7 +581215,7 @@
     "ITransportTests.ITransport_Capabilities_ReturnsTransportCapabilitiesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 67,
+        "sourceLine": 78,
         "sourceSymbol": "Capabilities",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -580961,7 +581224,7 @@
     "ITransportTests.ITransport_PublishAsync_WithValidMessage_CompletesSuccessfullyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 100,
+        "sourceLine": 111,
         "sourceSymbol": "PublishAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580970,7 +581233,7 @@
     "ITransportTests.ITransport_PublishAsync_WithCancellation_ThrowsOperationCanceledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 101,
+        "sourceLine": 112,
         "sourceSymbol": "PublishAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -580979,14 +581242,14 @@
     "RabbitMQTransportTests.PublishAsync_WithPreSerializedBytes_UsesHintNotSerializerAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 102,
+        "sourceLine": 113,
         "sourceSymbol": "PublishAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 103,
+        "sourceLine": 114,
         "sourceSymbol": "PublishAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -581001,7 +581264,7 @@
     "ITransportTests.ITransport_SendAsync_WithTimeout_ThrowsTimeoutExceptionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 164,
+        "sourceLine": 175,
         "sourceSymbol": "SendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -581010,7 +581273,7 @@
     "ITransportTests.ITransport_PublishBatchAsync_WithoutBulkPublishCapability_ThrowsNotSupportedExceptionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ITransport.cs",
-        "sourceLine": 182,
+        "sourceLine": 193,
         "sourceSymbol": "PublishBatchAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -583153,7 +583416,7 @@
     "ReceivedEnvelopeReaderTests.TryRead_AValidEnvelope_ReturnsItAsReceivedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-        "sourceLine": 17,
+        "sourceLine": 18,
         "sourceSymbol": "ReceivedEnvelopeReader",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -583162,7 +583425,7 @@
     "ReceivedEnvelopeReaderTests.TryRead_OptionsThatDescribeNoEnvelope_ReadsWithTheFrameworksOwnAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-        "sourceLine": 17,
+        "sourceLine": 18,
         "sourceSymbol": "ReceivedEnvelopeReader",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -583171,7 +583434,7 @@
     "ReceivedEnvelopeReaderTests.TryRead_OptionsWhoseResolverAnswersForAnotherType_ReadsWithTheFrameworksOwnAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-        "sourceLine": 17,
+        "sourceLine": 18,
         "sourceSymbol": "ReceivedEnvelopeReader",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -583180,7 +583443,7 @@
     "ReceivedEnvelopeReaderTests.TryRead_OptionsWhoseResolverRefusesTheEnvelope_ReadsWithTheFrameworksOwnAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-        "sourceLine": 17,
+        "sourceLine": 18,
         "sourceSymbol": "ReceivedEnvelopeReader",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -583189,7 +583452,7 @@
     "ReceivedEnvelopeReaderTests.TryRead_ABodyThatIsNotAnEnvelope_ReturnsNullAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-        "sourceLine": 17,
+        "sourceLine": 18,
         "sourceSymbol": "ReceivedEnvelopeReader",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -583198,7 +583461,7 @@
     "ReceivedEnvelopeReaderTests.TryRead_AnEnvelopeWhoseIdIsNotAMessageId_ReturnsNullAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-        "sourceLine": 17,
+        "sourceLine": 18,
         "sourceSymbol": "ReceivedEnvelopeReader",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -583207,7 +583470,61 @@
     "ReceivedEnvelopeReaderTests.TryRead_NullOptions_ThrowsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-        "sourceLine": 17,
+        "sourceLine": 18,
+        "sourceSymbol": "ReceivedEnvelopeReader",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReceivedEnvelopeReaderTests.TryReadTyped_AFieldThisBuildDoesNotHave_IsInTheReceivedPayloadAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "ReceivedEnvelopeReader",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReceivedEnvelopeReaderTests.TryReadTyped_APayloadWrittenTwice_IsTheOneTheSerializerReadsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "ReceivedEnvelopeReader",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReceivedEnvelopeReaderTests.TryReadTyped_ABodyTheTypedReadRejects_ReturnsNeitherAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "ReceivedEnvelopeReader",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReceivedEnvelopeReaderTests.TryReadTyped_ATypeThatIsNotAnEnvelope_ReturnsNeitherAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "ReceivedEnvelopeReader",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReceivedEnvelopeReaderTests.TryReadTyped_NullArguments_ThrowAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
+        "sourceLine": 18,
+        "sourceSymbol": "ReceivedEnvelopeReader",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReceivedEnvelopeReaderTests.PayloadOf_AnEnvelopeWithNoPayload_IsNullAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
+        "sourceLine": 18,
         "sourceSymbol": "ReceivedEnvelopeReader",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -696158,14 +696475,14 @@
     "EnvelopeSerializerTests.SerializeEnvelope_WithValidEnvelope_ReturnsSerializedEnvelopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "IEnvelopeSerializer",
         "sourceType": "Interface",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-        "sourceLine": 219,
+        "sourceLine": 223,
         "sourceSymbol": "SerializedEnvelope",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -696180,7 +696497,7 @@
     "EnvelopeSerializerTests.SerializeEnvelope_CapturesCorrectTypeMetadataAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-        "sourceLine": 165,
+        "sourceLine": 169,
         "sourceSymbol": "IEnvelopeSerializer",
         "sourceType": "Interface",
         "linkSource": "XmlTag"
@@ -696195,7 +696512,7 @@
     "EnvelopeSerializerTests.SerializeEnvelope_PreservesMessageIdAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-        "sourceLine": 166,
+        "sourceLine": 170,
         "sourceSymbol": "IEnvelopeSerializer",
         "sourceType": "Interface",
         "linkSource": "XmlTag"
@@ -696210,7 +696527,7 @@
     "EnvelopeSerializerTests.SerializeEnvelope_UntypedThroughASerializerWithOnlyTheTypedMember_ForwardsAReferenceTypeEnvelopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-        "sourceLine": 190,
+        "sourceLine": 194,
         "sourceSymbol": "SerializeEnvelope",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -696225,7 +696542,7 @@
     "EnvelopeSerializerTests.SerializeEnvelope_UntypedThroughASerializerWithOnlyTheTypedMember_RefusesAValueTypeEnvelopeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "SerializeEnvelope",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -696240,7 +696557,7 @@
     "EnvelopeSerializerTests.SerializedEnvelope_RecordEquality_WorksCorrectlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-        "sourceLine": 218,
+        "sourceLine": 222,
         "sourceSymbol": "SerializedEnvelope",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -830574,12 +830891,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-31T07:05:26.573Z",
+    "generated": "2026-12-31T08:40:17.949Z",
     "sourceFiles": 3259,
-    "testFiles": 6121,
-    "totalLinks": 36797,
+    "testFiles": 6125,
+    "totalLinks": 36817,
     "codeSymbols": 5700,
-    "testMethods": 31097,
+    "testMethods": 31117,
     "linkHealthFindings": 193
   }
 }

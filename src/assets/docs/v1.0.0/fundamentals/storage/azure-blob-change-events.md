@@ -47,7 +47,7 @@ registration call.
 | | Change feed | Event Grid |
 |---|---|---|
 | Delivery | Read from the account's change feed | Pushed to a Service Bus queue by an Event Grid subscription |
-| Latency | Minutes: Azure's own delay in writing the feed, and up to one `PollInterval` (60 seconds by default) | Low (as the change happens) |
+| Latency | Once the change's hour is over and published, which [can be more than an hour](#change-feed-latency) | Low (as the change happens) |
 | Order | Ordered per blob | Unordered |
 | Replay | From a saved position | None: a delivery is completed once dispatched |
 | Creates and overwrites | Told apart with blob versioning; otherwise both reported as writes | Cannot be told apart, so both reported as writes |
@@ -77,7 +77,8 @@ flowchart LR
 ## Choosing a source {#choosing-a-source}
 
 Use the **change feed** when the service needs every change, in order, and must not miss one across a restart: an index of
-a container, an audit of an object's history, anything that tells a new object from an overwrite. Use **Event Grid** when
+a container, an audit of an object's history, anything that tells a new object from an overwrite. It reports a change
+[only after its hour is over](#change-feed-latency). Use **Event Grid** when
 it needs to react quickly to a write or a delete (or, with the hierarchical namespace, a rename) and can do without order or
 replay. Deliver to a **queue** when the service already has Service Bus or may be away for longer than Event Grid keeps
 trying (a day at most); use the **webhook** when the service has an HTTPS address Event Grid can reach and should need no
@@ -129,7 +130,7 @@ tests: ["AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnThe
 | `Whizbang:Storage:AzureBlob:Changes:ConnectionString` | string (sensitive) | the shared account's | This feature's own connection string. |
 | `Whizbang:Storage:AzureBlob:Changes:BlobVersioning` | bool | `false` | Blob versioning is enabled on the account, so the change feed tells a create from an overwrite; `false` reports both as writes. |
 | `Whizbang:Storage:AzureBlob:Changes:HierarchicalNamespace` | bool | `false` | The account has the hierarchical namespace, so Event Grid reports renames. |
-| `Whizbang:Storage:AzureBlob:Changes:StartFrom` | `Now` or `Beginning` | `Now` | Where the change feed source starts when no position is saved. |
+| `Whizbang:Storage:AzureBlob:Changes:StartFrom` | `Now` or `Beginning` | `Now` | [Where the change feed source starts](#change-feed-start) when no position is saved. |
 | `Whizbang:Storage:AzureBlob:Changes:QueueName` | string | none | The Service Bus queue the Event Grid subscription delivers to; required for `EventGrid`. |
 | `Whizbang:Storage:AzureBlob:Changes:ReceiveWaitTime` | time span | `00:00:30` | How long one read of the queue waits for a delivery. |
 | `Whizbang:Storage:AzureBlob:Changes:Webhook:TenantId` | GUID | none | The Microsoft Entra tenant that issues Event Grid's token. |
@@ -169,6 +170,26 @@ declares what they say, and a watch relies on it.
 Without `BlobVersioning`, the change feed records a create and an overwrite alike, so the source reports a write and declares
 neither: calling every one a create would be wrong for each overwrite. Each event carries the record's id, its sequencer as `Position`, the ETag, the version
 id, the size and the content type. The position saved after each read is the change feed's continuation token.
+
+### When a change arrives {#change-feed-latency}
+
+{verified: AzureBlobChangeFeedStartTests.AChange_InAnHourTheFeedPublishesLater_IsDeliveredAsync, AzureBlobChangeFeedStartTests.AChange_AfterQuietHoursTheFeedHasNoSegmentFor_IsDeliveredAsync}
+
+Azure keeps the change feed in [hourly segments](https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-change-feed),
+and a segment is read only once Azure has completed it. A change is therefore reported after its hour is over and published,
+up to one `PollInterval` later. That can be more than an hour after the change was made, and a shorter `PollInterval` does
+not make it earlier. When a service has to react sooner, use [Event Grid](#the-event-grid-source).
+
+### Where it starts {#change-feed-start}
+
+{verified: AzureBlobChangeFeedStartTests.AChange_JustAfterTheStart_IsDelivered_ThoughItsSegmentBeganBeforeAsync, AzureBlobChangeFeedStartTests.TwoInstances_StartingAtOnce_StartFromOneTime_AndDeliverTheChangeOnceAsync, AzureBlobChangeFeedStartTests.AFeedThatCannotBeReadYet_KeepsTheStart_SoAChangeMadeMeanwhileIsDeliveredAsync, AzureBlobChangeFeedSdkTests.ASavedContinuationToken_IsTakenByTheSdkAsync}
+
+With `StartFrom` set to `Now`, the first read saves the time as the source's position, and every change made after it is
+dispatched, however long Azure takes to publish the first one. A segment's time is accurate only to within 15 minutes, so the
+feed is read from 75 minutes before the start, rounded down to the hour. **Changes made up to about two and a quarter hours
+before the first start may be dispatched too.** `Beginning` starts at the oldest change the account still keeps.
+
+The position is kept once it is saved: changing `StartFrom` afterwards changes nothing.
 
 ## The Event Grid source {#the-event-grid-source}
 
