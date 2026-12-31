@@ -1005,13 +1005,13 @@ replacement ([upgrading](../../fundamentals/events/archive-store#upgrading-from-
 
 ### Whizbang:Storage:AzureBlob:Changes → AzureBlobChangeOptions {#azure-blob-changes}
 
-Naming a `Source`, with an account named for it, makes the account report [storage change events](../../fundamentals/storage/storage-change-events).
-Unset, the account reports none, and the refusal of a watch with no source says so. **Details:** [Azure Blob change events](../../fundamentals/storage/azure-blob-change-events).
+Once a watch is configured (`Whizbang:StorageChanges:Watches`), the named account reports [storage change events](../../fundamentals/storage/storage-change-events)
+from its change feed, or from the `Source` named here. With `None` it reports none, and the refusal of a watch with no source says so. **Details:** [Azure Blob change events](../../fundamentals/storage/azure-blob-change-events).
 {verified: AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnTheSharedAccountAsync, AzureBlobChangeConfigurationTests.AValueThatCannotBeRead_IsRefused_NamingTheKeyAsync, AzureBlobChangeConfigurationTests.AnEventGridSourceWithNoQueue_OrAWaitThatIsNotPositive_IsRefusedAtStartAsync}
 
 | Key | Type | Default | Environment variable | Purpose |
 |-----|------|---------|----------------------|---------|
-| `Source` | `ChangeFeed`, `EventGrid` or `EventGridWebhook` | none (no changes) | `Whizbang__Storage__AzureBlob__Changes__Source` | The source: the change feed (ordered, replayable) or Event Grid through a Service Bus queue (pushed) |
+| `Source` | `ChangeFeed`, `EventGrid`, `EventGridWebhook` or `None` | `ChangeFeed` | `Whizbang__Storage__AzureBlob__Changes__Source` | The source: the change feed (ordered, replayable) or Event Grid through a Service Bus queue (pushed) |
 | `ServiceUri` | `Uri?` | the shared account | `Whizbang__Storage__AzureBlob__Changes__ServiceUri` | The feature's own endpoint |
 | `ConnectionString` | [`SensitiveString?`](sensitive-settings.md) | the shared account | `Whizbang__Storage__AzureBlob__Changes__ConnectionString` | The feature's own connection string |
 | `BlobVersioning` | `bool` | `false` | `Whizbang__Storage__AzureBlob__Changes__BlobVersioning` | Blob versioning is enabled, so the change feed tells a create from an overwrite and reports both |

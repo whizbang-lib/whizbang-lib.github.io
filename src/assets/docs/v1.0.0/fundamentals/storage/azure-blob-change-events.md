@@ -112,7 +112,7 @@ tests: ["AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnThe
     "Storage": {
       "AzureBlob": {
         "ServiceUri": "https://acct1.blob.core.windows.net",
-        "Changes": { "Source": "ChangeFeed", "BlobVersioning": true, "StartFrom": "Now" }
+        "Changes": { "BlobVersioning": true }
       }
     },
     "StorageChanges": {
@@ -124,7 +124,7 @@ tests: ["AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnThe
 
 | Key | Type | Default | Purpose |
 |---|---|---|---|
-| `Whizbang:Storage:AzureBlob:Changes:Source` | `ChangeFeed`, `EventGrid` or `EventGridWebhook` | none | The source. Unset, the account reports no changes. |
+| `Whizbang:Storage:AzureBlob:Changes:Source` | `ChangeFeed`, `EventGrid`, `EventGridWebhook` or `None` | `ChangeFeed` | The source, read only once a [watch](storage-change-events#watching-for-changes) is configured. `None` reports no changes, for a service that watches another source. |
 | `Whizbang:Storage:AzureBlob:Changes:ServiceUri` | URI | the shared account's | This feature's own account endpoint. |
 | `Whizbang:Storage:AzureBlob:Changes:ConnectionString` | string (sensitive) | the shared account's | This feature's own connection string. |
 | `Whizbang:Storage:AzureBlob:Changes:BlobVersioning` | bool | `false` | Blob versioning is enabled on the account, so the change feed tells a create from an overwrite; `false` reports both as writes. |
@@ -151,8 +151,8 @@ declares what they say, and a watch relies on it.
    available on an account with the hierarchical namespace.
 2. To tell a new blob from an overwrite, enable blob versioning on the same page (or `--enable-versioning true`) and set
    `BlobVersioning` to `true`.
-3. Give the service's identity read access to the account's blobs (for example **Storage Blob Data Reader**), and set
-   `Source` to `ChangeFeed`.
+3. Give the service's identity read access to the account's blobs (for example **Storage Blob Data Reader**), and configure a
+   watch. `ChangeFeed` is the default `Source`, so nothing else has to be set.
 
 ### What it reports {#change-feed-reports}
 

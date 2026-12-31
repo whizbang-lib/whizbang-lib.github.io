@@ -1318,7 +1318,7 @@ Whizbang:StreamLifecycle:SweepBatchSize is '{value}'; it must be a whole number 
 
 ```text
 Whizbang:StorageChanges:Watches:{Name} asks for {Missing}, which the storage change source '{Source}' (provider {Provider}, account {Account}) cannot report. {Fix}
-Whizbang:StorageChanges:Watches:{Name} watches for storage changes, and no storage change source is registered. Reference a storage provider that reports changes (Whizbang.Storage.AzureBlob, with Whizbang:Storage:AzureBlob:Changes:Source set), or register an IStorageChangeSource. Not active: {Reasons}.
+Whizbang:StorageChanges:Watches:{Name} watches for storage changes, and no storage change source is registered. Reference a storage provider that reports changes (Whizbang.Storage.AzureBlob, with an account under Whizbang:Storage:AzureBlob), or register an IStorageChangeSource. Not active: {Reasons}.
 Whizbang:StorageChanges:Watches:{Name} names no Source, and {Count} storage change sources are registered ({Names}). Set Whizbang:StorageChanges:Watches:{Name}:Source to one of them.
 Whizbang:StorageChanges:Watches:{Name}:Source is '{Value}', and no storage change source of that name is registered (registered: {Names}).
 Whizbang:StorageChanges:Watches:{Name} and Whizbang:StorageChanges:Watches:{Other} both match some of the same writes of the storage change source '{Source}', and one wants them as StorageObjectWritten while the other wants StorageObjectCreated or StorageObjectContentUpdated. A write is dispatched once, as one event: give both watches the same Writes setting, or containers and prefixes that do not overlap.
@@ -1348,7 +1348,7 @@ writes serves ([watching for writes](../../fundamentals/storage/storage-change-e
 {verified: AzureBlobChangeConfigurationTests.AValueThatCannotBeRead_IsRefused_NamingTheKeyAsync, AzureBlobChangeConfigurationTests.AnEventGridSourceWithNoQueue_OrAWaitThatIsNotPositive_IsRefusedAtStartAsync, AzureBlobChangeConfigurationTests.TheEventGridSource_WithNoServiceBusClient_SaysToRegisterTheTransportAsync, AzureBlobWebhookConfigurationTests.ASourceNobodyCouldBeCheckedFor_IsRefusedAtStart_WithoutShowingTheSecretAsync, AzureBlobWebhookConfigurationTests.AServiceWithNoEndpoint_DoesNotStart_AndOneWithItDoesAsync}
 
 ```text
-Whizbang:Storage:AzureBlob:Changes:Source is '{Value}'; it is ChangeFeed, EventGrid or EventGridWebhook.
+Whizbang:Storage:AzureBlob:Changes:Source is '{Value}'; it is ChangeFeed, EventGrid, EventGridWebhook or None.
 Whizbang:Storage:AzureBlob:Changes:StartFrom is '{Value}'; it is Now or Beginning.
 Whizbang:Storage:AzureBlob:Changes:Source is EventGrid, and Whizbang:Storage:AzureBlob:Changes:QueueName is not set. Name the Service Bus queue the Event Grid subscription delivers the account's blob events to.
 Whizbang:Storage:AzureBlob:Changes:ReceiveWaitTime is '{Value}', which is not a positive time span.

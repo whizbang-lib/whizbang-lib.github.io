@@ -494,7 +494,7 @@ provider's.
 
 ```csharp{
 title: "Recording changes for a test"
-description: "An in-memory source declares every kind, ordered and replayable, by default; record changes and the reader dispatches them."
+description: "An in-memory source declares every kind, ordered, replayable and pushed, by default; record changes and the reader dispatches them."
 category: "Testing"
 difficulty: "BEGINNER"
 tags: ["storage-changes", "testing"]
@@ -507,8 +507,9 @@ source.Record(StorageChangeKind.ObjectCreated, "uploads", "a.txt");
 source.Record(StorageChangeKind.ObjectRenamed, "uploads", "b.txt", previousPath: "a.txt");
 ```
 
-Create it with the capabilities a provider has to test a watch against them, without `Replayable` to see a queue's
-redelivery, or with `Push` to have a read wait for the next change. `FailNextRead` makes the next read fail, as an
+By default it pushes: a change is dispatched as it is recorded, and the host needs neither a database nor a transport. Create
+it with the capabilities a provider has to test a watch against them, without `Replayable` to see a queue's redelivery, or
+without `Push` to have it [polled on a schedule](#how-a-polled-source-is-read). `FailNextRead` makes the next read fail, as an
 unreachable provider does.
 
 ## Related
