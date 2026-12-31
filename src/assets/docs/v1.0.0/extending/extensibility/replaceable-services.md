@@ -131,7 +131,7 @@ Plain `TryAddSingleton` would lose to the placeholder when your extension runs a
 
 | Interface | Default | What it does |
 |---|---|---|
-| `IWorkChannelWriter` | `WorkChannelWriter` | In-process wake signals, and no work: a flush that stored rows wakes the claim loop, and the perspective worker listens for new perspective work |
+| `INewWorkSignal` | `NewWorkSignal` | One in-process wake signal, and no work: a flush that stored rows wakes the claim loop |
 | `IInboxChannelWriter` | `InboxChannelWriter` | In-process channel that carries inbox work to the inbox dispatch worker |
 | `IPerspectiveChannelWriter` | `PerspectiveChannelWriter` | In-process channel that carries claimed perspective work to the perspective worker |
 | `IPerspectiveDrainChannel`, `IOutboxDrainChannel`, `IInboxDrainChannel` | the in-process drain channels | Stream-level drain requests between claim and drain workers |

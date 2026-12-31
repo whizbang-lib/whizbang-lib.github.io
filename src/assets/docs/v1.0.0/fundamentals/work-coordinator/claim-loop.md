@@ -428,7 +428,7 @@ When `claim_work` returns work, the C# coordinator builds a `WorkBatch`: claimed
 - `InboxWork` → `IInboxChannelWriter` → consumed by inbox dispatch path
 - `PerspectiveStreamIds` → `IPerspectiveDrainChannel` → consumed by `PerspectiveWorker`
 
-`IWorkChannelWriter` carries no work. It holds two wake signals: `SignalNewWorkAvailable`, which a flush raises after it stores rows and which wakes this loop, and `SignalNewPerspectiveWorkAvailable`, which the perspective worker listens for.
+`INewWorkSignal` carries no work. It holds one wake signal: `SignalNewWorkAvailable`, which a flush raises after it stores rows and which wakes this loop.
 {verified: ClaimWorkerTests.Distribute_OutboxStreamIds_RoutedToOutboxDrainChannelAsync, ClaimWorkerTests.Distribute_OutboxDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync, ClaimWorkerTests.Distribute_InboxDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync, ClaimWorkerTests.Distribute_PerspectiveDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync}
 
 Stream order within a partition is preserved by the SQL function; the channel itself preserves FIFO.
