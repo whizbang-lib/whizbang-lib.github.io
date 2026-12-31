@@ -20980,54 +20980,54 @@
     ],
     "AzureBlobWebhookEndpointCheck": [
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "TheEntraSettings_AreBound_AndCheckTheCallersOfTheSourceAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "TheSharedSecrets_AreBound_LetTheirCallerIn_AndAreNeverShownAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "ASourceNobodyCouldBeCheckedFor_IsRefusedAtStart_WithoutShowingTheSecretAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "AnAuthorityThatIsNotAnAddress_IsRefusedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "AServiceWithNoEndpoint_DoesNotStart_AndOneWithItDoesAsync",
         "linkSource": "XmlTag"
       }
     ],
     "AzureBlobWebhookOptions": [
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "TheEntraSettings_AreBound_AndCheckTheCallersOfTheSourceAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "TheSharedSecrets_AreBound_LetTheirCallerIn_AndAreNeverShownAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "ASourceNobodyCouldBeCheckedFor_IsRefusedAtStart_WithoutShowingTheSecretAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "AnAuthorityThatIsNotAnAddress_IsRefusedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs",
+        "testFile": "tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs",
         "testMethod": "AServiceWithNoEndpoint_DoesNotStart_AndOneWithItDoesAsync",
         "linkSource": "XmlTag"
       }
@@ -137078,67 +137078,67 @@
     ],
     "InboxFailureHold": [
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AStreamOfferedAgain_BeforeTheFailureIsStored_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AFetchThatReadTheRowBeforeItsFailureLanded_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AFetchThatReadTheRowBeforeItsCommitLanded_DoesNotDispatchItAgainAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "ASecondPage_PassesOverARowLetGoWhileItWasFetchedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "TheRowsBehindAFailedOne_WaitForItsRetryAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "ASecondPage_StopsAtARowThatFailedWhileItWasFetchedAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AFetchThatThrows_LeavesNoMarkBehind_AndTheStreamIsDrainedOnItsNextOfferAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AFlushThatFailsOnce_KeepsTheRowHeld_UntilTheOneThatLandsAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AFailureThatIsNeverStored_LetsTheRowGoAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AStop_LetsGoOfTheRowsOfFailuresItLeavesBehindAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AFlushThatIsSwitchedOff_LetsTheRowGoAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "AFailureTheChannelRefuses_LetsTheRowGo_AndIsThrownAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxFailurePendingHoldTests.cs",
         "testMethod": "TheWorkerPipeline_GivesTheFailureFlushTheRowsTheDispatchHoldsAsync",
         "linkSource": "XmlTag"
       }
@@ -162063,64 +162063,64 @@
     ],
     "IStorageChangeLedger": [
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "Position_IsSavedPerSource_AndOnlyFromTheOneReadAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "Dispatched_IsFoundPerSource_AndForgottenBeforeTheCutoffAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "ASaveOfAnIdAlreadyDispatched_NamesIt_AndSavesNothingAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "AStoreThatFails_RecordsNothing_AndTheNextSaveSucceedsAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "TwoSavesOfOneId_AtTheSameTime_SaveItOnceAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "Save_RefusesAMissingPartAsync",
         "linkSource": "XmlTag"
       }
     ],
     "InMemoryStorageChangeLedger": [
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "Position_IsSavedPerSource_AndOnlyFromTheOneReadAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "Dispatched_IsFoundPerSource_AndForgottenBeforeTheCutoffAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "ASaveOfAnIdAlreadyDispatched_NamesIt_AndSavesNothingAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "AStoreThatFails_RecordsNothing_AndTheNextSaveSucceedsAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "TwoSavesOfOneId_AtTheSameTime_SaveItOnceAsync",
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
+        "testFile": "tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs",
         "testMethod": "Save_RefusesAMissingPartAsync",
         "linkSource": "XmlTag"
       }
@@ -290621,6 +290621,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Configuration/StartupSettingsReportServiceTests.cs",
+        "testMethod": "TheKnownSecretPattern_AcceptsOnlyTheRedactionMarkerAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Configuration/StartupSettingsReportServiceTests.cs",
         "testMethod": "Stopping_DoesNothingAsync",
         "linkSource": "XmlTag"
       }
@@ -290649,6 +290654,11 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Configuration/StartupSettingsReportServiceTests.cs",
         "testMethod": "NoKnownSecretPattern_ReachesTheLogAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Configuration/StartupSettingsReportServiceTests.cs",
+        "testMethod": "TheKnownSecretPattern_AcceptsOnlyTheRedactionMarkerAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -770033,6 +770043,22 @@
         "linkSource": "XmlTag"
       }
     ],
+    "StartupSettingsReportServiceTests.TheKnownSecretPattern_AcceptsOnlyTheRedactionMarkerAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Configuration/StartupSettingsReportService.cs",
+        "sourceLine": 25,
+        "sourceSymbol": "StartupSettingsReportService",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Configuration/StartupSettingsReportService.cs",
+        "sourceLine": 64,
+        "sourceSymbol": "StartupSettingsReportServiceCollectionExtensions",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
     "StartupSettingsReportServiceTests.Stopping_DoesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Configuration/StartupSettingsReportService.cs",
@@ -830891,12 +830917,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-31T09:09:34.507Z",
+    "generated": "2026-12-31T11:28:05.915Z",
     "sourceFiles": 3259,
-    "testFiles": 6125,
-    "totalLinks": 36817,
+    "testFiles": 6126,
+    "totalLinks": 36818,
     "codeSymbols": 5700,
-    "testMethods": 31117,
+    "testMethods": 31118,
     "linkHealthFindings": 193
   }
 }

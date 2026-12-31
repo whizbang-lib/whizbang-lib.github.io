@@ -31,7 +31,7 @@ testReferences:
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobEventGridSourceTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobEventGridWebhookSourceTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs
-  - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookConfigurationTests.cs
+  - tests/Whizbang.Storage.AzureBlob.Component.Tests/AzureBlobWebhookConfigurationTests.cs
   - tests/Whizbang.Hosting.AspNet.Component.Tests/StorageChangeEndpointsTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeSubjectsTests.cs
   - tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobChangeConfigurationTests.cs

@@ -39,7 +39,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeSaveStepTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/StorageChangeRegistrationTests.cs
   - tests/Whizbang.Core.Tests/StorageChanges/DispatcherStorageChangePublisherTests.cs
-  - tests/Whizbang.Core.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs
+  - tests/Whizbang.Core.Component.Tests/StorageChanges/InMemoryStorageChangeLedgerTests.cs
   - tests/Whizbang.Core.Component.Tests/StorageChanges/StorageChangeWorkerTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChangeLedgerSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChanges/StorageChangeSaveTests.cs
