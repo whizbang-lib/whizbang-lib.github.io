@@ -1675,7 +1675,9 @@ that instance can deliver ([#3426](https://github.com/whizbang-lib/whizbang/issu
 
 The claim worker reads the fact once, when it is built, from the host's publish strategy
 (`IMessagePublishStrategy.IsConfigured`). The framework registers a strategy on every host; the one a host with no
-transport gets reports itself unconfigured.
+transport gets reports itself unconfigured. The strategy is a required constructor parameter of `ClaimWorker`, so a
+worker is never built without the fact: code that constructs one by hand passes the host's strategy, and a null is
+refused.
 
 | Work | Claimed by an instance with no transport? |
 |---|---|

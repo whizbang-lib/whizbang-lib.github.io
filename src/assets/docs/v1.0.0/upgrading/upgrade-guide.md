@@ -795,7 +795,11 @@ These matter to services that run [stream integrity](../resilience/stream-integr
 - **What to do:** delete the settings; each is reported at startup as a
   [removed key](../operations/configuration/configuration-reference.md#removed-keys) with its replacement, where it has
   one. Rename the types, and the named arguments `workChannelWriter:` and `ClaimWorker`'s `outboxChannel:` to
-  `newWorkSignal:`. Delete `OutboxWork = []` from a `WorkBatch` you build, the removed members from a custom
+  `newWorkSignal:`. Code that constructs a `ClaimWorker` by hand also passes the host's `IMessagePublishStrategy`, a
+  new required constructor parameter after the signal bus
+  ([#3426](https://github.com/whizbang-lib/whizbang/issues/3426)): the claim reads from it whether the instance has a
+  transport, and a null is refused. A host that registers its workers with `AddWhizbang` changes nothing, since the
+  defaults register a strategy on every host. Delete `OutboxWork = []` from a `WorkBatch` you build, the removed members from a custom
   implementation, and any call to the removed methods: each woke nothing. Delete the dashboard panels: the series were
   always zero.
 

@@ -22,6 +22,9 @@ codeReferences:
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Core/Workers/LeaseHandle.cs
   - src/Whizbang.Generators/ReceptorDiscoveryGenerator.cs
+  - src/Whizbang.Data.Postgres/RebuildCommandReceptorRegistrar.cs
+  - src/Whizbang.Sagas/SagaOptions.cs
+  - src/Whizbang.Sagas/Services/SagaWatchdogTickRouterRegistrar.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LongRunningDeclarationTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorInvokerLongRunningTests.cs
@@ -31,6 +34,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerLongHandlerLeaseTests.cs
   - tests/Whizbang.Generators.Tests/ReceptorDiscoveryGeneratorLongRunningTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/BuiltInLongRunningReceptorTests.cs
+  - tests/Whizbang.Sagas.Component.Tests/Services/SagaWatchdogTickRoutingTests.cs
+  - tests/Whizbang.Sagas.Tests/SagaReclaimTests.cs
 ---
 
 # Long-Running Receptors
@@ -93,7 +98,7 @@ that holds the row's lease, once, before the first receptor starts. From that mo
 | No receptor of the message is declared | Nothing changes. The default cap applies, and the dispatch pays one null check per stage and no lookup |
 | The host has no lease registry | Nothing keeps a dispatch's deadline moving, so there is nothing for the declaration to extend |
 
-{verified: InboxDispatchWorkerLongHandlerLeaseTests.AtItsStatedMaximum_ADeclaredHandlersTokenIsCanceled_AndTheAttemptFailsAsync, InboxDispatchWorkerLongHandlerLeaseTests.WithSeveralDeclarationsInOneDispatch_TheLargestMaximumGovernsAsync, InboxDispatchWorkerLongHandlerLeaseTests.WithoutALeaseRegistry_ADeclarationChangesNothingAsync, InboxDispatchWorkerLongHandlerLeaseTests.TheRenewalsAStatedMaximumNeeds_AreOnePerHalfLease_RoundedUpAsync, LeaseHandleRunAllowanceTests.TheToken_IsCanceledAtTheStatedMaximum_HoweverFarARenewalWouldReachAsync, LeaseHandleRunAllowanceTests.AStatedMaximumBeforeTheCurrentDeadline_BringsTheDeadlineInAsync, LeaseHandleRunAllowanceTests.TheLargestAllowanceStands_WhenASmallerOneFollowsAsync, ReceptorInvokerLongRunningTests.AStageWithADeclaredReceptor_AllowsItsMaximum_BeforeAnyReceptorRunsAsync, ReceptorInvokerLongRunningTests.AStageWithNoDeclaredReceptor_AllowsNothingAsync}
+{verified: InboxDispatchWorkerLongHandlerLeaseTests.AtItsStatedMaximum_ADeclaredHandlersTokenIsCanceled_AndTheAttemptFailsAsync, InboxDispatchWorkerLongHandlerLeaseTests.WithSeveralDeclarationsInOneDispatch_TheLargestMaximumGovernsAsync, InboxDispatchWorkerLongHandlerLeaseTests.WithoutALeaseRegistry_ADeclarationChangesNothingAsync, InboxDispatchWorkerLongHandlerLeaseTests.TheRenewalsAStatedMaximumNeeds_AreOnePerHalfLease_RoundedUpAsync, LeaseHandleRunAllowanceTests.TheToken_IsCanceledAtTheStatedMaximum_HoweverFarARenewalWouldReachAsync, LeaseHandleRunAllowanceTests.AStatedMaximumBeforeTheCurrentDeadline_BringsTheDeadlineInAsync, InboxDispatchWorkerLongHandlerLeaseTests.AStatedMaximumShorterThanTheDefaultCap_IsHonored_TheHandlerIsCanceledAtItAsync, LeaseHandleRunAllowanceTests.TheLargestAllowanceStands_WhenASmallerOneFollowsAsync, ReceptorInvokerLongRunningTests.AStageWithADeclaredReceptor_AllowsItsMaximum_BeforeAnyReceptorRunsAsync, ReceptorInvokerLongRunningTests.AStageWithNoDeclaredReceptor_AllowsNothingAsync}
 
 ## What it governs, and what it does not {#what-it-governs}
 
@@ -139,17 +144,29 @@ entries `GetReceptorsFor` hands out, to honor it.
 ## The framework's own receptors {#the-frameworks-own-receptors}
 
 The framework's receptors that do long work inline are registered with a declaration, at every stage they are
-registered at. Each has a default maximum, and a host changes it through the property of `BuiltInReceptorOptions`
-named below. A value is read once, when the receptor is registered at startup.
+registered at. Each has a default maximum, and a host changes it through the options property named below. A value is
+read once, when the receptor is registered at startup.
 
-| Built-in receptor | `BuiltInReceptorOptions` property | Default maximum | Why it is long |
+| Built-in receptor | Options property | Default maximum | Why it is long |
 |---|---|---|---|
-| Offloaded-body key re-wrap (`RewrapOffloadedBodyKeysCommand`) | `OffloadedBodyKeyRewrapMaxDuration` | 24 hours | The run walks every body the store holds. A run that is stopped starts again from the first body and skips those already on the current key |
-| Scheduled stream-integrity check (`ScheduledIntegritySweep`) | `ScheduledIntegritySweepMaxDuration` | 4 hours | The full-history comparison walks the service's stored streams |
-| Scheduled prefix truncate (`ScheduledPrefixTruncate`) | `ScheduledPrefixTruncateMaxDuration` | 1 hour | A truncate that archives uploads the stream's whole prefix, and the destruction hooks run with it |
+| Offloaded-body key re-wrap (`RewrapOffloadedBodyKeysCommand`) | `BuiltInReceptorOptions.OffloadedBodyKeyRewrapMaxDuration` | 24 hours | The run walks every body the store holds. A run that is stopped starts again from the first body and skips those already on the current key |
+| Scheduled stream-integrity check (`ScheduledIntegritySweep`) | `BuiltInReceptorOptions.ScheduledIntegritySweepMaxDuration` | 4 hours | The full-history comparison walks the service's stored streams |
+| Scheduled prefix truncate (`ScheduledPrefixTruncate`) | `BuiltInReceptorOptions.ScheduledPrefixTruncateMaxDuration` | 1 hour | A truncate that archives uploads the stream's whole prefix, and the destruction hooks run with it |
+| Perspective rebuild command (`RebuildPerspectiveCommand`) | `BuiltInReceptorOptions.PerspectiveRebuildMaxDuration` | 24 hours | On a host with no background rebuild queue and no multi-stream store, the rebuild runs where the command is handled and replays the whole store. A run that is stopped starts again from the beginning. A rebuild that is queued, or routed to the streams' owners, returns at once and never comes near the maximum |
+| Saga reclaim router (`SagaReclaimRouter`, for `SagaReclaimDueEvent`) | `SagaOptions.ClosedRunReclaimMaxDuration` | 4 hours | One delivery of a closed run's reclaim trigger removes every item stream of the run, `SagaOptions.ReclaimBatchSize` streams per call. Each batch commits on its own, so a retry finds the batches already removed and goes on from there. See [reclaiming progress](../sagas/closing-the-books#reclaiming-progress) |
 
-Every value must be positive. A value of zero or less stops the host at startup with an `InvalidOperationException`
-that names the setting: a built-in receptor's maximum cannot be turned off either.
+Every value must be positive, because a built-in receptor's maximum cannot be turned off either. Where the refusal
+happens depends on the options class:
+
+| Options class | A value of zero or less |
+|---|---|
+| `BuiltInReceptorOptions` | Stops the host at startup, when the receptor is registered, with an `InvalidOperationException` that names the setting |
+| `SagaOptions` | The property's setter throws `ArgumentOutOfRangeException`, naming the setting, so a configured value is refused when the saga options are first read. A refused value changes nothing |
+
+The saga reclaim router is the receptor for sagas whose service is written by hand and registered as a watchdog
+participant, and it is registered at `PreInboxInline`. The receptor generated for a `[Saga]` type receives its own
+reclaim triggers and is **not** declared: a generated saga's reclaim is one call, which fits the default cap. The
+saga package's other routers (watchdog tick, abandon deadline, cancel) do bounded work and are not declared either.
 
 The built-in receptors whose work is bounded are registered **without** a declaration and keep the default cap:
 
@@ -162,7 +179,7 @@ The built-in receptors whose work is bounded are registered **without** a declar
 
 A test holds both lists, so a built-in receptor does not move from one to the other without a decision.
 
-{verified: BuiltInLongRunningReceptorTests.TheOffloadedBodyKeyRewrap_IsDeclaredInline_ForADayByDefaultAsync, BuiltInLongRunningReceptorTests.TheScheduledPrefixTruncate_IsDeclaredInline_ForAnHourByDefaultAsync, BuiltInLongRunningReceptorTests.TheScheduledIntegritySweep_IsDeclaredInline_ForFourHoursByDefaultAsync, BuiltInLongRunningReceptorTests.AHostsConfiguredMaximum_IsTheOneEachBuiltInDeclaresAsync, BuiltInLongRunningReceptorTests.AConfiguredMaximumOfZero_StopsTheHostAtStartup_NamingItsKeyAsync, BuiltInLongRunningReceptorTests.ABuiltInWhoseWorkIsBounded_IsRegisteredWithoutADeclarationAsync}
+{verified: BuiltInLongRunningReceptorTests.TheOffloadedBodyKeyRewrap_IsDeclaredInline_ForADayByDefaultAsync, BuiltInLongRunningReceptorTests.TheScheduledPrefixTruncate_IsDeclaredInline_ForAnHourByDefaultAsync, BuiltInLongRunningReceptorTests.TheScheduledIntegritySweep_IsDeclaredInline_ForFourHoursByDefaultAsync, BuiltInLongRunningReceptorTests.ThePerspectiveRebuildCommand_IsDeclaredInline_ForADayByDefaultAsync, SagaWatchdogTickRoutingTests.Registrar_DeclaresTheReclaimRouterLongRunning_AndNoOtherAsync, SagaReclaimTests.Options_ClosedRunReclaimMaxDuration_DefaultsToFourHours_AndMustBePositiveAsync, SagaReclaimTests.Configuration_ClosedRunReclaimMaxDurationOfZero_IsRefusedNamingItsKeyAsync, SagaReclaimTests.Reclaim_GeneratedSaga_IsOneCallCarryingTheSagaStreamAsync, BuiltInLongRunningReceptorTests.AHostsConfiguredMaximum_IsTheOneEachBuiltInDeclaresAsync, BuiltInLongRunningReceptorTests.AConfiguredMaximumOfZero_StopsTheHostAtStartup_NamingItsKeyAsync, BuiltInLongRunningReceptorTests.ABuiltInWhoseWorkIsBounded_IsRegisteredWithoutADeclarationAsync}
 
 The same limit applies to these as to any receptor: the declared maximum governs a command that arrives over the
 inbox. The scheduled integrity check and the scheduled prefix truncate are usually delivered as schedule occurrences

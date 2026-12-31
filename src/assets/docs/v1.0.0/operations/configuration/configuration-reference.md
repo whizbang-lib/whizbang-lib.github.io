@@ -1377,7 +1377,8 @@ The claim loop that distributes outbox/inbox/perspective work. **Configure:** bo
 
 A receptor that needs longer than this cap allows states its own maximum with `[LongRunning]`, and the framework's own
 long-running receptors take theirs from `BuiltInReceptorOptions` (`OffloadedBodyKeyRewrapMaxDuration`,
-`ScheduledIntegritySweepMaxDuration`, `ScheduledPrefixTruncateMaxDuration`). See
+`ScheduledIntegritySweepMaxDuration`, `ScheduledPrefixTruncateMaxDuration`, `PerspectiveRebuildMaxDuration`) and, for
+the saga reclaim router, from `SagaOptions.ClosedRunReclaimMaxDuration`. Each must be positive. See
 [Long-Running Receptors](../../fundamentals/receptors/long-running-receptors#the-frameworks-own-receptors).
 
 ### LeaseRenewalWorkerOptions
@@ -2684,6 +2685,10 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 | `ReclaimBatchSize` | `int` | `100` | `Whizbang__Sagas__ReclaimBatchSize` | Item streams per reclaim call, each a transaction of its own; must be positive |
 | `Types:<SagaName>:ReclaimGrace` | `TimeSpan` | `ClosedRunReclaimGrace` | `Whizbang__Sagas__Types__<SagaName>__ReclaimGrace` | One saga's [reclaim grace](../../fundamentals/sagas/closing-the-books#reclaiming-progress); must not be negative, or the host fails at start naming the key |
 | `Types:<SagaName>:ProgressDisposition` | `SagaProgressDisposition` | the saga's `[Saga(Progress = ...)]`, else `Delete` | `Whizbang__Sagas__Types__<SagaName>__ProgressDisposition` | `Delete`, `Archive` or `Keep`: what happens to one saga's [closed runs' progress](../../fundamentals/sagas/closing-the-books#choosing-a-disposition); wins over the declaration |
+
+`SagaOptions.ClosedRunReclaimMaxDuration` (`TimeSpan`, default 4 hours, must be positive) is the longest one delivery
+of a closed run's reclaim trigger may run before it is canceled and retried. See
+[reclaiming progress](../../fundamentals/sagas/closing-the-books#what-reclaim-removes).
 
 ## Per-Call Options (Not Startup Configuration)
 
