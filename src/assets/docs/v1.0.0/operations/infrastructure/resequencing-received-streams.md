@@ -547,9 +547,11 @@ For each stream it re-sequences, in the same transaction as the renumbering (`wh
 - **Snapshots.** The snapshots at the first moved version or above are removed: each holds a fold in the old order. A
   snapshot that records no version cannot say where it folded to, so it is removed too. The snapshots below the first
   moved version fold what the replay still folds there, and are kept. A dry run counts the snapshots by the same bound.
-- **Perspectives.** Every perspective cursor on the stream, except the collective sink's, is flagged to rewind, with the
-  event at the first moved slot as the trigger and its replay frontier cleared, and that trigger is queued as work at
-  its new version. A cursor already flagged from a lower version keeps its trigger: its rewind replays the moved slots
+- **Perspectives.** Each perspective that reads the event at the first moved slot, or a later one, is flagged to rewind
+  (the collective sink's cursor is not). Its trigger is the first such event it reads, its replay frontier is cleared,
+  and that trigger is queued as work at its new version. A perspective that reads none of them folds nothing that moved:
+  it is not flagged, and its snapshots are kept
+  ([#3464](https://github.com/whizbang-lib/whizbang/issues/3464), migration 1880). A dry run counts by the same rule. A cursor already flagged from a lower version keeps its trigger: its rewind replays the moved slots
   too. A cursor flagged from the first moved slot or above, including one whose trigger the re-sequence itself moved,
   takes the new trigger. The [rewind](../../fundamentals/perspectives/rewind.md#a-re-sequence-rewinds-from-the-start)
   restores the latest kept snapshot below its trigger and replays from there in the new order; when the first slot of
@@ -558,7 +560,7 @@ For each stream it re-sequences, in the same transaction as the renumbering (`wh
   again.
 - **A plan that moves no event** changes no fold: it removes no snapshot and rewinds nothing.
 
-{verified: ReceivedStreamResequenceSqlTests.Resequence_ATailOnlyMove_KeepsTheSnapshotsBelowTheFirstMovedEvent_AndRewindsFromItAsync, ReceivedStreamResequenceSqlTests.Resequence_AMoveAtTheStreamsStart_StillRewindsFromTheStartAsync, ReceivedStreamResequenceSqlTests.Resequence_ACursorFlaggedBelowTheFirstMovedEvent_KeepsItsTrigger_AndOneFlaggedAboveItTakesTheNewOneAsync, ReceivedStreamResequenceSqlTests.Apply_APlanThatMovesNoEvent_RemovesNoSnapshot_AndRewindsNothingAsync, ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync, ReceivedStreamResequenceSqlTests.DryRun_ReportsWhatItWouldChange_AndChangesNothingAsync}
+{verified: ReceivedStreamResequenceSqlTests.Resequence_APerspectiveThatReadsNothingFromTheFirstMovedEvent_IsLeftAsItIs_WithItsSnapshotsAsync, ReceivedStreamResequenceSqlTests.Resequence_APerspectiveThatReadsOnlyALaterEvent_RewindsFromItAsync, ReceivedStreamResequenceSqlTests.Resequence_ATailOnlyMove_KeepsTheSnapshotsBelowTheFirstMovedEvent_AndRewindsFromItAsync, ReceivedStreamResequenceSqlTests.Resequence_AMoveAtTheStreamsStart_StillRewindsFromTheStartAsync, ReceivedStreamResequenceSqlTests.Resequence_ACursorFlaggedBelowTheFirstMovedEvent_KeepsItsTrigger_AndOneFlaggedAboveItTakesTheNewOneAsync, ReceivedStreamResequenceSqlTests.Apply_APlanThatMovesNoEvent_RemovesNoSnapshot_AndRewindsNothingAsync, ReceivedStreamResequenceSqlTests.Resequence_RewindsEveryPerspectiveOfTheStreamFromItsStart_AndLeavesTheCollectiveSinkAloneAsync, ReceivedStreamResequenceSqlTests.Apply_ACompletionThatRacesTheFlag_LeavesTheRewindAskedForAsync, ReceivedStreamResequenceSqlTests.DryRun_ReportsWhatItWouldChange_AndChangesNothingAsync}
 
 A stream whose tail is stored against its origin's commit order, with snapshots at versions 1, 2 and 3 and one that
 records no version:
