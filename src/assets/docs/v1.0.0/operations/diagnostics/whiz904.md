@@ -56,7 +56,7 @@ Receptor '{Receptor}' has an invalid [LongRunning] declaration: {Problem}
 
 ## Example
 
-```csharp{title="A declaration with no maximum (causes WHIZ904)" description="LongRunningExecution.Inline requires MaxDuration, so a declaration without it is a build error." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["Diagnostics", "Receptors", "LongRunning", "WHIZ904"] testFile="ReceptorDiscoveryGeneratorLongRunningTests.cs" testMethod="Generator_AnInvalidDeclaration_IsReportedAtTheAttribute_WithItsProblemAsync" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/ReceptorDiscoveryGeneratorLongRunningTests.cs" tests=["ReceptorDiscoveryGeneratorLongRunningTests.Generator_AnInvalidDeclaration_IsReportedAtTheAttribute_WithItsProblemAsync"]}
+```csharp{title="A declaration with no maximum (causes WHIZ904)" description="LongRunningExecution.Inline requires MaxDuration, so a declaration without it is a build error." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["Diagnostics", "Receptors", "LongRunning", "WHIZ904"] tests=["ReceptorDiscoveryGeneratorLongRunningTests.Generator_AnInvalidDeclaration_IsReportedAtTheAttribute_WithItsProblemAsync"]}
 [LongRunning(LongRunningExecution.Inline)] // WHIZ904: LongRunningExecution.Inline requires MaxDuration
 public class CatalogWorker : IReceptor<RebuildCatalog> {
   public ValueTask HandleAsync(RebuildCatalog message, CancellationToken ct = default) => ValueTask.CompletedTask;
@@ -68,7 +68,7 @@ public class CatalogWorker : IReceptor<RebuildCatalog> {
 State a positive maximum as `TimeSpan` text: the longest the work can legitimately take, with room to spare. The
 handler's token is canceled when it is reached, and the message is retried.
 
-```csharp{title="A valid long-running declaration" description="A positive MaxDuration, written as TimeSpan text, satisfies WHIZ904." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["Diagnostics", "Receptors", "LongRunning", "WHIZ904"] testFile="ReceptorDiscoveryGeneratorLongRunningTests.cs" testMethod="Generator_WithLongRunning_CarriesTheDeclaration_OnEveryReceptorShapeAsync" githubUrl="https://github.com/whizbang-lib/whizbang/blob/develop/tests/Whizbang.Generators.Tests/ReceptorDiscoveryGeneratorLongRunningTests.cs" tests=["ReceptorDiscoveryGeneratorLongRunningTests.Generator_WithLongRunning_CarriesTheDeclaration_OnEveryReceptorShapeAsync"]}
+```csharp{title="A valid long-running declaration" description="A positive MaxDuration, written as TimeSpan text, satisfies WHIZ904." framework="NET10" category="Diagnostics" difficulty="INTERMEDIATE" tags=["Diagnostics", "Receptors", "LongRunning", "WHIZ904"] tests=["ReceptorDiscoveryGeneratorLongRunningTests.Generator_WithLongRunning_CarriesTheDeclaration_OnEveryReceptorShapeAsync"]}
 [LongRunning(LongRunningExecution.Inline, MaxDuration = "02:00:00")]
 public class CatalogWorker : IReceptor<RebuildCatalog> {
   public ValueTask HandleAsync(RebuildCatalog message, CancellationToken ct = default) => ValueTask.CompletedTask;
