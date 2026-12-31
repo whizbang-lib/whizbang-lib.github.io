@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "52778967015",
-    "sha": "4ad46d98a082d395e34e5f369f1abb574b256cbe",
+    "runId": "52895347269",
+    "sha": "6f49c957f1682b812c416137b4df9e3bb36535f4",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.4356",
-    "completedAt": "2026-12-30T15:29:09.175Z"
+    "libraryVersion": "0.4522.0-alpha.4377",
+    "completedAt": "2026-12-31T03:55:07.013Z"
   },
   "total": {
-    "passed": 58272,
+    "passed": 58307,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7324,
+      "passed": 7331,
       "failed": 0,
       "skipped": 0
     },
@@ -68,7 +68,7 @@
       "skipped": 0
     },
     "rabbitmq": {
-      "passed": 165,
+      "passed": 166,
       "failed": 0,
       "skipped": 0
     },
@@ -83,7 +83,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 29628,
+      "passed": 29655,
       "failed": 0,
       "skipped": 8
     }
@@ -127,7 +127,7 @@
     },
     "ECommerce.Integration.TestUtilities.Tests": {
       "file": "ECommerce.Integration.TestUtilities.Tests.json",
-      "passed": 10,
+      "passed": 22,
       "failed": 0,
       "skipped": 0
     },
@@ -223,7 +223,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5714,
+      "passed": 5720,
       "failed": 0,
       "skipped": 0
     },
@@ -235,7 +235,7 @@
     },
     "Whizbang.Core.Tests": {
       "file": "Whizbang.Core.Tests.json",
-      "passed": 4928,
+      "passed": 4932,
       "failed": 0,
       "skipped": 0
     },
@@ -253,13 +253,13 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 4436,
+      "passed": 4444,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2846,
+      "passed": 2848,
       "failed": 0,
       "skipped": 0
     },
@@ -337,7 +337,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 5035,
+      "passed": 5036,
       "failed": 0,
       "skipped": 0
     },
@@ -589,13 +589,13 @@
     },
     "Whizbang.Transports.RabbitMQ.Component.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Component.Tests.json",
-      "passed": 258,
+      "passed": 259,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.RabbitMQ.Integration.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Integration.Tests.json",
-      "passed": 102,
+      "passed": 103,
       "failed": 0,
       "skipped": 0
     },

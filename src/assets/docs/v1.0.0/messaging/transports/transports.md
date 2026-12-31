@@ -143,8 +143,31 @@ Two members ship as **default interface implementations**, so custom transports 
 public readonly record struct TransportMessage(
     IMessageEnvelope Envelope,
     string? EnvelopeType
-);
+) {
+    public JsonElement? ReceivedPayload { get; init; }
+}
 ```
+
+`ReceivedPayload` is the payload exactly as its sender wrote it. The typed envelope has only the fields this
+service's build knows, so a consumer that stored the typed payload would drop the rest for good. The consumer
+stores `ReceivedPayload` instead, so a service on an older build keeps every field a newer sender added, and
+finds them once it is upgraded. The same holds for a body restored from offload storage, the children of a
+composite and the body kept with a dead letter.
+{verified: TransportConsumerWorkerUnstorableMessageTests.Message_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync, TransportConsumerWorkerUnstorableMessageTests.OffloadedMessage_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync, TransportConsumerWorkerUnstorableMessageTests.Composite_ChildWithAFieldThisBuildDoesNotHave_KeepsItThroughFanoutAsync, TransportConsumerWorkerUnstorableMessageTests.DeadLetteredMessage_WithAFieldThisBuildDoesNotHave_KeepsItInItsBodyAsync}
+
+A custom transport that reads typed envelopes gets both from `ReceivedEnvelopeReader.TryReadTyped`:
+
+```csharp{title="Reading a typed envelope in a custom transport" description="Hand on the payload as it was sent, beside the typed envelope" category="Configuration" difficulty="INTERMEDIATE" tags=["Messaging", "Transports"] tests=["ReceivedEnvelopeReaderTests.TryReadTyped_AFieldThisBuildDoesNotHave_IsInTheReceivedPayloadAsync"]}
+var envelope = ReceivedEnvelopeReader.TryReadTyped(body, typeInfo, out var receivedPayload);
+if (envelope is not null) {
+    await batchHandler(
+        [new TransportMessage(envelope, envelopeType) { ReceivedPayload = receivedPayload }], cancellationToken);
+}
+```
+
+A payload type with protected members is the exception: it is serialized before it is stored, because that is
+what encrypts a member an older sender sent unencrypted.
+{verified: ReceivedProtectedPayloadTests.AsSent_AProtectedType_IsLeftForTheSerializerToSealAsync, ReceivedProtectedPayloadTests.Fanout_AProtectedChildSentInTheClear_IsStoredSealedAsync}
 
 A transport hands the batch handler every message whose body is a valid envelope, and settles the message
 with the broker only after the handler returns, because the handler is what stores it. When the transport
