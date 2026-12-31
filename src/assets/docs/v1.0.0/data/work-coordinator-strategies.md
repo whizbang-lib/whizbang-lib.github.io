@@ -207,7 +207,7 @@ appends. They are written ahead of the flush's own work. See
 
 The source generator automatically registers strategies based on `WorkCoordinatorOptions.Strategy`. Timer-based strategies (Interval, Batch) are registered as **singletons** to preserve their background timers across scopes. Per-scope strategies (Scoped, Immediate) are created fresh per scope.
 
-Singleton strategies (Interval, Batch) require `INewWorkSignal` so a flush can signal the `ClaimWorker`. After a flush stores rows via `store_outbox_messages` / `store_inbox_messages`, the strategy calls `SignalNewWorkAvailable()` (and `SignalNewInboxWorkAvailable()` for inbox rows) so the `ClaimWorker` polls `claim_work` immediately instead of waiting for its next timer tick. The generated registration template automatically resolves all dependencies — including `INewWorkSignal`, `WorkCoordinatorMetrics`, and `LifecycleMetrics` — from the DI container.
+Singleton strategies (Interval, Batch) require `INewWorkSignal` so a flush can signal the `ClaimWorker`. After a flush stores rows via `store_outbox_messages` / `store_inbox_messages`, the strategy calls `SignalNewWorkAvailable()` (and `SignalNewInboxWorkAvailable()` for inbox rows) so the `ClaimWorker` polls `claim_work` immediately instead of waiting for its next timer tick. The generated registration template automatically resolves all dependencies, including `INewWorkSignal`, `WorkCoordinatorMetrics`, and `LifecycleMetrics` — from the DI container.
 
 The `WorkCoordinatorStrategyFactory` provides AOT-safe strategy creation using direct `new` calls (no reflection).
 
