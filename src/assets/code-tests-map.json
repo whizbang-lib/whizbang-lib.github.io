@@ -88403,252 +88403,252 @@
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithDbContextThatOverridesOnConfiguring_ReportsWhiz711Async",
-        "testLine": 682,
+        "testLine": 687,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithAnOnConfiguringThatIsNotEntityFrameworksOverride_ReportsNoWhiz711Async",
-        "testLine": 716,
+        "testLine": 721,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_RetryPathClearsStaleTransactionEnlistmentAsync",
-        "testLine": 1060,
+        "testLine": 1065,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_UsesXactLockWithTransactionAndRetryAsync",
-        "testLine": 1129,
+        "testLine": 1134,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_InitCallback_ResolvesInitConnectionStringAsync",
-        "testLine": 1183,
+        "testLine": 1188,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_InitializationCallback_SkipsAContextTheHostDoesNotRegister_BeforeTheInitConnectionAsync",
-        "testLine": 1228,
+        "testLine": 1233,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_IncludesGinIndexesForJsonbColumnsAsync",
-        "testLine": 1290,
+        "testLine": 1295,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_IncludesBtreeExpressionIndexForTenantScopeAsync",
-        "testLine": 1343,
+        "testLine": 1348,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_IncludesPhysicalFieldsInDDLAsync",
-        "testLine": 1392,
+        "testLine": 1397,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_MapsKeywordTypeAliasesToCorrectPostgresTypesAsync",
-        "testLine": 1462,
+        "testLine": 1467,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_MapsFullyQualifiedTypesToCorrectPostgresTypesAsync",
-        "testLine": 1550,
+        "testLine": 1555,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_MapsGlobalQualifiedTypesToCorrectPostgresTypesAsync",
-        "testLine": 1623,
+        "testLine": 1628,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_MapsNullableKeywordTypesToCorrectPostgresTypesAsync",
-        "testLine": 1689,
+        "testLine": 1694,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_EveryDbContextConfiguration_CarriesTheFullNpgsqlOptionsAsync",
-        "testLine": 1780,
+        "testLine": 1785,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_IncludesVectorFieldsInDDLAsync",
-        "testLine": 1854,
+        "testLine": 1859,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithNestedModelClasses_GeneratesUniqueDbSetNamesAsync",
-        "testLine": 1920,
+        "testLine": 1925,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_DeclaredColumnType_AndDeclaredLength_BothReachTheTableAsync",
-        "testLine": 2012,
+        "testLine": 2017,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_ALengthConstraintName_IsFoldedToWhatPostgresStoresAsync",
-        "testLine": 2087,
+        "testLine": 2092,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_DeclaredCompositeAndPartialIndexes_ReachTheTableAsync",
-        "testLine": 2164,
+        "testLine": 2169,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithNestedModelClasses_GeneratesCorrectTableNamesAsync",
-        "testLine": 2221,
+        "testLine": 2226,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithNestedPerspectiveClass_DiscoversPerspectiveAsync",
-        "testLine": 2287,
+        "testLine": 2292,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithNestedPerspectiveClass_GeneratesLensQueryRegistrationAsync",
-        "testLine": 2345,
+        "testLine": 2350,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithNestedPerspectiveClass_GeneratesCorrectRegistrationCodeAsync",
-        "testLine": 2394,
+        "testLine": 2399,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithMultipleNestedPerspectiveClasses_DiscoversAllAsync",
-        "testLine": 2448,
+        "testLine": 2453,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_IncludesStep5_RegisterPerspectiveAssociationsAsync",
-        "testLine": 2514,
+        "testLine": 2519,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_ContainsAllFiveStepsAsync",
-        "testLine": 2560,
+        "testLine": 2565,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_Step5UsesExtensionMethodPatternAsync",
-        "testLine": 2600,
+        "testLine": 2605,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_HandledCollectiveSet_ReachesTheAssociationsStep_AndTheCurrencyCheckAsync",
-        "testLine": 2638,
+        "testLine": 2643,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_SchemaExtensions_Step5ComesAfterStep4Async",
-        "testLine": 2671,
+        "testLine": 2676,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithMultiModelLensQueryConstructorParam_GeneratesRegistrationAsync",
-        "testLine": 2757,
+        "testLine": 2762,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithMultiModelLensQuery_UnknownModel_ReportsWHIZ401Async",
-        "testLine": 2812,
+        "testLine": 2817,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithMultiModelLensQuery_DuplicateUsage_RegistersOnceAsync",
-        "testLine": 2865,
+        "testLine": 2870,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithMultiModelLensQuery_ThreeModels_GeneratesRegistrationAsync",
-        "testLine": 2918,
+        "testLine": 2923,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_WithMultiModelLensQuery_GeneratesCorrectTableNamesAsync",
-        "testLine": 2970,
+        "testLine": 2975,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_ModelWithNestedCollections_EmitsRecursiveDataCoalescerRegistrationAsync",
-        "testLine": 3021,
+        "testLine": 3026,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Generators.Tests/EFCoreServiceRegistrationGeneratorTests.cs",
         "testMethod": "Generator_ModelWithoutCollections_EmitsScopeOnlyCoalescerRegistrationAsync",
-        "testLine": 3087,
+        "testLine": 3092,
         "testClass": "EFCoreServiceRegistrationGeneratorTests",
         "linkSource": "Convention"
       }
@@ -111693,6 +111693,11 @@
       },
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/CompiledModelCompilationTests.cs",
+        "testMethod": "GeneratedContext_JsonElementMembers_UseTheJsonReaderWriterAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.CompiledModel.Tests/CompiledModelCompilationTests.cs",
         "testMethod": "RunTimeModel_RequiredJsonElement_HasASentinelTheProviderRendersAsJsonAsync",
         "linkSource": "XmlTag"
       }
@@ -112474,6 +112479,112 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveRowDigestIntegrationTests.cs",
         "testMethod": "UnprefixedModelType_StillResolvesAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberConvention": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "WhatTheSerializerWrote_ReadsBackAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "TheSerializerAndEntityFramework_StoreTheSameNativeJsonAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AMissingOrNullMember_ReadsAsTheSerializerReadsItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AValueLargerThanTheReadBuffer_ReadsBackAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AFilterOnAnotherMember_AndAProjectionOfTheValue_WorkAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs",
+        "testMethod": "WithoutTheOptionsExtension_EveryMemberInTheDocumentIsMappedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs",
+        "testMethod": "WithTheOptionsExtensionAlone_EveryMemberInTheDocumentIsMappedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs",
+        "testMethod": "AMemberWithAColumnOfItsOwn_KeepsTheProvidersMappingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs",
+        "testMethod": "TheReaderWriter_IsBuiltAsItsOneInstanceAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs",
+        "testMethod": "ANullArgument_IsRefusedAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberConventionSetPlugin": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "WhatTheSerializerWrote_ReadsBackAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "TheSerializerAndEntityFramework_StoreTheSameNativeJsonAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AMissingOrNullMember_ReadsAsTheSerializerReadsItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AValueLargerThanTheReadBuffer_ReadsBackAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AFilterOnAnotherMember_AndAProjectionOfTheValue_WorkAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberReaderWriter": [
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "WhatTheSerializerWrote_ReadsBackAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "TheSerializerAndEntityFramework_StoreTheSameNativeJsonAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AMissingOrNullMember_ReadsAsTheSerializerReadsItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AValueLargerThanTheReadBuffer_ReadsBackAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+        "testMethod": "AFilterOnAnotherMember_AndAProjectionOfTheValue_WorkAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -305787,7 +305898,7 @@
       {
         "testFile": "tests/Whizbang.NativeAot.Integration.Tests/EFCore/EFCorePerspectiveTests.cs",
         "testMethod": "PublishedEvents_AreAppliedByThePerspective_AndReadBackAsync",
-        "testLine": 61,
+        "testLine": 71,
         "testClass": "EFCorePerspectiveTests",
         "linkSource": "Convention"
       }
@@ -372012,21 +372123,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3090,
+        "sourceLine": 3092,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3131,
+        "sourceLine": 3133,
         "sourceSymbol": "_decodedUtf8Literal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3198,
+        "sourceLine": 3200,
         "sourceSymbol": "_generateMigrationsCode",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -372042,21 +372153,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3090,
+        "sourceLine": 3092,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3131,
+        "sourceLine": 3133,
         "sourceSymbol": "_decodedUtf8Literal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3198,
+        "sourceLine": 3200,
         "sourceSymbol": "_generateMigrationsCode",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -372072,21 +372183,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3090,
+        "sourceLine": 3092,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3131,
+        "sourceLine": 3133,
         "sourceSymbol": "_decodedUtf8Literal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3198,
+        "sourceLine": 3200,
         "sourceSymbol": "_generateMigrationsCode",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -372102,21 +372213,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3090,
+        "sourceLine": 3092,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3131,
+        "sourceLine": 3133,
         "sourceSymbol": "_decodedUtf8Literal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3198,
+        "sourceLine": 3200,
         "sourceSymbol": "_generateMigrationsCode",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -404903,21 +405014,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -404933,21 +405044,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -404963,21 +405074,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -404993,21 +405104,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -405023,21 +405134,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -405053,21 +405164,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -405083,21 +405194,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -405113,21 +405224,21 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 378,
+        "sourceLine": 388,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 399,
+        "sourceLine": 409,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 821,
+        "sourceLine": 837,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -437324,7 +437435,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 129,
+        "sourceLine": 139,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -446517,7 +446628,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 836,
+        "sourceLine": 852,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -447328,7 +447439,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 472,
+        "sourceLine": 482,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -472967,7 +473078,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 1951,
+        "sourceLine": 1953,
         "sourceSymbol": "_generateRegistrationMetadataGuarded",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -472990,7 +473101,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 2930,
+        "sourceLine": 2932,
         "sourceSymbol": "_generateSchemaExtensions",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473136,14 +473247,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 2931,
+        "sourceLine": 2933,
         "sourceSymbol": "_generateSchemaExtensions",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3197,
+        "sourceLine": 3199,
         "sourceSymbol": "_generateMigrationsCode",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473720,7 +473831,7 @@
     "EFCoreServiceRegistrationGeneratorTests.Generator_WithMultiModelLensQueryConstructorParam_GeneratesRegistrationAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 1952,
+        "sourceLine": 1954,
         "sourceSymbol": "_generateRegistrationMetadataGuarded",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473729,7 +473840,7 @@
     "EFCoreServiceRegistrationGeneratorTests.Generator_WithMultiModelLensQuery_UnknownModel_ReportsWHIZ401Async": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 1953,
+        "sourceLine": 1955,
         "sourceSymbol": "_generateRegistrationMetadataGuarded",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473738,7 +473849,7 @@
     "EFCoreServiceRegistrationGeneratorTests.Generator_WithMultiModelLensQuery_DuplicateUsage_RegistersOnceAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 1954,
+        "sourceLine": 1956,
         "sourceSymbol": "_generateRegistrationMetadataGuarded",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473747,7 +473858,7 @@
     "VectorAutoConfigurationTests.TurnkeyExtension_WithVectorField_GeneratesAddDbContextMethodAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 2521,
+        "sourceLine": 2523,
         "sourceSymbol": "_generateTurnkeyExtensions",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473756,7 +473867,7 @@
     "VectorAutoConfigurationTests.TurnkeyExtension_WithoutVectorField_DoesNotIncludeUseVectorAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 2522,
+        "sourceLine": 2524,
         "sourceSymbol": "_generateTurnkeyExtensions",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473765,7 +473876,7 @@
     "MigrationScriptsEmittedOnceGenerationTests.TheMigrationSetIsEmittedOnceForEveryContextAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3089,
+        "sourceLine": 3091,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473774,7 +473885,7 @@
     "MigrationScriptsEmittedOnceGenerationTests.EachContextReadsTheSharedSetAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3089,
+        "sourceLine": 3091,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473783,7 +473894,7 @@
     "MigrationScriptsEmittedOnceGenerationTests.TheSharedSetResolvesFromEveryContextAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3089,
+        "sourceLine": 3091,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473792,7 +473903,7 @@
     "MigrationScriptsEmittedOnceGenerationTests.NoContextEmitsNoSetAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 3089,
+        "sourceLine": 3091,
         "sourceSymbol": "_generateMigrationScripts",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473801,7 +473912,7 @@
     "RecursivePerspectiveRebuildNoticeGenerationTests.EveryPerspectiveOverARecursiveModel_IsListedWithItsTableAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 4154,
+        "sourceLine": 4156,
         "sourceSymbol": "_generateReadModelTablesCode",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473810,7 +473921,7 @@
     "RecursivePerspectiveRebuildNoticeGenerationTests.AContextWithNoRecursiveModel_ListsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 4155,
+        "sourceLine": 4157,
         "sourceSymbol": "_generateReadModelTablesCode",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473819,7 +473930,7 @@
     "GeneratorLibraryVersionTests.From_InformationalVersionWithBuildMetadata_StripsTheMetadataAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 4702,
+        "sourceLine": 4704,
         "sourceSymbol": "From",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473828,7 +473939,7 @@
     "GeneratorLibraryVersionTests.From_InformationalVersionWithoutMetadata_IsUsedAsIsAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 4702,
+        "sourceLine": 4704,
         "sourceSymbol": "From",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473837,7 +473948,7 @@
     "GeneratorLibraryVersionTests.From_NoInformationalVersion_FallsBackToTheAssemblyVersionAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 4702,
+        "sourceLine": 4704,
         "sourceSymbol": "From",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -473846,7 +473957,7 @@
     "GeneratorLibraryVersionTests.From_NeitherVersion_ReportsUnknownAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-        "sourceLine": 4702,
+        "sourceLine": 4704,
         "sourceSymbol": "From",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475821,14 +475932,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 126,
+        "sourceLine": 136,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475844,14 +475955,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 127,
+        "sourceLine": 137,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475867,14 +475978,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 234,
+        "sourceLine": 244,
         "sourceSymbol": "ReadAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475890,14 +476001,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 819,
+        "sourceLine": 835,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475913,14 +476024,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 820,
+        "sourceLine": 836,
         "sourceSymbol": "GetLastSequenceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475936,14 +476047,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 714,
+        "sourceLine": 730,
         "sourceSymbol": "GetEventsBetweenAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475966,14 +476077,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 715,
+        "sourceLine": 731,
         "sourceSymbol": "GetEventsBetweenAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -475996,14 +476107,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 716,
+        "sourceLine": 732,
         "sourceSymbol": "GetEventsBetweenAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476026,14 +476137,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 717,
+        "sourceLine": 733,
         "sourceSymbol": "GetEventsBetweenAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476056,14 +476167,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 759,
+        "sourceLine": 775,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476086,14 +476197,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 760,
+        "sourceLine": 776,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476116,14 +476227,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 761,
+        "sourceLine": 777,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476146,14 +476257,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 762,
+        "sourceLine": 778,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476169,7 +476280,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476185,7 +476296,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476201,7 +476312,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476217,7 +476328,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476233,7 +476344,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476249,7 +476360,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476265,7 +476376,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476281,7 +476392,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476297,7 +476408,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476313,7 +476424,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476329,7 +476440,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476345,7 +476456,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476361,7 +476472,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476377,7 +476488,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476393,7 +476504,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476409,7 +476520,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476425,7 +476536,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476441,7 +476552,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476457,7 +476568,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476473,7 +476584,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476489,7 +476600,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476505,7 +476616,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476521,7 +476632,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476537,7 +476648,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476553,7 +476664,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476569,7 +476680,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476585,7 +476696,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476601,7 +476712,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476617,7 +476728,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476633,7 +476744,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476649,7 +476760,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476665,7 +476776,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476681,7 +476792,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476697,7 +476808,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476713,7 +476824,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476729,14 +476840,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 281,
+        "sourceLine": 291,
         "sourceSymbol": "ReadAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476752,14 +476863,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 282,
+        "sourceLine": 292,
         "sourceSymbol": "ReadAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476775,7 +476886,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476791,7 +476902,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476807,7 +476918,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476823,7 +476934,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476839,14 +476950,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 555,
+        "sourceLine": 565,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 854,
+        "sourceLine": 870,
         "sourceSymbol": "_deserializePayload",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476862,7 +476973,7 @@
     "EventStoreConcurrentAppendTests.ParallelAppendsToOneStream_AllSucceed_WithVersionsZeroToNMinusOneAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 125,
+        "sourceLine": 135,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476871,7 +476982,7 @@
     "EventStoreConcurrentAppendTests.ADirectAppend_WaitsForTheEmitChainsStreamLockAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 125,
+        "sourceLine": 135,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476880,7 +476991,7 @@
     "EventStoreConcurrentAppendTests.TheAppend_JoinsTheCallersTransactionAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 125,
+        "sourceLine": 135,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476889,7 +477000,7 @@
     "EventStoreConcurrentAppendTests.PendingTrackedChanges_AreStillSavedByTheAppendAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 125,
+        "sourceLine": 135,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476898,7 +477009,7 @@
     "EventStoreConcurrentAppendTests.TheFunction_ExistsOnce_AndAReRunOfTheMigrationLeavesItSoAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 125,
+        "sourceLine": 135,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476907,7 +477018,7 @@
     "DirectAppendMixedStreamGuardTests.DirectAppend_SourcedEventOnAnEphemeralStream_ThrowsAndStoresNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 128,
+        "sourceLine": 138,
         "sourceSymbol": "AppendAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476916,7 +477027,7 @@
     "EventCommitSequenceLookupTests.AHotEvent_AnswersItsStamp_OrNoneWhileUnstampedAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 328,
+        "sourceLine": 338,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476925,7 +477036,7 @@
     "EventCommitSequenceLookupTests.AnEventInTheTableArchive_AnswersTheStampItWasArchivedWithAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 329,
+        "sourceLine": 339,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476934,7 +477045,7 @@
     "EventCommitSequenceLookupTests.AnEventInAnObjectArchive_AnswersTheStampItsPositionIndexKeepsAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 330,
+        "sourceLine": 340,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476943,7 +477054,7 @@
     "EventCommitSequenceLookupTests.InsideTheContextsTransaction_TheLookupReadsWhatThatTransactionWroteAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 331,
+        "sourceLine": 341,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476952,21 +477063,21 @@
     "EventStoreHistoryProbeSqlTests.GetCommitSequencesAsync_AnswersEveryEventInOneQueryAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 354,
+        "sourceLine": 364,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -476996,14 +477107,14 @@
     "EventStoreHistoryProbeSqlTests.TypedProbe_OlderEventsOfOtherTypesOnly_ReturnsFalseAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477026,14 +477137,14 @@
     "EventStoreHistoryProbeSqlTests.TypedProbe_OlderEventOfHandledType_ReturnsTrueAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477056,14 +477167,14 @@
     "EventStoreHistoryProbeSqlTests.TypedProbe_MatchesStoredEventTypeFormat_NestedAndAssemblyQualifiedAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477086,14 +477197,14 @@
     "EventStoreHistoryProbeSqlTests.Probes_AnEarlierVersionWithAHigherId_IsHistoryBeforeTheStoredEventAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477116,14 +477227,14 @@
     "EventStoreHistoryProbeSqlTests.TypedProbe_NoCandidateTypes_ReturnsFalseAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477146,21 +477257,21 @@
     "EventStoreHistoryProbeSqlTests.StreamsWithEventsBeforeAsync_AnswersEveryStreamInOneQueryAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 422,
+        "sourceLine": 432,
         "sourceSymbol": "StreamsWithEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477190,14 +477301,14 @@
     "EventStoreHistoryProbeSqlTests.Probe_StreamWithOlderEvents_ReturnsTrueAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477220,14 +477331,14 @@
     "EventStoreHistoryProbeSqlTests.Probe_NewStream_ReturnsFalseAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477250,14 +477361,14 @@
     "EventStoreHistoryProbeSqlTests.Probe_OnlyLaterEvents_ReturnsFalseAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 377,
+        "sourceLine": 387,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 398,
+        "sourceLine": 408,
         "sourceSymbol": "HasStreamEventsBeforeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477280,35 +477391,35 @@
     "StoredMetadataRowValuesReadTests.EveryReader_ReadsATrimmedRow_AsItReadTheSameRowInTheSlimFormAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 512,
+        "sourceLine": 522,
         "sourceSymbol": "ReadPolymorphicAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 556,
+        "sourceLine": 566,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 718,
+        "sourceLine": 734,
         "sourceSymbol": "GetEventsBetweenAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 763,
+        "sourceLine": 779,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 915,
+        "sourceLine": 931,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477317,21 +477428,21 @@
     "EventStoreReadAfterVersionTests.ReadPolymorphicManyAsync_CutsEachStreamAtItsAnchorsVersion_FromTheEarliestByVersionAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 553,
+        "sourceLine": 563,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 622,
+        "sourceLine": 638,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 638,
+        "sourceLine": 654,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477340,21 +477451,21 @@
     "EventStoreReadAfterVersionTests.ReadPolymorphicManyAsync_AnAnchorItsStreamDoesNotHold_LeavesEachPairToItsOwnReadAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 554,
+        "sourceLine": 564,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 622,
+        "sourceLine": 638,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 638,
+        "sourceLine": 654,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477363,14 +477474,14 @@
     "EventStoreReadAfterVersionTests.ReadPolymorphicAsync_AfterTheFirstEvent_WhoseIdIsTheHighest_ReadsVersionsTwoAndThreeAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 622,
+        "sourceLine": 638,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 638,
+        "sourceLine": 654,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477379,14 +477490,14 @@
     "EventStoreReadAfterVersionTests.ReadPolymorphicAsync_AfterAnEventTheStreamDoesNotHold_ReadsAfterItsIdAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 622,
+        "sourceLine": 638,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 638,
+        "sourceLine": 654,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477395,13 +477506,6 @@
     "EventStoreReadAfterVersionTests.GetEventsBetweenPolymorphicAsync_AfterTheFirstEvent_WhoseIdIsTheHighest_ReadsThroughTheUpperVersionAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 622,
-        "sourceSymbol": "IQueryable",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
         "sourceLine": 638,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
@@ -477409,7 +477513,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 758,
+        "sourceLine": 654,
+        "sourceSymbol": "IQueryable",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
+        "sourceLine": 774,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477418,14 +477529,14 @@
     "EventStoreReadAfterVersionTests.GetEventsBetweenAsync_FromTheStartThroughVersionTwo_ReadsVersionsOneAndTwoInStreamOrderAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 622,
+        "sourceLine": 638,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 638,
+        "sourceLine": 654,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477434,14 +477545,14 @@
     "EventStoreReadAfterVersionTests.GetEventsBetweenPolymorphicAsync_BetweenEventsTheStreamDoesNotHold_SelectsByTheirIdsAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 622,
+        "sourceLine": 638,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 638,
+        "sourceLine": 654,
         "sourceSymbol": "IQueryable",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477450,7 +477561,7 @@
     "StreamVersionCheckSqlTests.GetStreamHead_OfAStreamArchivedWhole_IsTheVersionItsLedgerRowRecordsAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 837,
+        "sourceLine": 853,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -477459,7 +477570,7 @@
     "DeserializeStreamEventsTests.DeserializeStreamEvents_WhenEventDataIsCorrupt_LogsWarningAndKeepsGoodEventsAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-        "sourceLine": 914,
+        "sourceLine": 930,
         "sourceSymbol": "List",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -502627,7 +502738,7 @@
     "ContainmentNullCandidateTests.AListHoldingANull_NeedsTheNullTestAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/ContainmentParameterProcessor.cs",
-        "sourceLine": 93,
+        "sourceLine": 144,
         "sourceSymbol": "HoldsNullCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -502636,7 +502747,7 @@
     "ContainmentNullCandidateTests.AListWithoutANull_IsLeftAsCompiledAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/ContainmentParameterProcessor.cs",
-        "sourceLine": 93,
+        "sourceLine": 144,
         "sourceSymbol": "HoldsNullCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -502645,7 +502756,7 @@
     "ContainmentNullCandidateTests.AParameterTheValuesDoNotHold_IsLeftAsCompiledAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/ContainmentParameterProcessor.cs",
-        "sourceLine": 93,
+        "sourceLine": 144,
         "sourceSymbol": "HoldsNullCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -502654,7 +502765,7 @@
     "ContainmentNullCandidateTests.ANullList_IsLeftAsCompiledAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/ContainmentParameterProcessor.cs",
-        "sourceLine": 93,
+        "sourceLine": 144,
         "sourceSymbol": "HoldsNullCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -502663,7 +502774,7 @@
     "ContainmentNullCandidateTests.AString_IsOneValueNotAListAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/ContainmentParameterProcessor.cs",
-        "sourceLine": 93,
+        "sourceLine": 144,
         "sourceSymbol": "HoldsNullCandidate",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -503224,6 +503335,15 @@
       }
     ],
     "CompiledModelCompilationTests.RunTimeModel_TemporalCollectionElement_UsesTheCanonicalSingletonAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/CanonicalTemporalJsonReaderWriters.cs",
+        "sourceLine": 40,
+        "sourceSymbol": "CanonicalTemporalJsonReaderWriters",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "CompiledModelCompilationTests.GeneratedContext_JsonElementMembers_UseTheJsonReaderWriterAsync": [
       {
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/CanonicalTemporalJsonReaderWriters.cs",
         "sourceLine": 40,
@@ -504547,6 +504667,166 @@
         "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/EFCorePostgresPerspectiveRowDigest.cs",
         "sourceLine": 45,
         "sourceSymbol": "EFCorePostgresPerspectiveRowDigest",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberStorageTests.WhatTheSerializerWrote_ReadsBackAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 94,
+        "sourceSymbol": "JsonElementMemberConventionSetPlugin",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 115,
+        "sourceSymbol": "JsonElementMemberReaderWriter",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberStorageTests.TheSerializerAndEntityFramework_StoreTheSameNativeJsonAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 94,
+        "sourceSymbol": "JsonElementMemberConventionSetPlugin",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 115,
+        "sourceSymbol": "JsonElementMemberReaderWriter",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberStorageTests.AMissingOrNullMember_ReadsAsTheSerializerReadsItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 94,
+        "sourceSymbol": "JsonElementMemberConventionSetPlugin",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 115,
+        "sourceSymbol": "JsonElementMemberReaderWriter",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberStorageTests.AValueLargerThanTheReadBuffer_ReadsBackAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 94,
+        "sourceSymbol": "JsonElementMemberConventionSetPlugin",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 115,
+        "sourceSymbol": "JsonElementMemberReaderWriter",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberStorageTests.AFilterOnAnotherMember_AndAProjectionOfTheValue_WorkAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 33,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 94,
+        "sourceSymbol": "JsonElementMemberConventionSetPlugin",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 115,
+        "sourceSymbol": "JsonElementMemberReaderWriter",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberConventionTests.WithoutTheOptionsExtension_EveryMemberInTheDocumentIsMappedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 34,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberConventionTests.WithTheOptionsExtensionAlone_EveryMemberInTheDocumentIsMappedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 34,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberConventionTests.AMemberWithAColumnOfItsOwn_KeepsTheProvidersMappingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 34,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberConventionTests.TheReaderWriter_IsBuiltAsItsOneInstanceAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 34,
+        "sourceSymbol": "JsonElementMemberConvention",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "JsonElementMemberConventionTests.ANullArgument_IsRefusedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+        "sourceLine": 34,
+        "sourceSymbol": "JsonElementMemberConvention",
         "sourceType": "Class",
         "linkSource": "XmlTag"
       }
@@ -820948,6 +821228,27 @@
     },
     {
       "kind": "assertionFree",
+      "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs",
+      "testMethod": "WhatTheSerializerWrote_ReadsBackAsync",
+      "sourceTag": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs:33",
+      "message": "WhatTheSerializerWrote_ReadsBackAsync contains no assertion"
+    },
+    {
+      "kind": "assertionFree",
+      "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs",
+      "testMethod": "WithoutTheOptionsExtension_EveryMemberInTheDocumentIsMappedAsync",
+      "sourceTag": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs:34",
+      "message": "WithoutTheOptionsExtension_EveryMemberInTheDocumentIsMappedAsync contains no assertion"
+    },
+    {
+      "kind": "assertionFree",
+      "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs",
+      "testMethod": "WithTheOptionsExtensionAlone_EveryMemberInTheDocumentIsMappedAsync",
+      "sourceTag": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs:34",
+      "message": "WithTheOptionsExtensionAlone_EveryMemberInTheDocumentIsMappedAsync contains no assertion"
+    },
+    {
+      "kind": "assertionFree",
       "testFile": "src/Whizbang.Testing/Contracts/RequestResponseStoreContractTests.cs",
       "testMethod": "SaveRequestAsync_ShouldStoreRequestAsync",
       "sourceTag": "src/Whizbang.Data.Dapper.Sqlite/DapperSqliteRequestResponseStore.cs:14",
@@ -821746,12 +822047,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-31T01:26:13.461Z",
-    "sourceFiles": 3225,
-    "testFiles": 6070,
-    "totalLinks": 36439,
-    "codeSymbols": 5615,
-    "testMethods": 30824,
-    "linkHealthFindings": 172
+    "generated": "2026-12-31T04:39:28.397Z",
+    "sourceFiles": 3226,
+    "testFiles": 6073,
+    "totalLinks": 36453,
+    "codeSymbols": 5618,
+    "testMethods": 30835,
+    "linkHealthFindings": 175
   }
 }

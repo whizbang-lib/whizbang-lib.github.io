@@ -7309,7 +7309,7 @@
   },
   "VectorConfigurationRegistry": {
     "file": "src/Whizbang.Data.EFCore.Postgres.Generators/EFCoreServiceRegistrationGenerator.cs",
-    "line": 2447,
+    "line": 2449,
     "symbol": "VectorConfigurationRegistry",
     "docs": "extending/features/vector-search#auto-config"
   },
@@ -7495,25 +7495,25 @@
   },
   "_appendCoreAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-    "line": 124,
+    "line": 134,
     "symbol": "_appendCoreAsync",
     "docs": "fundamentals/events/event-store#appending-and-concurrency"
   },
   "NpgsqlParameter": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-    "line": 327,
+    "line": 337,
     "symbol": "NpgsqlParameter",
     "docs": "fundamentals/events/archive-store#version-questions"
   },
   "_queryHistoryAsync": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-    "line": 353,
+    "line": 363,
     "symbol": "_queryHistoryAsync",
     "docs": "fundamentals/perspectives/write-modes#state-source"
   },
   "questions": {
     "file": "src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs",
-    "line": 471,
+    "line": 481,
     "symbol": "questions",
     "docs": "fundamentals/events/superseding-events#what-a-rebuild-keeps"
   },
@@ -8647,7 +8647,7 @@
   },
   "ContainmentParameterProcessor": {
     "file": "src/Whizbang.Data.EFCore.Postgres/QueryTranslation/Containment/ContainmentParameterProcessor.cs",
-    "line": 41,
+    "line": 46,
     "symbol": "ContainmentParameterProcessor",
     "docs": "fundamentals/perspectives/jsonb-containment"
   },
@@ -8872,6 +8872,24 @@
     "line": 44,
     "symbol": "EFCorePostgresPerspectiveRowDigest",
     "docs": "fundamentals/perspectives/rebuild#rebuild-row-digest"
+  },
+  "JsonElementMemberConvention": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+    "line": 32,
+    "symbol": "JsonElementMemberConvention",
+    "docs": "fundamentals/perspectives/dictionary-members"
+  },
+  "JsonElementMemberConventionSetPlugin": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+    "line": 93,
+    "symbol": "JsonElementMemberConventionSetPlugin",
+    "docs": "fundamentals/perspectives/dictionary-members"
+  },
+  "JsonElementMemberReaderWriter": {
+    "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs",
+    "line": 114,
+    "symbol": "JsonElementMemberReaderWriter",
+    "docs": "fundamentals/perspectives/dictionary-members"
   },
   "MappedDocumentReadFailure": {
     "file": "src/Whizbang.Data.EFCore.Postgres/Perspectives/MappedDocumentReadFailure.cs",
