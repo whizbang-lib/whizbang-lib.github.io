@@ -1145,6 +1145,12 @@
     "symbol": "WorkCoordinatorPumpAdapter",
     "docs": "fundamentals/work-coordinator/claim-loop"
   },
+  "InMemoryStorageChangeSource": {
+    "file": "src/Whizbang.Testing/StorageChanges/InMemoryStorageChangeSource.cs",
+    "line": 22,
+    "symbol": "InMemoryStorageChangeSource",
+    "docs": "fundamentals/storage/storage-change-events#testing-with-the-in-memory-source"
+  },
   "TestHandling": {
     "file": "src/Whizbang.Testing/Receptors/TestHandling.cs",
     "line": 33,
@@ -1229,6 +1235,18 @@
     "symbol": "LockStoreContractTests",
     "docs": "fundamentals/locks/named-locks"
   },
+  "StorageChangeSourceScenario": {
+    "file": "src/Whizbang.Testing/Contracts/StorageChangeSourceContractTests.cs",
+    "line": 16,
+    "symbol": "StorageChangeSourceScenario",
+    "docs": "fundamentals/storage/storage-change-events#the-provider-contract"
+  },
+  "StorageChangeSourceContractTests": {
+    "file": "src/Whizbang.Testing/Contracts/StorageChangeSourceContractTests.cs",
+    "line": 28,
+    "symbol": "StorageChangeSourceContractTests",
+    "docs": "fundamentals/storage/storage-change-events#the-provider-contract"
+  },
   "SubjectKeyStoreContractTests": {
     "file": "src/Whizbang.Testing/Contracts/SubjectKeyStoreContractTests.cs",
     "line": 21,
@@ -1255,7 +1273,7 @@
   },
   "RabbitMqTestVirtualHost": {
     "file": "src/Whizbang.Testing/Containers/RabbitMqTestVirtualHost.cs",
-    "line": 30,
+    "line": 31,
     "symbol": "RabbitMqTestVirtualHost",
     "docs": "contributors/testing/test-infrastructure"
   },
@@ -1423,19 +1441,19 @@
   },
   "AzureBlobStorageOptions": {
     "file": "src/Whizbang.Storage.AzureBlob/AzureBlobStorageOptions.cs",
-    "line": 28,
+    "line": 29,
     "symbol": "AzureBlobStorageOptions",
     "docs": "fundamentals/storage/azure-blob#configuration"
   },
   "AzureBlobStorageServiceCollectionExtensions": {
     "file": "src/Whizbang.Storage.AzureBlob/AzureBlobStorageServiceCollectionExtensions.cs",
-    "line": 23,
+    "line": 27,
     "symbol": "AzureBlobStorageServiceCollectionExtensions",
     "docs": "fundamentals/storage/azure-blob#turnkey-activation"
   },
   "AzureBlobStorageStartupNotices": {
     "file": "src/Whizbang.Storage.AzureBlob/AzureBlobStorageServiceCollectionExtensions.cs",
-    "line": 202,
+    "line": 257,
     "symbol": "AzureBlobStorageStartupNotices",
     "docs": "fundamentals/storage/azure-blob#migrating-from-the-earlier-packages"
   },
@@ -1444,6 +1462,96 @@
     "line": 18,
     "symbol": "AzureBlobStorageTurnkey",
     "docs": "fundamentals/storage/azure-blob#turnkey-activation"
+  },
+  "AzureBlobChangeFeedMapping": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
+    "line": 14,
+    "symbol": "AzureBlobChangeFeedMapping",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-change-feed-source"
+  },
+  "AzureBlobChangeSubjects": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedMapping.cs",
+    "line": 72,
+    "symbol": "AzureBlobChangeSubjects",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-events-each-source-reports"
+  },
+  "AzureBlobChangeFeedSource": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeFeedSource.cs",
+    "line": 24,
+    "symbol": "AzureBlobChangeFeedSource",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-change-feed-source"
+  },
+  "AzureBlobChangeSource": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
+    "line": 9,
+    "symbol": "AzureBlobChangeSource",
+    "docs": "fundamentals/storage/azure-blob-change-events#choosing-a-source"
+  },
+  "AzureBlobChangeFeedStart": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
+    "line": 36,
+    "symbol": "AzureBlobChangeFeedStart",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-change-feed-source"
+  },
+  "AzureBlobChangeOptions": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobChangeOptions.cs",
+    "line": 54,
+    "symbol": "AzureBlobChangeOptions",
+    "docs": "fundamentals/storage/azure-blob-change-events#configuration"
+  },
+  "AzureBlobEventGridCapabilities": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridCapabilities.cs",
+    "line": 9,
+    "symbol": "AzureBlobEventGridCapabilities",
+    "docs": "fundamentals/storage/azure-blob-change-events#choosing-a-source"
+  },
+  "AzureBlobEventGridMapping": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridMapping.cs",
+    "line": 17,
+    "symbol": "AzureBlobEventGridMapping",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-event-grid-source"
+  },
+  "AzureBlobEventGridSource": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridSource.cs",
+    "line": 19,
+    "symbol": "AzureBlobEventGridSource",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-event-grid-source"
+  },
+  "AzureBlobEventGridWebhookSource": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobEventGridWebhookSource.cs",
+    "line": 28,
+    "symbol": "AzureBlobEventGridWebhookSource",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-webhook-source"
+  },
+  "IAzureBlobWebhookAuthentication": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
+    "line": 15,
+    "symbol": "IAzureBlobWebhookAuthentication",
+    "docs": "fundamentals/storage/azure-blob-change-events#who-may-post"
+  },
+  "SharedSecretAuthentication": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
+    "line": 30,
+    "symbol": "SharedSecretAuthentication",
+    "docs": "fundamentals/storage/azure-blob-change-events#who-may-post"
+  },
+  "EntraTokenAuthentication": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
+    "line": 67,
+    "symbol": "EntraTokenAuthentication",
+    "docs": "fundamentals/storage/azure-blob-change-events#who-may-post"
+  },
+  "AzureBlobWebhookEndpointCheck": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookEndpointCheck.cs",
+    "line": 17,
+    "symbol": "AzureBlobWebhookEndpointCheck",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-webhook-source"
+  },
+  "AzureBlobWebhookOptions": {
+    "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookOptions.cs",
+    "line": 14,
+    "symbol": "AzureBlobWebhookOptions",
+    "docs": "fundamentals/storage/azure-blob-change-events#who-may-post"
   },
   "SignalRTokenRefreshNotifier": {
     "file": "src/Whizbang.SignalR/SignalRTokenRefreshNotifier.cs",
@@ -2434,6 +2542,12 @@
     "line": 58,
     "symbol": "StartupStatusEndpoints",
     "docs": "operations/startup/startup-status"
+  },
+  "StorageChangeEndpoints": {
+    "file": "src/Whizbang.Hosting.AspNet/StorageChangeEndpoints.cs",
+    "line": 22,
+    "symbol": "StorageChangeEndpoints",
+    "docs": "fundamentals/storage/azure-blob-change-events#the-webhook-source"
   },
   "StreamRedeliveryEndpoints": {
     "file": "src/Whizbang.Hosting.AspNet/StreamRedeliveryEndpoints.cs",
@@ -6113,6 +6227,30 @@
     "symbol": "WrittenHereOriginRestorationStep",
     "docs": "resilience/stream-integrity#events-written-here-returned"
   },
+  "PgStorageChangeLedger": {
+    "file": "src/Whizbang.Data.Postgres/StorageChanges/PgStorageChangeLedger.cs",
+    "line": 31,
+    "symbol": "PgStorageChangeLedger",
+    "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
+  },
+  "StorageChangePollDueReceptor": {
+    "file": "src/Whizbang.Data.Postgres/StorageChanges/StorageChangePollDueReceptor.cs",
+    "line": 22,
+    "symbol": "StorageChangePollDueReceptor",
+    "docs": "fundamentals/storage/storage-change-events#how-a-polled-source-is-read"
+  },
+  "StorageChangePollDueReceptorRegistrar": {
+    "file": "src/Whizbang.Data.Postgres/StorageChanges/StorageChangePollDueReceptor.cs",
+    "line": 46,
+    "symbol": "StorageChangePollDueReceptorRegistrar",
+    "docs": "fundamentals/storage/storage-change-events#how-a-polled-source-is-read"
+  },
+  "StorageChangePollRegistration": {
+    "file": "src/Whizbang.Data.Postgres/StorageChanges/StorageChangePollDueReceptor.cs",
+    "line": 66,
+    "symbol": "StorageChangePollRegistration",
+    "docs": "fundamentals/storage/storage-change-events#how-a-polled-source-is-read"
+  },
   "ManagedSchemaCatalog": {
     "file": "src/Whizbang.Data.Postgres/Schema/ManagedSchemaCatalog.cs",
     "line": 17,
@@ -6745,7 +6883,7 @@
   },
   "DriverConnectionStringFallback": {
     "file": "src/Whizbang.Data.Postgres/Notifications/PostgresCoordinationRegistration.cs",
-    "line": 120,
+    "line": 132,
     "symbol": "DriverConnectionStringFallback",
     "docs": "fundamentals/work-coordinator/partition-assignment"
   },
@@ -8023,13 +8161,13 @@
   },
   "ScheduledIntegritySweepReceptor": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegritySweepScheduler.cs",
-    "line": 194,
+    "line": 206,
     "symbol": "ScheduledIntegritySweepReceptor",
     "docs": "resilience/stream-integrity"
   },
   "ScheduledIntegritySweepReceptorRegistrar": {
     "file": "src/Whizbang.Data.EFCore.Postgres/IntegritySweepScheduler.cs",
-    "line": 223,
+    "line": 235,
     "symbol": "ScheduledIntegritySweepReceptorRegistrar",
     "docs": "resilience/stream-integrity"
   },
@@ -10327,13 +10465,13 @@
   },
   "_withArchive": {
     "file": "src/Whizbang.Core/ServiceCollectionExtensions.cs",
-    "line": 635,
+    "line": 639,
     "symbol": "_withArchive",
     "docs": "fundamentals/events/archive-store#read-through"
   },
   "AddWhizbangPriority": {
     "file": "src/Whizbang.Core/ServiceCollectionExtensions.cs",
-    "line": 810,
+    "line": 814,
     "symbol": "AddWhizbangPriority",
     "docs": "fundamentals/messaging/message-priority#hooks"
   },
@@ -10585,19 +10723,19 @@
   },
   "Activity": {
     "file": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-    "line": 89,
+    "line": 93,
     "symbol": "Activity",
     "docs": "fundamentals/work-coordinator/batched-flushers#when-writes-have-landed"
   },
   "WaitForIdleAsync": {
     "file": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-    "line": 98,
+    "line": 102,
     "symbol": "WaitForIdleAsync",
     "docs": "fundamentals/work-coordinator/batched-flushers#when-writes-have-landed"
   },
   "BatchFlusherOptions": {
     "file": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-    "line": 440,
+    "line": 447,
     "symbol": "BatchFlusherOptions",
     "docs": "fundamentals/work-coordinator/batched-flushers"
   },
@@ -10889,15 +11027,21 @@
     "symbol": "FailureFlushWorker",
     "docs": "fundamentals/work-coordinator/batched-flushers"
   },
+  "EnqueueAsync": {
+    "file": "src/Whizbang.Core/Workers/FailureFlushWorker.cs",
+    "line": 51,
+    "symbol": "EnqueueAsync",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
   "IFailureChannel": {
     "file": "src/Whizbang.Core/Workers/FailureFlushWorker.cs",
-    "line": 122,
+    "line": 147,
     "symbol": "IFailureChannel",
     "docs": "messaging/failure-handling"
   },
   "FailureFlushWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/FailureFlushWorker.cs",
-    "line": 129,
+    "line": 154,
     "symbol": "FailureFlushWorkerOptions",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
@@ -11267,89 +11411,101 @@
     "symbol": "RenewHeldLeasesOnceAsync",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
+  "_handleThenCompleteAsync": {
+    "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
+    "line": 872,
+    "symbol": "_handleThenCompleteAsync",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#completed-after-handling"
+  },
   "_deadLetterUndeserializableAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 939,
+    "line": 993,
     "symbol": "_deadLetterUndeserializableAsync",
     "docs": "messaging/transports/transport-consumer#unreadable-messages"
   },
   "_deadLetterMissingContextAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 959,
+    "line": 1013,
     "symbol": "_deadLetterMissingContextAsync",
     "docs": "fundamentals/security/message-security#exceptions"
   },
   "_handleReceptorDenialAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1027,
+    "line": 1081,
     "symbol": "_handleReceptorDenialAsync",
     "docs": "fundamentals/security/security#receptor-permission-gate"
   },
   "_gateRepairedChildrenAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1134,
+    "line": 1188,
     "symbol": "_gateRepairedChildrenAsync",
     "docs": "resilience/stream-integrity#repaired-events-and-receptors"
   },
   "_commitExpansionAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1243,
+    "line": 1297,
     "symbol": "_commitExpansionAsync",
     "docs": "resilience/stream-integrity#pre-stamp-history"
   },
   "_fanoutCompositeAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1272,
+    "line": 1326,
     "symbol": "_fanoutCompositeAsync",
     "docs": "fundamentals/messaging/composite-events#transactional-expansion"
   },
   "_enqueueCommitAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1360,
+    "line": 1414,
     "symbol": "_enqueueCommitAsync",
     "docs": "fundamentals/messaging/composite-events#transactional-expansion"
   },
   "_endRefusalRaisedOutsideTheInvoker": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1690,
+    "line": 1747,
     "symbol": "_endRefusalRaisedOutsideTheInvoker",
     "docs": "fundamentals/receptors/command-refusal#one-classifier"
   },
   "InboxDispatchWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1989,
+    "line": 2046,
     "symbol": "InboxDispatchWorkerOptions",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
   "SecurityContextTimeoutSeconds": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 2064,
+    "line": 2121,
     "symbol": "SecurityContextTimeoutSeconds",
     "docs": "operations/dead-letter-queue/internal-dlq"
   },
   "_failUnreadableRowAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 657,
+    "line": 692,
     "symbol": "_failUnreadableRowAsync",
     "docs": "operations/workers/inbox-dispatch-worker#unreadable-rows"
   },
   "InboxDrainWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 901,
+    "line": 936,
     "symbol": "InboxDrainWorkerOptions",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "MaxHeldPayloadBytes": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 1018,
+    "line": 1053,
     "symbol": "MaxHeldPayloadBytes",
     "docs": "fundamentals/work-coordinator/per-stream-drain#working-set-budget"
   },
   "Batcher": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 1029,
+    "line": 1064,
     "symbol": "Batcher",
     "docs": "fundamentals/work-coordinator/per-stream-drain#sliding-window"
+  },
+  "InboxFailureHold": {
+    "file": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+    "line": 13,
+    "symbol": "InboxFailureHold",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "InboxFlushFailureRecorder": {
     "file": "src/Whizbang.Core/Workers/InboxFlushFailureRecorder.cs",
@@ -11371,13 +11527,13 @@
   },
   "IInboxHandlerCommitChannel": {
     "file": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
-    "line": 312,
+    "line": 323,
     "symbol": "IInboxHandlerCommitChannel",
     "docs": "fundamentals/work-coordinator/handler-commit"
   },
   "InboxHandlerWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
-    "line": 319,
+    "line": 330,
     "symbol": "InboxHandlerWorkerOptions",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
@@ -12059,12 +12215,6 @@
     "symbol": "IOutboxCompletionChannel",
     "docs": "fundamentals/work-coordinator/batched-flushers"
   },
-  "EnqueueAsync": {
-    "file": "src/Whizbang.Core/Workers/OutboxCompletionFlushWorker.cs",
-    "line": 150,
-    "symbol": "EnqueueAsync",
-    "docs": "fundamentals/messaging/sequence-integrity#released-by-the-stamp"
-  },
   "OutboxCompletionFlushWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/OutboxCompletionFlushWorker.cs",
     "line": 156,
@@ -12089,39 +12239,45 @@
     "symbol": "_drainStreamBatchAsync",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
+  "occurrence": {
+    "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
+    "line": 1336,
+    "symbol": "occurrence",
+    "docs": "fundamentals/temporal/temporal-engine#an-occurrence-that-cannot-be-delivered"
+  },
   "LogLocalServiceIdLookupFailed": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1669,
+    "line": 1783,
     "symbol": "LogLocalServiceIdLookupFailed",
     "docs": "messaging/work-coordinator#local-service-identity"
   },
   "OutboxDrainWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1841,
+    "line": 1963,
     "symbol": "OutboxDrainWorkerOptions",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "ContinueStreamRuns": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1862,
+    "line": 1984,
     "symbol": "ContinueStreamRuns",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "MaxContinuationRounds": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1869,
+    "line": 1991,
     "symbol": "MaxContinuationRounds",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "MaxConcurrentStreams": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1905,
+    "line": 2027,
     "symbol": "MaxConcurrentStreams",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "PublishTimeoutSeconds": {
     "file": "src/Whizbang.Core/Workers/OutboxDrainWorker.cs",
-    "line": 1996,
+    "line": 2118,
     "symbol": "PublishTimeoutSeconds",
     "docs": "operations/dead-letter-queue/internal-dlq"
   },
@@ -13435,13 +13591,13 @@
   },
   "runner": {
     "file": "src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs",
-    "line": 482,
+    "line": 487,
     "symbol": "runner",
     "docs": "resilience/stream-integrity#integrity-health-report"
   },
   "reconciler": {
     "file": "src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs",
-    "line": 545,
+    "line": 550,
     "symbol": "reconciler",
     "docs": "operations/infrastructure/run-on-demand"
   },
@@ -14045,6 +14201,24 @@
     "symbol": "ScheduleDefinition",
     "docs": "fundamentals/temporal/temporal-engine"
   },
+  "Kind": {
+    "file": "src/Whizbang.Core/Temporal/ScheduleDefinition.cs",
+    "line": 46,
+    "symbol": "Kind",
+    "docs": "fundamentals/temporal/temporal-engine#a-schedules-partition"
+  },
+  "SkipWhilePending": {
+    "file": "src/Whizbang.Core/Temporal/ScheduleDefinition.cs",
+    "line": 92,
+    "symbol": "SkipWhilePending",
+    "docs": "fundamentals/temporal/temporal-engine#skipping-a-fire-while-the-last-one-is-pending"
+  },
+  "Ephemeral": {
+    "file": "src/Whizbang.Core/Temporal/ScheduleDefinition.cs",
+    "line": 101,
+    "symbol": "Ephemeral",
+    "docs": "fundamentals/temporal/temporal-engine#how-long-runs-are-kept"
+  },
   "ScheduleDeliveryGuarantee": {
     "file": "src/Whizbang.Core/Temporal/ScheduleDeliveryGuarantee.cs",
     "line": 11,
@@ -14056,6 +14230,18 @@
     "line": 26,
     "symbol": "ScheduleOccurrencePublishGate",
     "docs": "fundamentals/temporal/pre-fire-hook"
+  },
+  "ScheduleSummary": {
+    "file": "src/Whizbang.Core/Temporal/ScheduleSummary.cs",
+    "line": 10,
+    "symbol": "ScheduleSummary",
+    "docs": "fundamentals/temporal/temporal-engine#finding-schedules-by-event-type"
+  },
+  "ScheduleStatus": {
+    "file": "src/Whizbang.Core/Temporal/ScheduleSummary.cs",
+    "line": 17,
+    "symbol": "ScheduleStatus",
+    "docs": "fundamentals/temporal/temporal-engine#finding-schedules-by-event-type"
   },
   "ScheduleTimer": {
     "file": "src/Whizbang.Core/Temporal/ScheduleTimer.cs",
@@ -14080,6 +14266,18 @@
     "line": 209,
     "symbol": "ours",
     "docs": "fundamentals/temporal/temporal-engine#a-schedule-that-does-not-fire-is-reported"
+  },
+  "ScheduledEventMode": {
+    "file": "src/Whizbang.Core/Temporal/ScheduledEventMode.cs",
+    "line": 15,
+    "symbol": "ScheduledEventMode",
+    "docs": "fundamentals/temporal/temporal-engine#ephemeral-occurrences"
+  },
+  "ScheduledTypeNames": {
+    "file": "src/Whizbang.Core/Temporal/ScheduledTypeNames.cs",
+    "line": 16,
+    "symbol": "ScheduledTypeNames",
+    "docs": "fundamentals/temporal/temporal-engine#an-event-type-that-is-renamed"
   },
   "TemporalMetrics": {
     "file": "src/Whizbang.Core/Temporal/TemporalMetrics.cs",
@@ -14620,6 +14818,282 @@
     "line": 87,
     "symbol": "AuditEventProjection",
     "docs": "fundamentals/events/system-events#audit-projection"
+  },
+  "StorageChangeSave": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs",
+    "line": 12,
+    "symbol": "StorageChangeSave",
+    "docs": "fundamentals/storage/storage-change-events#one-save"
+  },
+  "StorageChangeSaveOutcome": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs",
+    "line": 47,
+    "symbol": "StorageChangeSaveOutcome",
+    "docs": "fundamentals/storage/storage-change-events#one-save"
+  },
+  "StorageChangeSaveResult": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs",
+    "line": 66,
+    "symbol": "StorageChangeSaveResult",
+    "docs": "fundamentals/storage/storage-change-events#one-save"
+  },
+  "IStorageChangeLedger": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs",
+    "line": 83,
+    "symbol": "IStorageChangeLedger",
+    "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
+  },
+  "InMemoryStorageChangeLedger": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeLedger.cs",
+    "line": 131,
+    "symbol": "InMemoryStorageChangeLedger",
+    "docs": "fundamentals/storage/storage-change-events#without-a-database"
+  },
+  "IStorageChangeSource": {
+    "file": "src/Whizbang.Core/StorageChanges/IStorageChangeSource.cs",
+    "line": 16,
+    "symbol": "IStorageChangeSource",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeKind": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChange.cs",
+    "line": 10,
+    "symbol": "StorageChangeKind",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChange": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChange.cs",
+    "line": 43,
+    "symbol": "StorageChange",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeBatch": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChange.cs",
+    "line": 196,
+    "symbol": "StorageChangeBatch",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeCapabilities": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeCapabilities.cs",
+    "line": 12,
+    "symbol": "StorageChangeCapabilities",
+    "docs": "fundamentals/storage/storage-change-events#capabilities"
+  },
+  "StorageChangeCapabilityNames": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeCapabilities.cs",
+    "line": 61,
+    "symbol": "StorageChangeCapabilityNames",
+    "docs": "fundamentals/storage/storage-change-events#capabilities"
+  },
+  "IStorageChangeEvent": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 13,
+    "symbol": "IStorageChangeEvent",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StoragePropertyChange": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 39,
+    "symbol": "StoragePropertyChange",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectCreated": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 56,
+    "symbol": "StorageObjectCreated",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectContentUpdated": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 93,
+    "symbol": "StorageObjectContentUpdated",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectWritten": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 134,
+    "symbol": "StorageObjectWritten",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectPropertiesChanged": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 171,
+    "symbol": "StorageObjectPropertiesChanged",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectDeleted": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 211,
+    "symbol": "StorageObjectDeleted",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageObjectRenamed": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 248,
+    "symbol": "StorageObjectRenamed",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageContainerCreated": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 282,
+    "symbol": "StorageContainerCreated",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageContainerDeleted": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeEvents.cs",
+    "line": 310,
+    "symbol": "StorageContainerDeleted",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageWriteEvents": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeOptions.cs",
+    "line": 10,
+    "symbol": "StorageWriteEvents",
+    "docs": "fundamentals/storage/storage-change-events#watching-for-writes"
+  },
+  "StorageChangeWatch": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeOptions.cs",
+    "line": 25,
+    "symbol": "StorageChangeWatch",
+    "docs": "fundamentals/storage/storage-change-events#watching-for-changes"
+  },
+  "StorageChangeOptions": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeOptions.cs",
+    "line": 129,
+    "symbol": "StorageChangeOptions",
+    "docs": "fundamentals/storage/storage-change-events#configuration"
+  },
+  "StorageChangeOutbox": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeOutbox.cs",
+    "line": 27,
+    "symbol": "StorageChangeOutbox",
+    "docs": "fundamentals/storage/storage-change-events#handlers-run-from-the-inbox"
+  },
+  "StorageChangePollDue": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangePollDue.cs",
+    "line": 14,
+    "symbol": "StorageChangePollDue",
+    "docs": "fundamentals/storage/storage-change-events#how-a-polled-source-is-read"
+  },
+  "StorageChangePollRequirements": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangePollRequirements.cs",
+    "line": 15,
+    "symbol": "StorageChangePollRequirements",
+    "docs": "fundamentals/storage/storage-change-events#how-a-polled-source-is-read"
+  },
+  "StorageChangePollScheduler": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangePollScheduler.cs",
+    "line": 34,
+    "symbol": "StorageChangePollScheduler",
+    "docs": "fundamentals/storage/storage-change-events#a-source-that-is-removed"
+  },
+  "StorageChangePollOutcome": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangePoller.cs",
+    "line": 11,
+    "symbol": "StorageChangePollOutcome",
+    "docs": "fundamentals/storage/storage-change-events#how-a-polled-source-is-read"
+  },
+  "StorageChangePoll": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangePoller.cs",
+    "line": 38,
+    "symbol": "StorageChangePoll",
+    "docs": "fundamentals/storage/storage-change-events#monitoring"
+  },
+  "StorageChangePoller": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangePoller.cs",
+    "line": 51,
+    "symbol": "StorageChangePoller",
+    "docs": "fundamentals/storage/storage-change-events#how-a-polled-source-is-read"
+  },
+  "IStorageChangePublisher": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 16,
+    "symbol": "IStorageChangePublisher",
+    "docs": "fundamentals/storage/storage-change-events#how-a-change-becomes-an-event"
+  },
+  "DispatcherStorageChangePublisher": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 39,
+    "symbol": "DispatcherStorageChangePublisher",
+    "docs": "fundamentals/storage/storage-change-events#how-a-change-becomes-an-event"
+  },
+  "StorageChangePass": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 85,
+    "symbol": "StorageChangePass",
+    "docs": "fundamentals/storage/storage-change-events#monitoring"
+  },
+  "StorageChangeReader": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeReader.cs",
+    "line": 100,
+    "symbol": "StorageChangeReader",
+    "docs": "fundamentals/storage/storage-change-events#checkpoints-and-deduplication"
+  },
+  "StorageChangeSaveServices": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeSaveStep.cs",
+    "line": 13,
+    "symbol": "StorageChangeSaveServices",
+    "docs": "fundamentals/storage/storage-change-events#one-save"
+  },
+  "StorageChangeSaveStep": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeSaveStep.cs",
+    "line": 37,
+    "symbol": "StorageChangeSaveStep",
+    "docs": "fundamentals/storage/storage-change-events#one-save"
+  },
+  "StorageChangeServiceCollectionExtensions": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeServiceCollectionExtensions.cs",
+    "line": 18,
+    "symbol": "StorageChangeServiceCollectionExtensions",
+    "docs": "fundamentals/storage/storage-change-events#configuration"
+  },
+  "StorageChangeSourceSelection": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeSourceSelection.cs",
+    "line": 15,
+    "symbol": "StorageChangeSourceSelection",
+    "docs": "fundamentals/storage/storage-change-events#writing-a-source"
+  },
+  "StorageChangeWebhookRequest": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeWebhooks.cs",
+    "line": 16,
+    "symbol": "StorageChangeWebhookRequest",
+    "docs": "fundamentals/storage/storage-change-events#a-source-the-provider-calls"
+  },
+  "StorageChangeWebhookResponse": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeWebhooks.cs",
+    "line": 22,
+    "symbol": "StorageChangeWebhookResponse",
+    "docs": "fundamentals/storage/storage-change-events#a-source-the-provider-calls"
+  },
+  "IStorageChangeWebhookSource": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeWebhooks.cs",
+    "line": 42,
+    "symbol": "IStorageChangeWebhookSource",
+    "docs": "fundamentals/storage/storage-change-events#a-source-the-provider-calls"
+  },
+  "StorageChangeWebhooks": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeWebhooks.cs",
+    "line": 60,
+    "symbol": "StorageChangeWebhooks",
+    "docs": "fundamentals/storage/storage-change-events#a-source-the-provider-calls"
+  },
+  "StorageChangeWorker": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageChangeWorker.cs",
+    "line": 24,
+    "symbol": "StorageChangeWorker",
+    "docs": "fundamentals/storage/storage-change-events#a-source-that-pushes"
+  },
+  "StorageObjectLocation": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageObjectLocation.cs",
+    "line": 16,
+    "symbol": "StorageObjectLocation",
+    "docs": "fundamentals/storage/storage-change-events#the-events"
+  },
+  "StorageChangeStreams": {
+    "file": "src/Whizbang.Core/StorageChanges/StorageObjectLocation.cs",
+    "line": 34,
+    "symbol": "StorageChangeStreams",
+    "docs": "fundamentals/storage/storage-change-events#one-stream-per-object"
   },
   "StartupVerdict": {
     "file": "src/Whizbang.Core/Startup/AssessStartupStep.cs",
@@ -21293,9 +21767,15 @@
     "symbol": "LocalDeferred",
     "docs": "fundamentals/dispatcher/dispatch-policy#scheduling"
   },
+  "CompletesAfterHandling": {
+    "file": "src/Whizbang.Core/Observability/MessageDispatchContext.cs",
+    "line": 68,
+    "symbol": "CompletesAfterHandling",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#completed-after-handling"
+  },
   "WithDefaultDispatch": {
     "file": "src/Whizbang.Core/Observability/MessageDispatchContext.cs",
-    "line": 79,
+    "line": 91,
     "symbol": "WithDefaultDispatch",
     "docs": "fundamentals/identity/whizbang-ids#a-receptor-invoked-locally"
   },
@@ -23471,27 +23951,57 @@
     "symbol": "MarkCommitPending",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
+  "HoldUntilFailureLands": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 57,
+    "symbol": "HoldUntilFailureLands",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "ReleaseLandedFailure": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 66,
+    "symbol": "ReleaseLandedFailure",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "BeginFetch": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 75,
+    "symbol": "BeginFetch",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "EndFetch": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 81,
+    "symbol": "EndFetch",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "Examine": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 92,
+    "symbol": "Examine",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
   "EndDispatch": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 50,
+    "line": 97,
     "symbol": "EndDispatch",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "SweepLeases": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 58,
+    "line": 105,
     "symbol": "SweepLeases",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "DeferInboxAcquisitionUntilHeldAtMost": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 66,
+    "line": 113,
     "symbol": "DeferInboxAcquisitionUntilHeldAtMost",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "Complete": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 86,
+    "line": 133,
     "symbol": "Complete",
     "docs": "fundamentals/work-coordinator/per-stream-drain#working-set-budget"
   },
@@ -24641,15 +25151,21 @@
     "symbol": "InboxHoldState",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
+  "InboxFetchedRow": {
+    "file": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
+    "line": 23,
+    "symbol": "InboxFetchedRow",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
   "InboxLeaseSweep": {
     "file": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-    "line": 25,
+    "line": 46,
     "symbol": "InboxLeaseSweep",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "LapsedInboxLease": {
     "file": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-    "line": 37,
+    "line": 58,
     "symbol": "LapsedInboxLease",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
@@ -31267,7 +31783,7 @@
   },
   "CredentialExchangeTokenSource": {
     "file": "src/Whizbang.Central.Client/CredentialExchangeTokenSource.cs",
-    "line": 13,
+    "line": 14,
     "symbol": "CredentialExchangeTokenSource",
     "docs": "fundamentals/security/central-service#tokens"
   },

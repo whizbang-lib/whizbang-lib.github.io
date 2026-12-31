@@ -229,7 +229,7 @@ its explanation.
 | `wh_receptor_handled` | Deliveries | `StreamIntegrity:RepairReceptorLookback` (7 days), daily partitions |
 | `wh_request_response` | Queues | Own expiry: `RequestResponseExpiryStep` every maintenance cycle (#2359) |
 | `wh_routes` | Reports | `route_idle_days` (365) |
-| `wh_schedule_runs` | MaintenanceRuns | `schedule_run_retention_days` (30), newest run per schedule kept |
+| `wh_schedule_runs` | MaintenanceRuns | `schedule_run_retention_days` (30), or the schedule's own `RunRetention`; newest run per schedule kept |
 | `wh_signals` | Deliveries | `SignalRetention` (7 days) and the lowest live cursor |
 | `wh_stack_daily` | Reports | `StackHistoryRetentionDays` (90) |
 | `wh_stack_frames`, `wh_stack_links`, `wh_stacks` | Reports | This sweep (#2359): stacks nothing names, with their links, then unused frames |

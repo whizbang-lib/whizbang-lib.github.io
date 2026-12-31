@@ -128,7 +128,9 @@ name resolves to no registered type, or a type it needs has no JSON metadata in 
 the build, so recovery holds it on that build and the first start of a later build replays it once, with no operator
 action. Reason 3 is a payload the serializer refuses as malformed JSON, which no build changes, so it stays held for
 review. See [a missing registration is replayed after a deploy](../operations/dead-letter-queue/recovery.md#a-missing-registration-is-replayed-after-a-deploy).
-{verified: InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SerializerRegistrationMissing_HoldsOnTheBuildThatFailedAsync}
+A schedule occurrence whose payload the outbox drain cannot read is dead-lettered under the same reasons; see
+[an occurrence that cannot be delivered](../fundamentals/temporal/temporal-engine.md#an-occurrence-that-cannot-be-delivered).
+{verified: InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhosePayloadIsRefused_IsDeadLettered_NeverCompletedAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SerializerRegistrationMissing_HoldsOnTheBuildThatFailedAsync}
 
 **Purpose**:
 - Enable typed filtering (e.g., "retry only TransportUnavailable failures")

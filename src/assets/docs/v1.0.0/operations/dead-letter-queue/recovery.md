@@ -467,6 +467,12 @@ resolves to no registered type, or a type it needs has no JSON metadata in any r
 serializer refuses as malformed JSON (a `JsonException` anywhere in the failure) keeps `SerializationError` and stays
 held for review, even when a registration gap was reported beside it.
 
+The outbox drain dead-letters a
+[schedule occurrence it cannot read](/v1.0.0/fundamentals/temporal/temporal-engine#an-occurrence-that-cannot-be-delivered)
+under the same two reasons, and the replay below re-enters it through the outbox.
+
+{verified: OutboxDrainWorkerCoverageTests.AnOccurrenceWhosePayloadIsRefused_IsDeadLettered_NeverCompletedAsync, HostedUnreadableOccurrenceTests.AnOccurrenceTheBuildCannotRead_IsDeadLettered_AndDeliveredByTheBuildThatCanAsync}
+
 Before [#3220](https://github.com/whizbang-lib/whizbang/issues/3220) both were `SerializationError`, held for review
 with no recovery attempts. The generation replay skips held rows, so after the fixed build shipped, the pile waited
 for an operator. Now:

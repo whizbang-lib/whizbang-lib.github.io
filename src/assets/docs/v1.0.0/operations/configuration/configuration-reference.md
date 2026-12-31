@@ -257,6 +257,8 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:Storage:AzureBlob` | `AzureBlobStorageOptions` (the account) | With `Whizbang.Storage.AzureBlob` referenced; see [Azure Blob Storage](#azure-blob-storage) |
 | `Whizbang:Storage:AzureBlob:Offloads` | `AzureBlobOffloadOptions` | With `Whizbang.Storage.AzureBlob` referenced |
 | `Whizbang:Storage:AzureBlob:Archive` | `AzureBlobArchiveOptions` | With `Whizbang.Storage.AzureBlob` referenced |
+| `Whizbang:Storage:AzureBlob:Changes` | `AzureBlobChangeOptions` | With `Whizbang.Storage.AzureBlob` referenced; see [Azure Blob change sources](#azure-blob-changes) |
+| `Whizbang:StorageChanges` | `StorageChangeOptions` (the watches) | Automatic (`AddWhizbang()`); see [Storage change events](#storage-change-events) |
 | `Whizbang:Offloads:AzureBlob:<name>` | `AzureBlobOffloadOptions` | Read for compatibility, with a startup warning; the new keys win |
 | `Whizbang:Archive:AzureBlob` | `AzureBlobArchiveOptions` | Read for compatibility, with a startup warning; the new keys win |
 | `Whizbang:Archive` (`ReadThrough`) | `ArchiveOptions` | Automatic (worker pipeline, event store decoration); see [Archive and stream lifecycle](#archive-and-stream-lifecycle-options) |
@@ -874,6 +876,32 @@ The delegates (`CompositeFactory`, `PriorityFor`) are code-only. Setting `SlideS
 - **`ServiceBusInfrastructureOptions`** is not read by the framework, so it has no section.
 - **`TransportConsumerOptions.SubscriberName`** is not read by the consumer; only `Destinations` binds.
 
+## Storage change events {#storage-change-events}
+
+`AddWhizbang()` reads `Whizbang:StorageChanges`: the watches, and how the sources are read. With no watch nothing is read. When
+the host starts, every watch is checked against its source; a watch that asks for what its source cannot report, names a
+source that is not registered, or names none among several, or wants the same write as another watch as a different event,
+stops the start
+([error](../diagnostics/error-reference#storage-change-watch-refused)). Code given to `AddWhizbangStorageChanges(options => ...)`
+runs after configuration is bound, and wins. **Details:** [Storage change events](../../fundamentals/storage/storage-change-events).
+{verified: StorageChangeOptionsTests.Bind_ReadsEveryKey_OverWhatCodeSetAsync, StorageChangeOptionsTests.Bind_RefusesAValueItCannotRead_NamingTheKeyAsync, StorageChangeRegistrationTests.AConfiguredWatch_IsBound_AndRefusedAtStartWhenNoSourceCanServeItAsync}
+
+### Whizbang:StorageChanges → StorageChangeOptions
+
+| Key | Type | Default | Environment variable | Purpose |
+|-----|------|---------|----------------------|---------|
+| `Watches:<name>:Source` | `string?` | the only registered source | `Whizbang__StorageChanges__Watches__<name>__Source` | The source's name; required when several sources are registered |
+| `Watches:<name>:Containers:*` | `string` | every container | `Whizbang__StorageChanges__Watches__<name>__Containers__0` | The containers watched |
+| `Watches:<name>:PathPrefix` | `string?` | every object | `Whizbang__StorageChanges__Watches__<name>__PathPrefix` | Only objects whose path starts with this (exact, case included) |
+| `Watches:<name>:Kinds` | capability names | every kind the source reports | `Whizbang__StorageChanges__Watches__<name>__Kinds` | Comma-separated kinds (`ObjectCreated, ObjectDeleted`), and any of `Ordered`, `Replayable`, `Push` the watch requires |
+| `Watches:<name>:Writes` | `StorageWriteEvents` | `Specific` | `Whizbang__StorageChanges__Watches__<name>__Writes` | How a write arrives when the source tells a new object from an overwrite: `Specific` (`StorageObjectCreated` or `StorageObjectContentUpdated`) or `Written` (`StorageObjectWritten` for both); see [watching for writes](../../fundamentals/storage/storage-change-events#watching-for-writes) |
+| `BatchSize` | `int` | `100` | `Whizbang__StorageChanges__BatchSize` | The most changes one read takes; positive |
+| `PollInterval` | `TimeSpan` | `00:01:00` | `Whizbang__StorageChanges__PollInterval` | How often a polled source is read: the interval of [its schedule](../../fundamentals/storage/storage-change-events#how-a-polled-source-is-read); positive |
+| `MaxBatchesPerPoll` | `int` | `50` | `Whizbang__StorageChanges__MaxBatchesPerPoll` | The most batches one poll reads before it leaves the rest to the next; positive |
+| `PollRunRetention` | `TimeSpan` | `60.00:00:00` | `Whizbang__StorageChanges__PollRunRetention` | How long the runs of a polled source's schedule are kept in the run history; positive |
+| `ReceiveRetryDelay` | `TimeSpan` | `00:00:10` | `Whizbang__StorageChanges__ReceiveRetryDelay` | The wait after a failed receive from a [source that pushes](../../fundamentals/storage/storage-change-events#a-source-that-pushes); positive |
+| `DeduplicationWindow` | `TimeSpan` | `7.00:00:00` | `Whizbang__StorageChanges__DeduplicationWindow` | How long a dispatched change's provider id is remembered; positive, and longer than a provider redelivers |
+
 ## Azure Blob Storage {#azure-blob-storage}
 
 With `Whizbang.Storage.AzureBlob` referenced, `AddWhizbang()` reads `Whizbang:Storage:AzureBlob`: one account, and a
@@ -973,6 +1001,30 @@ replacement ([upgrading](../../fundamentals/events/archive-store#upgrading-from-
 | `MaxEventsPerChunk` | `int` | `10000` | `Whizbang__Storage__AzureBlob__Archive__MaxEventsPerChunk` | Most events one archive object holds; 1 or more |
 | `AccessTier` | `AccessTier?` | `null` (the account's default) | `Whizbang__Storage__AzureBlob__Archive__AccessTier` | Tier every archive object is written at: `Hot`, `Cool` or `Cold`; `Archive` is refused at startup ([why](../../fundamentals/events/archive-store#access-tier)) |
 | `DeleteAfter` | `TimeSpan?` | `null` (deletions run at once) | `Whizbang__Storage__AzureBlob__Archive__DeleteAfter` | How long a queued archive object deletion waits before the object is deleted, for storage without soft delete; above zero when set, and at least the database's restore window. Also turns on the daily orphan sweep ([deletion delay](../deployment/restoring-an-environment-with-an-archive#a-deletion-delay)) {verified: AzureBlobArchiveRegistrationTests.Configuration_DeleteAfter_IsOffByDefault_AndBindsATimeSpanAsync} |
+
+
+### Whizbang:Storage:AzureBlob:Changes → AzureBlobChangeOptions {#azure-blob-changes}
+
+Once a watch is configured (`Whizbang:StorageChanges:Watches`), the named account reports [storage change events](../../fundamentals/storage/storage-change-events)
+from its change feed, or from the `Source` named here. With `None` it reports none, and the refusal of a watch with no source says so. **Details:** [Azure Blob change events](../../fundamentals/storage/azure-blob-change-events).
+{verified: AzureBlobChangeConfigurationTests.TheChangesSection_BindsEveryKey_OnTheSharedAccountAsync, AzureBlobChangeConfigurationTests.AValueThatCannotBeRead_IsRefused_NamingTheKeyAsync, AzureBlobChangeConfigurationTests.AnEventGridSourceWithNoQueue_OrAWaitThatIsNotPositive_IsRefusedAtStartAsync}
+
+| Key | Type | Default | Environment variable | Purpose |
+|-----|------|---------|----------------------|---------|
+| `Source` | `ChangeFeed`, `EventGrid`, `EventGridWebhook` or `None` | `ChangeFeed` | `Whizbang__Storage__AzureBlob__Changes__Source` | The source: the change feed (ordered, replayable) or Event Grid through a Service Bus queue (pushed) |
+| `ServiceUri` | `Uri?` | the shared account | `Whizbang__Storage__AzureBlob__Changes__ServiceUri` | The feature's own endpoint |
+| `ConnectionString` | [`SensitiveString?`](sensitive-settings.md) | the shared account | `Whizbang__Storage__AzureBlob__Changes__ConnectionString` | The feature's own connection string |
+| `BlobVersioning` | `bool` | `false` | `Whizbang__Storage__AzureBlob__Changes__BlobVersioning` | Blob versioning is enabled, so the change feed tells a create from an overwrite and reports both |
+| `HierarchicalNamespace` | `bool` | `false` | `Whizbang__Storage__AzureBlob__Changes__HierarchicalNamespace` | The account has the hierarchical namespace, so Event Grid reports renames |
+| `StartFrom` | `Now` or `Beginning` | `Now` | `Whizbang__Storage__AzureBlob__Changes__StartFrom` | Where the change feed source starts when no position is saved |
+| `QueueName` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__QueueName` | The Service Bus queue the Event Grid subscription delivers to; required for `EventGrid` |
+| `ReceiveWaitTime` | `TimeSpan` | `00:00:30` | `Whizbang__Storage__AzureBlob__Changes__ReceiveWaitTime` | How long one read of the queue waits for a delivery; positive |
+| `Webhook:TenantId` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__TenantId` | For `EventGridWebhook`: the Microsoft Entra tenant that issues Event Grid's token, a GUID |
+| `Webhook:Audience` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__Audience` | The token's audience |
+| `Webhook:AllowedApplicationId` | `string?` | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__AllowedApplicationId` | The only application whose token is accepted |
+| `Webhook:Authority` | `Uri` | `https://login.microsoftonline.com` | `Whizbang__Storage__AzureBlob__Changes__Webhook__Authority` | Microsoft Entra's https address |
+| `Webhook:SharedSecret` | [`SensitiveString?`](sensitive-settings.md) | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__SharedSecret` | Accept this secret instead of a token; at least 32 characters |
+| `Webhook:PreviousSharedSecret` | [`SensitiveString?`](sensitive-settings.md) | none | `Whizbang__Storage__AzureBlob__Changes__Webhook__PreviousSharedSecret` | The secret before it, accepted too while it is being changed |
 
 ### Whizbang:Archive:AzureBlob (read for compatibility)
 
@@ -1942,7 +1994,7 @@ Operator rung of the row-retention override ladder. **Configure:** bound automat
 | `Retention.OrphanPerspectiveEventGraceHours` | `int?` | unset (database: `1`) | `Whizbang__Workers__Maintenance__Retention__OrphanPerspectiveEventGraceHours` | Hours an unprocessed perspective event whose source event is missing is kept. Publishes `orphan_perspective_grace_hours` |
 | `Retention.CollectiveOrderingHeadDays` | `int?` | unset (database: `7`) | `Whizbang__Workers__Maintenance__Retention__CollectiveOrderingHeadDays` | Days an idle collective-ordering head is kept. Publishes `collective_ordering_head_retention_days` |
 | `Retention.LogDays` | `int?` | unset (database: `14`) | `Whizbang__Workers__Maintenance__Retention__LogDays` | Days a framework log entry (`wh_log`) is kept. Publishes `log_retention_days` |
-| `Retention.ScheduleRunDays` | `int?` | unset (database: `30`) | `Whizbang__Workers__Maintenance__Retention__ScheduleRunDays` | Days a schedule run is kept; each schedule's newest run is always kept. Publishes `schedule_run_retention_days` |
+| `Retention.ScheduleRunDays` | `int?` | unset (database: `30`) | `Whizbang__Workers__Maintenance__Retention__ScheduleRunDays` | Days a schedule run is kept, unless its schedule names [its own time](../../fundamentals/temporal/temporal-engine#how-long-runs-are-kept); each schedule's newest run is always kept. Publishes `schedule_run_retention_days` |
 | `Retention.StreamPurgeAuditDays` | `int?` | unset (database: `0`) | `Whizbang__Workers__Maintenance__Retention__StreamPurgeAuditDays` | Days a stream-purge audit entry is kept; `0` keeps the audit forever. Publishes `stream_purge_audit_retention_days` |
 | `Retention.IntegrityLedgerMaxEntries` | `int?` | unset (database: `100000`) | `Whizbang__Workers__Maintenance__Retention__IntegrityLedgerMaxEntries` | The most entries the integrity ledger keeps, most recently touched first. Publishes `integrity_ledger_max_entries` |
 | `Retention.CollectiveApplyProgressDays` | `int?` | unset (database: `7`) | `Whizbang__Workers__Maintenance__Retention__CollectiveApplyProgressDays` | Days a finished collective apply's progress record is kept; never swept while its collective's work row is pending, and an abandoned record goes with its dead letter instead ([ledger retention](../../fundamentals/workers/maintenance-steps#ledger-retention)). Publishes `collective_apply_progress_retention_days` |
