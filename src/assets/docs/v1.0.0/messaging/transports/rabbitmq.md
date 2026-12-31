@@ -134,7 +134,7 @@ flowchart TD
 
 #### Publishing
 
-```mermaid{caption="Publish path — PublishAsync rents a channel, declares the exchange, serializes the envelope, BasicPublishes to the routing key, waits for the broker's confirm, then returns the channel to the pool." tests=["RabbitMQTransportTests.PublishAsync_WithValidMessage_RentsAndReturnsChannelAsync"]}
+```mermaid{caption="Publish path: PublishAsync rents a channel, declares the exchange, serializes the envelope, BasicPublishes to the routing key, waits for the broker's confirm, then returns the channel to the pool." tests=["RabbitMQTransportTests.PublishAsync_WithValidMessage_RentsAndReturnsChannelAsync"]}
 flowchart TD
     Publisher["Publisher (Order Service)"]
     Transport["RabbitMQTransport<br/><br/>- Rent channel from pool<br/>- Declare exchange (idempotent)<br/>- Serialize MessageEnvelope<br/>- Set BasicProperties:<br/>• MessageId<br/>• CorrelationId<br/>• EnvelopeType (for deser)<br/>- BasicPublish(exchange, key)<br/>- Wait for the broker's confirm<br/>- Return channel to pool"]
