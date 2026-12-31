@@ -127,7 +127,7 @@ To temporarily re-enable a category for debugging, set it to `"Debug"`:
 
 ## Available Categories {#categories}
 
-### Database Initialization
+### Database Initialization and Startup {#startup}
 
 | Category | Description | Default Level |
 |----------|-------------|---------------|

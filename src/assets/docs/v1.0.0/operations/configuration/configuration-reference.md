@@ -707,7 +707,7 @@ At the defaults every instance holds **one direct connection at rest** (the LIST
 #### The maintenance lane {#the-maintenance-lane}
 {verified: MaintenanceLaneTests.AHeavyStep_TakesAHeavySlot_AndALightLoop_TakesTheReservedSlotAsync, MaintenanceLaneTests.WithEveryHeavySlotHeld_AndAHeavyStepWaiting_ALightLoopIsServedAtOnceAsync, MaintenanceLaneTests.WithOneSlot_LightAndHeavyShareItAsync, MaintenanceLaneTests.ALongWait_IsLoggedOnce_AndAWaitPastTheBound_FailsNamingTheLaneAsync, MaintenanceLaneIntegrationTests.EveryMaintenanceStep_AndTheRoleGatedWorkersCoordinator_OpenNothingOutsideTheLaneAsync, MaintenanceLaneIntegrationTests.AHeavyStepHoldingTheHeavySlot_DoesNotDelayACheckpointOnTheLightSlotAsync, MaintenanceLaneIntegrationTests.OnRoleLoss_IdleSlotsCloseAtOnce_BorrowedOnesOnReturn_AndTheNextTurnReopensAsync, RoleGatedWorkerLaneGuardTests.EveryRoleGatedWorker_OpensItsScopesOnTheMaintenanceLaneAsync}
 
-The maintenance pass, every [maintenance step](../../fundamentals/workers/maintenance-steps) and the eight role-gated workers (the integrity audit, checkpoint, delivery and ledger re-check workers, the maintenance worker, the origin re-attribution worker, the repair drain and the subscription backfill) run on a lane of their own, **on the instance that holds the maintainer role**. They used to run on the pooled connections the hot path uses, and left about 12.7 MB of compiled functions and plans in every pooled backend that served them ([backend memory](../infrastructure/backend-memory#what-a-backend-costs)).
+The maintenance pass, every [maintenance step](../../fundamentals/workers/maintenance-steps) and the eight role-gated workers (the integrity audit, checkpoint, delivery and ledger re-check workers, the maintenance worker, the origin re-attribution worker, the repair drain and the subscription backfill) run on a lane of their own, **on the instance that holds the maintainer role**. They used to run on the pooled connections the hot path uses, and left about 13.1 MB of compiled functions and plans in every pooled backend that served them ([backend memory](../infrastructure/backend-memory#what-a-backend-costs)).
 
 - **`MaintenanceSize` unpooled slots** (default 2), named `whizbang-<instance>-maintenance-<n>`. Nothing is opened until a cycle needs its slot.
 - **Slot 1 is reserved for the light loops**: the checkpoint publish, the integrity delivery drain and the repair drain. A heavy step never takes it, so a light loop never queues behind one; a light loop may borrow a free heavy slot when its own is busy. With `MaintenanceSize = 1`, light and heavy work share the slot.
@@ -1238,7 +1238,12 @@ Hosted signal bus wire-route self-test and doorbell liveness. **Configure:** bou
 through the host's own logger. In a process with several hosts, every live host logs every such exception, because the
 runtime reports them for the whole process and does not say which host started the task. Disposing one host ends only its
 own logging. Both options above are each host's own settings.
-{verified: UnobservedExceptionDiagnosticsTests.UnobservedTaskException_WithTwoLiveHosts_IsLoggedByEachOnceAsync, UnobservedExceptionDiagnosticsTests.Dispose_OfTheFirstHost_LeavesTheOthersLoggingAsync, UnobservedExceptionDiagnosticsTests.FirstChanceException_IsLoggedByTheHostThatEnabledIt_WhicheverStartedFirstAsync}
+
+**One listener per host.** The worker pipeline registers this diagnostic, and it is then the host's only listener for
+unobserved tasks. A host without the worker pipeline logs them through its
+[exit path](../startup/instance-exits#a-crash-on-any-thread) instead. The entry has EventId 2, `UnobservedTaskException`,
+from either.
+{verified: UnobservedTaskReportedOnceTests.AHostWithBothListeners_SaysAnUnobservedTaskOnceAsync, UnobservedTaskReportedOnceTests.AHostWithOnlyTheDiagnostics_SaysAnUnobservedTaskOnceAsync, UnobservedTaskReportedOnceTests.AHostWithOnlyTheExitPath_SaysAnUnobservedTaskOnceAsync, UnobservedExceptionDiagnosticsTests.UnobservedTaskException_WithTwoLiveHosts_IsLoggedByEachOnceAsync, UnobservedExceptionDiagnosticsTests.Dispose_OfTheFirstHost_LeavesTheOthersLoggingAsync, UnobservedExceptionDiagnosticsTests.FirstChanceException_IsLoggedByTheHostThatEnabledIt_WhicheverStartedFirstAsync}
 
 ### DebuggerAwareClockOptions
 
@@ -2350,9 +2355,10 @@ Shared knobs every concrete transport inherits; settings are validated against d
 | `EnableOpsRateSelfCheck` | `bool` | `true` | `Whizbang__Transports__AzureServiceBus__EnableOpsRateSelfCheck` | At each session-enabled subscription start, project the worst-case idle broker-operation rate (subscriptions × `MaxConcurrentSessions` / `SessionIdleTimeout`) and warn above the threshold (see [Idle ops-rate self-check](../../messaging/transports/azure-service-bus#ops-rate-self-check)) |
 | `OpsRateWarningThresholdPerSecond` | `double` | `100` | `Whizbang__Transports__AzureServiceBus__OpsRateWarningThresholdPerSecond` | Projected idle operations per second that triggers the warning. A Standard namespace's request quota is on the order of 1,000 ops/sec shared by everything in it |
 | `PrefetchCount` | `int` | `50` | `Whizbang__Transports__AzureServiceBus__PrefetchCount` | Messages buffered locally ahead of processing, per receiver |
-| `EnableReceiveLivenessWatchdog` | `bool` | `true` | `Whizbang__Transports__AzureServiceBus__EnableReceiveLivenessWatchdog` | Detect an "alive but deaf" receiver and trigger recovery |
+| `EnableReceiveLivenessWatchdog` | `bool` | `true` | `Whizbang__Transports__AzureServiceBus__EnableReceiveLivenessWatchdog` | Detect an "alive but deaf" receiver and replace its subscription |
 | `ReceiveLivenessProbeInterval` | `TimeSpan` | `00:01:00` | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessProbeInterval` | Watchdog sweep cadence |
 | `ReceiveLivenessSilenceThreshold` | `TimeSpan` | `00:05:00` | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessSilenceThreshold` | Message-less duration before the watchdog checks backlog |
+| `ReceiveLivenessStallConfirmation` | `TimeSpan?` | `null` (`MaxAutoLockRenewalDuration` + `SubscriptionLockDuration`, 10 minutes with their defaults) | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessStallConfirmation` | How long the same message must stay the oldest one waiting before the watchdog replaces the silent subscription. Keep it at or above your longest message handling time. While it is unset and lock renewal is unlimited, a stall is only logged ([receive liveness](../../messaging/transports/azure-service-bus#receive-liveness)) |
 | `InitialRetryAttempts` | `int` | `5` | `Whizbang__Transports__AzureServiceBus__InitialRetryAttempts` | Connection retries before indefinite-retry mode |
 | `InitialRetryDelay` | `TimeSpan` | `00:00:01` | `Whizbang__Transports__AzureServiceBus__InitialRetryDelay` | Delay before the first connection retry |
 | `MaxRetryDelay` | `TimeSpan` | `00:02:00` | `Whizbang__Transports__AzureServiceBus__MaxRetryDelay` | Cap on exponential backoff |
@@ -2445,7 +2451,7 @@ Dedicated long-lived PostgreSQL connections for background workers, bypassing a 
 | `IncludeFlushWorkers` | `bool` | `true` | `Whizbang__Workers__PinnedPool__IncludeFlushWorkers` | Tier-2 flush workers also borrow from the pool |
 | `ExcludeWorkers` | `IList<string>` | `[]` | `Whizbang__Workers__PinnedPool__ExcludeWorkers` | Worker CLR type names excluded even if their tier opts in |
 | `ConnectionLifetimeSeconds` | `int` | `1800` | `Whizbang__Workers__PinnedPool__ConnectionLifetimeSeconds` | Per-connection lifetime before recycling |
-| `BorrowTimeoutMilliseconds` | `int` | `5000` | `Whizbang__Workers__PinnedPool__BorrowTimeoutMilliseconds` | Max wait to borrow before throwing (surfaces starvation) |
+| `BorrowTimeoutMilliseconds` | `int` | `5000` | `Whizbang__Workers__PinnedPool__BorrowTimeoutMilliseconds` | Max wait to borrow before throwing (surfaces starvation). Zero or less: [no deadline](../../fundamentals/workers/pinned-connection-pool#borrow-deadline) |
 
 ## Database Driver (PostgreSQL)
 

@@ -17,6 +17,9 @@ codeReferences:
   - src/Whizbang.Core/Attributes/MaxPayloadSizeAttribute.cs
   - src/Whizbang.Core/Configuration/WhizbangCoreOptions.cs
   - src/Whizbang.Core/Dispatch/DispatchOptions.cs
+testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessagePayloadLimitsTests.cs
+  - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherPayloadLimitTests.cs
 ---
 
 # Payload Size Limit
@@ -35,7 +38,7 @@ the limit. The message is never stored or sent, and the caller gets a
 The limit is **5 MiB** of serialized payload, measured in UTF-8 bytes (what is stored and transmitted), not
 characters. It is set on the core options:
 
-```csharp{title="Setting the limit" description="Changes the framework-wide limit" category="Configuration" difficulty="BEGINNER" tags=["payload", "limit"]}
+```csharp{title="Setting the limit" description="Changes the framework-wide limit" category="Configuration" difficulty="BEGINNER" tags=["payload", "limit"] tests=["MessagePayloadLimitsTests.Resolve_WithoutRegistration_BuildsFromTheFrameworkDefaultsAsync"]}
 services.AddWhizbang(options => {
   options.MaxMessagePayloadBytes = 2 * 1024 * 1024;   // 2 MiB
   options.MessagePayloadWarningRatio = 0.75;          // log at 75% of the limit
@@ -55,7 +58,7 @@ The limit that applies to a message is the first of these that is set:
 
 Zero or less at any level turns the limit off at that level.
 
-```csharp{title="Per-type and per-call limits" description="A type that is legitimately large, and one call that needs more room" category="Usage" difficulty="INTERMEDIATE" tags=["payload", "MaxPayloadSize", "DispatchOptions"]}
+```csharp{title="Per-type and per-call limits" description="A type that is legitimately large, and one call that needs more room" category="Usage" difficulty="INTERMEDIATE" tags=["payload", "MaxPayloadSize", "DispatchOptions"] tests=["MessagePayloadLimitsTests.Enforce_TypeLimitAboveTheDefault_AllowsTheLargerTypeAsync", "MessagePayloadLimitsTests.Enforce_CallLimit_OverridesTheTypeAndTheDefaultAsync"]}
 [MaxPayloadSize(20 * 1024 * 1024)]
 public record DocumentImported([property: StreamId] Guid DocumentId, string Body) : IEvent;
 
@@ -91,7 +94,7 @@ A hook sees every message whose payload crosses the warning threshold or the lim
 decides. Use one to turn the failure into feedback for the person who caused it, to validate earlier than the
 limit does, or to record sizes.
 
-```csharp{title="A payload-size hook" description="Rejects large imports with a message for the end user" category="Usage" difficulty="INTERMEDIATE" tags=["payload", "hooks", "validation"]}
+```csharp{title="A payload-size hook" description="Rejects large imports with a message for the end user" category="Usage" difficulty="INTERMEDIATE" tags=["payload", "hooks", "validation"] tests=["MessagePayloadLimitsTests.Enforce_HookAllows_AcceptsAMessageOverTheLimitAndLogsItAsync", "MessagePayloadLimitsTests.Enforce_HookRejectsWithoutACode_KeepsTheFrameworkCodeAsync"]}
 public sealed class ImportSizeHook : IMessagePayloadSizeHook {
   public MessagePayloadSizeDecision Evaluate(MessagePayloadSizeContext context) =>
     context.MessageType.Contains("Import", StringComparison.Ordinal)

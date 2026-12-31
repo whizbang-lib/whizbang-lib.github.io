@@ -532,7 +532,7 @@ For 50 pods × 11 services (illustrative numbers; scale to your own deployment):
 - **Pooled connections**: many client positions (pods × `Maximum Pool Size`) share each database's pgbouncer pool, so
   the server sees only the pool size per database and user.
 
-`max_connections` is a memory question before it is a count: each backend keeps about 20 to 28 MB of cached plans,
+`max_connections` is a memory question before it is a count: each backend keeps about 25 to 39 MB of cached plans,
 compiled functions and catalog entries. Size it, the pool sizes and the direct budget with
 [Backend memory and connection sizing](../../operations/infrastructure/backend-memory#sizing-a-shared-server).
 

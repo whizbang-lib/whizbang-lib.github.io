@@ -20,6 +20,7 @@ codeReferences:
   - src/Whizbang.Core/RunControl/WhizbangInstanceExit.cs
   - src/Whizbang.Core/RunControl/InstanceExitLogEntry.cs
   - src/Whizbang.Core/RunControl/ProcessCrashEvents.cs
+  - src/Whizbang.Core/Observability/UnobservedExceptionDiagnostics.cs
   - src/Whizbang.Core/RunControl/WhizbangRunControlServiceCollectionExtensions.cs
   - src/Whizbang.Core/Workers/HeartbeatWorker.cs
   - src/Whizbang.Core/Workers/MaintenanceRetentionOptions.cs
@@ -31,6 +32,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/RunControl/ExitCauseContractTests.cs
   - tests/Whizbang.Core.Component.Tests/RunControl/WhizbangInstanceExitTests.cs
   - tests/Whizbang.Core.Component.Tests/RunControl/WhizbangInstanceExitCrashTests.cs
+  - tests/Whizbang.Core.Component.Tests/RunControl/UnobservedTaskReportedOnceTests.cs
   - tests/Whizbang.Core.Component.Tests/RunControl/InstanceExitSourceGuardTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/HeartbeatWorkerStartupBeatTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InstanceExitRecordSqlTests.cs
@@ -258,8 +260,18 @@ stands. The crash exit:
 
 All of it is bounded by `WhizbangInstanceExit.CrashExitBudget` (5 seconds) on the exit path's clock, as well as by the
 token each step is given, so nothing it does can hold the dying process, throw into the runtime's handler, or exit
-twice. A faulted task nobody observed is said at Error (EventId 2, `UnobservedTaskException`) and does not end the
-process, since the runtime does not end it either.
+twice.
+
+A faulted task nobody observed does not end the process, since the runtime does not end it either. The host logs it once
+at Error, with EventId 2, `UnobservedTaskException`. Which of two listeners writes the entry depends on the host:
+
+| Host | Listener | Log category |
+|---|---|---|
+| With the worker pipeline | `UnobservedExceptionDiagnostics`, which the pipeline registers | `Whizbang.Core.Observability.UnobservedExceptionDiagnostics` |
+| Without it | The exit path | `Whizbang.Core.RunControl.WhizbangInstanceExit` |
+
+Filter on the event id to match both. In a process with several hosts, each host logs the task once.
+{verified: UnobservedTaskReportedOnceTests.AHostWithBothListeners_SaysAnUnobservedTaskOnceAsync, UnobservedTaskReportedOnceTests.AHostWithOnlyTheExitPath_SaysAnUnobservedTaskOnceAsync, UnobservedTaskReportedOnceTests.SeveralHostsInOneProcess_EachSayAnUnobservedTaskOnceAsync}
 
 | Behavior | Why | Verified by |
 |---|---|---|
@@ -267,7 +279,7 @@ process, since the runtime does not end it either.
 | A crash on any thread is a `Crash` exit, with its entry, row, halt and deregistration; something thrown that is not an exception, or a null, is still one. | Before, a crash on a thread the host did not own ended the process with no entry, no row and no release, so peers waited out every lease it held. | {verified: WhizbangInstanceExitCrashTests.ACrashOnAnyThread_IsACrashExit_WithItsEntryRowHaltAndDeregistrationAsync, WhizbangInstanceExitCrashTests.SomethingThrownThatIsNotAnException_IsStillACrashExitAsync, WhizbangInstanceExitCrashTests.ANullThrown_IsStillACrashExitAsync} |
 | A crash during an exit already under way keeps that exit's cause and does not exit twice; a second crash deregisters nothing twice. | The first cause is the true one; a shutdown that crashes was still a shutdown. | {verified: WhizbangInstanceExitCrashTests.ACrashDuringAnExitAlreadyUnderWay_KeepsThatExitsCause_AndDoesNotExitTwiceAsync, WhizbangInstanceExitCrashTests.ASecondCrashAfterTheExit_DeregistersNothingTwiceAsync} |
 | The crash exit is bounded by its budget and never throws into the runtime's handler. | The process is already dying; the exit may slow it by seconds, never hang it or replace the original failure with its own. | {verified: WhizbangInstanceExitCrashTests.AnExitThatNeverFinishes_DoesNotHoldTheDyingProcess_PastTheBudgetAsync, WhizbangInstanceExitCrashTests.NothingTheCrashExitDoes_Throws_IntoTheRuntimesHandlerAsync, WhizbangInstanceExitCrashTests.AClockThatFails_DoesNotLetTheCrashExitThrowAsync, WhizbangInstanceExitCrashTests.ACrashWithNoIdentity_OrNoCoordinator_StillExits_AndDeregistersNothingAsync} |
-| An unobserved faulted task is said at Error and does not exit. | The runtime does not end the process for it, so neither does the exit path; saying it once keeps it from being invisible. | {verified: WhizbangInstanceExitCrashTests.AnUnobservedTaskException_IsSaid_AndDoesNotExitAsync, WhizbangInstanceExitCrashTests.AnUnobservedTaskException_ThatCannotBeSaid_DoesNotEscapeAsync} |
+| An unobserved faulted task is said once at Error, by one listener per host, and does not exit. | The runtime does not end the process for it, so neither does the exit path; saying it once keeps it from being invisible without repeating it. | {verified: UnobservedTaskReportedOnceTests.AHostWithBothListeners_SaysAnUnobservedTaskOnceAsync, WhizbangInstanceExitCrashTests.AnUnobservedTaskException_IsSaid_AndDoesNotExitAsync, WhizbangInstanceExitCrashTests.AnUnobservedTaskException_ThatCannotBeSaid_DoesNotEscapeAsync} |
 
 ## Nothing else ends the process {#one-exit-path}
 

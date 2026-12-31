@@ -80,6 +80,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1711_AnInboxClaimLeasesAStreamOnlyFromItsFirstRow.sql
   - src/Whizbang.Data.Postgres/Migrations/1712_APerspectiveClaimLocksItsRowsInOnePass.sql
   - src/Whizbang.Data.Postgres/Migrations/1714_LapsedLeasesAreReleasedTableByTable.sql
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
+  - src/Whizbang.Data.Postgres/Migrations/1801_TheStorePassWritesItsRowsInMessageIdOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/1802_TheReOfferPassesOverAStreamThatWaitsForItsHead.sql
+  - src/Whizbang.Data.Postgres/Migrations/1803_ALeasedInboxRowBehindAFailedOneIsReported.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
   - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
   - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
@@ -143,6 +147,10 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxHeadOverfetchClaimSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamPrefixClaimSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxStreamPrefixClaimSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxWaitingStreamsDoNotCrowdTheReOfferTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxRowsAwaitingHeadReportSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/StorePassLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkCanonicalLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LapsedLeaseReleaseLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Performance/OutboxClaimLockPassCostScenarioTests.cs
@@ -798,13 +806,23 @@ per walk with no table read, and the walk's start is a parameter to its plan eit
 
 A received event keeps its producer's order (migration 230). When an event sorts after an earlier pending event of its
 stream that this instance does not hold, the claim's store pass **holds it back**: the row stays leased but unstored
-(`chain_emitted_at` is still null) until the earlier event is held too. The drain's fetch, `fetch_inbox_batch`, never
+(`chain_emitted_at` is still null) until the earlier event is held too. The drain's fetch, `fetch_inbox_batch_stored`, never
 returns an unstored event, so a held-back stream handed to the drain yields nothing.
 
 Since migration 349 the inbox re-offer walk applies the same predicate the fetch applies: on an event lane it skips a
 held event that is still unstored, so a stream whose held rows are all such events is not offered, and a stream that
 also holds a stored event or a command is still walked and lands on that row. Once the earlier event is held, both are
 stored in order and the stream is re-offered like any other. The walk is otherwise the one migration 158 bounded.
+
+**A stream whose rows all wait is passed over too** (migration 1802). The fetch returns nothing at or behind a pending row
+of the same kind that this instance does not hold, for example a failed row waiting for its retry
+([an inbox stream is dispatched only as a prefix](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix)). The
+inbox re-offer asks the same question of each stream it lands on, commands and events apart. When such a row stands
+before all the rows the stream has there, the stream is not offered and takes no place in the batch. A stream with a row
+before the one that is waited for is still offered. The stream is offered again at the first poll that finds nothing in
+front of its rows. One poll passes over at most 1,000 waiting streams in each lane and class; the walk starts at a random
+stream, so a later poll reaches the others.
+{verified: InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingUrgentStream_DoesNotKeepALeasedDispatchableStreamFromTheDrainAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingUrgentStream_DoesNotKeepNewWorkFromBeingClaimedAndDispatchedAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.WaitingCommands_DoNotKeepTheEventsOfTheirOwnBandFromTheDrainAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AStreamWithARowBeforeTheOneThatWaits_IsStillOfferedAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingStream_IsOfferedAgainOnceItsHeadIsDue_AndGoesOutInOrderAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.MoreWaitingStreamsThanAWalkPassesOver_StillLeaveThePlaceToALaterLaneAsync}
 
 **Why the re-offer has to agree with the fetch.** The re-offer is what the drainers work from, and when the
 [outstanding budget](#the-outstanding-budget-reads-inbox-rows-only-perspective-has-its-own-cap) is spent it narrows to
@@ -859,12 +877,13 @@ An inbox message waits while an earlier message of its kind (a command behind co
 pending on its stream and cannot be taken: a peer leases it, it waits for its retry, or another session holds it. That
 earlier message is the stream's **head**. Once the head is done, the messages behind it move, in order.
 
-A row waits in one of two places, and each says so:
+A row waits in one of three places:
 
 | Where the row waits | How you see it |
 |---|---|
 | Unleased, because a claim leases nothing behind a head it cannot take | `wh_report_inbox_rows_awaiting_head()` |
-| Leased by an instance whose stream head was then taken elsewhere (events only) | `failure_reason` 30 on the row |
+| Leased by an instance whose stream head was then taken elsewhere | `wh_report_inbox_rows_awaiting_head()`; an event the store pass holds back also shows `failure_reason` 30 on the row |
+| Leased by an instance whose stream head then failed (commands and events) | `wh_report_inbox_rows_awaiting_head()`, with the failed message as the head and the state `retry` |
 
 ### Rows the claim leaves unleased {#rows-the-claim-leaves-unleased}
 {verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_AWaitingRowWhoseLeaseLapsed_IsReclaimedStillAwaitingTheHead_NotAsALeaseExpiryAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync, AwaitingStreamHeadSqlTests.Claim_AHeldBackRowCarryingAnEarlierLeaseExpiry_ShowsItAwaitsTheHeadInsteadAsync, InboxRowsAwaitingHeadReportSqlTests.AHeadInDeferredRetry_IsNamedWithItsFailureAndWhenItIsTriedAgainAsync, InboxRowsAwaitingHeadReportSqlTests.AHeadNobodyHolds_IsUnleased_AndSoIsOneWhoseLeaseLapsedAsync, InboxRowsAwaitingHeadReportSqlTests.CommandsAndEvents_WaitForTheirOwnHeadsAsync}
@@ -892,8 +911,13 @@ ORDER BY oldest;
 `row_received_at` is when the waiting message was received. The database does not record when the head was leased or first
 failed, so this is the earliest the wait can have begun, not the moment it did.
 
-The report only reads, and reads a bounded number of rows: the oldest 1000 unleased messages of each priority and of the
-lapsed leases. A message behind more than that is not listed. Name its stream, or raise the scan:
+The report only reads, and reads a bounded number of rows: the oldest 1000 unleased messages of each priority, 1000 of the
+lapsed leases, and 1000 of the live leases (migration 1803), the lease that ends first read first. A message behind more
+than that is not listed. Name its stream, or raise the scan.
+
+A message under a live lease is listed only when a message its holder does not have in flight stands before it. One that
+is in flight behind others of the same instance is not waiting.
+{verified: InboxRowsAwaitingHeadReportSqlTests.ALeasedRowBehindAFailedOne_IsReported_WithTheFailedOneAsItsHeadAsync, InboxRowsAwaitingHeadReportSqlTests.RowsInFlightBehindOthersOfTheirOwnInstance_AreNotWaiting_AndBehindAnotherInstancesTheyAreAsync}
 
 ```sql{title="Why one stream does not move" description="Lists the waiting messages of one stream, whatever stands before them in the inbox" category="Operations" difficulty="INTERMEDIATE" tags=["Inbox", "SQL", "Operations"]}
 SELECT * FROM wh_report_inbox_rows_awaiting_head(ARRAY['<stream id>']::uuid[], 5000);
@@ -937,8 +961,8 @@ stream that its producer published before it, when the transport delivered the t
 when its bounded wait ends; the rows behind it show the stream-head wait. The same rules apply: no attempt is charged,
 and the state clears when the row is stored. See [ordered delivery](../messaging/sequence-integrity#ordered-delivery).
 
-This lists only rows an instance leases; most waiting rows are in
-[the report above](#rows-the-claim-leaves-unleased):
+This lists only the leased events the store pass holds back. [The report above](#rows-the-claim-leaves-unleased) lists
+the rows that wait for their stream head, leased or not:
 
 ```sql{title="Leased rows waiting for their stream head" description="Lists leased inbox rows held back behind an unstored stream head" category="Operations" difficulty="INTERMEDIATE" tags=["Inbox", "SQL", "Operations"]}
 SELECT stream_id, count(*) AS waiting, min(received_at) AS oldest, min(error) AS since
@@ -948,7 +972,7 @@ GROUP BY stream_id
 ORDER BY oldest;
 ```
 
-For either case, the report names the head.
+The report also names each row's head and what holds it.
 
 ### An owner renews the leases it let run out {#an-owner-renews-the-leases-it-let-run-out}
 {verified: OwnerLeaseRenewalSqlTests.Claim_AHeldRowWhoseLeaseRanOut_OnAStreamItsRankOwns_IsRenewedAndOffered_WithoutAnAttemptAsync, OwnerLeaseRenewalSqlTests.Claim_ARenewedStream_IsLeasedInTheLedgerToTheRenewingInstanceAsync, OwnerLeaseRenewalSqlTests.Claim_EveryExpiredRowOfARenewedStream_IsRenewedAsync, OwnerLeaseRenewalSqlTests.Claim_AHeldRowWhoseLeaseIsLive_KeepsItsLeaseAsync, OwnerLeaseRenewalSqlTests.Claim_PastTheAcquisitionBound_TheRestOfItsExpiredRowsAreRenewed_NotChargedAsync, OwnerLeaseRenewalSqlTests.Claim_RenewsAtMostTheClaimWindow_OldestLeaseFirstAsync, OwnerLeaseRenewalSqlTests.Claim_WhenTheInstanceCountChanged_AndThePartitionFallsToALivePeer_LeavesTheRowToAcquisitionAsync, OwnerLeaseRenewalSqlTests.Claim_WhenThePartitionFallsToAPeer_ButTheHoldersLedgerLeaseIsLive_RenewsTheRowAsync, OwnerLeaseRenewalSqlTests.Claim_WhenALivePeerHoldsTheStream_LeavesTheRowAsync, OwnerLeaseRenewalSqlTests.Claim_WithStealingAllowed_TheRenewalStillDoesNotSteal_AcquisitionDoesAsBeforeAsync, ClaimWorkPlanShapeTests.ClaimWork_HeldRowsWhoseLeaseRanOut_AreRenewed_AndTheNextPollDoesNotPassOverThemAsync, ClaimWorkPlanShapeTests.ClaimWork_RenewingExpiredLeases_ReadsThemThroughTheLeaseOrderIndexAsync}
@@ -1506,8 +1530,9 @@ streams that can move, so they never take every place in a claim.
 | A row parked for good holds back nothing. | Its retry never comes, so a stream waiting for it would wait forever. | {verified: OutboxDrainPrefixSqlTests.Claim_ARowParkedForever_HoldsBackNothingAsync} |
 | Rows with no stream are each their own unit. | They have no order to keep, so one that is held blocks no other. | {verified: OutboxStreamPrefixClaimSqlTests.Claim_SingletonsAndTheEmptyStreamId_AreTakenEachOnItsOwn_AHeldOneBlocksNoOtherAsync} |
 
-The drain keeps the same rule when it publishes:
-[a stream is published only as a prefix](per-stream-drain#a-stream-is-published-only-as-a-prefix).
+The drains keep the same rule: [a stream is published only as a prefix](per-stream-drain#a-stream-is-published-only-as-a-prefix)
+from the outbox, and [dispatched only as a prefix](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix) from
+the inbox.
 
 ### Inbox and perspective claims {#inbox-and-perspective-claims}
 
@@ -1516,7 +1541,8 @@ The drain keeps the same rule when it publishes:
 command never waits for an event of its stream, nor an event for a command. A failed message that waits for its retry
 holds the later messages of its kind on its stream that are not leased yet, until it succeeds or is dead-lettered. A
 stream that cannot move takes no place in the batch, so streams waiting for a retry never keep a claim from the ones that
-can go.
+can go. Rows that are already leased when an earlier one fails are held back too, by the drain's fetch:
+[an inbox stream is dispatched only as a prefix](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix).
 {verified: InboxStreamPrefixClaimSqlTests.TwoInstances_WhileOneHoldsAStreamsFirstRow_TheOtherIsGivenNothingBehindItAsync, InboxStreamPrefixClaimSqlTests.Claim_ARetryOnItsWay_HoldsTheRowsAfterItAsync, InboxStreamPrefixClaimSqlTests.Claim_ACommandAndAnEventOfOneStream_NeverWaitForEachOtherAsync, InboxStreamPrefixClaimSqlTests.Claim_RowsTheInstanceAlreadyHasInFlight_AreNoGap_AndTheStreamGoesOnBehindThemAsync, InboxStreamPrefixClaimSqlTests.Claim_ARowParkedForGood_AndARowMerelyScheduledForLater_HoldBackNothingAsync, InboxStreamPrefixClaimSqlTests.Claim_StreamsThatCannotMove_DoNotKeepTheClaimFromTheStreamsBehindThemAsync, InboxStreamPrefixClaimSqlTests.Claim_CommandsThatCannotMove_LeaveTheBatchToTheEventsAsync}
 
 **The perspective claim** leases a prefix for each stream and perspective (migration 1712). It is stricter in two ways: an
@@ -1628,6 +1654,11 @@ The worker logs `Inbox acquisition paused` (EventId 22) and `Inbox acquisition r
 
 - **It reads inbox rows only.** The budget samples inbox completions, so its headroom is read against `OutstandingWork.InboxRows`, never against outbox or perspective rows. Folding the three together let a perspective backlog close the inbox headroom (the inbox starved behind work it could not affect) and, in the other direction, let a large inbox holding hide behind a drained perspective set.
 - **Perspective acquisition has its own cap, `MaxPerspectiveDrainBacklog`** (default 2,000 stream ids; `0` disables). The perspective drain channel is unbounded by design (a bounded channel deadlocked the drain in an earlier design), so without a cap a bulk ingest queued every perspective stream it touched in process memory ahead of a fixed-parallelism drain. While the channel holds more stream ids than the cap, the claim passes `MaxPerspectiveStreams = 0` (`p_max_perspective_streams`), which leases **no new** perspective work this cycle. Re-emission of perspective work already held is unaffected, so the drain keeps moving while acquisition waits, and the cap lifts as soon as the channel drains below it. A channel that cannot report its count behaves as if there were no cap.
+
+Inbox rows that [wait behind a failed row](per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix) are leased, so
+they count against the budget. When they fill it, the claim goes on at one stream and one new row a poll, and since the
+re-offer passes over the waiting streams, that work reaches the drain.
+{verified: InboxWaitingStreamsDoNotCrowdTheReOfferTests.WaitingRowsThatFillTheOutstandingBudget_StopNeitherLeasedNorNewWorkAsync}
 
 The budget's headroom is also what becomes `MaxAcquireRows` while the budget governs (above), so a collapse of the budget bounds rows, not streams, and can no longer turn into one row per cycle.
 

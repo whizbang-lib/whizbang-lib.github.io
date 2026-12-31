@@ -11,6 +11,8 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/IPerspectiveFor.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/MustExistAttributeTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/MustExistRuntimeTests.cs
+  - tests/Whizbang.Generators.Tests/PerspectiveRunnerGeneratorTests.cs
 ---
 
 # MustExist Attribute
@@ -86,6 +88,7 @@ framework: "NET10"
 category: "Attributes"
 difficulty: "INTERMEDIATE"
 tags: ["must-exist", "perspectives", "apply", "order-lifecycle"]
+tests: ["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync", "MustExistRuntimeTests.MustExist_NoExistingRow_RunnerInitializesEmptyModelBeforeApplyAsync"]
 }
 public class OrderPerspective :
     IPerspectiveFor<OrderView, OrderCreated>,
@@ -131,6 +134,7 @@ framework: "NET10"
 category: "Attributes"
 difficulty: "BEGINNER"
 tags: ["must-exist", "nullability", "apply", "conventions"]
+tests: ["PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_GeneratesNullCheckAsync"]
 }
 // Correct: Non-nullable parameter signals "model must exist"
 [MustExist]
@@ -150,6 +154,7 @@ framework: "NET10"
 category: "Attributes"
 difficulty: "BEGINNER"
 tags: ["must-exist", "nullability", "apply", "conventions"]
+tests: ["PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_NoNullCheckForNonAttributedMethodAsync"]
 }
 // Correct: Nullable parameter signals "model may or may not exist"
 public OrderView Apply(OrderView? current, OrderCreated @event) {
@@ -168,6 +173,7 @@ framework: "NET10"
 category: "Attributes"
 difficulty: "INTERMEDIATE"
 tags: ["must-exist", "perspectives", "multi-event", "account-lifecycle"]
+tests: ["PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_AllEventsWithAttribute_GeneratesNullCheckForAllAsync"]
 }
 public class AccountPerspective :
     IPerspectiveFor<AccountView, AccountOpened>,
@@ -235,6 +241,7 @@ framework: "NET10"
 category: "Attributes"
 difficulty: "BEGINNER"
 tags: ["must-exist", "guidance", "apply", "perspectives"]
+tests: ["PerspectiveRunnerGeneratorTests.PerspectiveRunnerGenerator_MustExistAttribute_NullModelThrowsAtRuntimeAsync"]
 }
 // OrderShipped requires an order to already exist
 [MustExist]
@@ -287,6 +294,7 @@ framework: "NET10"
 category: "Attributes"
 difficulty: "BEGINNER"
 tags: ["must-exist", "apply", "state-transition", "perspectives"]
+tests: ["MustExistRuntimeTests.MustExist_CreateThenUpdate_AppliesTransitionAsync"]
 }
 [MustExist]
 public OrderView Apply(OrderView current, OrderShipped @event) {

@@ -133,6 +133,10 @@ services.AddWhizbang(options => options.ValidateRegistrations = false);
 Use this for a composition that deliberately registers a subset, such as a test fixture exercising
 one worker in isolation. Leave it on for anything that runs as an application.
 
+## Calling AddWhizbang multiple times {#multiple-addwhizbang-calls}
+
+`AddWhizbang()` may be called more than once in the same `IServiceCollection` (for example, by a shared module and by the host). Hook registrations from every call merge into the single `WhizbangCoreOptions` / `TagOptions` instance without duplicating already-registered hooks {verified: ServiceCollectionExtensionsTests.AddWhizbang_CalledMultipleTimes_PreservesHooksFromFirstCall_Async, ServiceCollectionExtensionsTests.AddWhizbang_CalledMultipleTimes_MergesHooksFromBothCalls_Async, ServiceCollectionExtensionsTests.AddWhizbang_CalledMultipleTimes_DoesNotDuplicateHooks_Async}.
+
 ## What it does not catch
 
 A dependency that is registered but wrong, and a registration that is present but never used.

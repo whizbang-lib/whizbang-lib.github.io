@@ -46,6 +46,7 @@ codeReferences:
   - src/Whizbang.Core/Workers/OnlineRewriteTools.cs
   - src/Whizbang.Data.Postgres/Migrations/430_BloatIsMeasuredWithItsToast.sql
   - src/Whizbang.Data.Postgres/Migrations/1331_ASmallTableHoldingLargeSpaceIsMeasuredForRewrite.sql
+  - src/Whizbang.Data.Postgres/Migrations/1820_AHeapWithoutColumnStatisticsIsNotMeasured.sql
   - src/Whizbang.Data.Postgres/TableMaintenanceSql.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/FrameworkTableAutovacuumTests.cs
@@ -69,6 +70,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/QueueIndexReindexStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueueIndexReindexSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ToastAwareBloatEstimateSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/UnmeasuredHeapBloatSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RewriteRegrowthFloorSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TableRewriteSettingsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TableRewriteDetectionSqlTests.cs
@@ -376,6 +378,7 @@ table:
   (`wh_expected_row_bytes`). `pg_stats.avg_width` is a column's average over the rows where it is not NULL, so
   without the weighting a wide column present on a few rows counted its full width against every row, and a bloated
   heap read as dense. A table without NULLs reads exactly as it did before.
+- **A heap without column statistics is not measured.** See [below](#bloat-no-column-statistics).
 - **A packed chunk takes a quarter of a page.** PostgreSQL sizes a TOAST chunk (`TOAST_MAX_CHUNK_SIZE`, 1,996 bytes of
   data at the default 8 kB block) so that exactly four chunk rows fill a page (`TOAST_TUPLES_PER_PAGE = 4`). Densely
   packed live chunks therefore occupy `block_size / 4` each, and a healthy TOAST relation reads at or below 1 (a
@@ -416,6 +419,30 @@ What the catalog cannot show stays out of the estimate: alignment padding betwee
 of headers and the fillfactor reserve are not in `pg_stats`. That is why a freshly rewritten table can read 1.5x to
 2x and stay there, and why the [post-rewrite floor](#post-rewrite-floor) exists. `pgstattuple_approx` remains the
 authority for those while it is `Ready`.
+
+### A heap with no column statistics is not measured {#bloat-no-column-statistics}
+{verified: UnmeasuredHeapBloatSqlTests.AHealthyTable_WithARowCountAndNoColumnStatistics_IsNotOffered_AndIsMeasuredOnceAnalyzedAsync, UnmeasuredHeapBloatSqlTests.ARequestedTable_WhoseHeapIsUnmeasured_IsDeferred_AndOfferedOnceAnalyzedAsync, UnmeasuredHeapBloatSqlTests.AMostlyDeadToast_StillOffersTheTable_WhenOnlyItsHeapIsUnmeasuredAsync, UnmeasuredHeapBloatSqlTests.AFillFactorRewrite_IsStillOwed_ToAnUnmeasuredTable_OrderedLastAsync, UnmeasuredHeapBloatSqlTests.TheApproximateMeasurement_HasNoAnswerForAnUnmeasuredHeap_AndOneOnceAnalyzedAsync, UnmeasuredHeapBloatSqlTests.TheGauges_ReportNoHeapRatio_ForAnUnmeasuredHeap_AndStillReportItsToastAsync, UnmeasuredHeapBloatSqlTests.ARoleThatMayReadTheTable_MeasuresIt_AndOneThatMayNot_DoesNotAsync}
+
+The expected row bytes come from `pg_stats`, which only `ANALYZE` fills. `VACUUM` sets the row count but not the column
+widths, so a table can have rows and no widths. Its expected row size is then unknown, and its heap has no ratio until
+`ANALYZE` has run on it (migration 1820). Autovacuum's own analyze, or one you run, is enough.
+
+Until then:
+
+- **The table is not queued for bloat on its heap.** `pgstattuple_approx` has no heap ratio for it either, because it
+  counts the rows but not the width they should have.
+- **Its TOAST relation is still measured,** from its own chunk count, and can queue the table alone. An empty TOAST
+  relation is no measurement, so a table with an unmeasured heap and an empty TOAST relation has no ratio at all.
+- **A requested rewrite waits.** The table stays queued until it is measured, and is offered then if its ratio is over
+  the threshold.
+- **A [lowered-fillfactor](#fillfactor-decrease) rewrite is still owed.** The table goes last in that queue, unless its
+  TOAST relation has a ratio to order it by.
+- **The gauges report nothing for its heap:** no `heap` value of `whizbang.table.bloat_ratio` or
+  `whizbang.table.reclaimable_bytes`.
+
+`pg_stats` shows a role only the columns it may read. A role without `SELECT` on a table never sees that table's
+statistics, so it never measures its heap, however often the table is analyzed. Grant the role `SELECT` to have it
+measured.
 
 ### A small table holding a large relation {#small-table-large-relation}
 

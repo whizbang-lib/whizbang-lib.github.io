@@ -40,7 +40,7 @@ outcomes while the sender never hears why.
 
 A receptor refuses by throwing `CommandRefusedException`:
 
-```csharp{title="Refusing a command" description="Throw CommandRefusedException with a code and a reason" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Receptors", "Refusal"] testFile="tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorInvokerRefusalTests.cs" testMethod="InvokeAsync_ReceptorRefuses_DoesNotThrowAndSendsTheDefaultRefusalAsync"}
+```csharp{title="Refusing a command" description="Throw CommandRefusedException with a code and a reason" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Receptors", "Refusal"] tests=["ReceptorInvokerRefusalTests.InvokeAsync_ReceptorRefuses_DoesNotThrowAndSendsTheDefaultRefusalAsync"]}
 public class ReserveStockReceptor(IInventory inventory) : IReceptor<ReserveStock, StockReserved> {
   public async ValueTask<StockReserved> HandleAsync(ReserveStock command, CancellationToken ct = default) {
     if (!await inventory.HasAsync(command.Sku, command.Quantity, ct)) {
@@ -101,7 +101,7 @@ an optimistic change.
 
 For a typed refusal, declare an event implementing `IRefusal` and throw it:
 
-```csharp{title="A typed refusal" description="An app's own refusal event replaces the default" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Receptors", "Refusal"] testFile="tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/CommandRefusalTests.cs" testMethod="EventFor_AppRefusal_IsSentInsteadOfTheDefaultAsync"}
+```csharp{title="A typed refusal" description="An app's own refusal event replaces the default" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Receptors", "Refusal"] tests=["CommandRefusalTests.EventFor_AppRefusal_IsSentInsteadOfTheDefaultAsync"]}
 [PinnedId("0f6a4c1e-3b2d-4e8f-9a71-5c2d8e1b4a90")]
 public sealed record StockRefused(
     [property: StreamId] Guid OrderId, string Sku, int Available) : IRefusal, IEphemeralEvent {
@@ -156,7 +156,7 @@ Two things are not undone, because they are not the receptor's queued writes:
 
 ## A local caller {#a-local-caller}
 
-```csharp{title="Handling a refusal locally" description="A local SendAsync caller receives the exception" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Receptors", "Refusal"] testFile="tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherCommandRefusalTests.cs" testMethod="LocalPath_HandlerRefusesAfterQueuing_CallerGetsTheRefusalAndNothingQueuedIsSentAsync"}
+```csharp{title="Handling a refusal locally" description="A local SendAsync caller receives the exception" category="Architecture" difficulty="BEGINNER" tags=["Fundamentals", "Receptors", "Refusal"] tests=["DispatcherCommandRefusalTests.LocalPath_HandlerRefusesAfterQueuing_CallerGetsTheRefusalAndNothingQueuedIsSentAsync"]}
 try {
   await dispatcher.SendAsync(new ReserveSeat("A1"));
 } catch (CommandRefusedException refused) {
