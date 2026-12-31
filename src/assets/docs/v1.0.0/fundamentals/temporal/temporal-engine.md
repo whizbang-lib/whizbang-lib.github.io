@@ -114,18 +114,36 @@ Four rules follow from that being the occurrence's **only** delivery:
 A service that registers no transport package still delivers its schedules. A schedule occurrence with no destination
 needs no transport: the outbox drain is its only delivery, to the service's own receptors, and the drain runs for those
 occurrences on a host with no transport, with the same pre-fire hook, run-as principal, attempt limit and retry on a
-failed receptor as anywhere else.
+failed receptor as anywhere else. The absent transport is never asked whether it is ready.
 
-Every other outbox message is left exactly as it is: not sent, not completed, not failed, not dead-lettered. Order within
-a stream is kept, so an occurrence that follows such a message on its stream waits behind it. At startup the drain logs
-one warning saying that no transport is registered and what is still delivered.
+What such a host does with the rest of its outbox:
+
+| Outbox message | On a host with no transport |
+|---|---|
+| A schedule occurrence with no destination | Delivered to its receptors and completed |
+| Any other message with no destination (an event stored for the event store only, a locally routed message) | Completed with nothing sent and no receptor run, as a transport's publish strategy completes it, so the outbox does not grow without bound |
+| A message that has a destination | Not claimed: it stays unleased, with no attempt counted, for an instance that has a transport. It is not sent, completed, failed or dead-lettered here |
+
+A message that has a destination holds nothing back on this host. It is never sent here, so the messages behind it on
+its stream, an occurrence among them, are delivered past it. An occurrence whose own receptor failed still holds its
+stream until its retry, as on any host.
+
+In a service where some instances have a transport and others do not, the instances with one take the
+destination-bound messages once they own their partitions. In a service where no instance has a transport, those
+messages wait in the outbox: see [an instance with no transport](../work-coordinator/claim-loop#an-instance-with-no-transport)
+for what the claim takes and the limit, and
+[the drain's side](../work-coordinator/per-stream-drain#an-instance-with-no-transport) for the log events.
+
+At startup the drain logs one warning saying that no transport is registered and what is still delivered.
 `OutboxDrainWorkerOptions.Enabled = false` turns the worker off entirely.
 
-{verified: OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceReachesItsReceptor_AndIsCompleted_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowThatNeedsATransport_IsLeftExactlyAsItWas_HoweverOftenItIsOfferedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceWaitsBehindARowThatNeedsATransport_AndOneAheadOfItIsDeliveredAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AReceptorThatThrows_LeavesTheOccurrenceToBeRetried_AndHoldsItsStreamAsync, OutboxDrainWorkerCoverageTests.WithATransport_TheStrategyIsAskedAndHandedEveryRow_AsBeforeAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_StartupSaysWhatIsStillDelivered_AndOnlyEnabledFalseSaysDisabledAsync, HostedScheduleOccurrenceTests.AHostWithNoTransport_DeliversItsScheduledMessageToItsReceptor_OnceAsync}
+{verified: OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceReachesItsReceptor_AndIsCompleted_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceReachesItsReceptor_AndIsCompleted_OnTheBulkPath_AndTheStrategyIsNeverAskedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowThatNeedsATransport_IsLeftExactlyAsItWas_HoweverOftenItIsOfferedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrencePassesTheRowsOnItsStreamThatNeedATransport_AndTheyAreLeftAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowWithNoDestination_IsCompletedWithNothingSentAndNoReceptorRun_ExactlyAsOnAHostWithATransportAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AReceptorThatThrows_LeavesTheOccurrenceToBeRetried_AndHoldsItsStreamAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AFailedOccurrence_IsNotRunAgainOnTheAttemptThatFailed_HoldsItsStream_AndItsRetryRunsItAsync, OutboxDrainWorkerCoverageTests.WithATransport_TheStrategyIsAskedAndHandedEveryRow_AsBeforeAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_StartupSaysWhatIsStillDelivered_AndOnlyEnabledFalseSaysDisabledAsync, HostedScheduleOccurrenceTests.AHostWithNoTransport_DeliversItsScheduledMessageToItsReceptor_OnceAsync, HostedScheduleOccurrenceTests.AHostWithNoTransport_LeavesARowThatNeedsOne_Unleased_AndDeliversItsOccurrencesAsync}
 
 :::updated
 Before this release a service with no transport left its outbox drain idle, so its schedule occurrences waited in the
-outbox and were never delivered, and a receptor with no `[FireAt]` was never handed an occurrence.
+outbox and were never delivered, and a receptor with no `[FireAt]` was never handed an occurrence. An instance with no
+transport also leased the destination-bound messages it could not send, which kept them from an instance that could
+and counted an attempt against them on every claim.
 :::
 
 ### The pre-fire hook {#the-pre-fire-hook}
