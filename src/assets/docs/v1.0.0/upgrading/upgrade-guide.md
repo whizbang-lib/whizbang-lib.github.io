@@ -764,6 +764,27 @@ These matter to services that run [stream integrity](../resilience/stream-integr
 
 ## Unreleased
 
+### Unfinished lifecycle stages are replayed for a day {#lifecycle-replay-window}
+
+*[#3335](https://github.com/whizbang-lib/whizbang/issues/3335)*
+
+- **What changed:** a start runs the `PostAllPerspectives` and `PostLifecycle` stages that an earlier stop left unfinished.
+  It looked back 30 minutes and at most 2,000 events. It now looks back 24 hours with no limit, beside normal work.
+  See the [lifecycle replay](../operations/workers/perspective-worker#lifecycle-replay).
+- **Who is affected:** a service with receptors or hooks at those stages, and code that implements
+  `IWorkCoordinator.GetOrphanedLifecycleEventsAsync`, which now takes a time window and a position and returns a page.
+- **What to do:** nothing in most services. Set `Whizbang:Workers:Perspective:LifecycleReplay:Lookback` lower to replay
+  less, or to zero to turn the replay off.
+
+### A saga model's `Id` is its stream id {#saga-model-stream-id}
+
+*[#2746](https://github.com/whizbang-lib/whizbang/issues/2746)*
+
+- **What changed:** `BaseSagaModel.Id` carries `[StreamId]`, and a perspective model may inherit its stream id.
+- **Who is affected:** a saga model that declares its own `[StreamId]` under another name. It keeps working and gets
+  warning [WHIZ006](../operations/diagnostics/whiz006), which stops a build that treats warnings as errors.
+- **What to do:** remove that property and use `Id`, or write `[StreamId(Override = true)]` on it.
+
 ### The .NET 11 build no longer uses runtime async {#runtime-async-off}
 
 *[#3384](https://github.com/whizbang-lib/whizbang/issues/3384)*

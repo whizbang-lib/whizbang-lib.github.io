@@ -193,14 +193,15 @@ public enum TransportCapabilities {
     Ordered          = 1 << 4,  // Ordering within a stream/partition
     ExactlyOnce      = 1 << 5,  // Requires inbox/outbox dedup
     BulkPublish      = 1 << 6,  // Batch multiple messages per transport call
-    All = RequestResponse | PublishSubscribe | Streaming | Reliable | Ordered | ExactlyOnce | BulkPublish
+    MultiStreamBatch = 1 << 7,  // One batch may carry several streams, sent in the order given
+    All = RequestResponse | PublishSubscribe | Streaming | Reliable | Ordered | ExactlyOnce | BulkPublish | MultiStreamBatch
 }
 ```
 
 | Transport | Declared capabilities |
 |-----------|----------------------|
 | `InProcessTransport` | `RequestResponse \| PublishSubscribe \| Ordered \| Reliable` |
-| `RabbitMQTransport` | `PublishSubscribe \| Reliable \| BulkPublish` (+ `Ordered` when Single Active Consumer is enabled) |
+| `RabbitMQTransport` | `PublishSubscribe \| Reliable \| BulkPublish \| MultiStreamBatch` (+ `Ordered` when Single Active Consumer is enabled) |
 | `AzureServiceBusTransport` | `PublishSubscribe \| Reliable \| BulkPublish` (+ `Ordered` when sessions are enabled) |
 
 ## Transport Destinations
@@ -382,7 +383,7 @@ When a transport supports `BulkPublish`, the outbox publish path drains multiple
 
 1. The publish strategy exposes `IMessagePublishStrategy.SupportsBulkPublish`, which `TransportPublishStrategy` derives from `ITransport.Capabilities.HasFlag(TransportCapabilities.BulkPublish)`
 2. The outbox worker drains a batch of pending messages (up to `MaxBulkPublishBatchSize` on the `OutboxPublishWorker` path; the per-stream `OutboxDrainWorker` batches a stream's newly-claimed rows)
-3. `TransportPublishStrategy.PublishBatchAsync` groups messages by **(destination address, stream id)** - messages with the same `StreamId` stay in one batch so session-based transports never mix streams
+3. `TransportPublishStrategy.PublishBatchAsync` groups messages by **(destination address, stream id)** - messages with the same `StreamId` stay in one batch so session-based transports never mix streams. For a transport that declares `MultiStreamBatch` it groups by address alone, so everything for one address goes in one call, in order {verified: TransportPublishStrategyTests.PublishBatchAsync_TransportTakesSeveralStreams_SendsThemInOneBatchInOrderAsync}
 4. Each group is published via `ITransport.PublishBatchAsync()` in a single transport call, with per-item results for partial-failure handling
 5. Per-message lifecycle hooks (PreOutbox/PostOutbox) still fire individually
 

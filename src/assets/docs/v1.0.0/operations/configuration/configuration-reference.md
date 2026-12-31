@@ -1730,6 +1730,8 @@ Re-delivery (repair) pump bounds. **Configure:** bound automatically from `Whizb
 | `WriteBehind:MaxFlushIntervalMilliseconds` | `int` | `1000` | `Whizbang__Workers__Perspective__WriteBehind__MaxFlushIntervalMilliseconds` | Longest a model is held before it is flushed, from its first held batch; at most half of `LeaseSeconds` less the lease grace, or the worker does not start |
 | `WriteBehind:MaxBatchesPerModel` | `int` | `32` | `Whizbang__Workers__Perspective__WriteBehind__MaxBatchesPerModel` | Most batches one model holds before it is flushed |
 | `MaxConcurrentDrainConsumers` | `int` | `4` | `Whizbang__Workers__Perspective__MaxConcurrentDrainConsumers` | Parallel consumer loops on the channel reader; consumers × per-consumer width may use at most half of `WorkCoordinatorGateOptions.MaxConcurrent` (note below) |
+| `LifecycleReplay:Lookback` | `TimeSpan` | `1.00:00:00` | `Whizbang__Workers__Perspective__LifecycleReplay__Lookback` | How far back a start replays the last lifecycle stages of events left unfinished; zero turns it off. **Details:** [lifecycle replay](../workers/perspective-worker#lifecycle-replay) |
+| `LifecycleReplay:DutyRetryInterval` | `TimeSpan` | `00:00:30` | `Whizbang__Workers__Perspective__LifecycleReplay__DutyRetryInterval` | How long an instance waits before asking again for the duty that keeps the replay on one instance |
 | `MaxStreamsPerBatch` | `int` | `300` | `Whizbang__Workers__Perspective__MaxStreamsPerBatch` | Max streams returned per batch from the SQL function |
 | `DrainLoopMaxIterations` | `int` | `5` | `Whizbang__Workers__Perspective__DrainLoopMaxIterations` | Cap on per-stream drain-loop refetch iterations; 1 disables |
 | `DrainLoopRefetchMinBatch` | `int` | `2` | `Whizbang__Workers__Perspective__DrainLoopRefetchMinBatch` | Minimum events in an iteration to trigger a refetch |
@@ -2369,6 +2371,7 @@ Shared knobs every concrete transport inherits; settings are validated against d
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
 | `MaxChannels` | `int` | `10` | `Whizbang__Transports__RabbitMQ__MaxChannels` | Max pooled channels (one per concurrent publish) |
+| `PublishConfirmTimeout` | `TimeSpan` | `00:00:30` | `Whizbang__Transports__RabbitMQ__PublishConfirmTimeout` | How long the broker may stay silent before a publish counts as failed and the outbox sends it again; zero waits without a limit ([publisher confirms](../../messaging/transports/rabbitmq#publisher-confirms)) |
 | `MaxDeliveryAttempts` | `int` | `10` | `Whizbang__Transports__RabbitMQ__MaxDeliveryAttempts` | Redeliveries (via `x-delivery-count`) before NACK to the dead-letter exchange |
 | `DefaultQueueName` | `string?` | `null` | `Whizbang__Transports__RabbitMQ__DefaultQueueName` | Fallback queue name |
 | `PrefetchCount` | `ushort` | `200` | `Whizbang__Transports__RabbitMQ__PrefetchCount` | Broker push-ahead buffer; match to `TransportBatchOptions.BatchSize` |
