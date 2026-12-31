@@ -992,6 +992,22 @@ worker itself.)
   deep audit as the "pending backfill" surface is not yet done as of a64ba9a.
 :::
 
+#### A renamed event {#a-renamed-event}
+
+An event keeps the name it was stored under, so a [renamed event](../fundamentals/identity/pinned-type-ledger.md#what-a-rename-keeps)
+has history under each name it had. Stream integrity treats those names as one type:
+
+| Rule | Why | Verified by |
+|------|-----|-------------|
+| The audit asks each origin about a consumed event under its current name and every former one, and keeps the repairs open under each. | Asking for the current name alone leaves the older events unaudited and forgets their repairs. | {verified: ConsumedMessageTypesTests.EventTypeNames_ARenamedEvent_IsListedUnderItsFormerNamesToo_AndEachIsKeptAsync} |
+| A rename is not a subscription expansion: the new name takes over the former one's registration, with no backfill. | The service has consumed the event all along. | {verified: SubscriptionExpansionWorkerTests.ARename_IsNotAnExpansion_AndBackfillsNothingAsync} |
+| A former name that was never registered is backfilled. | An origin matches the stored name, so that history was never asked for. | {verified: SubscriptionExpansionWorkerTests.AFormerNameNeverAskedFor_IsBackfilled_WhenOnlyTheCurrentNameIsRegisteredAsync} |
+| When an earlier release registered the new name as a new type, the former name's history is asked for once more. | That release did not keep events sent under the former name, and its seal may have moved past them. | {verified: SubscriptionExpansionWorkerTests.ARenameAnEarlierReleaseTookForANewType_BackfillsTheFormerName_OnceAsync, ConsumedTypeRegistryTests.Requeue_MakesATypePendingAgain_UnlessItWasRequestedSinceAsync} |
+| The owner of an event is judged by the namespace of its current name, then by the namespace it was stored under. | After a rename moves an event, nobody may own the former namespace, or another service may. | {verified: IntegrityDomainOwnershipTests.AMovedEvent_WhoseFormerNamespaceNoOneOwnsNow_IsTheCurrentNamespacesOwnersAsync, IntegrityDomainOwnershipTests.AMovedEvent_WhoseFormerNamespaceAnotherServiceOwnsNow_IsStillTheCurrentNamespacesOwnersAsync, IntegrityDomainOwnershipTests.AMovedEvent_WhoseOwnerIsNotYetReleased_IsItsFormerNamespacesOwnersAsync, IntegrityDomainOwnershipTests.AMovedEvent_ThisServiceOwnsNow_IsNoOtherServices_ThoughOneClaimsTheFormerNamespaceAsync} |
+
+Two services compare their rules only for the names both know. While one has renamed an event and the other has not, a
+difference in that event's rules is not reported.
+
 ### Paced backfill {#paced-backfill}
 
 {verified: SubscriptionExpansionTargetingTests.Backfill_TypesWithAKnownOwner_AreQueuedForThatOwner_AndNothingIsSentAtOnceAsync, SubscriptionExpansionTargetingTests.Backfill_TypesOfOneOwner_AreQueuedOnePerTypeAsync, SubscriptionExpansionWorkerTests.Expansion_QueuesAPacedBackfillAndMarksRequested_SendingNothingAtOnceAsync, SubscriptionBackfillWorkerTests.Tick_RequestsTheFirstWindowOfAQueuedBackfill_FromItsOwner_AndWaitsForTheAnswerAsync, SubscriptionBackfillWorkerTests.Tick_AnAnsweredWindow_IsFollowedByTheNextFromWhereItStoppedAsync, SubscriptionBackfillWorkerTests.Tick_AWindowAwaitingItsAnswer_IsNotAskedAgainAsync, PacedBackfillEndToEndTests.ATypeLargerThanTheOwnerBound_ArrivesWhole_AcrossSeveralWindows_AndTheBackfillCompletesAsync}
