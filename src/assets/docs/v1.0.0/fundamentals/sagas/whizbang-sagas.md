@@ -141,6 +141,11 @@ registration, `AddSagaService` or the generated receivers, not from `AddWhizbang
 `AddWhizbangSagas` and runs no saga does not subscribe to the shared saga topic
 ([only a service that runs a saga subscribes](./completion-orchestration#only-a-saga-service-subscribes)).
 
+The default `ISagaEventEmitter` publishes through `IDispatcher`, so a service with no dispatcher has none: the maintenance
+steps that publish are skipped there, and resolving a saga service fails with a message that says what to register. An
+emitter of your own is used either way.
+{verified: StrandedSagaSweepStepTests.Step_SagasRegisteredAndNoDispatcher_SweepsWithNothingLoggedAsync, SagaServiceCollectionExtensionsTests.SagaService_NoDispatcherAndNoEmitter_FailsNamingTheDispatcherAsync}
+
 `AddWhizbangSagas(configure)` is the way to customize. It is idempotent and order-independent with the saga
 registrations: every call, before or after them, applies to the container's one options instance. The per-item stream
 namespace keeps its rules: a customization applies it process-wide when it is made, the first registration in the
@@ -187,6 +192,19 @@ Where a run's progress events live depends on how the saga was written:
 Every generated saga is topology B ([one stream per saga](#stream-key)). Earlier versions of this page said generated
 item events ride per-item streams; they do not. Recovery, refusal and closing handle both topologies
 ([closing the books](./closing-the-books)).
+
+### The run's row {#run-row}
+
+{verified: SagaModelStreamIdTests.AModelThatDeclaresNoId_IsKeyedByTheBaseModelsIdAsync, SagaModelStreamIdTests.ItemsWithAStreamEach_TheRunsRowIsKeyedByTheRunAsync, SagaModelStreamIdTests.ARunProjectionThatReadsItemStreams_KeepsTheRunsRowApart_AndEveryIdIsItsRowsStreamAsync}
+
+`BaseSagaModel.Id` is the run's stream id and the key of its row. A model that derives from `BaseSagaModel` declares no id
+of its own, and a new row has the id before any event is applied.
+
+A row belongs to one stream. With per-item streams, keep the run's projection to the run's own events: one that also reads
+the items' events gets a separate row for each item's stream. Read those with a projection of `SagaItemModel`.
+
+A model with an id of its own under another name keeps it, and says so with `[StreamId(Override = true)]`; without that,
+[WHIZ006](../../operations/diagnostics/whiz006) warns.
 
 ### Per-item streams (cross-pod-safe fan-out) {#per-item-streams-cross-pod-safe-fan-out}
 
