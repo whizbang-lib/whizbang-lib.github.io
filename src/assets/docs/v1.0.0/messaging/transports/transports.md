@@ -30,6 +30,7 @@ testReferences:
   - tests/Whizbang.Transports.Component.Tests/InProcessTransportTests.cs
   - tests/Whizbang.Transports.Tests/ISubscriptionTests.cs
   - tests/Whizbang.Core.Component.Tests/Resilience/SubscriptionRetryHelperDisconnectWindowTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs
   - tests/Whizbang.Transports.Tests/BulkPublishTests.cs
   - tests/Whizbang.Transports.Component.Tests/SubscribeBatchTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportBatchCollectorTests.cs
@@ -129,7 +130,10 @@ public interface ITransport {
 Two members ship as **default interface implementations**, so custom transports keep compiling without them:
 
 - `CheckConnectivityAsync` — a health probe consumed by the managed-resource health model (`ConnectivityHealthSource`). The default returns `IsInitialized`; RabbitMQ and Azure Service Bus override it to detect connections that dropped *after* initialization.
-- `SubscribeToDeadLetterAsync` — a push subscription on the broker's dead-letter queue/subqueue, intended to eliminate the polling latency of the `TransportDeadLetterDrainWorker`. The default throws `NotSupportedException`, which keeps the worker on its polling fallback (`TransportDeadLetterDrainWorkerOptions.IntervalMinutes`). No shipped transport overrides it yet — today all three rely on the polling drain worker.
+
+### Push dead-letter subscription {#dlq-push-subscription}
+
+`SubscribeToDeadLetterAsync` opens a push subscription on the broker's dead-letter queue or subqueue, eliminating the polling latency of `TransportDeadLetterDrainWorker`. The default throws `NotSupportedException`, which keeps the worker on its polling fallback (`TransportDeadLetterDrainWorkerOptions.IntervalMinutes`). No shipped transport overrides it yet, so all three rely on the polling drain worker.
 
 ### TransportMessage {#transport-message}
 
@@ -139,8 +143,31 @@ Two members ship as **default interface implementations**, so custom transports 
 public readonly record struct TransportMessage(
     IMessageEnvelope Envelope,
     string? EnvelopeType
-);
+) {
+    public JsonElement? ReceivedPayload { get; init; }
+}
 ```
+
+`ReceivedPayload` is the payload exactly as its sender wrote it. The typed envelope has only the fields this
+service's build knows, so a consumer that stored the typed payload would drop the rest for good. The consumer
+stores `ReceivedPayload` instead, so a service on an older build keeps every field a newer sender added, and
+finds them once it is upgraded. The same holds for a body restored from offload storage, the children of a
+composite and the body kept with a dead letter.
+{verified: TransportConsumerWorkerUnstorableMessageTests.Message_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync, TransportConsumerWorkerUnstorableMessageTests.OffloadedMessage_WithAFieldThisBuildDoesNotHave_IsStoredAsSentAsync, TransportConsumerWorkerUnstorableMessageTests.Composite_ChildWithAFieldThisBuildDoesNotHave_KeepsItThroughFanoutAsync, TransportConsumerWorkerUnstorableMessageTests.DeadLetteredMessage_WithAFieldThisBuildDoesNotHave_KeepsItInItsBodyAsync}
+
+A custom transport that reads typed envelopes gets both from `ReceivedEnvelopeReader.TryReadTyped`:
+
+```csharp{title="Reading a typed envelope in a custom transport" description="Hand on the payload as it was sent, beside the typed envelope" category="Configuration" difficulty="INTERMEDIATE" tags=["Messaging", "Transports"] tests=["ReceivedEnvelopeReaderTests.TryReadTyped_AFieldThisBuildDoesNotHave_IsInTheReceivedPayloadAsync"]}
+var envelope = ReceivedEnvelopeReader.TryReadTyped(body, typeInfo, out var receivedPayload);
+if (envelope is not null) {
+    await batchHandler(
+        [new TransportMessage(envelope, envelopeType) { ReceivedPayload = receivedPayload }], cancellationToken);
+}
+```
+
+A payload type with protected members is the exception: it is serialized before it is stored, because that is
+what encrypts a member an older sender sent unencrypted.
+{verified: ReceivedProtectedPayloadTests.AsSent_AProtectedType_IsLeftForTheSerializerToSealAsync, ReceivedProtectedPayloadTests.Fanout_AProtectedChildSentInTheClear_IsStoredSealedAsync}
 
 A transport hands the batch handler every message whose body is a valid envelope, and settles the message
 with the broker only after the handler returns, because the handler is what stores it. When the transport
@@ -316,9 +343,15 @@ not `IsApplicationInitiated`; the RabbitMQ and Azure Service Bus subscriptions d
 
 Treat only the first report as the disconnect: an Azure Service Bus subscription raises it once, and the consumer
 ignores any later report from the same subscription. A subscription that reported a disconnect is never reused. The
-consumer disposes it, exactly once, and subscribes again. Azure Service Bus reports a disconnect only when its
-processor stops receiving for good; failures the Azure SDK retries on its own are not disconnects (see
-[Processors that stop for good](azure-service-bus.md#processor-stops)).
+consumer disposes it, exactly once, and subscribes again. Azure Service Bus reports a disconnect in two cases:
+
+- Its processor hits an error it will not get past by retrying (see
+  [Processors that stop for good](azure-service-bus.md#processor-stops)).
+- Its processor stops receiving without any error while messages wait, which the
+  [receive-liveness watchdog](azure-service-bus.md#receive-liveness) finds. `Exception` is `null` for this one.
+
+Failures the Azure SDK retries on its own are not disconnects.
+{verified: AzureServiceBusTransportLivenessWiringTests.StalledSubscription_WithADisconnectListener_IsTheOnlyOneReportedAsync}
 
 ## Transport Registration
 

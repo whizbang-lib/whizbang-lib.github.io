@@ -26,10 +26,14 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DocumentKeyAlignment.cs
   - src/Whizbang.Data.Postgres/Migrations/1396_DocumentKeysMoveToTheModelsKeys.sql
   - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
+  - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
   - tests/Whizbang.Generators.Tests/GeneratedSqlUtf8LiteralTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
 lastMaintainedCommit: '078dc17d1'
 ---
 
@@ -754,9 +758,27 @@ These matter to services that run [stream integrity](../resilience/stream-integr
   Benchmarks showed no measurable difference in time or allocations. The `net10.0` build is unchanged.
 - **Who is affected:** anyone who reads live stacks of Whizbang frames in a profiler or debugger on
   .NET 11.
-- **What to do:** nothing. See [runtime async on .NET 11](../operations/performance/profiling.md#runtime-async).
+- **What to do:** on .NET 11.0.0 or 11.0.1, set `DOTNET_TC_QuickJit=0` for the process, or go straight to
+  a release that carries [the change that turned it off](#runtime-async-off). Those two runtimes can lose a
+  local variable across an `await` in code compiled with runtime async. On .NET 10, nothing.
 
 ## Unreleased
+
+### The .NET 11 build no longer uses runtime async {#runtime-async-off}
+
+*[#3384](https://github.com/whizbang-lib/whizbang/issues/3384)*
+
+- **What changed:** the `net11.0` build of every package is compiled to ordinary async state machines again,
+  as the `net10.0` build always was. From 0.4521.0 until this change it used .NET 11's runtime async, and
+  .NET 11.0.0 and 11.0.1 can miscompile such code: a local variable is null or zero after an `await`, and
+  nothing throws at that point ([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)).
+  The API, the measured cost and exception stack traces do not change. Live stacks of Whizbang frames show
+  `MoveNext` frames again.
+- **Who is affected:** applications that target `net11.0`. An application on `net10.0` never ran runtime async.
+- **What to do:** upgrade, and remove `DOTNET_TC_QuickJit=0` if you set it only for this. If you cannot
+  upgrade yet, set it until you do; the start is slower. If you turned runtime async on in your own projects,
+  turn it off until every host has a .NET 11 runtime with the fix (expected in 11.0.2): the fault applies to
+  [your code](../operations/performance/profiling.md#runtime-async-your-code) too.
 
 ### An exclusion on an absorbed namespace is no longer applied at the broker {#absorbed-namespace-exclusion}
 
@@ -1406,3 +1428,38 @@ SELECT wh_append_event(
   expected SQL. See [JSONB containment](../fundamentals/perspectives/jsonb-containment.md#provider-versions).
 
 {verified: ContainmentOperatorConstructionTests.EveryContainmentBuilder_CallsThePublicFactoryAsync}
+
+### A stalled Azure Service Bus receiver is replaced later, and alone {#receive-liveness-confirmation}
+
+*[#3331](https://github.com/whizbang-lib/whizbang/issues/3331)*
+
+- **What changed:** the receive-liveness watchdog replaces a silent subscription only when the same message has stayed the
+  oldest one waiting for `ReceiveLivenessStallConfirmation`, a new option. Before, one reading was enough, and every
+  subscription of the instance was established again. Now only the stalled one is. With the defaults a stalled
+  receiver is replaced 15 to 17 minutes after its last message, where it was 5 to 6.
+- **Who is affected:** services on Azure Service Bus that rely on a stall being recovered quickly, and any that set
+  `MaxAutoLockRenewalDuration` to unlimited: their stalls are only logged until the option is set.
+- **What to do:** to recover sooner, set
+  `Whizbang:Transports:AzureServiceBus:ReceiveLivenessStallConfirmation` to a shorter time, no less than your longest
+  message handling time. With unlimited lock renewal, set it. Code that subscribes to the transport directly should
+  handle `ISubscription.OnDisconnected`, or a stall still establishes every subscription again. See
+  [receive liveness](../messaging/transports/azure-service-bus.md#receive-liveness).
+
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_BacklogStaysPastTheConfirmationTime_RecoversAtTheDocumentedDelayAsync, ReceiveLivenessWatchdogTests.StallConfirmation_NotSetWithUnlimitedRenewal_NeverConfirmsAsync, AzureServiceBusTransportLivenessWiringTests.StalledSubscription_WithADisconnectListener_IsTheOnlyOneReportedAsync}
+
+### A failed inbox message holds back the later ones already leased {#inbox-stream-prefix}
+
+*[#3346](https://github.com/whizbang-lib/whizbang/issues/3346), migration 1800.*
+
+- **What changed:** when an inbox message fails, the inbox drain no longer fetches the later messages of its kind
+  (commands or events) on its stream before its retry, even those its instance had already leased. They wait until the
+  message succeeds or is dead-lettered, and the wait is charged no attempt. Messages one fetch had already handed to the
+  dispatcher are still dispatched.
+- **Who is affected:** services where a handler can keep failing on one message: the later messages of its kind on that
+  stream now wait for it. Other streams, and the other kind on the same stream, go on.
+- **What to do:** nothing for the order itself. If a stream stops moving, `wh_report_inbox_rows_awaiting_head()` names the
+  failed message that holds it, with its last error; fix the cause. See
+  [an inbox stream is dispatched only as a prefix](../fundamentals/work-coordinator/per-stream-drain.md#an-inbox-stream-is-dispatched-only-as-a-prefix)
+  and [the report](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
+
+{verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}

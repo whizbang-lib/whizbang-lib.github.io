@@ -39,7 +39,7 @@ testReferences:
 Every PostgreSQL connection is a server process of its own, a **backend**. A backend that serves Whizbang compiles the
 framework's PL/pgSQL functions, caches a plan for every statement inside them, and caches the catalog entries of every
 table and index it touches, and it keeps all of it until it exits. On a server that hosts many service databases, that
-cache, not `max_connections`, is what runs out first: the server's memory is roughly **backends × 20 to 28 MB**.
+cache, not `max_connections`, is what runs out first: the server's memory is roughly **backends × 25 to 39 MB**.
 
 This page gives the measured cost, explains what does and does not lower it, lists the connections an instance and a
 service hold, and turns the numbers into settings for `max_connections`, the pooler's pools and the direct connections.
@@ -47,24 +47,24 @@ service hold, and turns the numbers into settings for `max_connections`, the poo
 ## What a backend costs {#what-a-backend-costs}
 {verified: BackendMemoryBudgetTests.AHotPathOnlyBackend_StaysInsideItsMemoryBudgetAsync, BackendMemoryBudgetTests.AHotPathOnlyBackend_CompilesNoMaintenanceOrIntegrityFunctionAsync}
 
-Measured on PostgreSQL 17, on a service database of 777 functions, 193 tables and 468 indexes, by reading the
+Measured on PostgreSQL 17, on a service database of 1,020 functions, 249 tables and 576 indexes, by reading the
 backend's own memory contexts (`pg_backend_memory_contexts`) after each workload:
 
 | The backend has run | Memory it keeps |
 |---|---|
-| The hot path once (claims, commits, perspective batches, inbox and outbox) | about **19.6 MB** |
-| The hot path, a maintenance pass and an integrity sweep (a mixed backend) | about **27.8 MB** |
+| The hot path (claims, commits, perspective batches, inbox and outbox) | about **25.4 MB** |
+| The hot path, a maintenance pass and an integrity sweep (a mixed backend) | about **38.5 MB** |
 
 The hot-path figure breaks down as:
 
 | Part | Size | What it is |
 |---|---|---|
-| Cached plans | about 11.4 MB in about 523 statements | One plan per SQL statement inside each function the backend called, kept for the next call |
-| Compiled functions | about 3.6 MB in 47 functions | The PL/pgSQL function bodies, compiled on first call |
-| Catalog caches | about 4.2 MB | Relation, index and type entries for every table the backend touched |
+| Cached plans | about 14.6 MB in about 606 statements | One plan per SQL statement inside each function the backend called, kept for the next call |
+| Compiled functions | about 4.1 MB in 55 functions | The PL/pgSQL function bodies, compiled on first call |
+| Catalog caches | about 4.3 MB | Relation, index and type entries for every table the backend touched |
 | Each perspective table touched | about 30 KB more | The table's relation cache entry and the index information of its indexes |
 
-A maintenance pass and an integrity sweep add about **12.7 MB** of compiled functions and plans on top of the hot
+A maintenance pass and an integrity sweep add about **13.1 MB** of compiled functions and plans on top of the hot
 path, and later cycles add about 0.03 MB each. That is the difference between a hot-path backend and a mixed one, and
 it is why that work no longer runs on the pooled connections (see [the maintenance lane](#recycling-a-lane-connection)).
 
@@ -73,7 +73,7 @@ it, whichever instance borrowed it. Running work adds more on top (`work_mem` pe
 the figures above do not count it.
 
 **The hot path's footprint is held by a test.** `BackendMemoryBudgetTests` runs the hot path on one backend and fails if
-it keeps more than **24 MB**, compiles more than **55 functions**, caches more than **600 statements**, or compiles any
+it keeps more than **26 MB**, compiles more than **58 functions**, caches more than **640 statements**, or compiles any
 maintenance or integrity function. A change that grows any of them must say what it costs every backend.
 
 ### Reading a backend's memory {#reading-a-backends-memory}
@@ -115,7 +115,7 @@ That reset cost one statement per return and freed nothing.
 ## Recycling a hot-path backend does not help {#recycling-a-hot-path-backend}
 
 Closing a pooled backend and opening a new one does not lower the server's memory for long. A pooled backend serves the
-hot path again within its first borrow, so it refills to its 19.6 MB on its first call, and the server pays the
+hot path again within its first borrow, so it refills to its 25 MB on its first call, and the server pays the
 connection's start-up (a process, authentication, TLS) and every plan again for nothing. A pooler's server lifetime
 setting, or Npgsql's `Connection Lifetime`, does not change the floor either. The floor is set by how many backends
 there are, so the levers are the number of backends and what runs on them, which the rest of this page covers.
@@ -123,7 +123,7 @@ there are, so the levers are the number of backends and what runs on them, which
 ## Recycling a lane connection {#recycling-a-lane-connection}
 {verified: RecyclingLaneConnectionTests.AHeavyCycle_EndsTheBackendThatRanIt_AndTheNextCycleStartsWithNothingCachedAsync, RecyclingLaneConnectionTests.ALightCycle_KeepsAYoungConnection_AndTheCapRecyclesItAsync, RecyclingLaneConnectionTests.TheSlotsConnectionString_IsUnpooled_AndSuffixesTheApplicationNameAsync, LaneConnectionRecyclePolicyTests.AHeavyCycle_RecyclesEvenAYoungConnectionAsync, LaneConnectionRecyclePolicyTests.AConnectionAtItsLifetimeCap_IsRecycledWhateverTheCycleAsync, LaneConnectionRecyclePolicyTests.TheDefaults_RecycleAfterHeavyWork_AndCapAtTenMinutesAsync}
 
-Heavy work is different from the hot path: it runs on one instance per service, a few times an hour, and its 12.7 MB is
+Heavy work is different from the hot path: it runs on one instance per service, a few times an hour, and its 13.1 MB is
 needed only while it runs. So it runs on the [maintenance lane](../configuration/configuration-reference#the-maintenance-lane),
 on the instance that holds the maintainer role, and the lane gives the memory back by closing its connection:
 
@@ -141,7 +141,7 @@ on the instance that holds the maintainer role, and the lane gives the memory ba
 | [`Whizbang:ConnectionLanes:RecycleAfterHeavyCycle`](../configuration/configuration-reference#the-maintenance-lane) | `true` | Closes a heavy slot's connection after each heavy cycle |
 | [`Whizbang:ConnectionLanes:MaxLifetimeSeconds`](../configuration/configuration-reference#the-maintenance-lane) | `600` | The longest a slot keeps one connection; `0` for no cap |
 
-```mermaid{caption="A maintenance lane slot across two cycles. The heavy cycle's backend exits when the cycle ends, so the 12.7 MB it compiled is freed; the light slot keeps its connection until the lifetime cap." tests=["RecyclingLaneConnectionTests.AHeavyCycle_EndsTheBackendThatRanIt_AndTheNextCycleStartsWithNothingCachedAsync","RecyclingLaneConnectionTests.ALightCycle_KeepsAYoungConnection_AndTheCapRecyclesItAsync","LaneConnectionRecyclePolicyTests.AConnectionAtItsLifetimeCap_IsRecycledWhateverTheCycleAsync"]}
+```mermaid{caption="A maintenance lane slot across two cycles. The heavy cycle's backend exits when the cycle ends, so the 13.1 MB it compiled is freed; the light slot keeps its connection until the lifetime cap." tests=["RecyclingLaneConnectionTests.AHeavyCycle_EndsTheBackendThatRanIt_AndTheNextCycleStartsWithNothingCachedAsync","RecyclingLaneConnectionTests.ALightCycle_KeepsAYoungConnection_AndTheCapRecyclesItAsync","LaneConnectionRecyclePolicyTests.AConnectionAtItsLifetimeCap_IsRecycledWhateverTheCycleAsync"]}
 sequenceDiagram
     participant W as Role-gated worker
     participant S as Heavy slot (whizbang-i-maintenance-2)
@@ -216,12 +216,12 @@ max_connections ≈ (RAM × target − shared_buffers − fixed overhead) ÷ per
   bursts.
 - **fixed overhead**: what the server needs whatever the backend count: autovacuum workers and their
   `maintenance_work_mem`, WAL buffers, the background processes, the operating system.
-- **per-backend cost**: about 28 MB for a mixed backend, about 20 MB where only the hot path runs on the pooled
+- **per-backend cost**: about 39 MB for a mixed backend, about 25 MB where only the hot path runs on the pooled
   backends (the maintenance lane keeps heavy work off them). Use the mixed figure for any service that runs without a
   maintenance lane. Add the `work_mem` your heaviest concurrent queries use if it is large.
 
 For example, a 64 GB server at a 0.8 target with 16 GB of shared buffers and 4 GB of fixed overhead:
-(51.2 − 16 − 4) GB ÷ 28 MB ≈ **1,100 backends**. Setting `max_connections` far above that number does not let the
+(51.2 − 16 − 4) GB ÷ 39 MB ≈ **800 backends**. Setting `max_connections` far above that number does not let the
 server carry more: it lets it run out of memory instead of refusing a connection.
 
 ### Pooler pools per database and user {#sizing-pooler-pools}

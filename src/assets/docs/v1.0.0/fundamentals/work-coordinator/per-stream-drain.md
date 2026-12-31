@@ -9,7 +9,8 @@ description: >-
   how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the
   received events it fetches, why an event waiting for its predecessor is refunded once and never charged, how
   the outbox continuation locks a stream's rows in stream order, and why an outbox stream is published only as a
-  prefix, so a message that can never be sent holds the rest of its stream until it is dead-lettered.
+  prefix, so a message that can never be sent holds the rest of its stream until it is dead-lettered, and why the
+  inbox fetch returns a stream's commands and its events each only as a prefix.
 tags: 'work-coordinator, drain, inbox, outbox, streams, ordering, memory, working-set, backpressure'
 codeReferences:
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
@@ -30,6 +31,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
   - src/Whizbang.Data.Postgres/Migrations/1691_TheDrainPublishesAStreamOnlyAsAPrefix.sql
   - src/Whizbang.Data.Postgres/Migrations/1692_ARowParkedForGoodDoesNotHoldItsStream.sql
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
+  - src/Whizbang.Data.Postgres/Migrations/1802_TheReOfferPassesOverAStreamThatWaitsForItsHead.sql
   - src/Whizbang.Data.Postgres/Migrations/930_AFailureFlushTakesItsRowsInOnePass.sql
   - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Messaging/InFlightDrainMarkers.cs
@@ -57,6 +60,9 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimDrainStoresTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxWaitingStreamsDoNotCrowdTheReOfferTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperInboxDrainPrefixTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
 ---
 
@@ -154,6 +160,46 @@ Fix the cause (create the topic, or correct the routing) and the next retry publ
 let a poisoned row go sooner, lower both settings: the stream is freed earlier, and a transient failure has fewer
 retries before its message is dead-lettered.
 
+## An inbox stream is dispatched only as a prefix {#an-inbox-stream-is-dispatched-only-as-a-prefix}
+{verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_ARowInTheMiddleFails_WhatStandsBeforeItStillGoesOutAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync, InboxDrainPrefixSqlTests.Fetch_AFirstRowThisInstanceDoesNotHold_HoldsBackTheRowsBehindItAsync, InboxDrainPrefixSqlTests.Fetch_OtherStreams_AndRowsWithNoStream_AreUnaffected_AndAStreamNamedTwiceIsReturnedOnceAsync, DapperInboxDrainPrefixTests.TheHeadOfALeasedRunFails_TheRowsBehindItWaitForItsRetry_ThenGoOutInOrderAsync}
+
+The inbox fetch follows the same rule, for each **kind** of message on a stream: its commands, and its events. It returns
+a kind's rows only up to the first pending row of that kind this instance does not hold under a live lease (migration
+1800). Rows with no stream are independent and wait for nothing.
+
+One claim can lease several rows of a stream. If the first one fails, it is released for its retry, and the rows behind it
+stay leased. The fetch does not return them ahead of the retry.
+
+| An earlier pending row of the same kind | Does it hold back the rows behind it? |
+|---|---|
+| Failed, and waiting for its retry | Yes |
+| Leased by another instance | Yes |
+| Leased by nobody, and due | Yes |
+| Held by this instance under a live lease | No |
+| Scheduled for later, and never failed | No |
+| Failed, and parked for good | No: it will never be retried |
+| Of the other kind (a command before events, an event before commands) | No |
+
+{verified: InboxDrainPrefixSqlTests.Fetch_ARowParkedForGood_AndARowMerelyScheduledForLater_HoldBackNothingAsync}
+
+**What releases the rows behind it.** Either of these:
+
+- This instance claims the earlier row again. The fetch then returns it with the rows behind it, in order.
+- The earlier row leaves the queue, because it completed or was
+  [dead-lettered](../../operations/dead-letter-queue/internal-dlq).
+
+The waiting rows keep their leases. While all the rows a stream could offer wait, the claim passes over the stream
+([the re-offer](claim-loop#the-re-offer-hands-on-only-what-the-drain-can-fetch)), so it takes no place from streams that
+can go. It is offered again at the first poll after its rows are released, so no lease has to run out first. **Waiting is charged no attempt:** the fetch writes nothing.
+{verified: InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheHeadIsGone_TheRowsBehindItAreOfferedAndDispatched_UnderTheLeaseTheyHaveAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingUrgentStream_DoesNotKeepALeasedDispatchableStreamFromTheDrainAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingStream_IsOfferedAgainOnceItsHeadIsDue_AndGoesOutInOrderAsync}
+
+**The limit: rows already fetched.** The rule is applied by the fetch. When one fetch has handed several rows of a stream
+to the dispatcher and an earlier one of them then fails, the later ones are not held back: they are still dispatched,
+ahead of its retry.
+
+To see which rows wait, and the failed message that holds them, use the report
+[`wh_report_inbox_rows_awaiting_head()`](claim-loop#a-row-waiting-for-its-stream-head).
+
 ## Sliding window {#sliding-window}
 
 Stream signals are batched before the drain fetches. When a stream id arrives, the drain waits up to
@@ -212,7 +258,8 @@ its stream out of the re-offer for good: the stream waits at most that long. Bef
 
 The claim re-offers every stream whose rows this instance holds and whose drain is not
 [in flight](#in-flight-markers) on every poll, and the inbox fetch
-returns every leased, unprocessed row of the stream. Without a check, a row already waiting in a
+returns the leased, unprocessed rows of the stream, up to the first one it
+[holds back](#an-inbox-stream-is-dispatched-only-as-a-prefix). Without a check, a row already waiting in a
 dispatch queue would be copied into it again on each poll. The inbox drain skips any row this process
 already [holds](inbox-dispatch.md#held-rows), so a row is queued once however often its stream is
 offered. {verified: InboxDrainWorkerGapTests.ExecuteAsync_ARowAlreadyHeld_IsNotQueuedAgainAsync, InboxDrainWorkerGapTests.ExecuteAsync_RepeatedRowsAtCap_HeldRowsAreNotQueuedTwiceAsync}
@@ -327,12 +374,18 @@ unstored and undispatched, with the attempt its claim charged given back. That *
   lapse, and does not overwrite its marker with `LeaseExpired` (migration 1121): it has not run, and its wait is the
   store's to end. Any other row taken after a lapse is charged and stamped as before.
 - **Re-offered on the claim's cadence.** With the drain storing, the claim's re-offer offers a held stream's waiting
-  events too, so the drain's fetch retries them on every claim, as the claim's own pass did.
+  events too, so the drain's fetch retries them on every claim, as the claim's own pass did. The exception is a stream
+  whose rows all wait behind an earlier pending one this instance does not hold: it is
+  [passed over](claim-loop#the-re-offer-hands-on-only-what-the-drain-can-fetch) until that row is out of the way.
 
 | Choice | Why | Verified |
 |---|---|---|
 | The refund happens on the transition into waiting, not on every pass. | It is the one moment a charge is known to exist; every later pass would refund a charge nobody made. | {verified: DrainHeldBackSqlTests.AnEventAlreadyWaiting_IsNotRefundedAgain_HoweverOftenTheDrainFetchesItsStreamAsync} |
 | The marker the claim reads is the waiting state itself. | The same statement writes it and the stamp clears it, so a claim can never charge a row that is only waiting. | {verified: ClaimDrainStoresSqlTests.AHeldBackRow_AcquiredAgain_IsNotChargedAndKeepsItsMarkerAsync} |
+
+## Immediate wake on new work {#immediate-poll}
+
+When a flush strategy writes new outbox or perspective rows, `IWorkChannelWriter.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
 
 ## Log events {#log-events}
 

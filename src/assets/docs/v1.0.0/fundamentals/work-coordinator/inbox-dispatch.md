@@ -108,7 +108,7 @@ stateDiagram-v2
   AwaitingCommit --> [*]: renewal not covered (logged)
 ```
 
-### The lease keeper
+### The lease keeper {#lease-keeper}
 
 Before held rows were tracked, nothing renewed an inbox lease. A row that waited in a dispatch queue
 longer than its lease lost it without ever being dispatched, was claimed again with another attempt
