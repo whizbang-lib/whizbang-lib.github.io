@@ -169,7 +169,8 @@ declares what they say, and a watch relies on it.
 
 Without `BlobVersioning`, the change feed records a create and an overwrite alike, so the source reports a write and declares
 neither: calling every one a create would be wrong for each overwrite. Each event carries the record's id, its sequencer as `Position`, the ETag, the version
-id, the size and the content type. The position saved after each read is the change feed's continuation token.
+id, the size and the content type. The position saved is the change feed's
+continuation token, or the time of the first read until the change feed gives one.
 
 ### When a change arrives {#change-feed-latency}
 
