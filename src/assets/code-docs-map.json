@@ -31,7 +31,7 @@
   },
   "RabbitMQChannelPool": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQChannelPool.cs",
-    "line": 15,
+    "line": 17,
     "symbol": "RabbitMQChannelPool",
     "docs": "messaging/transports/rabbitmq"
   },
@@ -77,57 +77,63 @@
     "symbol": "MaxChannels",
     "docs": "messaging/transports/rabbitmq#channels"
   },
+  "PublishConfirmTimeout": {
+    "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
+    "line": 55,
+    "symbol": "PublishConfirmTimeout",
+    "docs": "messaging/transports/rabbitmq"
+  },
   "MaxDeliveryAttempts": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 63,
+    "line": 80,
     "symbol": "MaxDeliveryAttempts",
     "docs": "messaging/transports/rabbitmq#dead-lettering"
   },
   "PrefetchCount": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 102,
+    "line": 119,
     "symbol": "PrefetchCount",
     "docs": "messaging/transports/rabbitmq#prefetch"
   },
   "AutoDeclareDeadLetterExchange": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 114,
+    "line": 131,
     "symbol": "AutoDeclareDeadLetterExchange",
     "docs": "messaging/transports/rabbitmq#dead-lettering"
   },
   "EnableSingleActiveConsumer": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 128,
+    "line": 145,
     "symbol": "EnableSingleActiveConsumer",
     "docs": "messaging/transports/rabbitmq#single-active-consumer"
   },
   "InitialRetryAttempts": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 145,
+    "line": 162,
     "symbol": "InitialRetryAttempts",
     "docs": "messaging/transports/rabbitmq#connection-retry"
   },
   "InitialRetryDelay": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 155,
+    "line": 172,
     "symbol": "InitialRetryDelay",
     "docs": "messaging/transports/rabbitmq#connection-retry"
   },
   "MaxRetryDelay": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 166,
+    "line": 183,
     "symbol": "MaxRetryDelay",
     "docs": "messaging/transports/rabbitmq#connection-retry"
   },
   "BackoffMultiplier": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 177,
+    "line": 194,
     "symbol": "BackoffMultiplier",
     "docs": "messaging/transports/rabbitmq#connection-retry"
   },
   "RetryIndefinitely": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs",
-    "line": 188,
+    "line": 205,
     "symbol": "RetryIndefinitely",
     "docs": "messaging/transports/rabbitmq#connection-retry"
   },
@@ -181,7 +187,7 @@
   },
   "InvalidOperationException": {
     "file": "src/Whizbang.Transports.RabbitMQ/RabbitMQTransport.cs",
-    "line": 585,
+    "line": 657,
     "symbol": "InvalidOperationException",
     "docs": "messaging/transports/rabbitmq#batch-subscribe"
   },
@@ -1247,10 +1253,40 @@
     "symbol": "ProcessRunner",
     "docs": "contributors/testing/test-infrastructure#process-runner"
   },
+  "RabbitMqTestVirtualHost": {
+    "file": "src/Whizbang.Testing/Containers/RabbitMqTestVirtualHost.cs",
+    "line": 30,
+    "symbol": "RabbitMqTestVirtualHost",
+    "docs": "contributors/testing/test-infrastructure"
+  },
+  "RabbitMqTestVirtualHostOptions": {
+    "file": "src/Whizbang.Testing/Containers/RabbitMqTestVirtualHostOptions.cs",
+    "line": 7,
+    "symbol": "RabbitMqTestVirtualHostOptions",
+    "docs": "contributors/testing/test-infrastructure"
+  },
   "ServiceBusEmulatorHost": {
     "file": "src/Whizbang.Testing/Containers/ServiceBusEmulatorHost.cs",
-    "line": 29,
+    "line": 30,
     "symbol": "ServiceBusEmulatorHost",
+    "docs": "contributors/testing/test-infrastructure#service-bus-emulator-host"
+  },
+  "MaxReuseAge": {
+    "file": "src/Whizbang.Testing/Containers/ServiceBusEmulatorHost.cs",
+    "line": 110,
+    "symbol": "MaxReuseAge",
+    "docs": "contributors/testing/test-infrastructure#service-bus-emulator-host"
+  },
+  "RemoveAfterUse": {
+    "file": "src/Whizbang.Testing/Containers/ServiceBusEmulatorHost.cs",
+    "line": 237,
+    "symbol": "RemoveAfterUse",
+    "docs": "contributors/testing/test-infrastructure#service-bus-emulator-host"
+  },
+  "ServiceBusThrottleGuard": {
+    "file": "src/Whizbang.Testing/Containers/ServiceBusThrottleGuard.cs",
+    "line": 23,
+    "symbol": "ServiceBusThrottleGuard",
     "docs": "contributors/testing/test-infrastructure#service-bus-emulator-host"
   },
   "CountingChannelReader": {
@@ -12991,7 +13027,7 @@
   },
   "RunInboxStagesAsync": {
     "file": "src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs",
-    "line": 564,
+    "line": 565,
     "symbol": "RunInboxStagesAsync",
     "docs": "fundamentals/receptors/command-refusal#one-classifier"
   },
@@ -13231,37 +13267,37 @@
   },
   "O": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-    "line": 1153,
+    "line": 1154,
     "symbol": "O",
     "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
   },
   "destination": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-    "line": 1690,
+    "line": 1699,
     "symbol": "destination",
     "docs": "messaging/transports/transport-consumer#subscription-status-changes"
   },
   "LogOwnedEventEchoDiscarded": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-    "line": 1699,
+    "line": 1708,
     "symbol": "LogOwnedEventEchoDiscarded",
     "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
   },
   "message": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-    "line": 1708,
+    "line": 1717,
     "symbol": "message",
     "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
   },
   "refused": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-    "line": 1760,
+    "line": 1769,
     "symbol": "refused",
     "docs": "operations/dead-letter-queue/transport-recovery"
   },
   "_isKnownEventType": {
     "file": "src/Whizbang.Core/Workers/TransportConsumerWorker.cs",
-    "line": 1803,
+    "line": 1812,
     "symbol": "_isKnownEventType",
     "docs": "fundamentals/dispatcher/routing#transport-echo-suppression"
   },
@@ -13747,13 +13783,13 @@
   },
   "ITransport": {
     "file": "src/Whizbang.Core/Transports/ITransport.cs",
-    "line": 31,
+    "line": 33,
     "symbol": "ITransport",
-    "docs": "messaging/transports/transports"
+    "docs": "messaging/transports/transports#transport-message"
   },
   "Capabilities": {
     "file": "src/Whizbang.Core/Transports/ITransport.cs",
-    "line": 59,
+    "line": 70,
     "symbol": "Capabilities",
     "docs": "resilience/managed-resource-health"
   },
@@ -13813,7 +13849,7 @@
   },
   "ReceivedEnvelopeReader": {
     "file": "src/Whizbang.Core/Transports/ReceivedEnvelopeReader.cs",
-    "line": 16,
+    "line": 17,
     "symbol": "ReceivedEnvelopeReader",
     "docs": "messaging/transports/transports#transport-message"
   },
@@ -20575,7 +20611,7 @@
   },
   "WasRehydrated": {
     "file": "src/Whizbang.Core/Offloads/BodyClaimRehydrator.cs",
-    "line": 222,
+    "line": 224,
     "symbol": "WasRehydrated",
     "docs": "fundamentals/offloads/message-body-store"
   },
@@ -22951,13 +22987,13 @@
   },
   "IEnvelopeSerializer": {
     "file": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-    "line": 163,
+    "line": 167,
     "symbol": "IEnvelopeSerializer",
     "docs": "fundamentals/messages/envelope-serialization"
   },
   "SerializedEnvelope": {
     "file": "src/Whizbang.Core/Messaging/EnvelopeSerializer.cs",
-    "line": 217,
+    "line": 221,
     "symbol": "SerializedEnvelope",
     "docs": "fundamentals/messages/envelope-serialization"
   },
