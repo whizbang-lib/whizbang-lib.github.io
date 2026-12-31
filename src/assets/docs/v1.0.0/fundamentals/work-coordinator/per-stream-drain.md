@@ -59,14 +59,10 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimDrainStoresTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxDrainPrefixSqlTests.cs
-<<<<<<< HEAD
   - tests/Whizbang.Core.Component.Tests/Workers/PrePublishGateForensicPreservationTests.cs
-=======
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxWaitingStreamsDoNotCrowdTheReOfferTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperInboxDrainPrefixTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
->>>>>>> origin/develop
 ---
 
 # Per-stream drain
@@ -162,7 +158,6 @@ Fix the cause (create the topic, or correct the routing) and the next retry publ
 let a poisoned row go sooner, lower both settings: the stream is freed earlier, and a transient failure has fewer
 retries before its message is dead-lettered.
 
-<<<<<<< HEAD
 ## An instance with no transport {#an-instance-with-no-transport}
 {verified: OutboxDrainWorkerCoverageTests.WithNoTransport_ARowThatNeedsATransport_IsLeftExactlyAsItWas_HoweverOftenItIsOfferedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrencePassesTheRowsOnItsStreamThatNeedATransport_AndTheyAreLeftAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowWithNoDestination_IsCompletedWithNothingSentAndNoReceptorRun_ExactlyAsOnAHostWithATransportAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowAContinuationBrings_IsLeftToo_AndTheStreamIsContinuedPastItAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_EitherPublishPath_HandedARowThatNeedsATransport_LeavesIt_AndDeliversWhatFollowsItOnItsStreamAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_StartupSaysWhatIsStillDelivered_AndOnlyEnabledFalseSaysDisabledAsync, TransportlessClaimSqlTests.Fetch_ForAnInstanceWithNoTransport_ARowThatNeedsOneHoldsBackNothing_AndForAnyOtherCallerItStillDoesAsync, TransportlessClaimSqlTests.Fetch_ForAnInstanceWithNoTransport_ARowWithNoDestinationItDoesNotHold_StillHoldsBackWhatFollowsAsync, TransportlessClaimSqlTests.Continue_ForAnInstanceWithNoTransport_SkipsTheRowsThatNeedOne_UnleasedAndUncharged_AndForAnyOtherCallerLeasesThemAsync, TransportlessClaimCoordinatorTests.TheDrainsFetchAndContinuation_ForAnInstanceWithNoTransport_PassTheRowsThatNeedOneAsync}
 
@@ -249,7 +244,6 @@ ahead of its retry.
 
 To see which rows wait, and the failed message that holds them, use the report
 [`wh_report_inbox_rows_awaiting_head()`](claim-loop#a-row-waiting-for-its-stream-head).
->>>>>>> origin/develop
 
 ## Sliding window {#sliding-window}
 

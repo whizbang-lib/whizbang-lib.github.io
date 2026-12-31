@@ -193,11 +193,7 @@ public class CreateOrderReceptor(
 
 ## Publishing from Outbox
 
-<<<<<<< HEAD
-### The Publish Pipeline {#the-publish-pipeline}
-=======
 ### The Publish Pipeline {#publish-pipeline}
->>>>>>> origin/develop
 
 Publishing is handled by a set of cooperating background workers (all registered automatically):
 
