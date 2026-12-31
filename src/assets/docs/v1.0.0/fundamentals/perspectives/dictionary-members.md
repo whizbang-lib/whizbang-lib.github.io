@@ -24,6 +24,7 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DictionaryMemberTypeMappingSourcePlugin.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DictionaryMemberConvention.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/DictionaryPairsRewrite.cs
+  - src/Whizbang.Data.EFCore.Postgres/Perspectives/JsonElementMemberConvention.cs
   - src/Whizbang.Data.EFCore.Postgres/Functions/DictionaryMemberTranslator.cs
   - src/Whizbang.Data.EFCore.Postgres/Functions/WhizbangDbContextOptionsExtensions.cs
   - src/Whizbang.Data.EFCore.Postgres/QueryTranslation/PhysicalJsonbContainmentRewriter.cs
@@ -41,6 +42,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/DictionaryPairsRewriteIntegrationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueryTranslation/PhysicalJsonbContainmentSqlTests.cs
   - tests/Whizbang.Generators.Tests/DiagnosticDescriptorsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberStorageTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/JsonElementMemberConventionTests.cs
 lastMaintainedCommit: 'd5bc1d709'
 ---
 
@@ -302,6 +305,23 @@ SELECT jsonb_path_query_first(data -> 'Tags', '$[*] ? (@.Key == "priority")') ->
   `dotnet_diagnostic.WHIZ810.severity` entry and WHIZ810 in a `<NoWarn>` list.
 - **Watch `whizbang.perspective.dictionary_form_fallbacks`** after the upgrade; it should read zero once the
   rewrite has run. See the [metrics catalog](../../operations/observability/metrics.md#stored-form-fallbacks).
+
+## JSON values of any shape {#json-values}
+
+For a value whose shape varies from row to row, a perspective model can hold a `JsonElement` or a `JsonElement?`. It is
+stored as the JSON value it holds, not as text, so PostgreSQL can read inside it, and it reads back as a `JsonElement`: on
+the model, in a nested object, and inside a list of records. There is nothing to configure. Before
+[#3210](https://github.com/whizbang-lib/whizbang/issues/3210), every query over such a model failed.
+
+- **A nullable member** whose stored value is null or missing reads as `null`.
+- **A required member** keeps a stored JSON null as the value it is, with a `ValueKind` of `Null`.
+- **A filter on the model's other members** works, and the value can be projected on its own.
+- **A context without the options extension** maps the member the same way, through the generated
+  `ConfigureWhizbang(modelBuilder)`.
+- **`List<JsonElement>` is not supported.** The model is refused when it is built, with an error that names the member. Put
+  the value in a record and hold a list of that record.
+
+{verified: JsonElementMemberStorageTests.WhatTheSerializerWrote_ReadsBackAsync, JsonElementMemberStorageTests.TheSerializerAndEntityFramework_StoreTheSameNativeJsonAsync, JsonElementMemberStorageTests.AMissingOrNullMember_ReadsAsTheSerializerReadsItAsync, JsonElementMemberStorageTests.AValueLargerThanTheReadBuffer_ReadsBackAsync, JsonElementMemberStorageTests.AFilterOnAnotherMember_AndAProjectionOfTheValue_WorkAsync, JsonElementMemberConventionTests.WithoutTheOptionsExtension_EveryMemberInTheDocumentIsMappedAsync, JsonElementMemberConventionTests.WithTheOptionsExtensionAlone_EveryMemberInTheDocumentIsMappedAsync}
 
 ## Related
 

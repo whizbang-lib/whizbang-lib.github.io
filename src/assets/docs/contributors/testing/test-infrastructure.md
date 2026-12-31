@@ -66,6 +66,24 @@ A run takes the lowest free slot. The emulator in slot 0 stays running after its
 
 {verified: ServiceBusEmulatorHostTests.TwoRunsAtOnce_EachHaveAnEmulatorOfTheirOwn_AndTheOneThatEndsLeavesTheOtherAloneAsync, ServiceBusEmulatorHostTests.ARunThatFollowsAnother_ReusesItsEmulator_AlsoFromAnotherCheckoutAsync, ServiceBusEmulatorHostTests.ARunThatFollowsOneWithAnotherConfiguration_ReplacesItsEmulatorAsync, ServiceBusEmulatorHostTests.AnEmulatorToReuse_IsAskedWhetherItWorks_AndReplacedWhenItDoesNotAsync, ServiceBusEmulatorHostTests.AnEmulatorItsRunNeverSaidWorks_IsRemovedAsync, HostSlotTests.TwoRunsAtOnce_HoldDifferentSlotsAsync, HostSlotTests.ARunThatFollowsAnother_TakesTheSameSlot_WhileALaterOneIsStillHeldAsync}
 
+An emulator that has run longer than `MaxReuseAge` (12 hours by default) is replaced instead of reused, because one kept for
+long can reach a state where it refuses every request as throttled. When that happens in the middle of a run,
+`ServiceBusThrottleGuard` makes the next test, and each one after it, fail at once and name the cause, and the emulator is
+removed when the run ends. What makes the emulator start refusing is not known.
+
+## A virtual host per RabbitMQ fixture {#rabbitmq-virtual-hosts}
+
+{verified: RabbitMqTestVirtualHostIntegrationTests.Dispose_DeletesTheHostWithEverythingInItAsync, RabbitMqTestVirtualHostTests.RemoveAbandoned_DeletesOnlyOldIdleHostsOfItsOwnAsync, RabbitMqTestVirtualHostTests.Dispose_ABrokerThatDoesNotAnswerInTime_IsLoggedNotThrownAsync}
+
+The shared test broker outlives a run, so a fixture does not use its default virtual host. It creates one of its own with
+`SharedRabbitMqContainer.CreateVirtualHostAsync("orders")` and connects with that host's `ConnectionString`. Disposing it deletes
+the virtual host with every queue and exchange in it, so suites never read each other's messages.
+
+- **After a killed run:** the first virtual host a process creates removes the leftovers of earlier runs. It takes only hosts
+  this feature named, older than `StaleAfter` (6 hours by default), with no connection open.
+- **Opting out:** a suite that needs the default virtual host sets `UseDefaultVirtualHost`.
+- **A broker of your own:** call `RabbitMqTestVirtualHost.CreateAsync`.
+
 ## Fixture images {#fixture-images}
 
 `Run-Tests.ps1` pulls the images the selected projects' fixtures start before any test runs, so no test's timeout has to cover a download. A pull that fails is a warning: the start that needs the image pulls it again. A run that includes no integration tests pulls nothing. `scripts/lib/TestFixtureImages.psm1` reads the list from the source: write an image as a constant of an `*Images` class in `src/Whizbang.Testing/Containers`, or as a digest-pinned constant in the project.

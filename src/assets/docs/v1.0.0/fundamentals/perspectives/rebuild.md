@@ -98,6 +98,7 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/IntegrityAuditWorkerTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderBatchedReadTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/BlueGreenRebuildIntegrationTests.BatchedReads.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/EventStoreReadManyCostTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveRebuilderBatchedWriteTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseEntryPointTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/IPerspectiveRunnerDefaultsTests.cs
@@ -516,6 +517,13 @@ and the fold orders them as every replay does: [stream version, then the origin'
 events received from another service. Event ids never order a stream. Checkpoints, counts, progress and
 [`RebuildResult`](#reading-the-result) are the same as a per-stream rebuild's.
 {verified: PerspectiveRebuilderBatchedReadTests.Rebuild_FromBatchedReads_FoldsEveryStreamAsThePerStreamRebuildDoesAsync, RunnerBaseEntryPointTests.ReadRebuildEventsAsync_ReadsEveryStreamFromItsStart_WithOneReadOfTheTypesThePerspectiveFoldsAsync, RunnerBaseEntryPointTests.RunRebuildWithEventsAsync_FoldsTheEventsItIsGiven_AndReadsNothingOfTheStreamAsync}
+
+**A batched read costs what its events cost.** The work grows with the number of events it returns, not with the size of
+the event store, whatever PostgreSQL's statistics say about the length of a stream. Each event's body, and whether the
+event is the first in its stream, is one index lookup. A read that starts after a known event of each stream finds that
+event once per stream. Before [#3414](https://github.com/whizbang-lib/whizbang/issues/3414), a store whose events are
+mostly in long streams could lead PostgreSQL to read the whole event store once per batch.
+{verified: EventStoreReadManyCostTests.ReadPolymorphicManyAsync_OfWholeStreams_TouchesBuffersInProportionToTheEventsReturnedAsync, EventStoreReadManyCostTests.ReadPolymorphicManyAsync_AfterEachStreamsFirstEvent_TouchesBuffersInProportionToTheEventsReturnedAsync}
 
 **The reads beside the events are made once per batch.** A fold reads the row it re-derives, the purge marker of a row
 that is missing, and the commit sequences of its events. A rebuild plans those reads for the whole batch through the

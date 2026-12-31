@@ -296,6 +296,7 @@ The framework declares its own roles (`RoleCatalog.FrameworkRoles`):
 | `maintainer` | Standing |
 | `commit-stamper` (the commit-order stamper) | Standing |
 | `partition-assigner` | Standing |
+| `lifecycle-replay` (the [lifecycle replay](../workers/perspective-worker#lifecycle-replay) at a start) | Episodic |
 | the perspective-rebuild family (every role starting with `perspective-rebuild:`) | Episodic, declared by prefix |
 
 A host declares its own with `AddWhizbangRole(name, kind)`, or a family named per item (one per table, say) with `AddWhizbangRolePrefix(prefix, kind)`:
