@@ -1323,6 +1323,8 @@ Whizbang:StorageChanges:Watches:{Name} names no Source, and {Count} storage chan
 Whizbang:StorageChanges:Watches:{Name}:Source is '{Value}', and no storage change source of that name is registered (registered: {Names}).
 Whizbang:StorageChanges:Watches:{Name} and Whizbang:StorageChanges:Watches:{Other} both match some of the same writes of the storage change source '{Source}', and one wants them as StorageObjectWritten while the other wants StorageObjectCreated or StorageObjectContentUpdated. A write is dispatched once, as one event: give both watches the same Writes setting, or containers and prefixes that do not overlap.
 Whizbang:StorageChanges:Watches:{Name}:Writes is Written, and the watch's Kinds do not include ObjectWritten, so it asks for no StorageObjectWritten. Add ObjectWritten to its Kinds, or remove Writes.
+Whizbang:StorageChanges:Watches:{Name} watches the storage change source '{Source}', which a schedule reads, and no temporal engine is registered to run one. Register a Postgres driver that has it (.WithEFCore<TDbContext>().WithDriver.Postgres), or use a source that pushes its changes.
+Whizbang:StorageChanges:Watches:{Name} watches the storage change source '{Source}', which a schedule reads, and no transport is registered: a schedule's ticks are delivered through the outbox, which only a service with a transport drains. Register one (Whizbang.Transports.AzureServiceBus or Whizbang.Transports.RabbitMQ).
 Whizbang:StorageChanges:{Key} is '{Value}', which is not a positive {count or time span}.
 ```
 

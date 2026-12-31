@@ -174,8 +174,7 @@ description: "Adds a watch for created objects in code, beside any configured on
 category: "Configuration"
 difficulty: "BEGINNER"
 tags: ["storage-changes", "watches"]
-testFile: "StorageChangeRegistrationTests.cs"
-testMethod: "AWatchDeclaredInCode_IsCheckedAndReadLikeAConfiguredOneAsync"
+tests: ["StorageChangeRegistrationTests.AWatchDeclaredInCode_IsCheckedAndReadLikeAConfiguredOneAsync"]
 }
 services.AddWhizbangStorageChanges(options =>
   options.Watches["code"] = new StorageChangeWatch { Kinds = StorageChangeCapabilities.ObjectCreated });
@@ -241,7 +240,10 @@ provider package registers its sources (see [Azure Blob change events](azure-blo
 | `Whizbang:StorageChanges:Watches:<name>:Kinds` | capability names | every kind the source reports | The kinds watched, and any delivery flags required. |
 | `Whizbang:StorageChanges:Watches:<name>:Writes` | `Specific` or `Written` | `Specific` | How a write arrives when the source tells a new object from an overwrite ([watching for writes](#watching-for-writes)). |
 | `Whizbang:StorageChanges:BatchSize` | int | `100` | The most changes one read takes. |
-| `Whizbang:StorageChanges:PollInterval` | time span | `00:00:10` | The wait after a read that found nothing, and between asks for a source's lock held by another instance. A push source is read again at once. |
+| `Whizbang:StorageChanges:MaxBatchesPerPoll` | int | `50` | The most batches one poll of a [polled source](#how-a-polled-source-is-read) reads before it leaves the rest to the next. Messages its instance took from the outbox together with the tick are published after the poll, so keep it to what is read in seconds. |
+| `Whizbang:StorageChanges:PollRunRetention` | time span | `60.00:00:00` | How long the runs of a polled source's schedule are kept in the run history. |
+| `Whizbang:StorageChanges:ReceiveRetryDelay` | time span | `00:00:10` | The wait after a failed receive from a [source that pushes](#a-source-that-pushes). |
+| `Whizbang:StorageChanges:PollInterval` | time span | `00:01:00` | How often a [polled source](#how-a-polled-source-is-read) is read: the interval of its schedule. A source that pushes is not polled. |
 | `Whizbang:StorageChanges:DeduplicationWindow` | time span | `7.00:00:00` | How long a dispatched change's provider id is remembered. |
 
 ### A watch its source cannot serve {#a-watch-its-source-cannot-serve}
@@ -258,21 +260,65 @@ only on an account with the hierarchical namespace: enable it and set Whizbang:S
 
 The start is also refused when a watch names no source and none, or several, are registered, or names one that is not
 registered; when two watches want the same write as different events ([watching for writes](#watching-for-writes)); and when a
-setting is out of range. See the [error reference](../../operations/diagnostics/error-reference#storage-change-watch-refused).
+setting is out of range. A watch of a polled source is refused too when the service has
+[nothing to run its schedule](#how-a-polled-source-is-read). See the [error reference](../../operations/diagnostics/error-reference#storage-change-watch-refused).
 
-## One reader per source {#one-reader-per-source}
+## How a source is read {#how-a-source-is-read}
 
-Every instance runs `StorageChangeWorker`, started once the service is running. For each watched source, the instance that
-holds the source's session lock (`whizbang.storage-change-reader`, keyed by the source's name; see
-[session locks](../locks/session-locks)) reads it, and the others ask again every poll interval. When the reader stops, or
-loses its lock, another instance takes over from the saved position.
+How a source is read follows from what it declares. No instance is chosen as its reader, and no lock is held.
 
-A read that fails (the provider cannot be reached, a publish fails) is logged and read again after the poll interval from
-the saved position.
+| The source | Read by | Where |
+|---|---|---|
+| Is polled: it does not declare `Push` (a change feed) | A schedule, on one instance at a time | [How a polled source is read](#how-a-polled-source-is-read) |
+| Pushes: it declares `Push` (a queue) | Every instance at once, each taking its share | [A source that pushes](#a-source-that-pushes) |
+| Is called by its provider (a webhook) | Nothing: any instance answers a request | [A source the provider calls](#a-source-the-provider-calls) |
 
-The lock only spares the instances reading the same changes. It is not what keeps a change from being dispatched twice: two
-readers of one source at the same moment, as when a lock lapses while its holder is still working, are resolved by
-[the save](#one-save).
+Two instances that hold the same change, or read from the same position, are resolved by [the save](#one-save), so a change
+is dispatched once whichever way it came.
+
+### How a polled source is read {#how-a-polled-source-is-read}
+
+{verified: StorageChangePollSchedulerTests.Start_RegistersOneScheduleForEachPolledSource_ThatSkipsWhileATickIsPending_AndKeepsItsRunsAsync, StorageChangePollScheduleTests.AScheduledTick_ReadsTheSource_AndItsChangesAreHandledAsync, StorageChangePollerTests.APoll_ReadsUntilNothingIsLeft_EachBatchFromWhereTheLastEndedAsync, StorageChangePollerTests.APoll_StopsAtItsLimit_AndTheNextOneGoesOnFromThereAsync, StorageChangePollDueReceptorTests.ATick_WhoseReadFails_IsHandled_SoTheNextOneReadsInsteadOfARetryAsync, StorageChangeRegistrationTests.AWatchOfAPolledSource_IsRefused_WithoutTheTemporalEngineOrATransport_SayingWhichAsync}
+
+Each polled source has one schedule of the [temporal engine](../temporal/temporal-engine), with the key
+`wh-storage-change-poll:` and the source's name. It fires a `StorageChangePollDue` every `PollInterval`, one instance takes
+the tick, and that instance reads the source from its saved position. Every instance registers the schedule at start, which
+changes nothing when it is there already. Each source's ticks are on a stream of their own, so a slow source holds back no
+other.
+
+- **A poll reads until nothing is left**, one batch of `BatchSize` after another, each saved before the next is read. It
+  stops after `MaxBatchesPerPoll` batches, and the next tick goes on from there.
+- **Ticks do not queue up.** While one is pending the schedule skips the next: the poll that follows reads what they would
+  have.
+- **A read that fails** (the provider cannot be reached, a publish fails) is logged, and the next tick reads again from the
+  saved position. The tick itself counts as handled, so it is neither retried nor dead-lettered.
+- **The schedule's runs** are kept for `PollRunRetention`, so the history shows when each source was due.
+
+**What it needs.** The start is refused when a watch names a polled source and the service has no Postgres driver with the
+temporal engine, or no transport: a tick is delivered through the outbox, which only a service with a transport drains. A
+source that pushes needs neither.
+
+**Why a schedule rather than a lock.** With a reader lock, every instance asked for the lock at each interval only to be told
+that another held it, and a source was read again only once its lock lapsed. A schedule is due once for the whole service, shows
+its history where every other schedule does, and passes to another instance without a wait.
+
+### A source that pushes {#a-source-that-pushes}
+
+{verified: StorageChangeWorkerTests.TheWorker_DispatchesEachChangeAsItIsPushed_AndStopsQuietlyWhileItWaitsForOneAsync, StorageChangeWorkerTests.EveryInstanceReceives_AtOnce_WithNothingToWaitForAsync, StorageChangeWorkerTests.AFailedReceive_IsReported_AndTriedAgainAfterTheDelayAsync, StorageChangeWorkerTests.EveryReceive_IsAHoldOfTheInstancesRunPermit_AndAStoppedPermitEndsTheWorkerAsync}
+
+`StorageChangeWorker` receives from it on every instance, for as long as the instance runs. The source gives a delivery to one
+receiver at a time, so instances share the load. A receive that fails is logged and tried again after `ReceiveRetryDelay`. An
+instance that is paused or standing down receives nothing.
+
+### A source that is removed {#a-source-that-is-removed}
+
+{verified: StorageChangePollSchedulerTests.ALeftoverSchedule_IsCanceled_WhenEveryInstanceOnlineRunsOneVersionAsync, StorageChangePollSchedulerTests.ALeftoverSchedule_IsKept_WhileAnotherVersionIsOnline_AndCanceledOnceItIsGoneAsync, StorageChangePollSchedulerTests.WithNoWatchLeft_ItsSchedulesAreStillFoundAndCanceledAsync, StorageChangePollScheduleTests.AServiceThatNoLongerConfiguresTheSource_CancelsItsSchedule_AndOneThatDoesAgainArmsItAsync, StorageChangePollerTests.ATickOfASourceThisInstanceDoesNotRead_DoesNothing_AndSaysSoAsync}
+
+When no watch names a polled source any more, its schedule is canceled at the next start, once every instance online runs one
+version of the library and of the application. Until then it is kept, because during a rolling deployment an instance of the
+earlier version would otherwise cancel the schedule of a source the newer one has just added. The instance looks again every
+`PollInterval`. A tick of a source an instance does not read does nothing and is logged. A source that is configured again
+gets its schedule back and reads on from its saved position.
 
 ## Checkpoints and deduplication {#checkpoints-and-deduplication}
 
@@ -333,7 +379,7 @@ make the store take a new change for a repeat.
 
 ### Handlers run from the inbox {#handlers-run-from-the-inbox}
 
-{verified: StorageChangeHandlingTests.AHandler_RunsOnce_FromTheInbox_WithNoTransportAsync, StorageChangeHandlingTests.AHandler_RunsOnce_FromTheInbox_WhenNoOtherServiceSubscribesAsync, StorageChangeHandlingTests.AnEventThatComesBackFromTheTransport_IsNotHandledAgainAsync, StorageChangeHandlingTests.AFailingHandler_IsRetriedAndDeadLettered_AloneAsync, StorageChangeHandlingTests.AServiceThatStoppedAfterTheSave_HandlesTheChangeWhenItStartsAsync, StorageChangeHandlingTests.SeveralInstances_HandleEachChangeOnceAsync, DapperStorageChangeHandlingTests.AFailingHandler_IsRetriedAndDeadLettered_AloneAsync}
+{verified: StorageChangeHandlingTests.AHandler_RunsOnce_FromTheInbox_WithNoTransportAsync, StorageChangeHandlingTests.AHandler_RunsOnce_FromTheInbox_WhenNoOtherServiceSubscribesAsync, StorageChangeHandlingTests.AnEventThatComesBackFromTheTransport_IsNotHandledAgainAsync, StorageChangeHandlingTests.AFailingHandler_IsRetriedAndDeadLettered_AloneAsync, StorageChangeHandlingTests.ARowQueuedWithAFailingOne_IsHandledBeforeItsRetryAsync, StorageChangeHandlingTests.AServiceThatStoppedAfterTheSave_HandlesTheChangeWhenItStartsAsync, StorageChangeHandlingTests.SeveralInstances_HandleEachChangeOnceAsync, DapperStorageChangeHandlingTests.AFailingHandler_IsRetriedAndDeadLettered_AloneAsync}
 
 A service's own receptors of a storage change run from its inbox, after the save. Nothing of the service runs before it, so
 a slow or failing receptor holds back neither its batch, nor the source's position, nor the acknowledgment, and a source that
@@ -345,7 +391,8 @@ must answer its provider can answer as soon as the save commits.
   [completed only once its receptors succeeded](../work-coordinator/inbox-dispatch#completed-after-handling). One that fails is
   retried with a growing delay and, after `Whizbang:Workers:InboxDispatch:MaxInboxAttempts` attempts, dead-lettered. A
   retry runs the receptors that did not succeed, and possibly ones that did, so a receptor that acts outside the dispatcher
-  must tolerate a repeat, as it must for any message.
+  must tolerate a repeat, as it must for any message. A later change of the same object waits for the retry, unless it was
+  already queued when the first one failed ([the rows behind a failed one](../work-coordinator/inbox-dispatch#behind-a-failed-row)).
 - **Each event is handled once per service.** The inbox message carries the event's own id. When the event is also published
   to a topic the service receives, the copy that comes back has the same id, and the inbox takes a message once. The instances
   of a service share the inbox, and one of them claims each message.
@@ -382,25 +429,34 @@ object belongs to, from its container or path, dispatches what follows for that 
 
 ## Monitoring {#monitoring}
 
-`StorageChangeWorker` raises public events a monitor (or a test) can wait on:
+A monitor (or a test) can wait on these events:
 
 | Event | Raised when |
 |---|---|
-| `ReadingStarted` | This instance took a source's lock and reads it. |
-| `HeldElsewhere` | Another instance holds the source's lock. |
-| `Dispatched` | After every read, with a `StorageChangePass`: how many changes were read, dispatched, found already dispatched, and not watched, and the position after it; `PositionMoved` when another reader saved first and nothing was. |
-| `ReadFailed` | A read failed; it is read again after the poll interval. |
+| `StorageChangePoller.Polled` | A poll of a polled source ended, with a `StorageChangePoll`: the source, how it ended, and how many batches and changes were read and changes dispatched. |
+| `StorageChangeWorker.Dispatched` | After every receive from a source that pushes, with a `StorageChangePass`: how many changes were read, dispatched, found already dispatched, and not watched. |
+| `StorageChangeWorker.ReceiveFailed` | A receive failed; it is tried again after `ReceiveRetryDelay`. |
+
+A poll's outcome:
+
+| `StorageChangePollOutcome` | Meaning |
+|---|---|
+| `CaughtUp` | The source had nothing more. |
+| `LimitReached` | It read `MaxBatchesPerPoll` batches and left the rest to the next tick. Seen on every poll, the source reports faster than it is read: raise `BatchSize` or `MaxBatchesPerPoll`, or lower `PollInterval`. |
+| `Overtaken` | Another reader saved the position first, and this one stopped. |
+| `Failed` | A read failed and was logged; the next tick reads again. |
+| `NotConfigured` | This instance does not read the source. |
 
 ## Writing a source {#writing-a-source}
 
 A storage provider implements `IStorageChangeSource`:
 
-- `Name`: stable and unique among the service's sources; it keys the saved position and the reader lock.
+- `Name`: stable and unique among the service's sources; it keys the saved position and a polled source's schedule.
 - `Provider` and `Account`: written into every location it reports.
 - `Capabilities`: exactly what is true of the source.
 - `DescribeFix(missing)`: how to get capabilities the source lacks, as the start refusal quotes it.
 - `ReadAsync(cursor, maxChanges)`: the next changes after the cursor, and the position after them (`null` for a source
-  with no position). A `Push` source may wait a little for a change; any other returns at once.
+  with no position). A `Push` source waits a little for a change, since it is read again at once; any other returns at once.
 - `AcknowledgeAsync(batch)`: called once every change of the batch is saved, by the save step and by nothing else; a source that is not replayable deletes
   what it delivered.
 
@@ -409,10 +465,10 @@ container is built (a `StorageChangeSourceSelection` with no source says why).
 
 ### A source the provider calls {#a-source-the-provider-calls}
 
-{verified: StorageChangeWebhooksTests.ARequest_IsGivenToTheSourceItsProviderCalls_AndSavedOnceAsync, StorageChangeWorkerTests.ASourceItsProviderCalls_IsNotRead_AndTakesNoLockAsync}
+{verified: StorageChangeWebhooksTests.ARequest_IsGivenToTheSourceItsProviderCalls_AndSavedOnceAsync, StorageChangeWorkerTests.APolledSource_ASourceItsProviderCalls_AndOneNoWatchWants_AreNotReceivedFromAsync}
 
 A provider that posts its changes to the service implements `IStorageChangeWebhookSource`, which adds
-`HandleAsync(request, save)`. Nothing reads such a source and it takes no lock: any instance answers a request, and the save
+`HandleAsync(request, save)`. Nothing reads such a source: any instance answers a request, and the save
 keeps two that receive the same change from dispatching it twice. The source owns its provider's protocol. It checks who
 calls before it reads the body, and answers that a delivery was taken only after `save` returned. The web host's endpoint
 (`MapWhizbangStorageChanges`) hands each request to the service's one such source. A provider package refuses to start when
@@ -442,8 +498,7 @@ description: "An in-memory source declares every kind, ordered and replayable, b
 category: "Testing"
 difficulty: "BEGINNER"
 tags: ["storage-changes", "testing"]
-testFile: "InMemoryStorageChangeSourceTests.cs"
-testMethod: "Record_GivesEachChangeAnIdAPositionAndTheTimeAsync"
+tests: ["InMemoryStorageChangeSourceTests.Record_GivesEachChangeAnIdAPositionAndTheTimeAsync"]
 }
 var source = new InMemoryStorageChangeSource("mem", "acct", timeProvider: time);
 services.AddSingleton<IStorageChangeSource>(source);
@@ -460,6 +515,6 @@ unreachable provider does.
 
 - [Azure Blob change events](azure-blob-change-events): the change feed and Event Grid sources.
 - [Azure Blob Storage](azure-blob): the package and its account.
-- [Session locks](../locks/session-locks)
+- [Temporal engine](../temporal/temporal-engine): the schedules polled sources are read by.
 - [Configuration reference](../../operations/configuration/configuration-reference#storage-change-events)
 - [Error reference](../../operations/diagnostics/error-reference#storage-change-watch-refused)

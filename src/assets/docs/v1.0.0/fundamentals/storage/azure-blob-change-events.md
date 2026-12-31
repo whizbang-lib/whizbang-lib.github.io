@@ -47,7 +47,7 @@ registration call.
 | | Change feed | Event Grid |
 |---|---|---|
 | Delivery | Read from the account's change feed | Pushed to a Service Bus queue by an Event Grid subscription |
-| Latency | Seconds to minutes | Low (as the change happens) |
+| Latency | Minutes: Azure's own delay in writing the feed, and up to one `PollInterval` (60 seconds by default) | Low (as the change happens) |
 | Order | Ordered per blob | Unordered |
 | Replay | From a saved position | None: a delivery is completed once dispatched |
 | Creates and overwrites | Told apart with blob versioning; otherwise both reported as writes | Cannot be told apart, so both reported as writes |
@@ -55,7 +55,7 @@ registration call.
 | Deletes | Reported | Reported |
 | Renames | Not recorded | Reported on an account with the hierarchical namespace |
 | Container changes | Not recorded | Not published |
-| Read by | One instance at a time | One instance at a time |
+| Read by | [A schedule](storage-change-events#how-a-polled-source-is-read), on one instance at a time | [Every instance](storage-change-events#a-source-that-pushes), each its share |
 | Declares | `ObjectPropertiesChanged`, `ObjectDeleted`, `Ordered`, `Replayable`, and `ObjectWritten` (or, with `BlobVersioning`, `ObjectCreated` and `ObjectContentUpdated`) | `ObjectWritten`, `ObjectDeleted`, `Push` (plus `ObjectRenamed` with `HierarchicalNamespace`) |
 
 The **webhook** source is Event Grid posting straight to the service, with no queue between. It reports exactly what the
@@ -200,7 +200,7 @@ delivery that is not a storage event is dead-lettered with the reason `NotAStora
 
 ## The webhook source {#the-webhook-source}
 
-{verified: AzureBlobEventGridWebhookSourceTests.ADelivery_IsAnswered200_OnceItsChangesAreSaved_InBothSchemasAsync, AzureBlobWebhookConfigurationTests.AServiceWithNoEndpoint_DoesNotStart_AndOneWithItDoesAsync, StorageChangeEndpointsTests.TheEndpoint_CarriesTheRequestToTheSource_AndItsAnswerBackAsync, StorageChangeWorkerTests.ASourceItsProviderCalls_IsNotRead_AndTakesNoLockAsync}
+{verified: AzureBlobEventGridWebhookSourceTests.ADelivery_IsAnswered200_OnceItsChangesAreSaved_InBothSchemasAsync, AzureBlobWebhookConfigurationTests.AServiceWithNoEndpoint_DoesNotStart_AndOneWithItDoesAsync, StorageChangeEndpointsTests.TheEndpoint_CarriesTheRequestToTheSource_AndItsAnswerBackAsync, StorageChangeWorkerTests.APolledSource_ASourceItsProviderCalls_AndOneNoWatchWants_AreNotReceivedFromAsync}
 
 ```csharp{title="Map the webhook's endpoint" description="The endpoint Event Grid posts to; the source checks each caller itself." category="Configuration" difficulty="BEGINNER" tags=["azure-blob", "event-grid", "webhook"] tests=["StorageChangeEndpointsTests.TheEndpoint_CarriesTheRequestToTheSource_AndItsAnswerBackAsync"]}
 app.MapWhizbangStorageChanges();   // /whizbang/storage-changes, or a route of your own
@@ -285,7 +285,7 @@ contract between them ([a source the provider calls](storage-change-events#a-sou
 
 Every source reads the blob from the event's subject (`/blobServices/default/containers/{container}/blobs/{path}`), and a
 rename from its URLs, decoded. The location's provider is `azure-blob` and its account the storage account's name. A
-source's name, which keys its saved position, its dispatched ids and its reader lock, is `azure-blob:{account}:change-feed`,
+source's name, which keys its saved position, its dispatched ids and the change feed's schedule, is `azure-blob:{account}:change-feed`,
 `azure-blob:{account}:event-grid:{queue}` or `azure-blob:{account}:event-grid-webhook`. A change delivered both to the queue
 and to the webhook, while a service moves from one to the other, is therefore dispatched once by each.
 

@@ -96,31 +96,66 @@ The mark is set where the message is put in the inbox and is never on a copy sen
 ## Held rows {#held-rows}
 
 A row the drain writes to the inbox channel is **held** by this process until it is finished here.
-A held row is in one of three states:
+A held row is in one of four states:
 
 | State | Meaning | Ends when |
 |---|---|---|
 | Queued | Written to the inbox channel, waiting for a dispatch consumer. | A consumer takes it, or its renewals run out. |
-| Dispatching | A consumer is running its receptors. | The dispatch ends: a completion handed to the commit channel moves it to awaiting commit; any other ending releases it. |
-| Awaiting commit | Dispatched; its completion waits in the batched commit channel. | The commit flush ends, whether the commit landed or failed. |
+| Dispatching | A consumer is running its receptors. | The dispatch ends: a completion handed to the commit channel moves it to awaiting commit, a failed attempt to failure pending; any other ending releases it. |
+| Awaiting commit | Dispatched; its completion waits in the batched commit channel. | The commit lands. One that failed moves the row to failure pending. |
+| Failure pending | Its attempt failed and the failure is not stored yet. | The failure is stored or given up, or the next pass of the lease keeper finds it still waiting. |
 
 A row also stops being held when its renewals run out (below), when a renewal does not cover it
-(below), or when nothing has renewed it for 600 seconds. {verified: InboxChannelWriterHeldRowsTests.EndDispatch_ReleasesTheRow_UnlessItsCommitIsPendingAsync, InboxChannelWriterHeldRowsTests.ARenewedRow_IsNotAgedOutOfTheHeldSetAsync, InboxHandlerWorkerTests.CommitFlush_ReleasesTheHeldRow_WhetherItCommittedOrNotAsync}
+(below), or when nothing has renewed it for 600 seconds. {verified: InboxChannelWriterHeldRowsTests.EndDispatch_ReleasesTheRow_UnlessItsCommitIsPendingAsync, InboxChannelWriterHeldRowsTests.ARenewedRow_IsNotAgedOutOfTheHeldSetAsync, InboxHandlerWorkerTests.CommitFlush_ReleasesACommittedRow_AndHoldsAFailedOneUntilItsFailureLandsAsync}
 
-```mermaid{caption="A held inbox row: queued by the drain, dispatched once, and released when its commit flush ends. In every state the lease keeper renews it until its renewals for that state run out, or until a renewal does not cover it." tests=["InboxChannelWriterHeldRowsTests.TheFirstCopyTakesTheDispatchTicket_ADuplicateCopyDoesNotAsync", "InboxChannelWriterHeldRowsTests.EndDispatch_ReleasesTheRow_UnlessItsCommitIsPendingAsync", "InboxDispatchWorkerHeldLeaseTests.Dispatch_HandingTheCommitOn_KeepsTheRowHeldUntilTheCommitLandsAsync", "InboxChannelWriterHeldRowsTests.Sweep_PastTheCap_ReleasesTheRowAndReportsItsStateAndTypeAsync", "InboxDispatchWorkerHeldLeaseTests.Keeper_ARowItsRenewalDidNotCover_StopsBeingHeld_AndIsNotDispatchedAsync"]}
+```mermaid{caption="A held inbox row: queued by the drain, dispatched once, and released when its commit lands or its failure is stored. In every state the lease keeper renews it until its renewals for that state run out, or until a renewal does not cover it." tests=["InboxChannelWriterHeldRowsTests.TheFirstCopyTakesTheDispatchTicket_ADuplicateCopyDoesNotAsync", "InboxChannelWriterHeldRowsTests.EndDispatch_ReleasesTheRow_UnlessItsCommitIsPendingAsync", "InboxDispatchWorkerHeldLeaseTests.Dispatch_HandingTheCommitOn_KeepsTheRowHeldUntilTheCommitLandsAsync", "InboxChannelWriterHeldRowsTests.Sweep_PastTheCap_ReleasesTheRowAndReportsItsStateAndTypeAsync", "InboxDispatchWorkerHeldLeaseTests.Keeper_ARowItsRenewalDidNotCover_StopsBeingHeld_AndIsNotDispatchedAsync"]}
 stateDiagram-v2
   [*] --> Queued: drain writes the row
   Queued --> Dispatching: first copy takes the dispatch ticket
   Queued --> [*]: renewals run out (handed back, attempt refunded)
   Queued --> [*]: renewal not covered (not dispatched, logged)
   Dispatching --> AwaitingCommit: completion handed to the commit channel
-  Dispatching --> [*]: dispatch ends without a commit
+  Dispatching --> [*]: dispatch ends without a commit or a failure
+  Dispatching --> FailurePending: the attempt failed
+  AwaitingCommit --> FailurePending: the commit failed
+  FailurePending --> [*]: failure stored or given up
+  FailurePending --> [*]: still waiting after half a lease (let go, logged)
   Dispatching --> [*]: renewals run out (lapse logged)
   Dispatching --> [*]: renewal not covered (deadline not extended, logged)
-  AwaitingCommit --> [*]: commit flush ends (landed or failed)
+  AwaitingCommit --> [*]: commit landed
   AwaitingCommit --> [*]: renewals run out (lapse logged)
   AwaitingCommit --> [*]: renewal not covered (logged)
 ```
+
+### A row whose attempt failed {#failure-pending}
+
+{verified: InboxFailurePendingHoldTests.AStreamOfferedAgain_BeforeTheFailureIsStored_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync, InboxFailurePendingHoldTests.AFetchThatReadTheRowBeforeItsFailureLanded_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync, InboxFailurePendingHoldTests.AFetchThatReadTheRowBeforeItsCommitLanded_DoesNotDispatchItAgainAsync, InboxChannelWriterFailurePendingTests.AFailureThatNeverLands_LetsTheRowGoAtTheNextSweep_WithNoRenewalAsync, FailureFlushWorkerHeldRowsTests.AFlushThatFailsOnce_KeepsTheRowHeld_UntilTheOneThatLandsAsync}
+
+Failures are stored in batches, a moment after the attempt ends. Until then the store still shows the row as it was before the
+failure, and a drain of its stream would run the handler again on the attempt that has just failed, with no delay and no
+attempt counted. So the row stays held until its failure is stored, and its retry comes when the store says it is due.
+
+The same applies to a drain that read the row just before its failure, or its completion, was stored and queues it just after.
+Each drain therefore passes over the rows this process let go of while it was reading. Both rules are kept in memory and add no
+statement to the claim.
+
+A failure that is never stored holds nothing for good: the row is let go when the flush gives up, when the service stops, and
+at the latest at the lease keeper's first pass after half a lease (150 seconds by default). Its lease is not renewed in the
+meantime.
+
+### The rows behind a failed one {#behind-a-failed-row}
+
+{verified: InboxRowsBehindAFailedOneTests.ARowBehindAFailedOne_IsDispatchedAfterItsRetry_AndIsNotChargedForTheWaitAsync, InboxFailurePendingHoldTests.TheRowsBehindAFailedOne_WaitForItsRetryAsync, StorageChangeHandlingTests.ARowQueuedWithAFailingOne_IsHandledBeforeItsRetryAsync}
+
+What happens to the later rows of a stream depends on where they are when the first one fails:
+
+| The later row | Runs |
+|---|---|
+| Is not queued yet | After the failed row's retry, on its own first attempt: it is not charged for the wait |
+| Was queued by the same drain as the row that failed | Before the retry |
+
+A handler that must see a stream's messages strictly in order has to allow for the second case: a message can arrive after a
+later one when it is a retry.
 
 ### The lease keeper {#lease-keeper}
 
@@ -187,9 +222,10 @@ skipped and logged at Debug. The [drain](per-stream-drain.md#working-set-budget)
 process already holds, so duplicate copies are rare.
 {verified: InboxChannelWriterHeldRowsTests.TheFirstCopyTakesTheDispatchTicket_ADuplicateCopyDoesNotAsync, InboxChannelWriterHeldRowsTests.ARowNotHeld_HasNoTicketAsync, InboxDispatchWorkerHeldLeaseTests.Dispatch_ADuplicateCopy_IsNotDispatchedAgainAsync}
 
-A dispatch that throws is routed to the failure channel and releases the row. A dispatch interrupted
+A dispatch that throws is routed to the failure channel, and the row is released once
+[its failure is stored](#failure-pending). A dispatch interrupted
 by shutdown is not a failure: it records nothing, and the row's lease lapses for the next owner.
-{verified: InboxDispatchWorkerHeldLeaseTests.Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowAsync, InboxDispatchWorkerHeldLeaseTests.Dispatch_InterruptedByShutdown_PropagatesWithoutRecordingAFailureAsync}
+{verified: InboxDispatchWorkerHeldLeaseTests.Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowOnceItsFailureLandsAsync, InboxDispatchWorkerHeldLeaseTests.Dispatch_InterruptedByShutdown_PropagatesWithoutRecordingAFailureAsync}
 
 When a row completes, its parsed payload is dropped from the deserialize cache, so finished rows do
 not occupy the cache's byte budget. {verified: InboxDispatchWorkerCacheLifetimeTests.Dispatch_CachesThePayloadWithItsSize_AndDropsItWhenTheRowCompletesAsync, InboxDispatchWorkerCacheLifetimeTests.Dispatch_HandingACommitOn_DropsItsCacheEntryAsync, InboxDispatchWorkerCacheLifetimeTests.Dispatch_DeadLetteringARow_DropsItsCacheEntryAsync}

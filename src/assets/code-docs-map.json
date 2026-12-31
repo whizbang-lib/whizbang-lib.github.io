@@ -1501,7 +1501,7 @@
   },
   "EntraTokenAuthentication": {
     "file": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-    "line": 65,
+    "line": 67,
     "symbol": "EntraTokenAuthentication",
     "docs": "fundamentals/storage/azure-blob-change-events#who-may-post"
   },
@@ -10639,19 +10639,19 @@
   },
   "Activity": {
     "file": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-    "line": 89,
+    "line": 93,
     "symbol": "Activity",
     "docs": "fundamentals/work-coordinator/batched-flushers#when-writes-have-landed"
   },
   "WaitForIdleAsync": {
     "file": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-    "line": 98,
+    "line": 102,
     "symbol": "WaitForIdleAsync",
     "docs": "fundamentals/work-coordinator/batched-flushers#when-writes-have-landed"
   },
   "BatchFlusherOptions": {
     "file": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-    "line": 440,
+    "line": 447,
     "symbol": "BatchFlusherOptions",
     "docs": "fundamentals/work-coordinator/batched-flushers"
   },
@@ -10943,15 +10943,21 @@
     "symbol": "FailureFlushWorker",
     "docs": "fundamentals/work-coordinator/batched-flushers"
   },
+  "EnqueueAsync": {
+    "file": "src/Whizbang.Core/Workers/FailureFlushWorker.cs",
+    "line": 51,
+    "symbol": "EnqueueAsync",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
   "IFailureChannel": {
     "file": "src/Whizbang.Core/Workers/FailureFlushWorker.cs",
-    "line": 122,
+    "line": 147,
     "symbol": "IFailureChannel",
     "docs": "messaging/failure-handling"
   },
   "FailureFlushWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/FailureFlushWorker.cs",
-    "line": 129,
+    "line": 154,
     "symbol": "FailureFlushWorkerOptions",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
@@ -11323,93 +11329,99 @@
   },
   "_handleThenCompleteAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 866,
+    "line": 872,
     "symbol": "_handleThenCompleteAsync",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#completed-after-handling"
   },
   "_deadLetterUndeserializableAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 981,
+    "line": 993,
     "symbol": "_deadLetterUndeserializableAsync",
     "docs": "messaging/transports/transport-consumer#unreadable-messages"
   },
   "_deadLetterMissingContextAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1001,
+    "line": 1013,
     "symbol": "_deadLetterMissingContextAsync",
     "docs": "fundamentals/security/message-security#exceptions"
   },
   "_handleReceptorDenialAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1069,
+    "line": 1081,
     "symbol": "_handleReceptorDenialAsync",
     "docs": "fundamentals/security/security#receptor-permission-gate"
   },
   "_gateRepairedChildrenAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1176,
+    "line": 1188,
     "symbol": "_gateRepairedChildrenAsync",
     "docs": "resilience/stream-integrity#repaired-events-and-receptors"
   },
   "_commitExpansionAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1285,
+    "line": 1297,
     "symbol": "_commitExpansionAsync",
     "docs": "resilience/stream-integrity#pre-stamp-history"
   },
   "_fanoutCompositeAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1314,
+    "line": 1326,
     "symbol": "_fanoutCompositeAsync",
     "docs": "fundamentals/messaging/composite-events#transactional-expansion"
   },
   "_enqueueCommitAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1402,
+    "line": 1414,
     "symbol": "_enqueueCommitAsync",
     "docs": "fundamentals/messaging/composite-events#transactional-expansion"
   },
   "_endRefusalRaisedOutsideTheInvoker": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 1732,
+    "line": 1747,
     "symbol": "_endRefusalRaisedOutsideTheInvoker",
     "docs": "fundamentals/receptors/command-refusal#one-classifier"
   },
   "InboxDispatchWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 2031,
+    "line": 2046,
     "symbol": "InboxDispatchWorkerOptions",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
   "SecurityContextTimeoutSeconds": {
     "file": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-    "line": 2106,
+    "line": 2121,
     "symbol": "SecurityContextTimeoutSeconds",
     "docs": "operations/dead-letter-queue/internal-dlq"
   },
   "_failUnreadableRowAsync": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 657,
+    "line": 692,
     "symbol": "_failUnreadableRowAsync",
     "docs": "operations/workers/inbox-dispatch-worker#unreadable-rows"
   },
   "InboxDrainWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 901,
+    "line": 936,
     "symbol": "InboxDrainWorkerOptions",
     "docs": "fundamentals/work-coordinator/per-stream-drain"
   },
   "MaxHeldPayloadBytes": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 1018,
+    "line": 1053,
     "symbol": "MaxHeldPayloadBytes",
     "docs": "fundamentals/work-coordinator/per-stream-drain#working-set-budget"
   },
   "Batcher": {
     "file": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-    "line": 1029,
+    "line": 1064,
     "symbol": "Batcher",
     "docs": "fundamentals/work-coordinator/per-stream-drain#sliding-window"
+  },
+  "InboxFailureHold": {
+    "file": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+    "line": 13,
+    "symbol": "InboxFailureHold",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "InboxFlushFailureRecorder": {
     "file": "src/Whizbang.Core/Workers/InboxFlushFailureRecorder.cs",
@@ -11431,13 +11443,13 @@
   },
   "IInboxHandlerCommitChannel": {
     "file": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
-    "line": 312,
+    "line": 323,
     "symbol": "IInboxHandlerCommitChannel",
     "docs": "fundamentals/work-coordinator/handler-commit"
   },
   "InboxHandlerWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
-    "line": 319,
+    "line": 330,
     "symbol": "InboxHandlerWorkerOptions",
     "docs": "fundamentals/work-coordinator/configuration-reference"
   },
@@ -12112,12 +12124,6 @@
     "line": 135,
     "symbol": "IOutboxCompletionChannel",
     "docs": "fundamentals/work-coordinator/batched-flushers"
-  },
-  "EnqueueAsync": {
-    "file": "src/Whizbang.Core/Workers/OutboxCompletionFlushWorker.cs",
-    "line": 150,
-    "symbol": "EnqueueAsync",
-    "docs": "fundamentals/messaging/sequence-integrity#released-by-the-stamp"
   },
   "OutboxCompletionFlushWorkerOptions": {
     "file": "src/Whizbang.Core/Workers/OutboxCompletionFlushWorker.cs",
@@ -13477,13 +13483,13 @@
   },
   "runner": {
     "file": "src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs",
-    "line": 482,
+    "line": 487,
     "symbol": "runner",
     "docs": "resilience/stream-integrity#integrity-health-report"
   },
   "reconciler": {
     "file": "src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs",
-    "line": 545,
+    "line": 550,
     "symbol": "reconciler",
     "docs": "operations/infrastructure/run-on-demand"
   },
@@ -23831,27 +23837,57 @@
     "symbol": "MarkCommitPending",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
+  "HoldUntilFailureLands": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 57,
+    "symbol": "HoldUntilFailureLands",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "ReleaseLandedFailure": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 66,
+    "symbol": "ReleaseLandedFailure",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "BeginFetch": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 75,
+    "symbol": "BeginFetch",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "EndFetch": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 81,
+    "symbol": "EndFetch",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
+  "Examine": {
+    "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+    "line": 92,
+    "symbol": "Examine",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
   "EndDispatch": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 50,
+    "line": 97,
     "symbol": "EndDispatch",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "SweepLeases": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 58,
+    "line": 105,
     "symbol": "SweepLeases",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "DeferInboxAcquisitionUntilHeldAtMost": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 66,
+    "line": 113,
     "symbol": "DeferInboxAcquisitionUntilHeldAtMost",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "Complete": {
     "file": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-    "line": 86,
+    "line": 133,
     "symbol": "Complete",
     "docs": "fundamentals/work-coordinator/per-stream-drain#working-set-budget"
   },
@@ -24995,15 +25031,21 @@
     "symbol": "InboxHoldState",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
+  "InboxFetchedRow": {
+    "file": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
+    "line": 23,
+    "symbol": "InboxFetchedRow",
+    "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
+  },
   "InboxLeaseSweep": {
     "file": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-    "line": 25,
+    "line": 46,
     "symbol": "InboxLeaseSweep",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },
   "LapsedInboxLease": {
     "file": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-    "line": 37,
+    "line": 58,
     "symbol": "LapsedInboxLease",
     "docs": "fundamentals/work-coordinator/inbox-dispatch#held-rows"
   },

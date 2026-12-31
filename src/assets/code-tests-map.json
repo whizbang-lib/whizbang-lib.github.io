@@ -126922,6 +126922,21 @@
         "linkSource": "XmlTag"
       },
       {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/BatchFlusherGivenUpTests.cs",
+        "testMethod": "ABatchDroppedAfterItsLastAttempt_IsGivenUp_AndOneThatLandedIsNotAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/BatchFlusherGivenUpTests.cs",
+        "testMethod": "WhatAStopFindsQueued_IsGivenUpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/BatchFlusherGivenUpTests.cs",
+        "testMethod": "ABatchAStopGivesUpOn_AndWhatWaitsBehindIt_AreGivenUpAsync",
+        "linkSource": "XmlTag"
+      },
+      {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InProcessTrackerSweepWorkerTests.cs",
         "testMethod": "Tick_EndsStaleSyncAndLifecycleEntries_OnTheInjectedClockAsync",
         "linkSource": "XmlTag"
@@ -135994,6 +136009,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs",
+        "testMethod": "ALapse_OfARowInNoOtherKnownState_IsDescribedAsACommitThatHasNotLandedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs",
         "testMethod": "Keeper_ManyLapsesInOneSweep_LogTheFirstIndividually_ThenASummaryAsync",
         "linkSource": "XmlTag"
       },
@@ -136044,7 +136064,7 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs",
-        "testMethod": "Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowAsync",
+        "testMethod": "Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowOnceItsFailureLandsAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -136173,6 +136193,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs",
+        "testMethod": "ALapse_OfARowInNoOtherKnownState_IsDescribedAsACommitThatHasNotLandedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs",
         "testMethod": "Keeper_ManyLapsesInOneSweep_LogTheFirstIndividually_ThenASummaryAsync",
         "linkSource": "XmlTag"
       },
@@ -136223,7 +136248,7 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs",
-        "testMethod": "Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowAsync",
+        "testMethod": "Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowOnceItsFailureLandsAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -136280,6 +136305,11 @@
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerCompletesAfterHandlingTests.cs",
         "testMethod": "AFailedHandler_FailsTheAttempt_AndNeverCompletesTheRowAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerCompletesAfterHandlingTests.cs",
+        "testMethod": "ARetry_RunsTheStageThatFailedAgain_AndNotTheOnesThatSucceededAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -136558,6 +136588,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerCompositeCommitTests.cs",
+        "testMethod": "Composite_WhoseCommitIsCanceled_ReleasesTheRow_AndCountsNoFailedCommitAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerCompositeCommitTests.cs",
         "testMethod": "Composite_Meters_CountReceivedExpansionsChildrenAndUnsubscribedDropsAsync",
         "linkSource": "XmlTag"
       },
@@ -136666,6 +136701,11 @@
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerCompositeCommitTests.cs",
         "testMethod": "Composite_WhoseCommitFails_IsFailedForBackoffAndTheAttemptBound_AndLoggedAtWarningAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerCompositeCommitTests.cs",
+        "testMethod": "Composite_WhoseCommitIsCanceled_ReleasesTheRow_AndCountsNoFailedCommitAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -136986,6 +137026,73 @@
         "linkSource": "XmlTag"
       }
     ],
+    "InboxFailureHold": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AStreamOfferedAgain_BeforeTheFailureIsStored_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AFetchThatReadTheRowBeforeItsFailureLanded_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AFetchThatReadTheRowBeforeItsCommitLanded_DoesNotDispatchItAgainAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "ASecondPage_PassesOverARowLetGoWhileItWasFetchedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "TheRowsBehindAFailedOne_WaitForItsRetryAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "ASecondPage_StopsAtARowThatFailedWhileItWasFetchedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AFetchThatThrows_LeavesNoMarkBehind_AndTheStreamIsDrainedOnItsNextOfferAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AFlushThatFailsOnce_KeepsTheRowHeld_UntilTheOneThatLandsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AFailureThatIsNeverStored_LetsTheRowGoAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AStop_LetsGoOfTheRowsOfFailuresItLeavesBehindAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AFlushThatIsSwitchedOff_LetsTheRowGoAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "AFailureTheChannelRefuses_LetsTheRowGo_AndIsThrownAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFailurePendingHoldTests.cs",
+        "testMethod": "TheWorkerPipeline_GivesTheFailureFlushTheRowsTheDispatchHoldsAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "InboxFlushFailureRecorder": [
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFlushFailureRecorderTests.cs",
@@ -137291,29 +137398,36 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs",
-        "testMethod": "CommitFlush_ReleasesTheHeldRow_WhetherItCommittedOrNotAsync",
+        "testMethod": "CommitFlush_ReleasesACommittedRow_AndHoldsAFailedOneUntilItsFailureLandsAsync",
         "testLine": 496,
         "testClass": "InboxHandlerWorkerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs",
+        "testMethod": "CommitFlushThatThrows_KeepsTheRowHeld_UntilItLandsOrIsGivenUpAsync",
+        "testLine": 523,
+        "testClass": "InboxHandlerWorkerTests",
+        "linkSource": "Convention"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs",
         "testMethod": "DisabledCommits_ReleaseTheHeldRow_TheyRefuseAsync",
-        "testLine": 521,
+        "testLine": 557,
         "testClass": "InboxHandlerWorkerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs",
         "testMethod": "WorkerPipeline_WiresTheInboxChannelWriterIntoTheCommitWorkerAsync",
-        "testLine": 538,
+        "testLine": 574,
         "testClass": "InboxHandlerWorkerTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs",
         "testMethod": "EnqueueAsync_ThrowsOnNullRequestAsync",
-        "testLine": 555,
+        "testLine": 591,
         "testClass": "InboxHandlerWorkerTests",
         "linkSource": "Convention"
       }
@@ -162939,6 +163053,11 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChanges/StorageChangeHandlingTests.cs",
         "testMethod": "AFailingHandler_IsRetriedAndDeadLettered_AloneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChanges/StorageChangeHandlingTests.cs",
+        "testMethod": "ARowQueuedWithAFailingOne_IsHandledBeforeItsRetryAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -217509,6 +217628,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerCompletesAfterHandlingTests.cs",
+        "testMethod": "ARetry_RunsTheStageThatFailedAgain_AndNotTheOnesThatSucceededAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerCompletesAfterHandlingTests.cs",
         "testMethod": "AnyOtherMessage_IsCompletedBeforeItsPostInboxHandlersAsync",
         "linkSource": "XmlTag"
       },
@@ -233388,6 +233512,206 @@
         "linkSource": "XmlTag"
       }
     ],
+    "HoldUntilFailureLands": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailedRow_StaysHeld_PastItsDispatch_UntilItsFailureLandsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailureThatNeverLands_LetsTheRowGoAtTheNextSweep_WithNoRenewalAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AnOldFailureThatLandsLate_LeavesTheNextAttemptAloneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "ARowThatIsNotHeld_IsNotHeldForItsFailure_AndReleasingItDoesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AWriterThatTracksNoRows_HoldsNoneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailedRow_StaysHeld_PastItsDispatch_UntilItsFailureLandsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailureThatNeverLands_LetsTheRowGoAtTheNextSweep_WithNoRenewalAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AnOldFailureThatLandsLate_LeavesTheNextAttemptAloneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "ARowThatIsNotHeld_IsNotHeldForItsFailure_AndReleasingItDoesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AWriterThatTracksNoRows_HoldsNoneAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ReleaseLandedFailure": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailedRow_StaysHeld_PastItsDispatch_UntilItsFailureLandsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailureThatNeverLands_LetsTheRowGoAtTheNextSweep_WithNoRenewalAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AnOldFailureThatLandsLate_LeavesTheNextAttemptAloneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "ARowThatIsNotHeld_IsNotHeldForItsFailure_AndReleasingItDoesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AWriterThatTracksNoRows_HoldsNoneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailedRow_StaysHeld_PastItsDispatch_UntilItsFailureLandsAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AFailureThatNeverLands_LetsTheRowGoAtTheNextSweep_WithNoRenewalAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AnOldFailureThatLandsLate_LeavesTheNextAttemptAloneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "ARowThatIsNotHeld_IsNotHeldForItsFailure_AndReleasingItDoesNothingAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterFailurePendingTests.cs",
+        "testMethod": "AWriterThatTracksNoRows_HoldsNoneAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "BeginFetch": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "EndFetch": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "Examine": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
     "DeferInboxAcquisitionUntilHeldAtMost": [
       {
         "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterHeldRowsTests.cs",
@@ -244206,6 +244530,23 @@
       {
         "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/InboxFlushDeadLetterTests.cs",
         "testMethod": "StoreInboxDeadLetters_SkipsAMessageAlreadyStoredOrAlreadyDeadLetteredAsync",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFetchedRow": [
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterOpenFetchTests.cs",
+        "testMethod": "WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync",
         "linkSource": "XmlTag"
       }
     ],
@@ -306257,56 +306598,56 @@
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "EventGridsToken_IsAccepted_InEitherVersion_AndTheKeysAreReadOnceAsync",
-        "testLine": 90,
+        "testLine": 92,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "ATokenWithAClaimThatIsNotEventGrids_IsRefusedAsync",
-        "testLine": 104,
+        "testLine": 106,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "ATokensLifetime_AllowsForClocksThatDiffer_AndNeedsNoStartAsync",
-        "testLine": 121,
+        "testLine": 123,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "WhatIsNotATokenOfTheTenant_IsRefusedAsync",
-        "testLine": 134,
+        "testLine": 136,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "AKeyNotSeenYet_IsReadFor_NoMoreOftenThanTheBound_AndUntilThenNobodyIsRefusedAsync",
-        "testLine": 151,
+        "testLine": 153,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "KeysThatCannotBeRead_RefuseNobody_AndAreAskedForAgainAfterTheBoundAsync",
-        "testLine": 171,
+        "testLine": 173,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "KeysAreReadAgainOnceADay_SoAWithdrawnOneStopsWorking_AndTheKnownOnesServeMeanwhileAsync",
-        "testLine": 185,
+        "testLine": 187,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Storage.AzureBlob.Tests/AzureBlobWebhookAuthenticationTests.cs",
         "testMethod": "TheSharedSecret_IsAccepted_AsIsTheOneBeforeItAsync",
-        "testLine": 209,
+        "testLine": 211,
         "testClass": "AzureBlobWebhookAuthenticationTests",
         "linkSource": "Convention"
       }
@@ -339820,35 +340161,35 @@
       {
         "testFile": "tests/Whizbang.Central.Tests/CentralSigningKeysTests.cs",
         "testMethod": "OneKeySigns_ForTheRotationPeriod_ThenANewOneTakesOver_AndTheOldStaysPublishedUntilItsTokensExpireAsync",
-        "testLine": 20,
+        "testLine": 21,
         "testClass": "CentralSigningKeysTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Central.Tests/CentralSigningKeysTests.cs",
         "testMethod": "APrivateKey_IsStoredWrapped_BoundToItsKeyIdAsync",
-        "testLine": 44,
+        "testLine": 45,
         "testClass": "CentralSigningKeysTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Central.Tests/CentralSigningKeysTests.cs",
         "testMethod": "AKeyAnotherInstanceCreated_IsFound_AndSignedWith_WithoutCreatingAnotherAsync",
-        "testLine": 64,
+        "testLine": 65,
         "testClass": "CentralSigningKeysTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Central.Tests/CentralSigningKeysTests.cs",
         "testMethod": "ASignatureWhoseKeyIsRotatedAwayBeforeItSigns_StillSigns_WithTheKeyItNamesAsync",
-        "testLine": 84,
+        "testLine": 85,
         "testClass": "CentralSigningKeysTests",
         "linkSource": "Convention"
       },
       {
         "testFile": "tests/Whizbang.Central.Tests/CentralSigningKeysTests.cs",
         "testMethod": "ASignatureStillWaitingWhenTheKeysAreDisposed_FailsAsDisposedAsync",
-        "testLine": 108,
+        "testLine": 109,
         "testClass": "CentralSigningKeysTests",
         "linkSource": "Convention"
       }
@@ -362868,7 +363209,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362884,7 +363225,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362900,7 +363241,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362916,7 +363257,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362932,7 +363273,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362948,7 +363289,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362964,7 +363305,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -362980,7 +363321,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Storage.AzureBlob/Changes/AzureBlobWebhookAuthentication.cs",
-        "sourceLine": 66,
+        "sourceLine": 68,
         "sourceSymbol": "EntraTokenAuthentication",
         "sourceType": "Class",
         "linkSource": "XmlTag"
@@ -533970,7 +534311,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-        "sourceLine": 201,
+        "sourceLine": 206,
         "sourceSymbol": "BatchFlusher",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -533986,7 +534327,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-        "sourceLine": 199,
+        "sourceLine": 204,
         "sourceSymbol": "BatchFlusher",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -534011,7 +534352,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-        "sourceLine": 301,
+        "sourceLine": 307,
         "sourceSymbol": "_coalesceAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -534072,7 +534413,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-        "sourceLine": 200,
+        "sourceLine": 205,
         "sourceSymbol": "BatchFlusher",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -534299,10 +534640,37 @@
         "linkSource": "XmlTag"
       }
     ],
+    "BatchFlusherGivenUpTests.ABatchDroppedAfterItsLastAttempt_IsGivenUp_AndOneThatLandedIsNotAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
+        "sourceLine": 64,
+        "sourceSymbol": "Action",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "BatchFlusherGivenUpTests.WhatAStopFindsQueued_IsGivenUpAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
+        "sourceLine": 64,
+        "sourceSymbol": "Action",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "BatchFlusherGivenUpTests.ABatchAStopGivesUpOn_AndWhatWaitsBehindIt_AreGivenUpAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
+        "sourceLine": 64,
+        "sourceSymbol": "Action",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
     "BatchFlusherDeferredStartTests.AnUnstartedFlusher_FlushesNothing_AndStoppingItDropsWhatWasQueuedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-        "sourceLine": 219,
+        "sourceLine": 224,
         "sourceSymbol": "BatchFlusher",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -534311,7 +534679,7 @@
     "BatchFlusherDeferredStartTests.Starting_FlushesWhatWasQueuedBeforeItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-        "sourceLine": 219,
+        "sourceLine": 224,
         "sourceSymbol": "BatchFlusher",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -534320,7 +534688,7 @@
     "BatchFlusherDeferredStartTests.AFlusherStartedAtConstruction_StartingAgainChangesNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/BatchFlusher.cs",
-        "sourceLine": 219,
+        "sourceLine": 224,
         "sourceSymbol": "BatchFlusher",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548731,7 +549099,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548747,7 +549115,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548763,7 +549131,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548779,7 +549147,23 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
+        "sourceSymbol": "DispatchQueuedAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxDispatchWorkerHeldLeaseTests.ALapse_OfARowInNoOtherKnownState_IsDescribedAsACommitThatHasNotLandedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
+        "sourceLine": 365,
+        "sourceSymbol": "RenewHeldLeasesOnceAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548795,7 +549179,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548811,7 +549195,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548827,7 +549211,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548843,7 +549227,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548859,7 +549243,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548875,7 +549259,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548891,7 +549275,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548907,7 +549291,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548923,7 +549307,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548939,13 +549323,13 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       }
     ],
-    "InboxDispatchWorkerHeldLeaseTests.Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowAsync": [
+    "InboxDispatchWorkerHeldLeaseTests.Dispatch_ThatThrows_IsRoutedToTheFailureChannel_AndReleasesTheRowOnceItsFailureLandsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
         "sourceLine": 365,
@@ -548955,7 +549339,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548971,7 +549355,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -548987,7 +549371,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549003,7 +549387,7 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 462,
+        "sourceLine": 463,
         "sourceSymbol": "DispatchQueuedAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549154,14 +549538,14 @@
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549188,7 +549572,7 @@
     "InboxDispatchWorkerControlPlaneDropLogTests.Drop_WithARecordedFailure_LogsTheErrorAndNamesItAsARecordedFailureAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 567,
+        "sourceLine": 571,
         "sourceSymbol": "DescribeLastFailure",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549197,7 +549581,7 @@
     "InboxDispatchWorkerControlPlaneDropLogTests.Drop_AfterLeaseLapses_NamesTheLapseAsTheCauseAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 567,
+        "sourceLine": 571,
         "sourceSymbol": "DescribeLastFailure",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549206,7 +549590,7 @@
     "InboxDispatchWorkerControlPlaneDropLogTests.Drop_WithNothingRecorded_SaysNoneRecordedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 567,
+        "sourceLine": 571,
         "sourceSymbol": "DescribeLastFailure",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549215,7 +549599,7 @@
     "InboxDispatchWorkerControlPlaneDropLogTests.Drop_CommitRequest_CarriesTheMessageTypeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 567,
+        "sourceLine": 571,
         "sourceSymbol": "DescribeLastFailure",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549224,7 +549608,7 @@
     "InboxDispatchWorkerSecurityContextRequiredTests.ClassifyHandlerFailure_ASecurityContextRefusal_IsSecurityContextRequiredAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 580,
+        "sourceLine": 584,
         "sourceSymbol": "ClassifyHandlerFailure",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549233,7 +549617,7 @@
     "InboxDispatchWorkerCompletesAfterHandlingTests.TheRow_IsCompleted_OnlyAfterEveryStageAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 867,
+        "sourceLine": 873,
         "sourceSymbol": "_handleThenCompleteAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549249,7 +549633,23 @@
     "InboxDispatchWorkerCompletesAfterHandlingTests.AFailedHandler_FailsTheAttempt_AndNeverCompletesTheRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 867,
+        "sourceLine": 873,
+        "sourceSymbol": "_handleThenCompleteAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Observability/MessageDispatchContext.cs",
+        "sourceLine": 69,
+        "sourceSymbol": "CompletesAfterHandling",
+        "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxDispatchWorkerCompletesAfterHandlingTests.ARetry_RunsTheStageThatFailedAgain_AndNotTheOnesThatSucceededAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
+        "sourceLine": 873,
         "sourceSymbol": "_handleThenCompleteAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549265,7 +549665,7 @@
     "InboxDispatchWorkerCompletesAfterHandlingTests.AnyOtherMessage_IsCompletedBeforeItsPostInboxHandlersAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 867,
+        "sourceLine": 873,
         "sourceSymbol": "_handleThenCompleteAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549281,7 +549681,7 @@
     "InboxDispatchWorkerCompletesAfterHandlingTests.AStateOnlyDelivery_IsCompleted_WithNoHandlerAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 867,
+        "sourceLine": 873,
         "sourceSymbol": "_handleThenCompleteAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549297,7 +549697,7 @@
     "InboxDispatchWorkerCompletesAfterHandlingTests.TheMark_SurvivesTheWire_AndIsAbsentFromEveryOtherMessageAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 867,
+        "sourceLine": 873,
         "sourceSymbol": "_handleThenCompleteAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549313,14 +549713,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefusedBySerializer_DeadLettersWithBody_AndNeverCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549329,14 +549729,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefused_NoDeadLetterStore_LogsNoRecordAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549345,14 +549745,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadMissingMetadata_NotSupported_DeadLettersAndNeverCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549361,14 +549761,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefused_NoDeadLetterStore_RoutesFailure_AndNeverCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549377,14 +549777,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefused_DeadLetterMoveThrows_RoutesFailure_AndNeverCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549393,14 +549793,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefused_DeadLetterRowAlreadyGone_TerminalWithoutCompletionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549409,14 +549809,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.LifecycleStages_PayloadRefused_NoStageRuns_AndNoCompletionIsEnqueuedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549425,14 +549825,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.IsPayloadRefusal_ClassifiesTheSerializersRefusalsOnlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549441,21 +549841,21 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 958,
+        "sourceLine": 970,
         "sourceSymbol": "ClassifyPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549464,14 +549864,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549480,14 +549880,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_NoDeadLetterStore_FailsAndReprocessesOnceRegisteredAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549496,14 +549896,14 @@
     "InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_RerunInTheSameProcess_StillStartsUnregisteredAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 932,
+        "sourceLine": 944,
         "sourceSymbol": "IsPayloadRefusal",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 982,
+        "sourceLine": 994,
         "sourceSymbol": "_deadLetterUndeserializableAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549512,7 +549912,7 @@
     "InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1002,
+        "sourceLine": 1014,
         "sourceSymbol": "_deadLetterMissingContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549521,7 +549921,7 @@
     "InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_WithNoDeadLetterStore_FailsTheAttemptUnderItsOwnReasonAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1003,
+        "sourceLine": 1015,
         "sourceSymbol": "_deadLetterMissingContextAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549530,7 +549930,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_DropQuiet_CompletesTheRowWithoutRetryAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549553,7 +549953,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_DeadLetter_MovesTheRowToTheDeadLetterStoreWithoutRetryAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549576,7 +549976,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_DenialWithoutAReason_RecordsThatNoneWasGivenAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549599,7 +549999,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_Quarantine_HoldsTheRowUnderItsOwnReasonAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549622,7 +550022,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_Throw_FailsTheAttemptForTheRetryPolicyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549645,7 +550045,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_DeadLetter_NoDeadLetterStore_FailsTheRowInsteadOfCompletingItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549668,7 +550068,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_Allowed_RunsTheStagesAndCompletesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549691,7 +550091,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_AWaitCommandWhoseLockIsHeld_IsParked_AndAFreeOneRunsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549714,7 +550114,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_HeldCapability_ParksTheMessage_WithNoFailureCompletionOrDeadLetterAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549737,7 +550137,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_AMessageOfAParkedStream_ParksBehindIt_BeforeAnyReceptorIsAskedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549760,7 +550160,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_AStateOnlyDeliveryOfAParkedStream_IsNotParked_ItRunsNoReceptorAnywayAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549783,7 +550183,7 @@
     "InboxDispatchWorkerReceptorDenialTests.Dispatch_HeldCapability_ThatCannotPark_FailsTheAttemptAsBeforeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1070,
+        "sourceLine": 1082,
         "sourceSymbol": "_handleReceptorDenialAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549806,21 +550206,21 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_ChildrenRunReceptorsOnlyWhenTheLedgerProvesTheyWereNeverHandledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1177,
+        "sourceLine": 1189,
         "sourceSymbol": "_gateRepairedChildrenAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549829,21 +550229,21 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_WhenTheLedgerCannotBeRead_EveryChildIsStateOnlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1178,
+        "sourceLine": 1190,
         "sourceSymbol": "_gateRepairedChildrenAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549852,7 +550252,7 @@
     "InboxDispatchWorkerCompositeCommitTests.ReturnedOwnEvents.Redelivery_FromAConsumer_RefusesThisServicesOwnEvents_AChildUnderTheConsumersIdAndAPlainEventUnderItsOwnAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1213,
+        "sourceLine": 1225,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549861,7 +550261,7 @@
     "InboxDispatchWorkerCompositeCommitTests.ReturnedOwnEvents.OrdinaryComposite_AttributedToThisService_KeepsEveryChildAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1214,
+        "sourceLine": 1226,
         "sourceSymbol": "Task",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549870,14 +550270,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_IsExpandedAndCommittedInOneStep_ThroughTheCoordinator_NeverTheCommitChannelAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549886,14 +550286,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_PreFanoutReceptorStartsWorkThatOutlivesIt_TheWorkSeesNoCollectorAfterTheCommitAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549902,14 +550302,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_WithNoCoordinatorInTheScope_FallsBackToTheCommitChannelAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549918,14 +550318,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_ChildrenCarryDeterministicIds_AcrossTwoDispatchesOfTheSameRowAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549934,21 +550334,21 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_WhoseCommitFails_ReleasesTheRowForRetry_AndCountsTheFailureAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1404,
+        "sourceLine": 1416,
         "sourceSymbol": "_commitCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549957,22 +550357,38 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_WhoseCommitFails_IsFailedForBackoffAndTheAttemptBound_AndLoggedAtWarningAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1403,
+        "sourceLine": 1415,
         "sourceSymbol": "_commitCompositeAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxDispatchWorkerCompositeCommitTests.Composite_WhoseCommitIsCanceled_ReleasesTheRow_AndCountsNoFailedCommitAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
+        "sourceLine": 1298,
+        "sourceSymbol": "_commitExpansionAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
+        "sourceLine": 1327,
+        "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       }
@@ -549980,14 +550396,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_Meters_CountReceivedExpansionsChildrenAndUnsubscribedDropsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -549996,14 +550412,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_WithoutACoordinatorOrTheMeter_IsStillStateOnlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550012,14 +550428,14 @@
     "InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_ChildrenAreNotGatedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550028,14 +550444,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_OnceCommitted_IsReconciledWithTheEventsTheStoreAlreadyHoldsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550044,14 +550460,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_AChildOfATypeAnotherServiceOwns_IsStoredUnderTheOwner_NotTheAnsweringServiceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550060,14 +550476,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_AHeldChildWhoseFirstHopNamesTheBundlesOrigin_KeepsIt_AndIsReconciledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550076,14 +550492,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_AWritersOwnAnswer_KeepsItsOriginForEveryChild_MarkedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550092,14 +550508,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_WithoutTheIntegrityMeter_StillStoresTheChildUnderTheOwnerAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550108,14 +550524,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_AChildOfATypeThisServiceOwns_KeepsTheBundlesOriginAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550124,14 +550540,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_WhenTheOwnershipMapCannotBeRead_KeepsTheBundlesOrigin_AndIsReconciledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550140,14 +550556,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_IsReconciledUnderTheServiceNameOfTheBundlesFirstHopAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550156,14 +550572,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Redelivery_WhoseCommitFails_IsNotReconciledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550172,14 +550588,14 @@
     "InboxDispatchWorkerCompositeCommitTests.OrdinaryComposite_IsNeverReconciledAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550188,14 +550604,14 @@
     "InboxDispatchWorkerCompositeCommitTests.Composite_ChildInAnAbsorbedNamespace_WithNoLocalConsumer_IsKeptAtExpansionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1286,
+        "sourceLine": 1298,
         "sourceSymbol": "_commitExpansionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1315,
+        "sourceLine": 1327,
         "sourceSymbol": "_fanoutCompositeAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550204,7 +550620,7 @@
     "InboxDispatchWorkerCommandRefusalTests.Dispatch_DefaultDetachedReceptorRefuses_RowCompletesAndIsNeverFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1733,
+        "sourceLine": 1748,
         "sourceSymbol": "_endRefusalRaisedOutsideTheInvoker",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550213,7 +550629,7 @@
     "InboxDispatchWorkerCommandRefusalTests.Dispatch_PreInboxReceptorRefuses_RefusalRidesTheCompletionAndThePostInboxHandlerNeverRunsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1733,
+        "sourceLine": 1748,
         "sourceSymbol": "_endRefusalRaisedOutsideTheInvoker",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550222,7 +550638,7 @@
     "InboxDispatchWorkerCommandRefusalTests.Dispatch_PreInboxReceptorSucceeds_TheCompletionCarriesNoOutboxMessagesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1733,
+        "sourceLine": 1748,
         "sourceSymbol": "_endRefusalRaisedOutsideTheInvoker",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550231,7 +550647,7 @@
     "InboxDispatchWorkerCommandRefusalTests.Stage_AnInvokerThatLetsARefusalOut_IsStillNeverFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 1733,
+        "sourceLine": 1748,
         "sourceSymbol": "_endRefusalRaisedOutsideTheInvoker",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550240,7 +550656,7 @@
     "SecurityContextTimeoutTests.InboxDispatchWorker_SecurityContextHangs_TimesOutAndEnqueuesFailureAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 2107,
+        "sourceLine": 2122,
         "sourceSymbol": "SecurityContextTimeoutSeconds",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550263,7 +550679,7 @@
     "SecurityContextTimeoutTests.OutboxDrainWorker_SecurityContextHangs_TimesOutAndEnqueuesFailureAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 2108,
+        "sourceLine": 2123,
         "sourceSymbol": "SecurityContextTimeoutSeconds",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550286,7 +550702,7 @@
     "OutboxDrainWorkerGapTests.OutboxDrainWorkerOptions_Defaults_MatchDocumentedValuesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs",
-        "sourceLine": 2109,
+        "sourceLine": 2124,
         "sourceSymbol": "SecurityContextTimeoutSeconds",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550295,14 +550711,14 @@
     "InboxDrainWorkerGapTests.WorkingSetFull_DefersAcquisitionUntilTheSmallestTurnedAwayRowFitsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 584,
+        "sourceLine": 619,
         "sourceSymbol": "_handBackAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550311,7 +550727,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_BelowTheAttemptBound_IsFailedForBackoff_AndLoggedAtWarningAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 658,
+        "sourceLine": 693,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550320,7 +550736,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_InTheTailOfAStreamThatFilledItsPage_IsFailedTooAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 659,
+        "sourceLine": 694,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550329,7 +550745,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_PastTheAttemptBound_IsDeadLetteredWithOneRecord_AndNotFailedAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 660,
+        "sourceLine": 695,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550338,7 +550754,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_PastTheAttemptBound_LogsTheRecordAtTheConfiguredLevelAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 661,
+        "sourceLine": 696,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550347,7 +550763,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_PastTheAttemptBound_AlreadyGone_LogsNoRecordAndFailsNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 662,
+        "sourceLine": 697,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550356,7 +550772,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_PastTheAttemptBound_WhenTheMoveFails_IsFailedForAnotherTryAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 663,
+        "sourceLine": 698,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550365,7 +550781,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_PastTheAttemptBound_WithNoDeadLetterStore_IsFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 664,
+        "sourceLine": 699,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550374,7 +550790,7 @@
     "InboxDrainWorkerGapTests.UnreadableRows.UnreadableRow_WithNoAttemptBound_IsFailedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 665,
+        "sourceLine": 700,
         "sourceSymbol": "_failUnreadableRowAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -550383,7 +550799,7 @@
     "InboxDrainWorkerGapTests.Constructor_NullArguments_ThrowArgumentNullExceptionPerParameterAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550392,7 +550808,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_Disabled_NeverFetches_LogsDisabledThenStoppedOnShutdownAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550401,7 +550817,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_BatchFetchThrows_MarksStreamsDrained_FiresIdle_WorkerSurvivesAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550410,7 +550826,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_WriteFailsForOneStream_LogsDrainError_OtherStreamStillDrainsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550419,7 +550835,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_DuplicateStreamIdsAndEmptyStream_DedupesFetch_SkipsEmptyStreamAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550428,7 +550844,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_NullStreamIdRow_GroupsByMessageIdFallbackKeyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550437,7 +550853,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_AStreamsRows_AreDispatchedByTheirStreamPosition_NeverByIdAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550446,7 +550862,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_DuplicateMessageIdsInFetch_SeenSetSkipsSecondOccurrenceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550455,7 +550871,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_RepeatedRowsAtCap_InnerLoopStopsWhenNoNewRowsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550464,7 +550880,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_ARowAlreadyHeld_IsNotQueuedAgainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550473,7 +550889,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_RepeatedRowsAtCap_HeldRowsAreNotQueuedTwiceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550482,7 +550898,7 @@
     "InboxDrainWorkerGapTests.WorkingSetFull_TheStreamIsNotQueued_AndIsHandedBackUnchargedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550491,7 +550907,7 @@
     "InboxDrainWorkerGapTests.ARowLargerThanTheBudget_DefersAcquisitionUntilNothingIsHeldAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550500,7 +550916,7 @@
     "InboxDrainWorkerGapTests.NothingTurnedAway_DefersNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550509,7 +550925,7 @@
     "InboxDrainWorkerGapTests.NothingHeld_OneRowIsAdmittedHoweverLarge_ThenTheRestOfItsStreamWaitsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550518,7 +550934,7 @@
     "InboxDrainWorkerGapTests.BudgetDisabled_EverythingIsQueuedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550527,7 +550943,7 @@
     "InboxDrainWorkerGapTests.WorkingSetFull_InTheInnerLoop_TheRestOfTheStreamIsHandedBackAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550536,7 +550952,7 @@
     "InboxDrainWorkerGapTests.WorkingSetFull_OnAFullPage_TheStreamIsNotFetchedFurtherAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550545,7 +550961,7 @@
     "InboxDrainWorkerGapTests.HandingBackFails_IsLoggedWithWhatItCostsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550554,7 +550970,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_CapFilledStream_InnerLoopEmptyFetchSignalsAndReturnsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550563,7 +550979,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_DebugLoggerAndLargeInnerDrain_EmitsPerfLogLineAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550572,7 +550988,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_NullEnvelopeRow_LogsAndSkipsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550581,7 +550997,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_MalformedRowInInnerLoop_LogsAndSkips_ContinuesDrainAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550590,7 +551006,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_CanceledDuringBatchFetch_BreaksBeforeDispatch_StopsCleanlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550599,7 +551015,7 @@
     "InboxDrainWorkerGapTests.ExecuteAsync_WriterThrowsOceWhileCanceled_RethrowsAndStopsCleanlyAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
         "linkSource": "XmlTag"
@@ -550608,9 +551024,126 @@
     "InboxDrainWorkerGapTests.InboxDrainWorkerOptions_Defaults_MaxPerStreamAndBatcherLockedAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxDrainWorker.cs",
-        "sourceLine": 1019,
+        "sourceLine": 1054,
         "sourceSymbol": "MaxHeldPayloadBytes",
         "sourceType": "Property",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AStreamOfferedAgain_BeforeTheFailureIsStored_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AFetchThatReadTheRowBeforeItsFailureLanded_DoesNotRunTheHandlerAgain_AndItsRetryDoesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AFetchThatReadTheRowBeforeItsCommitLanded_DoesNotDispatchItAgainAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.ASecondPage_PassesOverARowLetGoWhileItWasFetchedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.TheRowsBehindAFailedOne_WaitForItsRetryAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.ASecondPage_StopsAtARowThatFailedWhileItWasFetchedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AFetchThatThrows_LeavesNoMarkBehind_AndTheStreamIsDrainedOnItsNextOfferAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AFlushThatFailsOnce_KeepsTheRowHeld_UntilTheOneThatLandsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AFailureThatIsNeverStored_LetsTheRowGoAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AStop_LetsGoOfTheRowsOfFailuresItLeavesBehindAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AFlushThatIsSwitchedOff_LetsTheRowGoAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.AFailureTheChannelRefuses_LetsTheRowGo_AndIsThrownAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxFailurePendingHoldTests.TheWorkerPipeline_GivesTheFailureFlushTheRowsTheDispatchHoldsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxFailureHold.cs",
+        "sourceLine": 14,
+        "sourceSymbol": "InboxFailureHold",
+        "sourceType": "Class",
         "linkSource": "XmlTag"
       }
     ],
@@ -551017,7 +551550,7 @@
     "InboxHandlerWorkerTests.CommitFailure_IsLoggedAtWarning_WithTheMessageIdTypeAndErrorAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
-        "sourceLine": 186,
+        "sourceLine": 192,
         "sourceSymbol": "_routeFailuresAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -551026,7 +551559,7 @@
     "InboxHandlerWorkerTests.ManyCommitFailuresInOneFlush_LogTheFirstIndividually_ThenOneSummaryOfTheRestAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
-        "sourceLine": 187,
+        "sourceLine": 193,
         "sourceSymbol": "_routeFailuresAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
@@ -593561,6 +594094,15 @@
       }
     ],
     "StorageChangeHandlingTests.AFailingHandler_IsRetriedAndDeadLettered_AloneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeOutbox.cs",
+        "sourceLine": 29,
+        "sourceSymbol": "StorageChangeOutbox",
+        "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "StorageChangeHandlingTests.ARowQueuedWithAFailingOne_IsHandledBeforeItsRetryAsync": [
       {
         "sourceFile": "src/Whizbang.Core/StorageChanges/StorageChangeOutbox.cs",
         "sourceLine": 29,
@@ -701066,45 +701608,348 @@
         "linkSource": "XmlTag"
       }
     ],
+    "InboxChannelWriterFailurePendingTests.AFailedRow_StaysHeld_PastItsDispatch_UntilItsFailureLandsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 67,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 265,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 279,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxChannelWriterFailurePendingTests.AFailureThatNeverLands_LetsTheRowGoAtTheNextSweep_WithNoRenewalAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 67,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 265,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 279,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxChannelWriterFailurePendingTests.AnOldFailureThatLandsLate_LeavesTheNextAttemptAloneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 67,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 265,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 279,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxChannelWriterFailurePendingTests.ARowThatIsNotHeld_IsNotHeldForItsFailure_AndReleasingItDoesNothingAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 67,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 265,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 279,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxChannelWriterFailurePendingTests.AWriterThatTracksNoRows_HoldsNoneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 58,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 67,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 265,
+        "sourceSymbol": "HoldUntilFailureLands",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 279,
+        "sourceSymbol": "ReleaseLandedFailure",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxChannelWriterOpenFetchTests.ARowHeldHere_IsPassedOver_AndOneWhoseFailureIsPendingAsFailedAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 76,
+        "sourceSymbol": "BeginFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 82,
+        "sourceSymbol": "EndFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 93,
+        "sourceSymbol": "Examine",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 218,
+        "sourceSymbol": "BeginFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 227,
+        "sourceSymbol": "EndFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 243,
+        "sourceSymbol": "Examine",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "InboxFetchedRow",
+        "sourceType": "Enum",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxChannelWriterOpenFetchTests.ARowLetGoWhileAFetchRuns_IsPassedOverForThatFetch_AndNewToALaterOneAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 76,
+        "sourceSymbol": "BeginFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 82,
+        "sourceSymbol": "EndFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 93,
+        "sourceSymbol": "Examine",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 218,
+        "sourceSymbol": "BeginFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 227,
+        "sourceSymbol": "EndFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 243,
+        "sourceSymbol": "Examine",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "InboxFetchedRow",
+        "sourceType": "Enum",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "InboxChannelWriterOpenFetchTests.WhatIsRemembered_LastsAsLongAsAFetchThatNeedsItAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 76,
+        "sourceSymbol": "BeginFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 82,
+        "sourceSymbol": "EndFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
+        "sourceLine": 93,
+        "sourceSymbol": "Examine",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 218,
+        "sourceSymbol": "BeginFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 227,
+        "sourceSymbol": "EndFetch",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
+        "sourceLine": 243,
+        "sourceSymbol": "Examine",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
+        "sourceLine": 24,
+        "sourceSymbol": "InboxFetchedRow",
+        "sourceType": "Enum",
+        "linkSource": "XmlTag"
+      }
+    ],
     "InboxChannelWriterHeldRowsTests.AcquisitionIsDeferred_WhileHeldIsAboveTheMark_AndResumesOnTheRemovalThatReachesItAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/IInboxChannelWriter.cs",
-        "sourceLine": 77,
+        "sourceLine": 124,
         "sourceSymbol": "DeferInboxAcquisitionUntilHeldAtMost",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712141,42 +712986,42 @@
     "InboxChannelWriterHeldRowsTests.TheLatestMark_IsTheOneInForceAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 128,
+        "sourceLine": 132,
         "sourceSymbol": "DeferInboxAcquisitionUntilHeldAtMost",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712185,42 +713030,42 @@
     "InboxChannelWriterHeldRowsTests.AMarkAtOrAboveWhatIsHeld_DefersNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 129,
+        "sourceLine": 133,
         "sourceSymbol": "DeferInboxAcquisitionUntilHeldAtMost",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712229,35 +713074,35 @@
     "InboxChannelWriterHeldRowsTests.TheFirstCopyTakesTheDispatchTicket_ADuplicateCopyDoesNotAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712266,35 +713111,35 @@
     "InboxChannelWriterHeldRowsTests.ARowNotHeld_HasNoTicketAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712303,35 +713148,35 @@
     "InboxChannelWriterHeldRowsTests.EndDispatch_ReleasesTheRow_UnlessItsCommitIsPendingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712340,35 +713185,35 @@
     "InboxChannelWriterHeldRowsTests.MarkCommitPendingAndEndDispatch_OnARowNotHeld_DoNothingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712377,35 +713222,35 @@
     "InboxChannelWriterHeldRowsTests.Sweep_RenewsARowOnceItsLeaseIsHalfSpent_ThenNotAgainUntilTheNextHalfAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712414,35 +713259,35 @@
     "InboxChannelWriterHeldRowsTests.Sweep_PastTheCap_ReleasesTheRowAndReportsItsStateAndTypeAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712451,35 +713296,35 @@
     "InboxChannelWriterHeldRowsTests.Sweep_StartingDispatch_GivesTheRowAFreshSetOfRenewalsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712488,35 +713333,35 @@
     "InboxChannelWriterHeldRowsTests.Sweep_ReportsADispatchingRowThatRanOutAsDispatchingAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712525,35 +713370,35 @@
     "InboxChannelWriterHeldRowsTests.ARenewedRow_IsNotAgedOutOfTheHeldSetAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712562,35 +713407,35 @@
     "InboxChannelWriterHeldRowsTests.HeldPayloadBytes_SumTheHeldPayloads_AndAreReleasedWithTheRowsAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712599,35 +713444,35 @@
     "InboxChannelWriterHeldRowsTests.HeldPayloadBytes_AreReleasedByALapseAndByTheAgeOutAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712636,35 +713481,35 @@
     "InboxChannelWriterHeldRowsTests.AMarkTheWorkingSetDrainedPastBeforeItWasRead_IsClearedByTheReadAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -712673,35 +713518,35 @@
     "InboxChannelWriterHeldRowsTests.AWriterThatTracksNoRows_NeverDefersAcquisitionAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 164,
+        "sourceLine": 168,
         "sourceSymbol": "TryBeginDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 180,
+        "sourceLine": 184,
         "sourceSymbol": "MarkCommitPending",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 191,
+        "sourceLine": 195,
         "sourceSymbol": "EndDispatch",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxChannelWriter.cs",
-        "sourceLine": 199,
+        "sourceLine": 287,
         "sourceSymbol": "SweepLeases",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       },
       {
         "sourceFile": "src/Whizbang.Core/Messaging/InboxLeaseSweep.cs",
-        "sourceLine": 26,
+        "sourceLine": 47,
         "sourceSymbol": "InboxLeaseSweep",
         "sourceType": "Record",
         "linkSource": "XmlTag"
@@ -825326,7 +826171,15 @@
         "linkSource": "Convention"
       }
     ],
-    "InboxHandlerWorkerTests.CommitFlush_ReleasesTheHeldRow_WhetherItCommittedOrNotAsync": [
+    "InboxHandlerWorkerTests.CommitFlush_ReleasesACommittedRow_AndHoldsAFailedOneUntilItsFailureLandsAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
+        "sourceSymbol": "InboxHandlerWorker",
+        "sourceType": "Class",
+        "linkSource": "Convention"
+      }
+    ],
+    "InboxHandlerWorkerTests.CommitFlushThatThrows_KeepsTheRowHeld_UntilItLandsOrIsGivenUpAsync": [
       {
         "sourceFile": "src/Whizbang.Core/Workers/InboxHandlerWorker.cs",
         "sourceSymbol": "InboxHandlerWorker",
@@ -829149,14 +830002,14 @@
       "kind": "assertionFree",
       "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerUndeserializablePayloadTests.cs",
       "testMethod": "Dispatch_UnregisteredMessageType_NoDeadLetterStore_FailsAndReprocessesOnceRegisteredAsync",
-      "sourceTag": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs:932",
+      "sourceTag": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs:944",
       "message": "Dispatch_UnregisteredMessageType_NoDeadLetterStore_FailsAndReprocessesOnceRegisteredAsync contains no assertion"
     },
     {
       "kind": "assertionFree",
       "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerUndeserializablePayloadTests.cs",
       "testMethod": "Dispatch_UnregisteredMessageType_RerunInTheSameProcess_StillStartsUnregisteredAsync",
-      "sourceTag": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs:932",
+      "sourceTag": "src/Whizbang.Core/Workers/InboxDispatchWorker.cs:944",
       "message": "Dispatch_UnregisteredMessageType_RerunInTheSameProcess_StillStartsUnregisteredAsync contains no assertion"
     },
     {
@@ -829270,6 +830123,13 @@
       "testMethod": "AFailingHandler_IsRetriedAndDeadLettered_AloneAsync",
       "sourceTag": "src/Whizbang.Core/StorageChanges/StorageChangeOutbox.cs:29",
       "message": "AFailingHandler_IsRetriedAndDeadLettered_AloneAsync contains no assertion"
+    },
+    {
+      "kind": "assertionFree",
+      "testFile": "tests/Whizbang.Data.EFCore.Postgres.Tests/StorageChanges/StorageChangeHandlingTests.cs",
+      "testMethod": "ARowQueuedWithAFailingOne_IsHandledBeforeItsRetryAsync",
+      "sourceTag": "src/Whizbang.Core/StorageChanges/StorageChangeOutbox.cs:29",
+      "message": "ARowQueuedWithAFailingOne_IsHandledBeforeItsRetryAsync contains no assertion"
     },
     {
       "kind": "assertionFree",
@@ -829714,12 +830574,12 @@
     }
   ],
   "metadata": {
-    "generated": "2026-12-30T18:09:18.271Z",
-    "sourceFiles": 3258,
-    "testFiles": 6115,
-    "totalLinks": 36761,
-    "codeSymbols": 5693,
-    "testMethods": 31068,
-    "linkHealthFindings": 192
+    "generated": "2026-12-31T06:04:11.314Z",
+    "sourceFiles": 3259,
+    "testFiles": 6121,
+    "totalLinks": 36797,
+    "codeSymbols": 5700,
+    "testMethods": 31097,
+    "linkHealthFindings": 193
   }
 }
