@@ -2371,6 +2371,7 @@ Shared knobs every concrete transport inherits; settings are validated against d
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
 | `MaxChannels` | `int` | `10` | `Whizbang__Transports__RabbitMQ__MaxChannels` | Max pooled channels (one per concurrent publish) |
+| `PublishConfirmTimeout` | `TimeSpan` | `00:00:30` | `Whizbang__Transports__RabbitMQ__PublishConfirmTimeout` | How long the broker may stay silent before a publish counts as failed and the outbox sends it again; zero waits without a limit ([publisher confirms](../../messaging/transports/rabbitmq#publisher-confirms)) |
 | `MaxDeliveryAttempts` | `int` | `10` | `Whizbang__Transports__RabbitMQ__MaxDeliveryAttempts` | Redeliveries (via `x-delivery-count`) before NACK to the dead-letter exchange |
 | `DefaultQueueName` | `string?` | `null` | `Whizbang__Transports__RabbitMQ__DefaultQueueName` | Fallback queue name |
 | `PrefetchCount` | `ushort` | `200` | `Whizbang__Transports__RabbitMQ__PrefetchCount` | Broker push-ahead buffer; match to `TransportBatchOptions.BatchSize` |
