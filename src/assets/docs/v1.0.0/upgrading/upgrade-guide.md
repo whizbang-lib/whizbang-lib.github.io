@@ -1452,12 +1452,13 @@ SELECT wh_append_event(
 
 ### A stalled Azure Service Bus receiver is replaced later, and alone {#receive-liveness-confirmation}
 
-*[#3331](https://github.com/whizbang-lib/whizbang/issues/3331)*
+*[#3331](https://github.com/whizbang-lib/whizbang/issues/3331), [#3462](https://github.com/whizbang-lib/whizbang/issues/3462)*
 
 - **What changed:** the receive-liveness watchdog replaces a silent subscription only when the same message has stayed the
   oldest one waiting for `ReceiveLivenessStallConfirmation`, a new option. Before, one reading was enough, and every
   subscription of the instance was established again. Now only the stalled one is. With the defaults a stalled
-  receiver is replaced 15 to 17 minutes after its last message, where it was 5 to 6.
+  receiver is replaced 15 to 19 minutes after its last message, where it was 5 to 6. A subscription that keeps receiving
+  is now checked too, every `ReceiveLivenessBusyCheckInterval`, so it can be replaced over one stuck message.
 - **Who is affected:** services on Azure Service Bus that rely on a stall being recovered quickly, and any that set
   `MaxAutoLockRenewalDuration` to unlimited: their stalls are only logged until the option is set.
 - **What to do:** to recover sooner, set

@@ -348,7 +348,7 @@ consumer disposes it, exactly once, and subscribes again. Azure Service Bus repo
 
 - Its processor hits an error it will not get past by retrying (see
   [Processors that stop for good](azure-service-bus.md#processor-stops)).
-- Its processor stops receiving without any error while messages wait, which the
+- It leaves a waiting message unreceived and reports no error, even while it receives others, which the
   [receive-liveness watchdog](azure-service-bus.md#receive-liveness) finds. `Exception` is `null` for this one.
 
 Failures the Azure SDK retries on its own are not disconnects.

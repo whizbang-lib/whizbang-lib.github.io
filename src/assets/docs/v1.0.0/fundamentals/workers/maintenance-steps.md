@@ -23,6 +23,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/440_LedgerSweepsAreBoundedAndReturnDrainedDefaults.sql
   - src/Whizbang.Core/Workers/RetentionSettingsBridge.cs
   - src/Whizbang.Core/Workers/QueueIndexReindexStep.cs
+  - src/Whizbang.Core/Workers/DamagedIndexRepairStep.cs
   - src/Whizbang.Data.EFCore.Postgres/FrameworkIndexBuildMaintenanceStep.cs
   - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
   - src/Whizbang.Data.EFCore.Postgres/StreamDigestIdLaneBackfillMaintenanceStep.cs
@@ -45,6 +46,7 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperLedgerRetentionSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/QueueIndexReindexStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DamagedIndexRepairStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueueIndexReindexSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamDigestIdLaneBackfillSqlTests.cs
@@ -338,6 +340,19 @@ transaction gives up, names it, drops its copy and is tried on a later cycle. `A
 
 [Storage maintenance: rebuilding queue-table indexes](../../operations/infrastructure/storage-maintenance#queue-index-rebuild)
 has the survey, the threshold, the leftovers and the reason for each rule.
+
+## Damaged-index repair {#damaged-index-repair}
+
+{verified: DamagedIndexRepairStepTests.ADamagedIndexWithOneRowPerKey_IsRebuilt_WarnsAndCountsItAsync, DamagedIndexRepairStepTests.RowsUnderOneKeyOfAPerspective_AreResolvedFromTheEvents_ThenTheIndexIsRebuiltAsync, DamagedIndexRepairStepTests.AStreamThatCannotBeReplayed_KeepsBothRowsAsync}
+
+The framework's own `damaged-index-repair` step finds the indexes an earlier pg_squeeze rewrite left with blank entries
+and rebuilds them, one lock wait bounded by `ReindexLockTimeout`. Where a perspective table holds two rows under one key,
+it rebuilds the stream from its events first, at most `Whizbang:Workers:Maintenance:DamagedIndexStreamsPerCycle` streams
+per cycle (default 100; `0` rebuilds none). It runs ahead of the online rewrite, so a damaged table is repaired before it
+is squeezed again. `AddWhizbangWorkers` registers it once.
+
+[Storage maintenance: blank index entries](../../operations/infrastructure/storage-maintenance#blank-index-entries) says
+what is repaired, what is only reported, and why.
 
 ## Framework index build {#framework-index-build}
 

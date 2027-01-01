@@ -1738,11 +1738,12 @@ graces.
 
 The maintenance worker logs `The safety sweep released {Released} work rows ...` at Information (EventId 83) when it
 released rows, and `The safety sweep of lapsed leases (grace {Grace}) failed ...` at Warning (EventId 84). The sweep
-also re-stamps the [intake owner](partition-assignment.md#the-intake-owner) of rows a store wrote just after a flip, and
-finishes the [rewrite of a handover](failure-and-recovery.md#bulk-writers) that was interrupted.
+also re-stamps the [intake owner](partition-assignment.md#the-intake-owner) of rows a store wrote around a flip, however long
+ago the flip was, and finishes the [rewrite of a handover](failure-and-recovery.md#bulk-writers) that was interrupted.
 {verified: BulkWriterLockOrderSqlTests.AFlipLeftUnfinished_IsFinishedByTheSafetySweep_ThroughTheCoordinatorAsync}
 Cost: once per maintenance interval on one instance, one range read of each queue's lease-expiry index up to the cutoff
-and one settings upsert.
+and one settings upsert, plus one row per owner in each owner-led intake index and `intake_check_rows` rows of each work
+table. {verified: IntakeRestampSqlTests.ASweepWithNothingStranded_DoesNotReadTheBacklogAsync}
 
 ```sql{title="Is the safety sweep running?" description="Reads when the safety sweep last ran and with what grace, and whether claims may currently leave other holders' lapsed leases to it." category="Diagnostics" difficulty="ADVANCED" tags=["work-coordinator", "recovery", "safety-sweep", "leases"] tests=["HolderReleaseSqlTests.TheFreshnessRead_IsFalseBeforeAnySweep_TrueAfterOne_AndFalseOnceTwoGracesHavePassedAsync", "HolderReleaseSqlTests.TheSweep_RecordsThatItRan_EvenInLegacyModeAsync"]}
 SELECT setting_key, setting_value

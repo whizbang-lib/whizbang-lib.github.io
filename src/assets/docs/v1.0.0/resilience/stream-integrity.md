@@ -2263,7 +2263,14 @@ targeted perspective folds the earlier events.
   has no row and no cursor on purpose: its purge marker says the missing row is correct.
 - **An evicted row is not a gap** (#2726). A stream whose row [retention evicted](../fundamentals/perspectives/row-retention#what-an-eviction-removes)
   after it folded every event the perspective reads is covered through the position the eviction recorded; it becomes a
-  gap only when a later event is owed.
+  gap only when a later event is owed. This holds when the stream's commit sequences are not in version order, as after
+  an event that arrived late: the eviction records the highest commit sequence the row had folded (#3444).
+  - A record an earlier release stored too low is corrected before the gap is reported, where the stored events prove
+    that the row had folded them.
+  - A record that cannot be proven is left alone. Its stream is reported, and its row is rebuilt once more. The next
+    eviction then records the right position. See
+    [what an eviction records](../fundamentals/perspectives/row-retention#an-eviction-records-how-far-the-row-folded).
+  {verified: EvictedRowCoverageSqlTests.AStreamWhoseFirstVersionHasTheHighestCommitSequence_IsNoGapOnceEvicted_UntilAnEventArrivesAsync, EvictedRowCoverageSqlTests.ARecordAnEarlierReleaseStored_IsCorrectedWhenTheAuditReadsIt_AndIsNoGapAsync, EvictedRowCoverageSqlTests.AnEarlierRecord_IsLeftAlone_WhereItCannotBeToldThatTheRowHadFoldedTheEventAsync, EvictedRowCoverageSqlTests.AnEventThatArrivesAfterTheEviction_AtALowerVersion_IsAGapAsync}
 - **Each audit resumes after the last gap it reported** (#2719). The gap query starts the next audit after the last gap
   of the previous page, and starts over once it reaches the end of the store, so gaps beyond
   `MaxCoverageGapReportsPerAudit` are reached on later audits instead of the same first page being reported every time.

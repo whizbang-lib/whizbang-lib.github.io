@@ -41,7 +41,13 @@ codeReferences:
   - src/Whizbang.Core/Messaging/LegacyCompositeChildren.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveLivesAgreement.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
+  - src/Whizbang.Core/Workers/DamagedIndexRepairStep.cs
+  - src/Whizbang.Core/Workers/MaintenanceWorkerOptionsValidator.cs
+  - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DamagedIndexRepairStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
@@ -1098,6 +1104,27 @@ The database's name could not be read, so its sample windows are phased as an un
 
 **Fix**: Nothing, if it was a moment of unavailability. If it repeats, check that the service's connection reaches its database at start.
 
+### A table was not rewritten, or its index is damaged {#squeeze-damaged-index}
+{verified: UnwrittenDefaultIndexTests.ATableWhoseLockIsNotHad_IsLeftForALaterCycleAsync, UnwrittenDefaultIndexTests.AServerThatRefusesThePlugin_IsReportedWithWhatToSetAsync, UnwrittenDefaultIndexTests.ASqueezeThatDidNotRun_KeepsTheRequest_AndVouchesForNoIndexAsync, UnwrittenDefaultIndexTests.ASqueezeThatStillDamagesAnIndex_IsRepaired_AndNotRepeatedAsync, DamagedIndexRepairStepTests.RowsUnderOneKeyThatNoEventsCanResolve_AreReportedAndLeftAsync, DamagedIndexRepairStepTests.AStreamThatCannotBeReplayed_KeepsBothRowsAsync, DamagedIndexRepairStepTests.WhenTheRebuildThatConfirmsTheRowFails_ItWarnsAsync}
+
+| Message (Warning) | What to do |
+|---|---|
+| `Table {Table} was not rewritten: it has a column default PostgreSQL never wrote into its older rows, and the brief exclusive lock that makes it safe to squeeze was not free within ...` | Nothing if it was a moment of load; a later cycle tries again. If it repeats, look for a transaction that stays open on the table |
+| `Table {Table} was not rewritten: output_plugin_libraries is '{Value}', and the server lets pg_squeeze decode changes only when it lists pg_squeeze ...` (or `the server refused pg_squeeze as an output plugin ...`) | [Add pg_squeeze to the setting](../infrastructure/storage-maintenance#output-plugin-libraries) |
+| `Table {Table} was not rewritten: pg_squeeze returned without rewriting it, as it does while another squeeze is running in this database ...` | Nothing; a later cycle tries again |
+| `Table {Table} was not rewritten: pg_squeeze rewrote it and left blank index entries although it had been made safe first: ...`, then `... an earlier squeeze left blank entries in its index {Index} ...` | [Read the record and allow the table again](../infrastructure/storage-maintenance#squeeze-stops) |
+| `Index repair: {Index} on {Table} was damaged by a table rewrite (...) and has been rebuilt` | Nothing; it is repaired |
+| `Index repair: {Index} on {Table} is damaged (...) and was not rebuilt: lookups by its full key can miss rows. ...` | [Resolve the rows by hand](../infrastructure/storage-maintenance#damaged-index-by-hand) |
+| `Index repair: stream {Stream} of {Perspective} holds two rows under one key in {Table} and could not be rebuilt from its events, so both rows are kept` | The same. An exception logged before it says why a rebuild failed |
+| `Index repair: stream {Stream} of {Perspective} has one row in {Table} again, but the rebuild that confirms its content did not succeed; rebuild the stream` | [Rebuild the stream](../../fundamentals/perspectives/rebuild) |
+| `Index repair: the rebuild of {Index} on {Table} gave up: a lock wait passed ...` (or `failed`) | Nothing at first; a later cycle tries again. The first names the sessions it waited on |
+
+**Source**: The PostgreSQL work coordinators (`Table ... was not rewritten`) and `DamagedIndexRepairStep` (`Index repair: ...`), on the holder of the maintainer duty.
+
+**Trigger**: A pg_squeeze rewrite that could not run, or an index that one left with [blank entries](../infrastructure/storage-maintenance#blank-index-entries).
+
+**What happens next**: The table stays queued, or the index stays reported, until a later cycle succeeds. The `index-integrity` health component reads `Degraded` while a damaged index is left.
+
 ---
 
 ## Configuration
@@ -1310,6 +1337,41 @@ Whizbang:StreamLifecycle:SweepBatchSize is '{value}'; it must be a whole number 
 **What happens next**: The host fails at start; no maintenance cycle runs with the unusable value.
 
 **Fix**: Set the key to a whole number of 1 or more, or remove it to use the default (3 restores; 500 streams).
+
+---
+
+### A squeeze or damaged-index setting out of range {#squeeze-setting-out-of-range}
+{verified: PgSqueezeTableRewriterTests.TheLockTimeout_IsValidatedAsync, DamagedIndexRepairStepTests.TheStreamsPerCycle_DefaultTo100_BindFromConfiguration_AndAreValidatedAsync}
+
+```text
+Whizbang:Workers:Maintenance:SqueezeLockTimeout must be positive and at most 2147483647 milliseconds (was {Value}); zero would let the lock wait, and every statement queued behind it, last as long as an open transaction does.
+Whizbang:Workers:Maintenance:DamagedIndexStreamsPerCycle must be 0 (rebuild none) or more; it is {Value}.
+```
+
+**Source**: `MaintenanceWorkerOptionsValidator`, as an `OptionsValidationException`.
+
+**Trigger**: [`SqueezeLockTimeout` or `DamagedIndexStreamsPerCycle`](../configuration/configuration-reference#maintenanceworkeroptions) set outside its range.
+
+**What happens next**: The host fails at start; no maintenance cycle runs with the unusable value.
+
+**Fix**: Set the key inside its range, or remove it to take the default (2 seconds; 100 streams).
+
+### A receive-liveness time out of range {#receive-liveness-setting-out-of-range}
+{verified: ReceiveLivenessWatchdogTests.Constructor_BusyCheckIntervalNotPositive_ThrowsNamingTheOptionAsync, ReceiveLivenessWatchdogTests.Constructor_MaxRecoveryDelayNotPositive_ThrowsNamingTheOptionAsync, ReceiveLivenessWatchdogTests.Constructor_RecoverySpreadNegative_ThrowsNamingTheOptionAsync}
+
+```text
+options.ReceiveLivenessBusyCheckInterval ('00:00:00') must be greater than '00:00:00'. (Parameter 'options.ReceiveLivenessBusyCheckInterval')
+options.ReceiveLivenessMaxRecoveryDelay ('00:00:00') must be greater than '00:00:00'. (Parameter 'options.ReceiveLivenessMaxRecoveryDelay')
+options.ReceiveLivenessRecoverySpread ('-00:00:01') must be greater than or equal to '00:00:00'. (Parameter 'options.ReceiveLivenessRecoverySpread')
+```
+
+**Source**: The [receive-liveness watchdog](../../messaging/transports/azure-service-bus.md#receive-liveness), as an `ArgumentOutOfRangeException` when the Azure Service Bus transport is created.
+
+**Trigger**: `ReceiveLivenessBusyCheckInterval` or `ReceiveLivenessMaxRecoveryDelay` is zero or negative, or `ReceiveLivenessRecoverySpread` is negative. Nothing is checked while the watchdog is off.
+
+**What happens next**: The transport is not created, so the service does not receive.
+
+**Fix**: Set a longer `ReceiveLivenessBusyCheckInterval` to check less often. Set `ReceiveLivenessRecoverySpread` to `00:00:00` for no spread. Remove a key to take its default (5 minutes, 1 hour, 2 minutes).
 
 ---
 
