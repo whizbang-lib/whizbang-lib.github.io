@@ -118,8 +118,10 @@ condition visible after the log line scrolled away. See
 
 Most surfaces now have **real** probes: **event-store/DB** (`SELECT 1` in the Postgres driver),
 **transport** (broker connectivity via `ITransport.CheckConnectivityAsync` — RabbitMQ `IConnection.IsOpen`,
-Service Bus `!ServiceBusClient.IsClosed`), and **offload** (`IMessageBodyStore.CheckConnectivityAsync` — a
-blob-service round-trip; in-memory stores are always reachable). Each is registered *smartly*: a real probe
+Service Bus `!ServiceBusClient.IsClosed`), and **offload** (`IMessageBodyStore.CheckConnectivityAsync` on
+the store `Whizbang:BodyOffload:ProviderName` names: a blob-service round-trip; in-memory stores are always
+reachable; a name with no store registered under it is a fault, and no name means nothing is offloaded, so
+healthy). Each is registered *smartly*: a real probe
 when the driver is present, an assumed-healthy placeholder when it isn't (single-service apps with no
 transport/offload). **signal-bus** stays assumed-healthy — its real dependency is the same Postgres the
 event-store source already probes (`wh_signals` + `LISTEN/NOTIFY`), so a DB outage surfaces there. Surfaces

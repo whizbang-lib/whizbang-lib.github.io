@@ -55,6 +55,8 @@ When a message body exceeds the wire-size ceiling of the destination transport, 
 
 The receiver-side experience is transparent: receptors and perspectives see the original message; the claim handling is invisible.
 
+Offload reduces what goes over the transport, not what the database holds: the `wh_outbox` and `wh_inbox` rows keep the full body until the message completes. The claim exists only on the wire and in the `wh_offload_claims` ledger, so size those tables for the original messages.
+
 ## End-to-end DI
 
 ```csharp{

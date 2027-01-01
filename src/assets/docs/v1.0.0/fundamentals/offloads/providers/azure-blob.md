@@ -184,7 +184,7 @@ Behavior is identical against either backend — same upload/download/delete sem
 |---|---|---|
 | `ProviderName` | `null` | The active send-side provider. `null` ⇒ offload disabled (publish inline). |
 | `SizeThresholdBytes` | `65536` (64 KB) | Bodies at/above this offload. Set below the transport ceiling to leave envelope headroom. |
-| `ActiveCleanup` | `false` | `false` ⇒ rely on a blob lifecycle rule to delete old bodies (recommended). `true` ⇒ the consumer worker deletes the body (fire-and-forget) after the inbox row commits. |
+| `ActiveCleanup` | `false` | `false` ⇒ the passive sweep deletes old bodies (recommended; see [Lifecycle / cleanup](#lifecycle--cleanup)). `true` ⇒ the consumer worker deletes the body (fire-and-forget) after the inbox row commits. |
 | `DownloadTimeout` | `100s` (`TimeSpan.FromSeconds(100)`) | Bounds a single receive-side body-store download during rehydration; exceeding it aborts and surfaces a **retryable** failure (the transport redelivers) rather than stalling the consumer on a hung blob call. Binds from `Whizbang:BodyOffload:DownloadTimeout`, like every other key in the section. |
 
 ## Behavior
@@ -197,17 +197,17 @@ Behavior is identical against either backend — same upload/download/delete sem
 
 ## Lifecycle / cleanup
 
-Two cleanup paths, both supported:
+**Passive sweep (default, recommended)**: every upload is recorded in a ledger table, and the maintenance worker deletes each blob, then its ledger row, once the blob is older than `Whizbang:BodyOffload:PassiveExpiry` (30 days by default). Nothing needs configuring, and it suits fan-out topologies where several consumers read the same body. `PassiveExpiry` must be longer than the transport's dead-letter retention plus the time you need to recover a message: a dead-lettered message whose body is gone cannot be replayed. `null` turns the sweep off, and the storage rule is then the only cleanup. The sweep's other keys are in the [configuration reference](../../../operations/configuration/configuration-reference#whizbangbodyoffload--messagebodyoffloadoptions).
 
-**TTL (recommended)**: configure a blob lifecycle rule on the storage account, e.g. "delete after 7 days." `DeleteAsync` becomes a backstop; the lifecycle rule does the actual reaping. Simplest in fan-out subscriber topologies where multiple consumers read the same body.
+**Storage lifecycle rule (backstop)**: a blob lifecycle rule on the storage account catches a blob the ledger does not know, such as one uploaded just before a crash. Set it **longer** than both `PassiveExpiry` and the transport's dead-letter retention, for example 45 days with the default expiry. A shorter rule deletes bodies that messages still need, and their replay fails.
 
-**Active**: set `MessageBodyOffloadOptions.ActiveCleanup = true`. The consumer worker fires `IMessageBodyStore.DeleteAsync(claim)` after the inbox row commits, in a fresh DI scope, fire-and-forget. A failed inbox INSERT never deletes a body still needed for redelivery. The provider's `IgnoreMissing` absorbs fan-out double-delete races. The TTL rule is still the backstop on transient delete failures.
+**Active**: set `MessageBodyOffloadOptions.ActiveCleanup = true`. The consumer worker fires `IMessageBodyStore.DeleteAsync(claim)` after the inbox row commits, in a fresh DI scope, fire-and-forget. A failed inbox INSERT never deletes a body still needed for redelivery. The provider's `IgnoreMissing` absorbs fan-out double-delete races. The passive sweep still removes a body whose delete failed.
 
 ## Production deployment recipe
 
 ```json{
 title: "Production Azure Blob body-offload configuration"
-description: "A managed identity for the account, a defensive MaxDownloadBytes cap, and TTL-based cleanup instead of active deletion."
+description: "A managed identity for the account, a defensive MaxDownloadBytes cap, and the default passive sweep instead of active deletion."
 category: "Offloads"
 difficulty: "INTERMEDIATE"
 tags: ["body-offload", "azure-blob", "production", "cleanup", "max-download-bytes"]
@@ -228,7 +228,7 @@ tags: ["body-offload", "azure-blob", "production", "cleanup", "max-download-byte
 Register the identity (`builder.Services.AddSingleton<TokenCredential>(new ManagedIdentityCredential())`) and call
 `AddWhizbang()`.
 
-Configure a blob lifecycle policy in Azure Storage for the `whizbang-offload-bodies` container — typical: delete blobs older than 7 days. That's the production cleanup path.
+The passive sweep removes old bodies with no further setup. As a backstop, add a blob lifecycle rule in Azure Storage for the `whizbang-offload-bodies` container, longer than `PassiveExpiry` and the transport's dead-letter retention: for example, delete blobs older than 45 days. See [Lifecycle / cleanup](#lifecycle--cleanup).
 
 > The receive side must register the **same provider name** so the rehydrator can find the store. Configuration satisfies this uniformly: every service supplies the same `Whizbang:Storage:AzureBlob:Offloads:ProviderName` (or keeps the default) with zero per-service code.
 

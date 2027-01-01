@@ -3473,19 +3473,6 @@
     "wordCount": 2078
   },
   {
-    "slug": "v1.0.0/messaging/composite-events",
-    "title": "Composite Events",
-    "category": "Messaging",
-    "order": 12,
-    "description": "Wire-only fan-out optimization — emit one envelope carrying N inner events; the receiver expands it at the dispatch seam before invoking receptors and writing the event store. Composite types are never persisted in the event store; only the expanded inner events are recorded.",
-    "tags": "composite, events, bulk, fan-out, batched-append",
-    "version": "v1.0.0",
-    "pageType": "concept",
-    "readingTime": 7,
-    "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/composite-events.md",
-    "wordCount": 1302
-  },
-  {
     "slug": "v1.0.0/messaging/failure-handling",
     "title": "Failure Handling",
     "category": "Messaging",
