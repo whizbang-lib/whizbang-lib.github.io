@@ -2143,8 +2143,9 @@ Migration 1351 adds `wh_perspective_archived_lives`, the archive of
 ### The steps {#perspective-life-key-steps}
 
 1. **At startup** the schema pass adds the two columns to an earlier release's table
-   (`ADD COLUMN IF NOT EXISTS deleted_id ... DEFAULT` the all-zero id, and `deleted_at`). Every existing row is a live
-   record.
+   (`deleted_id ... DEFAULT` the all-zero id, and `deleted_at`). Every existing row is a live
+   record. PostgreSQL does not write that default into the older rows, so the same transaction
+   [makes the table safe to squeeze](./storage-maintenance#squeeze-guard).
 2. **The `perspective-life-keys` maintenance step**, each cycle, takes each table one stage further and records the
    stage it reached:
    - adds the two checks `NOT VALID`, so adding them scans nothing;

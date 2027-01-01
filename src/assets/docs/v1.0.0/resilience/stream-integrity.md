@@ -243,6 +243,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1460_LegacyCompositeChildrenAreStatedInTheHealthReport.sql
   - src/Whizbang.Data.Postgres/Migrations/1441_AnEpochsSettlednessIsDecidedOnce.sql
   - src/Whizbang.Data.Postgres/Migrations/1442_TheEpochGridIsComputedOnce.sql
+  - src/Whizbang.Data.Postgres/Migrations/1965_AVerifiedPlacementIsCarriedIntoItsEpoch.sql
+  - src/Whizbang.Data.Postgres/Migrations/1966_ACutTakesAVerifiedPlacementAsItsPlace.sql
+  - src/Whizbang.Data.Postgres/Migrations/1967_APlacementReleasesTheStreamsHeldForIt.sql
   - src/Whizbang.Data.Postgres/LegacyCompositeChildHealthStep.cs
   - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
 testReferences:
@@ -554,6 +557,7 @@ verifiedDate: 2026-08-04
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionFillSqlTests.UnknownBackoff.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OriginPositionUnknownSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/VerifiedPlacementSqlTests.Subset.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/VerifiedPlacementSqlTests.Cut.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.DoubledBuckets.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.DoubledBucketRepairStep.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.UnreturnedRemovals.cs
@@ -2263,7 +2267,14 @@ targeted perspective folds the earlier events.
   has no row and no cursor on purpose: its purge marker says the missing row is correct.
 - **An evicted row is not a gap** (#2726). A stream whose row [retention evicted](../fundamentals/perspectives/row-retention#what-an-eviction-removes)
   after it folded every event the perspective reads is covered through the position the eviction recorded; it becomes a
-  gap only when a later event is owed.
+  gap only when a later event is owed. This holds when the stream's commit sequences are not in version order, as after
+  an event that arrived late: the eviction records the highest commit sequence the row had folded (#3444).
+  - A record an earlier release stored too low is corrected before the gap is reported, where the stored events prove
+    that the row had folded them.
+  - A record that cannot be proven is left alone. Its stream is reported, and its row is rebuilt once more. The next
+    eviction then records the right position. See
+    [what an eviction records](../fundamentals/perspectives/row-retention#an-eviction-records-how-far-the-row-folded).
+  {verified: EvictedRowCoverageSqlTests.AStreamWhoseFirstVersionHasTheHighestCommitSequence_IsNoGapOnceEvicted_UntilAnEventArrivesAsync, EvictedRowCoverageSqlTests.ARecordAnEarlierReleaseStored_IsCorrectedWhenTheAuditReadsIt_AndIsNoGapAsync, EvictedRowCoverageSqlTests.AnEarlierRecord_IsLeftAlone_WhereItCannotBeToldThatTheRowHadFoldedTheEventAsync, EvictedRowCoverageSqlTests.AnEventThatArrivesAfterTheEviction_AtALowerVersion_IsAGapAsync}
 - **Each audit resumes after the last gap it reported** (#2719). The gap query starts the next audit after the last gap
   of the previous page, and starts over once it reaches the end of the store, so gaps beyond
   `MaxCoverageGapReportsPerAudit` are reached on later audits instead of the same first page being reported every time.
@@ -3334,11 +3345,32 @@ so a cut now waits for it (#2700):
   themselves are counted on `whizbang.stream_integrity.origin_positions_unfilled`.
 - **The release.** When an answer fills a position of an event of a held stream, that stream is made due at the time it
   was first held, so the next run retries it.
+- **An event placed by verification.** Its position is never asked for, so it does not hold the cut for one (#3416). The
+  cut waits until [the event's epoch](#an-event-purged-before-its-position-was-kept-is-placed-by-verification) is closed,
+  sealed here to its end (while this service audits the origin), and has no refold queued, and carries the event into that
+  epoch's removed row. A restore puts the placement back. The epoch's digest is the same before the cut, after it and
+  after the restore. A placement makes a stream held for it due at once, and the upgrade does so for streams already held
+  (migrations 1965 to 1967).
+  {verified: VerifiedPlacementSqlTests.Archive_OfAnEventPlacedInASealedEpoch_IsCut_AndTheEpochsDigestStaysAsync, VerifiedPlacementSqlTests.Archive_OfAPlacedEvent_WhoseEpochIsStillOpen_WaitsForItToCloseAsync, VerifiedPlacementSqlTests.Archive_OfAPlacedEvent_WaitsUntilTheSealIsPastItsWholeEpoch_AndIsDueOnceItIsAsync, VerifiedPlacementSqlTests.Archive_OfAPlacedEvent_WhoseEpochsRefoldIsQueued_WaitsForTheQueueAsync, VerifiedPlacementSqlTests.Archive_OfAPlacedEvent_FromAnOriginNothingAuditsAnyMore_WaitsForItsEpochToClose_NotForTheSealAsync, VerifiedPlacementSqlTests.Truncate_OfAPrefixHoldingAPlacedEvent_KeepsTheEpochsDigest_AndTheRestOfTheStreamAsync, VerifiedPlacementSqlTests.Restore_OfAnArchivedPlacedEvent_PutsItsPlacementBack_AndCountsItOnceAsync, VerifiedPlacementSqlTests.APlacement_MakesTheStreamHeldForItDue_AndLeavesTheOthersAsync, VerifiedPlacementSqlTests.AStreamHeldBeforeTheUpgrade_IsDueAfterIt_WithNoOperator_AndIsCutAsync, ObjectArchivedCarriedEventsTests.AnEventPlacedByVerification_IsArchivedInItsEpoch_AndRestoredIntoItAsync, ConvergenceScenarioTests.StreamsPlacedByVerification_DueForArchiving_AreArchived_AndThePairStaysSealedAsync}
 - **An origin that cannot answer.** An event its origin answered `unknown` is asked again only after the
   [recheck interval](#filling-missing-origin-positions) (`OriginPositionFill:UnknownRecheckAfter`), keeps holding its
   stream, and stays counted as waiting: nothing is held silently. Excluding the event from integrity
   ([integrity exclusions](./integrity-exclusions)) is what lets the stream go, because an excluded event is counted by no
   digest.
+
+**What an operator sees and does for an event with neither a position nor a placement.**
+
+- **The stream waits.** Its cut answers `awaiting_seal` on every try, and the query below counts it under its origin. One
+  such event holds the whole stream, even beside events that are placed.
+- **The seal stops at the same event.** The windows that hold it stay undecided, so the origin's seal here does not pass
+  it. The [health report](#health-report-reasons) gives `awaiting_operator` or `held_events` as the reason.
+- **It is reported.** Once the origin has answered *unknown* often enough, one Warning
+  [names the selection](../operations/diagnostics/error-reference#unknown-answers-await-an-operator), and
+  `whizbang.stream_integrity.origin_positions_awaiting_operator` counts the event until it is settled.
+- **Exclude it** with that selection, if the origin cannot be repaired. The next retry then cuts the stream. An exclusion
+  does not move the retry forward, so with the [backoff](#a-held-stream-backs-off) that can take up to a day.
+
+{verified: VerifiedPlacementSqlTests.Archive_OfAReceivedEventWithNoPositionAndNoPlacement_StillWaits_AloneOrBesideAPlacedOneAsync, CutWaitsForOriginPositionSqlTests.Record_OfACutHeldForAPosition_NamesTheOrigin_StaysHeldOnAnUnknownAnswer_AndLetsGoOnceExcludedAsync}
 
 A received event that was cut without its position anyway (the gate off, an origin nothing audits, a purge, or a cut
 made before migration 801) is recorded in `wh_unplaced_carried_events`. The walk asks its origin for it with the held
@@ -3381,7 +3413,9 @@ highest of that origin's positions the cut would remove (`held_through`), migrat
 lane's open epoch, or by a consumer's seal, names no origin. Any answer other than `awaiting_seal` forgets the row.
 
 When that origin's seal advances past `held_through`, `wh_release_cuts_held_by_seal` makes the stream due at once (at
-the time it was first held), and the next run retries it instead of waiting out its backoff. The selection queries
+the time it was first held), and the next run retries it instead of waiting out its backoff. For an event placed by
+verification, `held_through` is its epoch's last position, because where in the epoch the event sits is unknown. The
+selection queries
 (`wh_stream_policy_candidates`, `wh_due_stream_dispositions`) are unchanged: a backed-off stream is skipped by the due
 time they already check.
 
@@ -9211,7 +9245,10 @@ What a placement changes:
   position walk passes it: it is not asked about, or reported for an operator, again.
 - **It follows its event.** When a placed event changes (its position filled, its origin, flags, type, tenant, stream
   or version changed) or is deleted, the placement is forgotten, the held totals get it back, and its sealed epoch
-  refolds.
+  refolds. A cut is the exception: the event's count stays in its epoch, and its placement is kept for a restore
+  ([a cut waits for a received event's position](#a-cut-waits-for-a-received-events-position)). A purge keeps the count
+  the same way.
+  {verified: VerifiedPlacementSqlTests.Archive_OfAnEventPlacedInASealedEpoch_IsCut_AndTheEpochsDigestStaysAsync, VerifiedPlacementSqlTests.Purge_OfAStreamHoldingAPlacedEvent_KeepsTheEpochsDigestAsync, VerifiedPlacementSqlTests.Restore_OfAnArchivedPlacedEvent_PutsItsPlacementBack_AndCountsItOnceAsync}
 
 | Choice | Why | Verified |
 |---|---|---|

@@ -1323,7 +1323,7 @@ await dispatcher.SendAsync(new RebuildPerspectiveCommand(
 ```
 
 `RebuildOrigin` also carries a `RebuildTrigger`, which separates an operator's repair from the framework's
-own background work (`Requested`, `Migration`, `StartupScan`, or `TableRewrite` when the maintenance cycle rewrote the perspective's table by a [blue-green rebuild](../../operations/infrastructure/storage-maintenance#blue-green-rewrite)). `Unknown` is the zero value, so an event
+own background work (`Requested`, `Migration`, `StartupScan`, `IndexRepair` when the maintenance cycle resolved two rows of one record that a [damaged index](../../operations/infrastructure/storage-maintenance#blank-index-entries) had let in, or `TableRewrite` when the maintenance cycle rewrote the perspective's table by a [blue-green rebuild](../../operations/infrastructure/storage-maintenance#blue-green-rewrite)). `Unknown` is the zero value, so an event
 stored before provenance existed does not claim somebody asked for it.
 
 ### Did it change anything? {#rebuild-row-digest}
