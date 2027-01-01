@@ -350,7 +350,10 @@ an older instance doesn't stand down for a newer **application** version when al
   older instance never changes the schema beside a newer one.
 
 Otherwise the version decides, as above. It also decides when the contracts aren't known: an assembly with messages has no
-locks, or one of the two is of a release before this rule. Locking your messages is what turns this on.
+locks, or one of the two is of a release before this rule. Locking your messages is what turns this on. The `MessageContracts`
+startup step names each assembly that has messages without locks.
+
+{verified: MessageContractsStartupStepTests.AnAssemblyWithoutLocks_IsNamedAsync}
 
 {verified: MessageContractsTests.TheFingerprint_CoversEveryAssemblyWithMessages_OrIsNotKnownAsync, MessageContractsStartupStepTests.AStart_RecordsItsContractsAsync}
 

@@ -229,6 +229,10 @@ from then on it is one more former name of its type: its receptors and perspecti
 What is stored is the name the sender used. The name itself is stored too, before the first message under it, so every
 instance has it after a restart.
 
+Events under the new name that were lost before the service knew it are
+[asked for](../../resilience/stream-integrity#a-renamed-event) as soon as it does. A service learns up to 1,000 names. Past
+that it logs a warning and no longer recognizes new ones, until it is deployed with the renames.
+
 With [addressed delivery](../../messaging/addressed-delivery), a service that still lists the earlier name is sent the message
 under the new one.
 

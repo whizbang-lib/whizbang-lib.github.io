@@ -1000,7 +1000,9 @@ has history under each name it had. Stream integrity treats those names as one t
 | Rule | Why | Verified by |
 |------|-----|-------------|
 | The audit asks each origin about a consumed event under its current name and every former one, and keeps the repairs open under each. | Asking for the current name alone leaves the older events unaudited and forgets their repairs. | {verified: ConsumedMessageTypesTests.EventTypeNames_ARenamedEvent_IsListedUnderItsFormerNamesToo_AndEachIsKeptAsync} |
-| A rename is not a subscription expansion: the new name takes over the former one's registration, with no backfill. | The service has consumed the event all along. | {verified: SubscriptionExpansionWorkerTests.ARename_IsNotAnExpansion_AndBackfillsNothingAsync} |
+| A rename is not a subscription expansion: the new name takes over the former one's registration, and the former name's history is not asked for again. | The service has consumed the event all along. | {verified: SubscriptionExpansionWorkerTests.ARename_IsNotAnExpansion_AndAsksOnceForWhatWasSentUnderTheNewNameAsync} |
+| What was sent under the new name is asked for once, as soon as the service knows the name: from the first message under it that arrives, or else at the start of the build that has the rename. | The sender can have been deployed first. What was lost before this service knew the name was compared by no audit, and the seal moved past it. | {verified: ConvergenceRenamedEventTests.EventsLostBeforeTheirNewNameWasKnown_AreAskedForOnceItIsKnownAsync, SubscriptionExpansionWorkerTests.ANameLearnedWhileRunning_IsAskedForThen_AndAgainAfterAFailureAsync} |
+| With repair off, the new name is registered as `RenamePending` and a warning is logged at each start. It is asked for once repair is on. | What may be missing stays visible. | {verified: SubscriptionExpansionWorkerTests.ARename_WithRepairOff_IsAskedForOnceRepairIsOnAsync, ConsumedTypeRegistryTests.ANewNameOfAConsumedType_WaitsUntilItIsAskedFor_AndNoOtherStatusChangesAsync} |
 | A former name that was never registered is backfilled. | An origin matches the stored name, so that history was never asked for. | {verified: SubscriptionExpansionWorkerTests.AFormerNameNeverAskedFor_IsBackfilled_WhenOnlyTheCurrentNameIsRegisteredAsync} |
 | When an earlier release registered the new name as a new type, the former name's history is asked for once more. | That release did not keep events sent under the former name, and its seal may have moved past them. | {verified: SubscriptionExpansionWorkerTests.ARenameAnEarlierReleaseTookForANewType_BackfillsTheFormerName_OnceAsync, ConsumedTypeRegistryTests.Requeue_MakesATypePendingAgain_UnlessItWasRequestedSinceAsync} |
 | The owner of an event is judged by the namespace of its current name, then by the namespace it was stored under. | After a rename moves an event, nobody may own the former namespace, or another service may. | {verified: IntegrityDomainOwnershipTests.AMovedEvent_WhoseFormerNamespaceNoOneOwnsNow_IsTheCurrentNamespacesOwnersAsync, IntegrityDomainOwnershipTests.AMovedEvent_WhoseFormerNamespaceAnotherServiceOwnsNow_IsStillTheCurrentNamespacesOwnersAsync, IntegrityDomainOwnershipTests.AMovedEvent_WhoseOwnerIsNotYetReleased_IsItsFormerNamespacesOwnersAsync, IntegrityDomainOwnershipTests.AMovedEvent_ThisServiceOwnsNow_IsNoOtherServices_ThoughOneClaimsTheFormerNamespaceAsync} |
@@ -1008,6 +1010,9 @@ has history under each name it had. Stream integrity treats those names as one t
 
 Two services compare their rules only for the names both know. While one has renamed an event and the other has not, a
 difference in that event's rules is not reported.
+
+**Limit:** until a message under the new name arrives, a service that isn't deployed with the rename doesn't know there is
+anything to miss, and nothing reports it. It asks at the latest when it is deployed.
 
 ### Paced backfill {#paced-backfill}
 
