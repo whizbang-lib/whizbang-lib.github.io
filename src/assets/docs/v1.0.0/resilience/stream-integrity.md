@@ -6940,6 +6940,27 @@ flowchart LR
 - **After a restart.** The kept gaps do not say when they were seen, so a new process gives each a whole interval from
   its first pass. The pair guard's last verdict is what it goes by until the origin is heard from again.
 
+### Quiet when idle: the design choices {#quiet-when-idle-design-choices}
+
+Each choice of the two sections above, why it was made, and the test that fails when it is reversed.
+
+| Choice | Why | Locked by |
+| --- | --- | --- |
+| Only events this service wrote count as movement | A received event is its author's news. Counting it sends a checkpoint for something nobody can verify against this service | {verified: IntegrityCheckpointAdvanceTests.Advance_ReceivedEventsAndIntegrityTraffic_MoveTheWatermark_AndAreCountedByNoBucketAsync, IntegrityCheckpointAdvanceTests.Advance_OneAuthoredEventAmongReceivedOnes_IsCountedAloneInItsWindowAsync} |
+| With owned domains registered, only owned types count | An event of a type this service does not own was written elsewhere, whatever its origin column says | {verified: IntegrityCheckpointOwnershipTests.RunCheckpointOnce_OwnedDomainsRegistered_AWindowOfOthersTypes_WaitsForTheHeartbeatAsync} |
+| The publisher reads the counts, not the watermark | The watermark rises over what was received, so it cannot tell news from traffic | {verified: IntegrityCheckpointWorkerTests.RunCheckpointOnce_AWatermarkThatRoseOverNothingCounted_WaitsForTheHeartbeatAsync} |
+| Two services that write nothing go quiet, however many checkpoints they exchange | Each answering the other is a loop that never ends, and one service alone cannot show it | {verified: IntegrityCheckpointAdvanceTests.TwoServicesWithNoEventsOfTheirOwn_ExchangingCheckpoints_SendOnlyHeartbeatsAsync} |
+| The heartbeat stays | Silence alone cannot be told from a lost origin | {verified: IntegrityCheckpointWorkerTests.RunCheckpointOnce_AnUnmovedWindow_WaitsForTheHeartbeat_AndAMovedOneGoesAtOnceAsync} |
+| A consumer confirms its own open gap without another checkpoint | The confirmation would otherwise wait for the heartbeat. Extra checkpoints from the origin would add traffic and not help a consumer that is still behind | {verified: IntegrityCheckpointReceptorTests.Recheck_ADeficitOfAnOriginGoneQuiet_IsConfirmedOneIntervalAfterItsFirstSight_NotSoonerAsync, ConvergenceQuietOriginTests.ADeficitInTheLastWindowOfAnOriginGoneQuiet_IsConfirmedAndRepaired_WithoutAnotherCheckpointAsync} |
+| Never sooner than one interval after the gap was last looked at, and a whole interval after a restart | A straggler needs the time to arrive; a gap confirmed early sends repair after events on their way | {verified: IntegrityCheckpointReceptorTests.Recheck_AfterARestart_ConfirmsAGapSeenBeforeIt_WithoutACheckpointAsync, IntegrityGapTrackerTests.DuePending_IsAGapTimedAnIntervalAgo_AndNeverOneNotTimedAsync} |
+| A consumer that is behind defers, and looks again by itself | Its missing events may be queued here | {verified: IntegrityCheckpointReceptorTests.Recheck_AConsumerThatIsBehind_Defers_AndConfirmsOnceItCaughtUp_WithoutAnotherCheckpointAsync} |
+| The recheck runs in the maintainer's delivery drain, after the deliveries | That is where a received checkpoint confirms gaps, already on one instance and under the idle gate | {verified: IntegrityDeliveryWorkerTests.AnAdmittedPass_RechecksPendingGapsAfterTheDrain_InsideTheDrain_OnTheWorkersClockAsync, IntegrityDeliveryWorkerTests.APassThatIsNotAdmitted_RechecksNothingAsync} |
+| Nothing pending, nothing read | An idle service must not pay for a check that has nothing to check | {verified: IntegrityCheckpointReceptorTests.Recheck_WithNoPendingGap_ReadsNothingAfterTheOneLoadOfAProcessAsync} |
+| One repair and report budget for a checkpoint and the rechecks after it | A budget per recheck would multiply the storm cap | {verified: IntegrityCheckpointReceptorTests.Recheck_AcrossRepeatedRechecksInAnInterval_SpendsOneCheckpointsRepairAndReportBudgetAsync, IntegrityGapTrackerTests.ConfirmationBudget_ARecheckAddsNoSecondBudgetToAnIntervalAsync} |
+| A checkpoint and a recheck take turns | Two confirmations at once could each keep a pending set the other changed | {verified: IntegrityCheckpointReceptorTests.Recheck_AndACheckpoint_NeverWorkOnTheSameGapTogetherAsync} |
+| A halted pair is not rechecked | Two services that count by different rules prove nothing by comparing | {verified: IntegrityCheckpointReceptorTests.Recheck_AHaltedPair_KeepsItsGaps_ReadsNothing_AndConfirmsOnceThePairAgreesAsync} |
+| A failed confirmation puts its gaps back | No later checkpoint carries that window again, so a dropped gap is forgotten | {verified: IntegrityCheckpointReceptorTests.Recheck_ThatFails_KeepsEveryGapItHadNotSettled_AndTriesAgainAnIntervalLaterAsync} |
+
 ### Checkpoints are not idle-gated {#checkpoints-are-not-idle-gated}
 
 {verified: IntegrityTimerWorkersOnTheMaintainerTests.Checkpoints_AreNotIdleGated_BecauseAMissingCheckpointIsTheConsumersLivenessAlarmAsync, IntegrityTimerWorkersOnTheMaintainerTests.TheLivenessCheck_AllowsForTheTimeReceivedCheckpointsWaitedInTheQueueAsync}
