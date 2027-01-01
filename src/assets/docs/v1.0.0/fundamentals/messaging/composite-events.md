@@ -772,13 +772,30 @@ fan-out children — so pre-fanout side-effects and children commit
 **all-or-nothing**. A pre-fanout receptor that throws fails the composite inbox
 row → normal retry → DLQ, exactly like any other dispatch failure.
 
-Only a composite's **inline** receptors run at all — `_invokePreFanoutHookAsync`
-invokes just its `PreInboxInline` / `PostInboxInline` stages, and only their
-emissions fold into the atomic commit. After fan-out, `ProcessOneInnerAsync`
-returns early, so the composite's own **detached** (`[FireAt(...Detached)]`)
-receptors never fire: a composite has no lifecycle of its own past fan-out. The
-children then dispatch normally post-fan-out, running their full per-inner-event
-lifecycle — there is no composite awareness downstream.
+The step runs the composite's `PreInboxInline` receptors, then its `PostInboxInline` receptors, then its
+receptors with no `[FireAt]`, all before the split, and only their emissions fold into the atomic commit. A receptor
+with no `[FireAt]` handles a received composite here, as it handles any
+[received message](../../messaging/inbox-pattern#when-a-receptor-throws): what it writes commits with the children,
+and a `FanoutDirective` it sets is honored. After fan-out, `ProcessOneInnerAsync` returns early, so the composite's own
+**detached** (`[FireAt(...Detached)]`) receptors and `ImmediateDetached` never fire: a composite has no lifecycle of
+its own past fan-out. The children then dispatch normally post-fan-out, running their full per-inner-event lifecycle.
+There is no composite awareness downstream.
+
+**A failed attempt commits nothing, and the retry runs the step again.** A receptor that throws, or a commit that
+fails, ends the attempt before any child exists. The row is offered again after its backoff and dead-lettered once it
+is past `MaxInboxAttempts`. What the step's stages wrote and decided was held for a commit that did not happen, so the
+claims of both stages are released and the retry runs them again from the start, including a `PreInboxInline` or
+`PostInboxInline` receptor that had already succeeded. The retry then fans out again, and stores the children once:
+they are stored by the one commit that also deletes the composite's row, under ids derived from the composite's.
+A composite's pre-fanout receptors must therefore be idempotent.
+
+{verified: InboxDispatchWorkerCompositeDefaultReceptorTests.WhenADefaultReceptorOfACompositeFails_TheEarlierInlineStage_RunsAgainOnTheRetry_SoItsWriteAndDirectiveAreNotLostAsync, InboxDispatchWorkerCompositeDefaultReceptorTests.WhenTheSplitsCommitFails_TheRetryRunsTheStepAgain_AndStoresTheChildrenAndTheWriteOnceAsync}
+
+:::updated
+Before this release a receptor with no `[FireAt]` never ran for a received composite, and a `PreInboxInline` or
+`PostInboxInline` receptor that had succeeded was skipped on the retry of an attempt that committed nothing, so what it
+wrote was never committed and its directive was not applied.
+:::
 
 `DispatchOutboxCollector` is `AsyncLocal`-backed so it flows across the fresh DI
 scope the dispatcher's outbox seam opens. When no collector is open, outbox

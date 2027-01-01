@@ -192,7 +192,7 @@ graph TD
     F --> G[COMMIT TRANSACTION]
     E --> G
 
-    G --> H[OutboxPublishWorker:<br/>claims via claim_work]
+    G --> H[OutboxDrainWorker:<br/>fetches the rows ClaimWorker leased]
     H --> I[Publish to Transport]
     I --> J[complete_outbox_published:<br/>DELETE from wh_outbox]
 
@@ -281,12 +281,12 @@ service) mints a fresh id each call, so code there still needs the application-s
 
 ### Outbox Processing Flow
 
-```mermaid{caption="Outbox processing flow — after the application commits, ClaimWorker leases the row, the publish worker sends it to the transport, and complete_outbox_published deletes it." tests=["OutboxPublishWorkerTests.SingularPublish_HappyPath_RoutesToOutboxCompletionChannelAsync"]}
+```mermaid{caption="Outbox processing flow — after the application commits, ClaimWorker leases the row and hands its stream id on, OutboxDrainWorker fetches the row and sends it to the transport, and complete_outbox_published deletes it." tests=["OutboxDrainWorkerTests.OutboxDrainWorker_OnStreamId_FetchesBatch_PublishesEach_EnqueuesCompletionAsync"]}
 sequenceDiagram
     participant App as Application
     participant DB as PostgreSQL<br/>(Application DB)
     participant CW as ClaimWorker
-    participant OPW as OutboxPublishWorker
+    participant ODW as OutboxDrainWorker
     participant T as Transport
 
     App->>DB: BEGIN TRANSACTION
@@ -297,13 +297,15 @@ sequenceDiagram
     Note over DB: Outbox entry persisted<br/>atomically with order
 
     CW->>DB: claim_work()
-    DB-->>CW: OrderCreated (leased)
-    CW->>OPW: dispatch via outbox channel
+    DB-->>CW: stream id (OrderCreated leased)
+    CW->>ODW: stream id via outbox drain channel
+    ODW->>DB: fetch_outbox_batch(stream id)
+    DB-->>ODW: OrderCreated
 
-    OPW->>T: Publish OrderCreated to transport
-    T-->>OPW: Ack
+    ODW->>T: Publish OrderCreated to transport
+    T-->>ODW: Ack
 
-    OPW->>DB: complete_outbox_published([id])
+    ODW->>DB: complete_outbox_published([id]), batched by the completion flush worker
     DB->>DB: DELETE FROM wh_outbox<br/>WHERE message_id = ...
 
     Note over DB: ✅ Message delivered<br/>Outbox entry removed

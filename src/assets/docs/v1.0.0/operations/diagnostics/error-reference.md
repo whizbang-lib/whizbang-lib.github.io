@@ -1593,6 +1593,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ901 | Warning | [No Stream Model Exists for This Model](whiz901.md) |
 | WHIZ902 | Warning | [Receptor Reads Its Own Stream Through a Lens](whiz902.md) |
 | WHIZ903 | Warning | [[AwaitPerspectiveSync] on a Command Receptor](whiz903.md) |
+| WHIZ904 | Error | [A Receptor's Long-Running Declaration Is Invalid](whiz904.md) |
 
 ---
 

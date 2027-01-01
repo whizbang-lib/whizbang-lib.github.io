@@ -17,7 +17,6 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Core/Messaging/IDeadLetterStore.cs
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Data.Postgres/Migrations/017_ProcessOutboxFailures.sql
   - src/Whizbang.Data.Postgres/Migrations/018_ProcessInboxFailures.sql
@@ -29,7 +28,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageProcessingStatusTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresFunctionTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerBranchCoverageTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeadLetterFilterTests.cs
 lastMaintainedCommit: '62abd3a45'
@@ -355,7 +354,7 @@ Whizbang ships a first-class internal dead-letter queue (the `wh_dead_letters` t
 | Path | Worker | Option (default) |
 |---|---|---|
 | Inbox dispatch | `InboxDispatchWorker` | `InboxDispatchWorkerOptions.MaxInboxAttempts = 10` |
-| Outbox publish | `OutboxPublishWorker` / `OutboxDrainWorker` | `MaxOutboxAttempts = 10` |
+| Outbox publish | `OutboxDrainWorker` (pre-publish gate) | `OutboxDrainWorkerOptions.MaxOutboxAttempts = 10` |
 | Perspective apply | `PerspectiveWorker` (pre-apply filter) | `PerspectiveWorkerOptions.MaxPerspectiveEventAttempts = 10` |
 
 When the cap is exceeded, the row is moved to `wh_dead_letters` with `MessageFailureReason.MaxAttemptsExceeded` (preserving the last real error text as the forensic snapshot) and deleted from its work table, unblocking the stream. Setting an option to `null` restores infinite-retry behavior. See the Dead Letter Queue operations pages for recovery flows.
@@ -596,5 +595,5 @@ public record MessageFailure {
 
 - `tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresFunctionTests.cs` — `ProcessOutboxFailures_SetsFailureFlagsAndSchedulesRetryAsync` and related SQL-function tests
 - `tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageFailureTests.cs` — failure record + reason classification
-- `tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs` — outbox max-attempts dead-letter promotion
+- `tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerBranchCoverageTests.cs` — outbox max-attempts dead-letter promotion (`AttemptsOverLimit_DeadLetterMoveCompletesAsynchronously_RowIsMovedAndNotPublishedAsync`, `AttemptsWithinLimit_WithDeadLetterMetrics_CountsNoPromotionAsync`)
 - `tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeadLetterFilterTests.cs` — perspective pre-apply dead-letter filter

@@ -772,6 +772,19 @@ cohort: no saga runs there to arm them again, so give the cohort up.
 | Per-item streams (a saga service with an item repository) | Each item stream is purged whole: events, bodies, the item's projection rows, cursors and work, each stream marked purged so a late item event is skipped instead of recreating its row. Batches of `ReclaimBatchSize` streams, each a transaction of its own. | Each item stream is sealed; the [scheduled disposition](../events/stream-end-of-life.md#scheduled-disposition) archives it after its own grace, readable through read-through on load, rewind and rebuild. |
 | The saga stream (both topologies; a generated saga's only stream) | The prefix before the closing event is truncated. The closing event, and anything appended after it (a late tick, the reclaim trigger itself), remains. | The prefix before the closing event is moved to the archive. |
 
+**One delivery removes the whole run, within a stated maximum.** For a hand-written saga service the reclaim trigger
+is received by the saga reclaim router, and one delivery removes every item stream of the run, batch by batch. That
+can outlast the default lease renewal cap, so the router is registered as a
+[long-running receptor](../receptors/long-running-receptors#the-frameworks-own-receptors): the trigger's inbox row
+keeps its lease for up to `SagaOptions.ClosedRunReclaimMaxDuration` (4 hours by default; read when the router is
+registered, at startup). At the maximum the reclaim is canceled and the trigger retried. Each batch committed on its
+own, so the retry finds those batches already removed and goes on from there. The value must be positive: the setter
+refuses zero or less with an `ArgumentOutOfRangeException` naming the setting, so a host configured with one fails
+when its saga options are first read. A saga declared with `[Saga]` reclaims in one call through its own generated
+receptor, which needs no declaration.
+
+{verified: SagaWatchdogTickRoutingTests.Registrar_DeclaresTheReclaimRouterLongRunning_AndNoOtherAsync, SagaReclaimTests.Options_ClosedRunReclaimMaxDuration_DefaultsToFourHours_AndMustBePositiveAsync, SagaReclaimTests.Configuration_ClosedRunReclaimMaxDurationOfZero_IsRefusedNamingItsKeyAsync, SagaReclaimTests.Reclaim_PerItemStreams_GoesInBatches_TheLastCarryingTheSagaStreamAsync, SagaReclaimTests.Reclaim_GeneratedSaga_IsOneCallCarryingTheSagaStreamAsync}
+
 The run's projection row and its closing event always remain: the closing event carries everything of record, so a
 rebuild that folds it alone reconstructs the closed row ([the closing event](#the-closing-event)). A consumer perspective
 that projects item detail cannot rebuild a reclaimed run's item rows after `Delete`; choose `Archive` for a saga whose

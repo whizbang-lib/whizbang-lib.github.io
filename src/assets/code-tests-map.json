@@ -13483,17 +13483,7 @@
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs",
-        "testMethod": "StalledSubscription_StillHandlingAnotherMessage_IsReportedOnceAndTheMessageCompletesAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs",
         "testMethod": "SessionSubscription_EverySlotHeld_CountsTheStallFromTheSlotThatFreesAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs",
-        "testMethod": "NonSessionSubscription_EveryCallInProgress_CountsTheStallFromTheCallThatEndsAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -14158,7 +14148,7 @@
         "linkSource": "XmlTag"
       },
       {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs",
+        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AzureServiceBusTransportLivenessHandlingTests.cs",
         "testMethod": "StalledSubscription_StillHandlingAnotherMessage_IsReportedOnceAndTheMessageCompletesAsync",
         "linkSource": "XmlTag"
       }
@@ -15610,17 +15600,7 @@
       },
       {
         "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs",
-        "testMethod": "StalledSubscription_StillHandlingAnotherMessage_IsReportedOnceAndTheMessageCompletesAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs",
         "testMethod": "SessionSubscription_EverySlotHeld_CountsTheStallFromTheSlotThatFreesAsync",
-        "linkSource": "XmlTag"
-      },
-      {
-        "testFile": "tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs",
-        "testMethod": "NonSessionSubscription_EveryCallInProgress_CountsTheStallFromTheCallThatEndsAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -148442,6 +148422,11 @@
       },
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs",
+        "testMethod": "WithoutOptions_TheDefaultLockTimeoutsApplyAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs",
         "testMethod": "TheLockTimeout_DefaultsToTwoSeconds_AndBindsFromConfigurationAsync",
         "testLine": 24,
         "testClass": "PgSqueezeTableRewriterTests",
@@ -148450,7 +148435,7 @@
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs",
         "testMethod": "TheLockTimeout_IsValidatedAsync",
-        "testLine": 43,
+        "testLine": 52,
         "testClass": "PgSqueezeTableRewriterTests",
         "linkSource": "Convention"
       }
@@ -226193,6 +226178,11 @@
       {
         "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs",
         "testMethod": "TheLockTimeout_DefaultsToTwoSeconds_AndBindsFromConfigurationAsync",
+        "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs",
+        "testMethod": "WithoutOptions_TheDefaultLockTimeoutsApplyAsync",
         "linkSource": "XmlTag"
       },
       {
@@ -352314,46 +352304,7 @@
         "linkSource": "XmlTag"
       }
     ],
-    "AzureServiceBusTransportLivenessWiringTests.StalledSubscription_StillHandlingAnotherMessage_IsReportedOnceAndTheMessageCompletesAsync": [
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 444,
-        "sourceSymbol": "EnableReceiveLivenessWatchdog",
-        "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
-        "sourceLine": 449,
-        "sourceSymbol": "_recoverStalledSubscriptionAsync",
-        "sourceType": "Method",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs",
-        "sourceLine": 58,
-        "sourceSymbol": "ReceiveLivenessWatchdog",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
     "AzureServiceBusTransportLivenessWiringTests.SessionSubscription_EverySlotHeld_CountsTheStallFromTheSlotThatFreesAsync": [
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
-        "sourceLine": 444,
-        "sourceSymbol": "EnableReceiveLivenessWatchdog",
-        "sourceType": "Property",
-        "linkSource": "XmlTag"
-      },
-      {
-        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs",
-        "sourceLine": 58,
-        "sourceSymbol": "ReceiveLivenessWatchdog",
-        "sourceType": "Class",
-        "linkSource": "XmlTag"
-      }
-    ],
-    "AzureServiceBusTransportLivenessWiringTests.NonSessionSubscription_EveryCallInProgress_CountsTheStallFromTheCallThatEndsAsync": [
       {
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusOptions.cs",
         "sourceLine": 444,
@@ -353136,6 +353087,15 @@
         "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
         "sourceLine": 423,
         "sourceSymbol": "Task",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "AzureServiceBusTransportLivenessHandlingTests.StalledSubscription_StillHandlingAnotherMessage_IsReportedOnceAndTheMessageCompletesAsync": [
+      {
+        "sourceFile": "src/Whizbang.Transports.AzureServiceBus/AzureServiceBusTransport.cs",
+        "sourceLine": 449,
+        "sourceSymbol": "_recoverStalledSubscriptionAsync",
         "sourceType": "Method",
         "linkSource": "XmlTag"
       }
@@ -569543,6 +569503,22 @@
         "sourceLine": 16,
         "sourceSymbol": "TableRewriteTarget",
         "sourceType": "Class",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "PgSqueezeTableRewriterTests.WithoutOptions_TheDefaultLockTimeoutsApplyAsync": [
+      {
+        "sourceFile": "src/Whizbang.Core/Workers/PgSqueezeTableRewriter.cs",
+        "sourceLine": 42,
+        "sourceSymbol": "PgSqueezeTableRewriter",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      },
+      {
+        "sourceFile": "src/Whizbang.Core/Messaging/DamagedIndex.cs",
+        "sourceLine": 10,
+        "sourceSymbol": "SqueezeLockTimeouts",
+        "sourceType": "Record",
         "linkSource": "XmlTag"
       }
     ],
@@ -827988,9 +827964,9 @@
     }
   ],
   "metadata": {
-    "generated": "2027-01-01T02:55:28.042Z",
+    "generated": "2027-01-01T09:00:56.902Z",
     "sourceFiles": 3229,
-    "testFiles": 6081,
+    "testFiles": 6082,
     "totalLinks": 36547,
     "codeSymbols": 5624,
     "testMethods": 30923,

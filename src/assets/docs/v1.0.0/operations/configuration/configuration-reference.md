@@ -213,6 +213,10 @@ Removed keys the library declares:
 | `Whizbang:Transports:<transport>:MessageProcessing:InboxBatchSize` | `Whizbang:Workers:InboxBatch:MaxSize`. See [sliding window options](#sliding-window-options) |
 | `Whizbang:Transports:<transport>:MessageProcessing:InboxBatchSlideMs` | `Whizbang:Workers:InboxBatch:SlidingWindow` |
 | `Whizbang:Transports:<transport>:MessageProcessing:InboxBatchMaxWaitMs` | `Whizbang:Workers:InboxBatch:MaxWait` |
+| `Whizbang:Workers:OutboxPublish:Enabled` | Nothing. The channel-based outbox publisher is removed ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)). It was off by default and published nothing when on, so the per-stream drain's switch is deliberately not named as a replacement: carrying `false` over would turn off the only outbox publish path. See [OutboxDrainWorkerOptions](#outboxdrainworkeroptions) |
+| `Whizbang:Workers:OutboxPublish:MaxBulkPublishBatchSize` | `Whizbang:Workers:OutboxDrain:MaxPublishBatchSize` |
+| `Whizbang:Workers:OutboxPublish:MaxOutboxAttempts` | `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts`, the dead-letter threshold of the outbox |
+| `Whizbang:Workers:OutboxPublish:TransportNotReadyRetryDelayMilliseconds` | Nothing. The drain holds a pass until the transport reports ready instead of retrying on a delay |
 | `Whizbang:Database:RoleAssignment:Enabled` | Nothing. Every duty is a role assignment and there is no other way to hold one (#2044). See [every duty is a role assignment](../startup/capabilities-and-duties#role-assignment-the-default) |
 | `Whizbang:Database:RoleAssignment:HoldLegacySessionLock` | Nothing. The legacy-lock bridge is gone; an older release's duty is seen through the holding it records. See [a rolling deploy from a release that held duties by session lock](../startup/capabilities-and-duties#legacy-holder) |
 | `Whizbang:Database:Stamper:AdvisoryLockKey` | Nothing. The commit-order stamper takes no lock of its own; it leads through the `commit-stamper` role. See [Commit sequence](../../fundamentals/work-coordinator/commit-sequence#leadership) |
@@ -283,7 +287,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:PerspectiveRowRetention` | `PerspectiveRowRetentionOptions` | Automatic |
 | `Whizbang:Temporal` | `TemporalOptions` | Automatic |
 | `Whizbang:Tags` | `TagOptions` | Automatic |
-| `Whizbang:Workers:*` (Claim, Heartbeat, LeaseHandle, LeaseRenewal, BackupTick, Maintenance, OutboxDrain, OutboxPublish, OutboxBatch, OutboxCompletionFlush, InboxDrain, InboxDispatch, InboxHandler, InboxBatch, InboxDeserializeCache, FailureFlush, Perspective, PerspectiveCompletionFlush, RecentlyProcessedEventCache, TransportDeadLetterDrain) | the matching `*WorkerOptions` | Automatic (worker pipeline) |
+| `Whizbang:Workers:*` (Claim, Heartbeat, LeaseHandle, LeaseRenewal, BackupTick, Maintenance, OutboxDrain, OutboxBatch, OutboxCompletionFlush, InboxDrain, InboxDispatch, InboxHandler, InboxBatch, InboxDeserializeCache, FailureFlush, Perspective, PerspectiveCompletionFlush, RecentlyProcessedEventCache, TransportDeadLetterDrain) | the matching `*WorkerOptions` | Automatic (worker pipeline) |
 | `Whizbang:Transports:AzureServiceBus` | `AzureServiceBusOptions` | Automatic (ASB transport) |
 | `Whizbang:Transports:RabbitMQ` | `RabbitMQOptions` | Automatic (RabbitMQ transport) |
 | `Whizbang:Transports:<transport>:MessageProcessing`, `:Batch`, `:SubscriptionResilience`, `:BrokerFiltering`, `:Consumer` | `MessageProcessingOptions`, `TransportBatchOptions`, `SubscriptionResilienceOptions`, `BrokerFilteringOptions`, `TransportConsumerOptions` | Automatic (transport consumer, for each registered transport); see [Transport Sections](#transport-sections) |
@@ -1339,7 +1343,7 @@ The claim loop that distributes outbox/inbox/perspective work. **Configure:** bo
 | `AdaptiveOutstandingBudget` | `bool` | `true` | `Whizbang__Workers__Claim__AdaptiveOutstandingBudget` | Bounds total claimed-but-unprocessed inbox rows. On by default now that it is per work category (reads inbox rows only) and row-bound (its headroom is passed to the store as `MaxAcquireRows`); set `false` to fall back to the churn-based claim window alone (see [Claim backpressure](../workers/claim-backpressure)) |
 | `MaxPerspectiveDrainBacklog` | `int` | `2000` | `Whizbang__Workers__Claim__MaxPerspectiveDrainBacklog` | Perspective drain channel backlog (stream ids queued and not yet drained) above which the claim loop stops leasing new perspective work; re-emission of held work continues. `0` disables the cap |
 | `FreshWorkShare` | `double` | `0.5` | `Whizbang__Workers__Claim__FreshWorkShare` | Share of each inbox batch reserved for fresh-head streams (head row never attempted). Weighted-fair and work-conserving: an empty class hands its share to the other. Raise toward `1.0` where interactive latency outranks backlog drain — strict oldest-first let a 28k-row retry backlog starve every new arrival |
-| `PerspectiveOnly` | `bool` | `false` | `Whizbang__Workers__Claim__PerspectiveOnly` | Distribute only perspective work (set when the legacy publisher worker is registered) |
+| `PerspectiveOnly` | `bool` | `false` | `Whizbang__Workers__Claim__PerspectiveOnly` | The claim loop claims nothing and idles until shutdown, leaving claiming to another poller. Added for a publisher worker that has since been removed |
 | `PartitionCount` | `int` | `10000` | `Whizbang__Workers__Claim__PartitionCount` | Modulo partition count |
 | `LeaseSeconds` | `int` | `300` | `Whizbang__Workers__Claim__LeaseSeconds` | Lease duration applied to claimed work |
 | `InFlightDrainMaxAgeSeconds` | `int` | `120` | `Whizbang__Workers__Claim__InFlightDrainMaxAgeSeconds` | How long a stream whose drain marked it in flight stays out of the claim's re-offer while the drain neither refreshes nor clears its marker; a hung drain holds its stream at most this long (#3218, was a fixed 600). At least 1; below 1 fails host start (see [in-flight markers](../../fundamentals/work-coordinator/per-stream-drain#in-flight-markers)) |
@@ -1375,6 +1379,12 @@ The claim loop that distributes outbox/inbox/perspective work. **Configure:** bo
 |----------|------|---------|--------------------|---------|
 | `LeaseGraceSeconds` | `int` | `30` | `Whizbang__Workers__LeaseHandle__LeaseGraceSeconds` | Seconds before SQL `lease_expiry` at which the in-process token cancels |
 | `MaxRenewalsPerWork` | `int` | `6` | `Whizbang__Workers__LeaseHandle__MaxRenewalsPerWork` | Cap on successful deadline extensions per work item |
+
+A receptor that needs longer than this cap allows states its own maximum with `[LongRunning]`, and the framework's own
+long-running receptors take theirs from `BuiltInReceptorOptions` (`OffloadedBodyKeyRewrapMaxDuration`,
+`ScheduledIntegritySweepMaxDuration`, `ScheduledPrefixTruncateMaxDuration`, `PerspectiveRebuildMaxDuration`) and, for
+the saga reclaim router, from `SagaOptions.ClosedRunReclaimMaxDuration`. Each must be positive. See
+[Long-Running Receptors](../../fundamentals/receptors/long-running-receptors#the-frameworks-own-receptors).
 
 ### LeaseRenewalWorkerOptions
 
@@ -1468,11 +1478,11 @@ at least 1 long.` Both wrong names both keys.
 
 ### OutboxDrainWorkerOptions
 
-The active outbox publish path. **Configure:** bound automatically from `Whizbang:Workers:OutboxDrain` — no registration call needed. `services.Configure<OutboxDrainWorkerOptions>(…)` still applies and runs before configuration, so a configuration key overrides it. **Details:** [Internal DLQ defaults](../dead-letter-queue/internal-dlq#defaults).
+The outbox publish path, and the only one. **Configure:** bound automatically from `Whizbang:Workers:OutboxDrain` — no registration call needed. `services.Configure<OutboxDrainWorkerOptions>(…)` still applies and runs before configuration, so a configuration key overrides it. **Details:** [Internal DLQ defaults](../dead-letter-queue/internal-dlq#defaults).
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|--------------------|---------|
-| `Enabled` | `bool` | `true` | `Whizbang__Workers__OutboxDrain__Enabled` | Killswitch; never enable together with `OutboxPublishWorkerOptions.Enabled` (double publish) |
+| `Enabled` | `bool` | `true` | `Whizbang__Workers__OutboxDrain__Enabled` | Killswitch. This is the only outbox publish path: with it off, the host stores outbox rows and publishes none of them |
 | `MaxPerStream` | `int` | `100` | `Whizbang__Workers__OutboxDrain__MaxPerStream` | Cap on leased outbox rows drained per stream per iteration |
 | `MaxBytesPerStream` | `long?` | `4194304` (4 MB) | `Whizbang__Workers__OutboxDrain__MaxBytesPerStream` | Cap on payload bytes fetched per stream per iteration |
 | `MaxOutboxAttempts` | `int?` | `10` | `Whizbang__Workers__OutboxDrain__MaxOutboxAttempts` | Publish attempts before the row moves to `wh_dead_letters` |
@@ -1484,16 +1494,9 @@ The active outbox publish path. **Configure:** bound automatically from `Whizban
 | `ContinueStreamRuns` | `bool` | `true` | `Whizbang__Workers__OutboxDrain__ContinueStreamRuns` | After a stream's rows publish, continue it from the lease it already holds instead of waiting for the next claim cycle. A stream with a failed publish is never continued |
 | `MaxContinuationRounds` | `int` | `10` | `Whizbang__Workers__OutboxDrain__MaxContinuationRounds` | Continuation rounds one drain cycle may run before handing back to the claim cycle, so a few long streams cannot hold the drain while others wait |
 
-### OutboxPublishWorkerOptions
-
-Legacy publish path (rollback escape hatch). **Configure:** bound automatically from `Whizbang:Workers:OutboxPublish` — no registration call needed. `services.Configure<OutboxPublishWorkerOptions>(…)` still applies and runs before configuration, so a configuration key overrides it. **Details:** [Internal DLQ defaults](../dead-letter-queue/internal-dlq#defaults).
-
-| Property | Type | Default | Environment variable | Purpose |
-|----------|------|---------|--------------------|---------|
-| `Enabled` | `bool` | `false` | `Whizbang__Workers__OutboxPublish__Enabled` | Off by default — `OutboxDrainWorker` is the active path |
-| `MaxBulkPublishBatchSize` | `int` | `100` | `Whizbang__Workers__OutboxPublish__MaxBulkPublishBatchSize` | Max batch size per bulk-publish call |
-| `TransportNotReadyRetryDelayMilliseconds` | `int` | `100` | `Whizbang__Workers__OutboxPublish__TransportNotReadyRetryDelayMilliseconds` | Wait after a transport not-ready re-buffer |
-| `MaxOutboxAttempts` | `int?` | `10` | `Whizbang__Workers__OutboxPublish__MaxOutboxAttempts` | Dead-letter threshold; `null` restores retry-forever |
+:::updated
+`OutboxPublishWorkerOptions` and the `Whizbang:Workers:OutboxPublish` section (`Enabled`, `MaxBulkPublishBatchSize`, `MaxOutboxAttempts`, `TransportNotReadyRetryDelayMilliseconds`) are removed, with the channel-based outbox publisher they configured ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)). That worker was documented as a rollback path for `OutboxDrainWorker`, to be enabled in its place. It was not one: nothing fed it, because a claim returns outbox stream ids and never rows, so a host that enabled it published nothing through it. There is no switch to flip back to. Delete the settings; the outbox is tuned in the table above, whose `MaxOutboxAttempts` is the dead-letter threshold. The four settings are declared as [removed keys](#removed-keys), so a deployment that still sets one is told at startup, by name, what replaced it or that nothing did.
+:::
 
 ### InboxDrainWorkerOptions
 
@@ -2697,6 +2700,10 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 | `Types:<SagaName>:ReclaimGrace` | `TimeSpan` | `ClosedRunReclaimGrace` | `Whizbang__Sagas__Types__<SagaName>__ReclaimGrace` | One saga's [reclaim grace](../../fundamentals/sagas/closing-the-books#reclaiming-progress); must not be negative, or the host fails at start naming the key |
 | `Types:<SagaName>:ProgressDisposition` | `SagaProgressDisposition` | the saga's `[Saga(Progress = ...)]`, else `Delete` | `Whizbang__Sagas__Types__<SagaName>__ProgressDisposition` | `Delete`, `Archive` or `Keep`: what happens to one saga's [closed runs' progress](../../fundamentals/sagas/closing-the-books#choosing-a-disposition); wins over the declaration |
 
+`SagaOptions.ClosedRunReclaimMaxDuration` (`TimeSpan`, default 4 hours, must be positive) is the longest one delivery
+of a closed run's reclaim trigger may run before it is canceled and retried. See
+[reclaiming progress](../../fundamentals/sagas/closing-the-books#what-reclaim-removes).
+
 ## Per-Call Options (Not Startup Configuration)
 
 These option types are parameters to individual API calls, not startup configuration — they never bind from `IConfiguration`:
@@ -2843,7 +2850,7 @@ documented section that binds to nothing is treated as a defect. Newly bound sec
 `Whizbang:Temporal`, `Whizbang:SignalBus`, `Whizbang:OrderedStreamProcessor`, `Whizbang`
 (root, e.g. `ShowBanner`), `Whizbang:StreamIntegrity`, and under `Whizbang:Workers:` —
 `BackupTick`, `Heartbeat`, `OutboxCompletionFlush`, `PerspectiveCompletionFlush`,
-`FailureFlush`, `LeaseRenewal`, `InboxHandler`, `OutboxPublish`, `InboxDispatch`,
+`FailureFlush`, `LeaseRenewal`, `InboxHandler`, `InboxDispatch`,
 `Maintenance`, `OutboxDrain`, `InboxDrain`, `RecentlyProcessedEventCache`,
 `InboxDeserializeCache`, `LeaseHandle`, `OutboxBatch`, `InboxBatch`, `Perspective`,
 `PinnedPool`. Section shape mirrors each options class's properties; every binding is
