@@ -451,6 +451,20 @@ The cap counts the instances of one service schema, not every service on the dat
 | `PermitPollInterval` | `TimeSpan` | `00:00:01` | `Whizbang__Database__StartupWork__PermitPollInterval` | How often a waiting start asks for a permit again. Must be positive |
 | `PermitWaitLimit` | `TimeSpan` | `00:05:00` | `Whizbang__Database__StartupWork__PermitWaitLimit` | How long a start waits for a permit before it runs its heavy work without one, at Warning, so stuck permit holders never keep an instance from starting. Must be positive |
 
+### Whizbang:DatastoreConnection → DatastoreConnectionOptions {#datastore-connection-options}
+
+How each instance watches its database and disconnects when it is lost. **Details:** [Disconnected](../operating-mode/disconnected#settings). {verified: DatastoreConnectionOptionsTests.Defaults_AreTheDocumentedOnesAsync, DatastoreConnectionOptionsTests.EverySetting_BindsFromItsKeyAsync}
+
+| Key | Type | Default | Environment variable | Purpose |
+|---|---|---|---|---|
+| `Enabled` | `bool` | `true` | `Whizbang__DatastoreConnection__Enabled` | Watch the database |
+| `ProbeInterval` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__ProbeInterval` | Time between probes while the database answers |
+| `RetryInterval` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__RetryInterval` | Time between probes while it does not |
+| `ProbeTimeout` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__ProbeTimeout` | How long one probe may take |
+| `MinProbeSpacing` | `TimeSpan` | `00:00:01` | `Whizbang__DatastoreConnection__MinProbeSpacing` | Shortest time between two probes |
+| `UnansweredProbes` | `int` | `3` | `Whizbang__DatastoreConnection__UnansweredProbes` | Unanswered probes in a row before the database counts as unreachable |
+| `FaultWindow` | `TimeSpan?` | `null` | `Whizbang__DatastoreConnection__FaultWindow` | How long it must stay unreachable before the instance is `Disconnected`; unset uses `Whizbang:Health:FaultAfter` |
+
 ### Whizbang:Capabilities → CapabilityOptions {#capabilities-options}
 
 Bound when any capability provider registers (both Postgres drivers do), so the library probes the external capabilities it can use at startup and provisions the ones a feature in force requires. **Details:** [Capabilities](../infrastructure/capabilities.md#configuration). {verified: CapabilityServiceCollectionExtensionsTests.ProbeOnStartup_DefaultsToTrue_WithoutConfigurationAsync, CapabilityServiceCollectionExtensionsTests.ProbeOnStartup_BindsFromConfigurationAsync, CapabilityServiceCollectionExtensionsTests.AutoProvision_DefaultsToTrue_AndBindsFromConfigurationAsync, CapabilityAutoProvisionTests.Capability_OverridesProviderAndGlobalAsync}
@@ -1715,6 +1729,8 @@ Re-delivery (repair) pump bounds. **Configure:** bound automatically from `Whizb
 | `UnregisteredPerspectiveCleanup:Enabled` | `bool` | `true` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__Enabled` | Remove the cursors, queued rows and snapshots of a perspective no service runs. **Details:** [perspectives no longer registered](../../fundamentals/perspectives/rewind#perspectives-no-longer-registered) |
 | `UnregisteredPerspectiveCleanup:BatchCursors` | `int` | `1000` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__BatchCursors` | Cursors one cleanup batch removes |
 | `UnregisteredPerspectiveCleanup:MaxBatchesPerCycle` | `int` | `10` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__MaxBatchesPerCycle` | Cleanup batches one maintenance cycle runs |
+| `UnregisteredPerspectiveCleanup:BatchRows` | `int` | `1000` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__BatchRows` | Queued rows one cleanup batch removes of event types no longer read |
+| `UnregisteredPerspectiveCleanup:UnreadRowMinAge` | `TimeSpan` | `1.00:00:00` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__UnreadRowMinAge` | How old a queued row of an event type its perspective no longer reads must be before it is removed. **Details:** [event types no longer read](../../fundamentals/perspectives/rewind#event-types-no-longer-read) |
 | `LeaseSeconds` | `int` | `300` | `Whizbang__Workers__Perspective__LeaseSeconds` | Lease duration for claimed perspective cursors |
 | `AbandonStaleInstanceThresholdSeconds` | `int` | `30` | `Whizbang__Workers__Perspective__AbandonStaleInstanceThresholdSeconds` | Grace period before a non-heartbeating instance is abandoned |
 | `DebugMode` | `bool` | `false` | `Whizbang__Workers__Perspective__DebugMode` | Keep completed checkpoints for debugging |
