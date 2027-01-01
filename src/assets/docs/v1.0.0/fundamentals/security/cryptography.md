@@ -110,33 +110,37 @@ The two formats differ in what the authentication tags cover:
 In format 2 an altered algorithm, wrap algorithm, cipher name or format version fails to open; a format 2 body
 relabeled as format 1 fails too, so a downgrade is not possible.
 
-**Rolling it out.** Format 2 is the declared default (`AesGcmEnvelopeCipherOptions.DEFAULT_SEAL_FORMAT_VERSION`), and
-format 1 is this release's effective setting. A receiver on a release from before format 2 fails closed on a format 2
-body: it dead-letters it as an integrity failure (it never reads a wrong body), and the body can be redriven once that
-receiver is upgraded. So while a fleet may still hold such receivers, a release-compatibility pin seals an unset
-`SealFormatVersion` as format 1. The plan:
+**Which format is sealed.** An unset `SealFormatVersion` seals format 2
+([#2804](https://github.com/whizbang-lib/whizbang/issues/2804)). Release 0.8901.0 is the first that reads format 2, and it
+still sealed format 1 unless told otherwise. Every later release opens both formats.
 
 | | Unset `SealFormatVersion` seals | Explicit `1` | Explicit `2` |
 |---|---|---|---|
-| This release | Format 1 (the pin) | Format 1 | Format 2 |
-| The next release (the pin removed) | Format 2 (the default) | Format 1 | Format 2 |
+| 0.8901.0 | Format 1 | Format 1 | Format 2 |
+| Later releases | Format 2 | Format 1 | Format 2 |
 
-{verified: BodyCipherDescriptorFormatTests.SealFormat_TheDeclaredDefaultIs2_ButThisReleasePinsAnUnsetFormatTo1Async, BodyCipherDescriptorFormatTests.SealFormat_WithThePinRemoved_AnUnsetFormatSealsTheDeclaredDefaultAsync, MessageBodyKeyringTests.Settings_SealFormatVersion1_SealsFormat1Async, MessageBodyKeyringTests.Settings_SealFormatVersion2_SealsFormat2Async}
+{verified: BodyCipherDescriptorFormatTests.Seal_ByDefault_IsFormat2_WhichAuthenticatesTheAlgorithmsAsync, BodyCipherDescriptorFormatTests.SealFormat_TheDeclaredDefaultIs2_AndAnUnsetFormatSealsItAsync, MessageBodyKeyringTests.Settings_SealFormatVersion1_SealsFormat1Async, MessageBodyKeyringTests.Settings_SealFormatVersion2_SealsFormat2Async}
 
-To seal format 2 now, or to hold format 1 past the next release: {verified: BodyCipherDescriptorFormatTests.Seal_ByDefault_IsFormat1_SoReceiversOnThePreviousReleaseStillOpenItAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThePreviousReleaseOpensWhatThisReleaseSealsByDefault_IgnoringTheNewFieldsAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThisReleaseOpensADescriptorThePreviousReleaseWroteAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThePreviousReleaseCannotOpenAFormat2Seal_WhichIsWhyFormat2IsOptInAsync}
+:::warning
+A receiver on a release before 0.8901.0 cannot open a format 2 body. It never reads a wrong body: it dead-letters the
+message as an integrity failure, and the message can be redriven once that receiver is upgraded.
+:::
 
-1. Upgrade every service that receives offloaded bodies from a sender.
-2. Then set the sender's seal format to 2 (or set `1` to keep format 1 after the pin is removed):
+If any receiver may still run such a release: {verified: BodyCipherDescriptorFormatTests.MixedFleet_AReleaseBeforeFormat2OpensAFormat1Seal_IgnoringTheNewFieldsAsync, BodyCipherDescriptorFormatTests.MixedFleet_ThisReleaseOpensADescriptorThePreviousReleaseWroteAsync, BodyCipherDescriptorFormatTests.MixedFleet_AReleaseBeforeFormat2CannotOpenAFormat2Seal_SoASenderCanStayOnFormat1Async}
+
+1. Set the seal format to 1 on every service that sends to it, before you upgrade the sender.
+2. Upgrade every receiver to 0.8901.0 or later.
+3. Remove the setting.
 
 ```json{
-title: "Sealing format 2 once every receiver reads it"
-description: "Set on a sender after every service that receives its offloaded bodies runs a release that reads descriptor format 2."
+title: "Keep sealing format 1 while a receiver cannot read format 2"
+description: "Set on a sender until every service that receives its offloaded bodies runs release 0.8901.0 or later."
 category: "Configuration"
 difficulty: "INTERMEDIATE"
 tags: ["body-offload", "encryption", "descriptor-format", "rolling-deploy"]
 }
 {
-  "Whizbang__BodyOffload__Cipher__SealFormatVersion": "2"
+  "Whizbang__BodyOffload__Cipher__SealFormatVersion": "1"
 }
 ```
 

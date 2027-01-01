@@ -272,7 +272,7 @@ Hosts that offload from configuration (with `Whizbang.Storage.AzureBlob` referen
 | `Whizbang:BodyOffload:Cipher:PreviousKeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__PreviousKeyEncryptionKey` | During a rotation window, the key being retired, same form as the current one. A secret. |
 | `Whizbang:BodyOffload:Cipher:RetiredKeys:<n>:KeyId` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyId` | Any number of further retired labels, `N` counting from 0. Not a secret. |
 | `Whizbang:BodyOffload:Cipher:RetiredKeys:<n>:KeyEncryptionKey` | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyEncryptionKey` | The retired key for the same `N`. A secret. |
-| `Whizbang:BodyOffload:Cipher:SealFormatVersion` | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | The descriptor format new seals use: `1` or `2`. Unset means the declared default, 2, which this release still seals as format 1. See [The descriptor format](../security/cryptography#descriptor-format). |
+| `Whizbang:BodyOffload:Cipher:SealFormatVersion` | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | The descriptor format new seals use: `1` or `2`. Unset means 2. Set `1` while any receiver runs a release before 0.8901.0, which cannot read format 2. See [The descriptor format](../security/cryptography#descriptor-format). |
 
 Misconfiguration fails at startup and names the setting, because a cipher that silently did not engage would store plaintext under a sealed label:
 
@@ -376,6 +376,7 @@ Custom providers implement `IMessageBodyStore` and register via `AddWhizbangMess
 | Failure mode | Reason code | Behavior |
 |---|---|---|
 | Body exceeds transport ceiling AND no offload hook configured | `MessageFailureReason.MessageBodyTooLarge` | `TransportPublishStrategy` returns `Success=false` pre-flight; outbox row stays put. |
+| The body of a message cannot be uploaded | from the error that was caught | Publish-side: that message fails and is retried. The messages behind it on its stream wait for the retry and use up no attempt; other streams go out ([#3469](https://github.com/whizbang-lib/whizbang/issues/3469)). {verified: TransportPublishStrategyHookChainTests.PublishBatchAsync_AnItemThatCannotBePrepared_HoldsWhatIsBehindItOnItsStreamAsync} |
 | Receiver doesn't have the sender's `whizbang.body-store` provider registered | `MessageFailureReason.BodyClaimProviderUnknown` | Terminal — logged (with remediation pointer at `AddWhizbang*Offload(name)`) and dead-lettered. |
 | Body download fails transiently or exceeds `DownloadTimeout` | — (`BodyClaimDownloadException`) | **Retryable** — transport redelivery, not immediate dead-letter; DLQ only after the transport's max-delivery count is exhausted. |
 | Downloaded body's SHA-256 doesn't match `claim.ContentHash` | `MessageFailureReason.BodyClaimIntegrityFailure` | Terminal — refuses to process potentially-tampered payload; logged and dead-lettered. |
