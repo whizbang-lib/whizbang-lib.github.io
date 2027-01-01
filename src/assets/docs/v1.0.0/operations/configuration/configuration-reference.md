@@ -2201,9 +2201,9 @@ Delivery semantics for control-class messages (supersedable signals such as chec
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
 | `Enabled` | `bool` | `true` | `Whizbang__Routing__ControlClass__Enabled` | Stamp a time-to-live on control messages. `false` stamps none, so they keep the entity's default lifetime |
-| `CadenceMultiplier` | `int` | `2` | `Whizbang__Routing__ControlClass__CadenceMultiplier` | Lifetime as a multiple of the emitter's cadence. Below `1` falls back to `TimeToLiveFloor` |
+| `CadenceMultiplier` | `int` | `2` | `Whizbang__Routing__ControlClass__CadenceMultiplier` | Lifetime as a multiple of the emitter's cadence. Below `1` falls back to `TimeToLiveFloor`. An integrity checkpoint lives at least [as long as its origin may be silent](/v1.0.0/resilience/stream-integrity#a-checkpoint-outlives-a-consumers-absence) |
 | `TimeToLiveFloor` | `TimeSpan` | `00:00:30` | `Whizbang__Routing__ControlClass__TimeToLiveFloor` | Shortest derived lifetime. Below about this, a broker round trip plus a consumer restart can outlive a message that was never superseded |
-| `TimeToLive` | `TimeSpan?` | `null` (derived) | `Whizbang__Routing__ControlClass__TimeToLive` | Fixed lifetime for every control message; bypasses both the derivation and the floor |
+| `TimeToLive` | `TimeSpan?` | `null` (derived) | `Whizbang__Routing__ControlClass__TimeToLive` | Fixed lifetime for every control message; bypasses the derivation, the floor and the integrity checkpoint's minimum |
 | `SessionlessSubscriptions` | `bool` | `false` | `Whizbang__Routing__ControlClass__SessionlessSubscriptions` | Provision control subscriptions without sessions. Control traffic needs no ordering, and without sessions the broker's delivery-count dead-letter valve works again |
 | `NonDurableReceive` | `bool` | `false` | `Whizbang__Routing__ControlClass__NonDurableReceive` | Handle control messages at the receive boundary without an inbox row: receive, run the receptors inline, discard. A failure drops the message instead of dead-lettering it |
 

@@ -936,7 +936,7 @@ Migration 339 keeps both in two tables:
 | Table | One row per | Written |
 | --- | --- | --- |
 | `wh_integrity_known_origins` | Origin: name, request address, last checkpoint time | On every recorded checkpoint. Only unindexed columns change, so the write is a heap-only update. A checkpoint without an address keeps the one already known. |
-| `wh_integrity_pending_gaps` | Pending gap: origin, tenant, type, window, expected count | Replaced for one origin when a checkpoint changes that origin's pending set (a gap first seen, confirmed or healed). A checkpoint that changes nothing writes nothing. |
+| `wh_integrity_pending_gaps` | Pending gap: origin, tenant, type, window, expected count | When a checkpoint or a recheck changes an origin's pending set (a gap first seen, confirmed or healed): only the rows that changed. One that changes nothing writes nothing. |
 
 A new process loads both once, before the first read that needs them: the checkpoint receptor, the audit worker, the
 checkpoint worker's liveness check and the repair drain each call `IntegrityGapTracker.EnsureHydratedAsync`, and
@@ -946,20 +946,34 @@ before it, or [the recheck](#a-pending-gap-is-rechecked-without-a-checkpoint) do
 
 Why each choice:
 
-- **What the process learned live wins.** A checkpoint can arrive before the load finishes. The load adds only
-  origins and gaps the tracker does not hold, so a fresher in-memory value is never replaced by an older kept one.
+- **The later checkpoint wins.** A checkpoint can arrive before the load finishes. Of an origin known both in memory and
+  in the store, the one heard from later is kept, so a fresher value is never replaced by an older one.
 - **A failed load is retried, not latched.** A load that throws leaves the tracker unloaded, and the next caller tries
   again. Marking it loaded before the read had succeeded would leave the process on an empty tracker until its next
   restart while reporting nothing wrong.
 - **The pending bound still holds.** Kept gaps are loaded up to the tracker's cap, so a large kept set cannot grow the
   tracker past the bound it has in memory.
-- **The pending set is replaced only when it changes.** Checkpoints arrive every interval from every origin; a write
+- **The pending set is written only when it changes.** Checkpoints arrive every interval from every origin; a write
   per checkpoint for an unchanged set would be pure churn.
 - **Its own table, not the domain claims.** The origins could have been read from `wh_integrity_domain_claims`, but an
   origin that announces no owned domains has no row there, and the liveness clock needs a time per checkpoint.
 - **A store that keeps nothing behaves as before.** The interface's defaults keep nothing and load nothing, so a
   driver without the tables starts with an empty tracker and learns from the next checkpoints, as every version
   before #2104 did.
+
+#### The gap tracker survives a handover {#the-gap-tracker-survives-a-handover}
+
+{verified: IntegrityCheckpointReceptorTests.TheDutyTakenBack_ConfirmsNoGapSettledMeanwhile_AndLosesNoneFoundMeanwhileAsync, IntegrityGapTrackerDurabilityTests.ANewTenure_ReloadsThePendingGaps_AndTakesTheNewerCheckpointTimesAsync, IntegrityGapTrackerDurabilityTests.ALoadStartedInAnEarlierTenure_IsReadAgain_NotAppliedAsync, IntegrityGapTrackerDurabilityTests.UnkeptChanges_AreWhatTheStoreDoesNotKnow_UntilMarkedKeptAsync, IntegrityGapTrackerStoreSqlTests.AnInstancesChanges_LeaveWhatAnotherInstanceKeptAsync, MaintainerDutyTests.ATurnInANewTenure_ForgetsThePendingGapsOfTheLastOneAsync, DutyHolderWorkerTests.TenureOf_MovesEachTimeTheRoleIsWonAsync}
+
+Only the instance holding the maintainer duty works on pending gaps, and the duty moves. An instance that gets it back still
+remembers the gaps of its last tenure, while another instance may have settled some and found others (#3497).
+
+- **A new tenure reloads.** The first time an instance asks whose turn it is after winning the duty again, its pending gaps
+  are forgotten and the next read takes what the store keeps. Settled gaps are not confirmed a second time, and gaps found
+  meanwhile are worked on.
+- **Only changes are written.** Each write names the gaps removed and the gaps added, never the whole set. A late write of an
+  instance that has lost the duty therefore cannot remove a gap another instance kept. A write that failed is made good by
+  the next one.
 
 ### Phase S — subscription-expansion backfill (startup, on by default) {#phase-s-subscription-expansion-backfill}
 
@@ -6886,7 +6900,7 @@ alive, and a slow heartbeat says that. Cost now grows with writes.
 
 **Liveness.** A consumer calls an origin stale once its heartbeat plus two checkpoint intervals have passed without a
 checkpoint from it (17 minutes with the defaults), widened by any deferral of the integrity delivery queue as before. A
-lost origin is therefore noticed within about 17 minutes rather than 3; a lost *event* is still noticed within one or
+checkpoint [waits at the broker that long too](#a-checkpoint-outlives-a-consumers-absence). A lost origin is therefore noticed within about 17 minutes rather than 3; a lost *event* is still noticed within one or
 two intervals: a window that counts one is sent at once, and the deficit is confirmed
 [without waiting for another checkpoint](#a-pending-gap-is-rechecked-without-a-checkpoint).
 
@@ -6900,6 +6914,30 @@ it is upgraded, a gap in the last window of an origin that went quiet waits for 
 
 **Every cycle still advances.** The watermark advance stays on every interval, because it is what picks one winner per
 window among instances and what the next window is counted from.
+
+### A checkpoint outlives a consumer's absence {#a-checkpoint-outlives-a-consumers-absence}
+
+{verified: IntegrityCheckpointWorkerTests.AConsumerDownForMinutesAroundAHeartbeat_NeverCallsTheLiveOriginStaleAsync, IntegrityCheckpointWorkerTests.AnOriginThatIsGone_IsCalledStale_AtTheBoundAsync, IntegrityCheckpointWorkerTests.RunCheckpointOnce_StampsTheMintedTtlOnEveryDestinationAsync, IntegrityCheckpointWorkerTests.RunCheckpointOnce_TtlTracksTheConfiguredCadenceAsync, StreamIntegrityOptionsDefaultsTests.OriginSilenceBound_IsTheHeartbeatPlusTwoIntervals_AndAHeartbeatOfZeroAddsNothingAsync, CheckpointMintTests.Mint_AMinimum_RaisesTheDerivation_AndNeverTheOperatorsOverrideAsync, IntegrityTimerWorkersOnTheMaintainerTests.TheLivenessCheck_StartsItsWaitOver_WhenTheDutyComesBackAsync}
+
+A checkpoint lives at the broker for at least the heartbeat plus two checkpoint intervals (17 minutes with the defaults),
+which is exactly how long a consumer waits before it calls the origin stale. Both read one value,
+`StreamIntegrityOptions.GetOriginSilenceBound()`, so they cannot drift apart (#3497).
+
+- **Why a heartbeat needs it.** It used to live two intervals, two minutes. A consumer that was down for those two minutes
+  missed it, heard nothing until the next one, and called a live origin stale in between. Now the last checkpoint sent is
+  always still waiting when the consumer comes back.
+- **Why a checkpoint that counts events needs it too.** Its counts are in no later checkpoint: the next window starts where
+  this one ended. When it expires unread, an event lost from its window is found only by the
+  [deep audit](#phase-a-digest-manifests), once a day by default, instead of within about a minute.
+- **What it costs.** A consumer that is away finds up to 17 minutes of a busy origin's checkpoints waiting, where it found
+  two. They are small, and the delivery drain handles hundreds in one pass.
+- **An operator's setting still wins.** `Whizbang:Routing:ControlClass:TimeToLive` fixes the lifetime of every control
+  message, and `Enabled: false` stamps none. A fixed lifetime shorter than the bound brings the false warning back.
+
+**A consumer that just started waits two intervals before it judges.** Its last-seen times are from before it stopped, and
+the checkpoints that waited for it are not read yet. The same holds when it takes the maintainer duty. An origin that is
+really gone is still called stale 17 minutes after its last checkpoint by a consumer that was running, and two intervals
+after the start by one that was not.
 
 ### A pending gap is rechecked without a checkpoint {#a-pending-gap-is-rechecked-without-a-checkpoint}
 
@@ -6938,7 +6976,18 @@ flowchart LR
 - **What it costs.** With nothing pending it reads nothing, beyond the one load a new process makes of
   [what the last one kept](#the-gap-tracker-survives-a-restart). A due gap costs what a checkpoint's confirmation costs.
 - **After a restart.** The kept gaps do not say when they were seen, so a new process gives each a whole interval from
-  its first pass. The pair guard's last verdict is what it goes by until the origin is heard from again.
+  its first pass.
+
+#### A restart with changed rules {#a-restart-with-changed-rules}
+
+{verified: ConvergenceQuietOriginTests.ARedeliveryOfEventsAlreadyHeld_ChangesNothingAsync}
+
+The recheck has no message of the origin to compare rules with, so it goes by the pair's last verdict. A service that
+restarts with different counting rules can therefore recount a kept gap by the new rules before the origin is heard from,
+and confirm one that is none. This is left as it is on purpose: it costs one warning and at most one redelivery request, and a
+redelivery of events already held stores nothing, runs no handler and changes no digest. Closing it would mean keeping the
+rules beside every gap, or waiting for the origin again, which is what the recheck exists to avoid. The origin's next
+checkpoint or manifest [halts the pair](#the-pair-guard) if the rules really differ.
 
 ### Quiet when idle: the design choices {#quiet-when-idle-design-choices}
 
@@ -6959,6 +7008,9 @@ Each choice of the two sections above, why it was made, and the test that fails 
 | One repair and report budget for a checkpoint and the rechecks after it | A budget per recheck would multiply the storm cap | {verified: IntegrityCheckpointReceptorTests.Recheck_AcrossRepeatedRechecksInAnInterval_SpendsOneCheckpointsRepairAndReportBudgetAsync, IntegrityGapTrackerTests.ConfirmationBudget_ARecheckAddsNoSecondBudgetToAnIntervalAsync} |
 | A checkpoint and a recheck take turns | Two confirmations at once could each keep a pending set the other changed | {verified: IntegrityCheckpointReceptorTests.Recheck_AndACheckpoint_NeverWorkOnTheSameGapTogetherAsync} |
 | A halted pair is not rechecked | Two services that count by different rules prove nothing by comparing | {verified: IntegrityCheckpointReceptorTests.Recheck_AHaltedPair_KeepsItsGaps_ReadsNothing_AndConfirmsOnceThePairAgreesAsync} |
+| A checkpoint waits at the broker as long as its origin may be silent, from one shared value | A consumer that was down would otherwise miss the last one sent and call a live origin stale, and the window's counts would wait for the audit | {verified: IntegrityCheckpointWorkerTests.AConsumerDownForMinutesAroundAHeartbeat_NeverCallsTheLiveOriginStaleAsync, IntegrityCheckpointWorkerTests.RunCheckpointOnce_StampsTheMintedTtlOnEveryDestinationAsync} |
+| A consumer that just started waits two intervals before it calls an origin stale | What waited for it is not read yet | {verified: IntegrityCheckpointWorkerTests.AnOriginThatIsGone_IsCalledStale_AtTheBoundAsync} |
+| An instance that takes the duty back reloads the pending gaps, and only changes are written | It would repeat what the other instance settled and erase what it found | {verified: IntegrityCheckpointReceptorTests.TheDutyTakenBack_ConfirmsNoGapSettledMeanwhile_AndLosesNoneFoundMeanwhileAsync, IntegrityGapTrackerStoreSqlTests.AnInstancesChanges_LeaveWhatAnotherInstanceKeptAsync} |
 | A failed confirmation puts its gaps back | No later checkpoint carries that window again, so a dropped gap is forgotten | {verified: IntegrityCheckpointReceptorTests.Recheck_ThatFails_KeepsEveryGapItHadNotSettled_AndTriesAgainAnIntervalLaterAsync} |
 
 ### Checkpoints are not idle-gated {#checkpoints-are-not-idle-gated}
@@ -6972,8 +7024,9 @@ consumers. Publishing one is a watermark advance and a publish, cheap enough to 
 
 The receiving side is different: a received checkpoint is an integrity delivery and waits in the queue while the idle
 gate defers the drain. The stale-origin warning would then report a live origin as silent, so its bound widens by how
-long the drain has been deferred. The bound is three checkpoint intervals plus the time since the drain's current run
-of deferrals began (`IntegrityDeliveryWorker.DeferredSince`); once a pass is admitted, it returns to three intervals.
+long the drain has been deferred. The bound is the heartbeat plus two checkpoint intervals, plus the time since the
+drain's current run of deferrals began (`IntegrityDeliveryWorker.DeferredSince`); once a pass is admitted, that addition
+ends.
 
 ### Options {#integrity-delivery-options}
 
