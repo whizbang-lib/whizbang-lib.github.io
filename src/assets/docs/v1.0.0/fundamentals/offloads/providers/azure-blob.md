@@ -184,7 +184,7 @@ Behavior is identical against either backend — same upload/download/delete sem
 |---|---|---|
 | `ProviderName` | `null` | The active send-side provider. `null` ⇒ offload disabled (publish inline). |
 | `SizeThresholdBytes` | `65536` (64 KB) | Bodies at/above this offload. Set below the transport ceiling to leave envelope headroom. |
-| `ActiveCleanup` | `false` | `false` ⇒ the passive sweep deletes old bodies (recommended; see [Lifecycle / cleanup](#lifecycle--cleanup)). `true` ⇒ the consumer worker deletes the body (fire-and-forget) after the inbox row commits. |
+| `ActiveCleanup` | `false` | `false` ⇒ the passive sweep deletes old bodies (recommended; see [Lifecycle / cleanup](#lifecycle-cleanup)). `true` ⇒ the consumer worker deletes the body (fire-and-forget) after the inbox row commits. |
 | `DownloadTimeout` | `100s` (`TimeSpan.FromSeconds(100)`) | Bounds a single receive-side body-store download during rehydration; exceeding it aborts and surfaces a **retryable** failure (the transport redelivers) rather than stalling the consumer on a hung blob call. Binds from `Whizbang:BodyOffload:DownloadTimeout`, like every other key in the section. |
 
 ## Behavior
@@ -195,7 +195,7 @@ Behavior is identical against either backend — same upload/download/delete sem
 
 > At the rehydrator level (shared by every provider), a download failure — a transient store/network error, this store's 404 `InvalidOperationException`, or a breach of the receive-side `DownloadTimeout` — is wrapped in `BodyClaimDownloadException` and **retried via transport redelivery**, not dead-lettered. Only after the transport's max-delivery count is exhausted does the message hit the DLQ. Terminal failures (content-hash mismatch, unknown provider, deserialization error) dead-letter immediately. See [Body Offload (Claim-Check Pattern)](/v1.0.0/fundamentals/offloads/message-body-store) for the full failure-semantics table.
 
-## Lifecycle / cleanup
+## Lifecycle / cleanup {#lifecycle-cleanup}
 
 **Passive sweep (default, recommended)**: every upload is recorded in a ledger table, and the maintenance worker deletes each blob, then its ledger row, once the blob is older than `Whizbang:BodyOffload:PassiveExpiry` (30 days by default). Nothing needs configuring, and it suits fan-out topologies where several consumers read the same body. `PassiveExpiry` must be longer than the transport's dead-letter retention plus the time you need to recover a message: a dead-lettered message whose body is gone cannot be replayed. `null` turns the sweep off, and the storage rule is then the only cleanup. The sweep's other keys are in the [configuration reference](../../../operations/configuration/configuration-reference#whizbangbodyoffload--messagebodyoffloadoptions).
 
@@ -228,7 +228,7 @@ tags: ["body-offload", "azure-blob", "production", "cleanup", "max-download-byte
 Register the identity (`builder.Services.AddSingleton<TokenCredential>(new ManagedIdentityCredential())`) and call
 `AddWhizbang()`.
 
-The passive sweep removes old bodies with no further setup. As a backstop, add a blob lifecycle rule in Azure Storage for the `whizbang-offload-bodies` container, longer than `PassiveExpiry` and the transport's dead-letter retention: for example, delete blobs older than 45 days. See [Lifecycle / cleanup](#lifecycle--cleanup).
+The passive sweep removes old bodies with no further setup. As a backstop, add a blob lifecycle rule in Azure Storage for the `whizbang-offload-bodies` container, longer than `PassiveExpiry` and the transport's dead-letter retention: for example, delete blobs older than 45 days. See [Lifecycle / cleanup](#lifecycle-cleanup).
 
 > The receive side must register the **same provider name** so the rehydrator can find the store. Configuration satisfies this uniformly: every service supplies the same `Whizbang:Storage:AzureBlob:Offloads:ProviderName` (or keeps the default) with zero per-service code.
 
