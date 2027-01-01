@@ -58,9 +58,188 @@
       "pages": [],
       "children": [
         {
-          "name": "tutorial",
-          "title": "Tutorial",
+          "name": "tutorials",
+          "title": "Getting Started Tutorials",
           "order": 1,
+          "pages": [
+            {
+              "slug": "v1.0.0/learn/tutorials/01-in-process-mediator",
+              "title": "Tutorial 1: The In-Process Mediator",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/02-validation-and-pipeline",
+              "title": "Tutorial 2: Validation & Receptor Pipelines",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/03-events-and-perspectives",
+              "title": "Tutorial 3: Domain Events & Perspectives",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/04-durable-outbox-postgres",
+              "title": "Tutorial 4: Durable Events & Outbox",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/05-cross-service-messaging",
+              "title": "Tutorial 5: Splitting Services & Cross-Service Messaging",
+              "order": 5
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/06-work-queues-and-streams",
+              "title": "Tutorial 6: Work Queues, Ordering & Dead-Lettering",
+              "order": 6
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/07-bff-and-signalr",
+              "title": "Tutorial 7: Real-Time UI Without Polling (BFF & SignalR)",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/learn/tutorials/08-production-readiness",
+              "title": "Tutorial 8: Production Readiness: Health, Resilience & OTel",
+              "order": 8
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "course",
+          "title": "Microservices Patterns Course",
+          "order": 2,
+          "pages": [
+            {
+              "slug": "v1.0.0/learn/course/course-overview",
+              "title": "Microservices Architecture & Patterns Course",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-01-why-microservices",
+              "title": "Module 01: Why Microservices (and When NOT to Use Them)",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-02-domain-boundaries-event-storming",
+              "title": "Module 02: Domain Boundaries & Event Storming",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-03-communication-outbox-sagas",
+              "title": "Module 03: Communication Styles, Outbox, Inbox & Sagas",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-04-async-rest-semantics",
+              "title": "Module 04: Async Messaging & REST API Semantics",
+              "order": 5
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-05-service-composition-anti-patterns",
+              "title": "Module 05: Service Composition & Data Join Anti-Patterns",
+              "order": 6
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-06-async-event-driven-workflows",
+              "title": "Module 06: Building Asynchronous Event-Driven Workflows",
+              "order": 7
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-07-edge-gateways-bff-realtime",
+              "title": "Module 07: Edge Gateways, BFF & Real-Time Push UX",
+              "order": 8
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-08-data-ownership-cdc",
+              "title": "Module 08: Data Ownership, Storage Reclamation & CDC",
+              "order": 9
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-09-fault-tolerance-backpressure",
+              "title": "Module 09: Fault Tolerance, Backpressure & Bulkheads",
+              "order": 10
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-10-contracts-type-identity-evolution",
+              "title": "Module 10: Contracts, Type Identity & Schema Evolution",
+              "order": 11
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-11-testing-microservices-pyramid",
+              "title": "Module 11: Testing Microservices at Every Pyramid Layer",
+              "order": 12
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-12-distributed-observability-tracing",
+              "title": "Module 12: Distributed Observability, Tracing & Alerting",
+              "order": 13
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-13-analytics-caching-lakehouse",
+              "title": "Module 13: Analytical Reporting, Caching & Lakehouse ELT",
+              "order": 14
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-14-repo-strategy-cicd-gitops",
+              "title": "Module 14: Repository Strategy, CI/CD & GitOps",
+              "order": 15
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-15-zero-downtime-blue-green-canary",
+              "title": "Module 15: Blue-Green, Canary & Zero-Downtime Upgrades",
+              "order": 16
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-16-containers-aspire-12factor-config",
+              "title": "Module 16: Containers, Aspire Orchestration & 12-Factor Config",
+              "order": 17
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-17-kubernetes-probes-autoscaling-partitions",
+              "title": "Module 17: Kubernetes Probes, Autoscaling & Partitions",
+              "order": 18
+            },
+            {
+              "slug": "v1.0.0/learn/course/module-18-slis-slos-metrics-governance",
+              "title": "Module 18: SLIs, SLOs, Metrics & Engineering Governance",
+              "order": 19
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "examples",
+          "title": "Examples",
+          "order": 2,
+          "pages": [
+            {
+              "slug": "v1.0.0/learn/examples/multi-tenant-saas",
+              "title": "Multi-Tenant SaaS",
+              "order": 1
+            },
+            {
+              "slug": "v1.0.0/learn/examples/event-sourcing-cqrs",
+              "title": "Event Sourcing & CQRS",
+              "order": 2
+            },
+            {
+              "slug": "v1.0.0/learn/examples/microservices-orchestration",
+              "title": "Microservices Orchestration",
+              "order": 3
+            },
+            {
+              "slug": "v1.0.0/learn/examples/real-time-analytics",
+              "title": "Real-Time Analytics",
+              "order": 4
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "tutorial",
+          "title": "Reference App (ECommerce)",
+          "order": 3,
           "pages": [
             {
               "slug": "v1.0.0/learn/tutorial/tutorial-overview",
@@ -111,34 +290,6 @@
               "slug": "v1.0.0/learn/tutorial/deployment",
               "title": "Deployment",
               "order": 10
-            }
-          ],
-          "children": []
-        },
-        {
-          "name": "examples",
-          "title": "Examples",
-          "order": 2,
-          "pages": [
-            {
-              "slug": "v1.0.0/learn/examples/multi-tenant-saas",
-              "title": "Multi-Tenant SaaS",
-              "order": 1
-            },
-            {
-              "slug": "v1.0.0/learn/examples/event-sourcing-cqrs",
-              "title": "Event Sourcing & CQRS",
-              "order": 2
-            },
-            {
-              "slug": "v1.0.0/learn/examples/microservices-orchestration",
-              "title": "Microservices Orchestration",
-              "order": 3
-            },
-            {
-              "slug": "v1.0.0/learn/examples/real-time-analytics",
-              "title": "Real-Time Analytics",
-              "order": 4
             }
           ],
           "children": []
@@ -430,6 +581,11 @@
               "slug": "v1.0.0/fundamentals/receptors/receptor-priority",
               "title": "Receptor Priority",
               "order": 3
+            },
+            {
+              "slug": "v1.0.0/fundamentals/receptors/long-running-receptors",
+              "title": "Long-Running Receptors",
+              "order": 4
             },
             {
               "slug": "v1.0.0/fundamentals/receptors/raw-receptors",
@@ -1354,7 +1510,7 @@
         },
         {
           "slug": "v1.0.0/data/efcore-json-configuration",
-          "title": "EF Core 10 JSON Configuration",
+          "title": "EF Core JSON Configuration",
           "order": 10
         }
       ],
@@ -1412,6 +1568,11 @@
             {
               "slug": "v1.0.0/apis/graphql/filtering",
               "title": "GraphQL Filtering",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/apis/graphql/query-engines",
+              "title": "GraphQL Query Engines",
               "order": 4
             },
             {
@@ -1665,6 +1826,11 @@
             {
               "slug": "v1.0.0/operations/infrastructure/purging-streams",
               "title": "Purging Streams",
+              "order": 9
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/run-on-demand",
+              "title": "Run Scheduled Work on Demand",
               "order": 9
             },
             {
@@ -2268,6 +2434,16 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz065",
+              "title": "WHIZ065: GraphQL Lens Default Filter Needs Filtering",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz066",
+              "title": "WHIZ066: GraphQL Lens with a Custom Query Runs Through Entity Framework Core",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz070",
               "title": "WHIZ070: Missing Pgvector.EntityFrameworkCore Package",
               "order": 999
@@ -2708,6 +2884,11 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz206",
+              "title": "WHIZ206: A collection in a perspective model has no setter a native AOT build can use",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz300",
               "title": "WHIZ300: Inconsistent Perspective Model Types",
               "order": 999
@@ -2820,6 +3001,16 @@
             {
               "slug": "v1.0.0/operations/diagnostics/whiz614",
               "title": "WHIZ614: Dapper Is Handed an NpgsqlConnection, So Its Commands Skip the Framework's Command",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz615",
+              "title": "WHIZ615: Testcontainers Resource Built Outside ReaperFreeContainers",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz616",
+              "title": "WHIZ616: Test That Waits On a Container Start Has No ContainerStartTimeout",
               "order": 999
             },
             {
@@ -2961,6 +3152,11 @@
               "slug": "v1.0.0/operations/diagnostics/whiz903",
               "title": "WHIZ903: [AwaitPerspectiveSync] on a command receptor",
               "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz904",
+              "title": "WHIZ904: A receptor's long-running declaration is invalid",
+              "order": 999
             }
           ],
           "children": []
@@ -2979,6 +3175,11 @@
               "slug": "v1.0.0/operations/deployment/native-aot",
               "title": "Native AOT",
               "order": 3
+            },
+            {
+              "slug": "v1.0.0/operations/deployment/native-aot-models-and-queries",
+              "title": "Native AOT: models and queries",
+              "order": 4
             },
             {
               "slug": "v1.0.0/operations/deployment/security",
@@ -3009,6 +3210,11 @@
               "slug": "v1.0.0/operations/deployment/troubleshooting",
               "title": "Troubleshooting Guide",
               "order": 9
+            },
+            {
+              "slug": "v1.0.0/operations/deployment/dotnet-11-quick-jit",
+              "title": "The .NET 11 Quick JIT Fault",
+              "order": 10
             }
           ],
           "children": []
@@ -3108,6 +3314,11 @@
               "slug": "v1.0.0/operations/operating-mode/app-hooks",
               "title": "Application Hooks",
               "order": 8
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/disconnected",
+              "title": "Disconnected",
+              "order": 9
             }
           ],
           "children": [
@@ -3942,6 +4153,11 @@
           "slug": "proposals/addressed-delivery",
           "title": "Addressed Delivery",
           "order": 40
+        },
+        {
+          "slug": "proposals/distributed-cancellation",
+          "title": "Distributed Cancellation",
+          "order": 41
         },
         {
           "slug": "proposals/system-management-surface",

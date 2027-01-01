@@ -1,0 +1,1377 @@
+{
+  "tiers": {
+    "tree-0": {
+      "id": "tree-0",
+      "label": "Series 1 · Core Foundations",
+      "shortLabel": "Series 1 · Core",
+      "color": "#18D3ED",
+      "badgeBg": "rgba(24, 211, 237, 0.14)"
+    },
+    "tree-1": {
+      "id": "tree-1",
+      "label": "Series 1 · Single-Instance",
+      "shortLabel": "Series 1 · Simple",
+      "color": "#10b981",
+      "badgeBg": "rgba(16, 185, 129, 0.14)"
+    },
+    "tree-2": {
+      "id": "tree-2",
+      "label": "Series 2 · Scaled Monolith",
+      "shortLabel": "Series 2 · Monolith",
+      "color": "#F8AF12",
+      "badgeBg": "rgba(248, 175, 18, 0.14)"
+    },
+    "tree-3": {
+      "id": "tree-3",
+      "label": "Series 3 · SOA & Microservices",
+      "shortLabel": "Series 3 · SOA/Fleet",
+      "color": "#FB32A2",
+      "badgeBg": "rgba(251, 50, 162, 0.14)"
+    }
+  },
+  "colHeaders": [
+    "Starting Points",
+    "Local Converging Capabilities",
+    "Durable Monolith Core",
+    "Scale Ops & Brokers",
+    "SOA / Fleet Mastery"
+  ],
+  "featuredVideoKeys": {
+    "trailer": "trailer",
+    "startHere": "start-here",
+    "seriesMap": "episode-00"
+  },
+  "nodes": [
+    {
+      "id": "mediator-uow",
+      "code": "0A · 0D",
+      "tree": "tree-0",
+      "treeLabel": "Series 1 · Core Foundations",
+      "col": 0,
+      "row": 0,
+      "title": "In-Process Mediator, Refusals & Atomic Unit of Work",
+      "shortTitle": "Mediator & Unit of Work",
+      "summary": "Replace controller sprawl, 500 business errors, and partial writes with compile-time routing and atomic cascades.",
+      "isEntryRoot": true,
+      "stoppingPointLabel": "Stop OK: Mediator-Only App",
+      "prerequisites": [],
+      "detailIds": [
+        "D-01",
+        "D-02",
+        "D-03",
+        "D-04",
+        "D-05",
+        "D-06",
+        "D-07",
+        "D-08",
+        "D-09",
+        "D-10",
+        "D-13",
+        "D-14",
+        "D-46",
+        "D-69",
+        "D-71"
+      ],
+      "problemsSolved": [
+        "Bloated endpoints wired directly to dozens of services and repositories.",
+        "Domain validation failures throwing 500 exceptions and triggering retries.",
+        "Torn local state when a cascading follow-up handler fails midway through.",
+        "Runtime reflection surprises instead of compile-time analyzer feedback."
+      ],
+      "patternsUsed": [
+        "Mediator",
+        "Rule Matrix",
+        "Single-Owner Command",
+        "Domain Refusal (No-Retry)",
+        "Unit of Work",
+        "Pipes & Filters",
+        "Static Analysis (WHIZ*)"
+      ],
+      "capabilities": [
+        "IDispatcher (LocalInvokeAsync, SendAsync, PublishAsync)",
+        "Ordered IReceptor & CommandRefusedException",
+        "Tuple/collection cascades (planned .NET 11 Unions) inside atomic UoW",
+        "WHIZ compile-time analyzers, CLI & Language Server flow diagrams"
+      ],
+      "seriesLabel": "Series 1 · Tutorials 01–02",
+      "primaryRoute": "/docs/v1.0.0/learn/tutorials/01-in-process-mediator",
+      "videoLabel": "Tutorial 01 & 02 Videos Ready",
+      "videoStatus": "Available",
+      "docLinks": [
+        {
+          "label": "Tutorial 01: In-Process Mediator",
+          "route": "/docs/v1.0.0/learn/tutorials/01-in-process-mediator"
+        },
+        {
+          "label": "Tutorial 02: Validation & Cascades",
+          "route": "/docs/v1.0.0/learn/tutorials/02-validation-and-pipeline"
+        },
+        {
+          "label": "Dispatcher Docs",
+          "route": "/docs/v1.0.0/fundamentals/dispatcher/dispatcher"
+        },
+        {
+          "label": "Receptors & Refusals",
+          "route": "/docs/v1.0.0/fundamentals/receptors/command-refusal"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-01",
+        "tutorial-02"
+      ]
+    },
+    {
+      "id": "contracts-streams",
+      "code": "0B",
+      "tree": "tree-0",
+      "treeLabel": "Series 1 · Core Foundations",
+      "col": 0,
+      "row": 1,
+      "title": "Explicit Contracts, Domain Streams & AOT Identity",
+      "shortTitle": "Contracts, Streams & AOT",
+      "summary": "Distinguish commands from immutable past-tense events with strongly typed IDs and refactor-safe type pinning.",
+      "isEntryRoot": true,
+      "prerequisites": [],
+      "detailIds": [
+        "D-15",
+        "D-16",
+        "D-17",
+        "D-18",
+        "D-19",
+        "D-20"
+      ],
+      "problemsSolved": [
+        "Primitive Guid parameters accidentally swapped between entities.",
+        "Ambiguous DTOs mixing mutable intent with immutable historical facts.",
+        "Renaming classes or namespaces silently breaking stored historical records.",
+        "Native AOT trimmer stripping serializers or types at runtime."
+      ],
+      "patternsUsed": [
+        "Command / Event Separation",
+        "Event Stream",
+        "Value Object (UUIDv7)",
+        "Contract Pinning",
+        "AOT Serializer Quarantine"
+      ],
+      "capabilities": [
+        "IEvent contracts & envelope hop metadata",
+        "[StreamId] & [GenerateStreamId] isolation",
+        "[WhizbangId] UUIDv7 source-generated strong IDs + call-site interception",
+        "[PinnedId] ledger & AOT JsonContextRegistry"
+      ],
+      "seriesLabel": "Series 1 · Tutorials 01–03",
+      "primaryRoute": "/docs/v1.0.0/fundamentals/identity/whizbang-ids",
+      "videoLabel": "Covered in Tutorials 01 & 03",
+      "videoStatus": "Available",
+      "docLinks": [
+        {
+          "label": "WhizbangId Strong Identity",
+          "route": "/docs/v1.0.0/fundamentals/identity/whizbang-ids"
+        },
+        {
+          "label": "Pinned Identity & Ledger",
+          "route": "/docs/v1.0.0/fundamentals/identity/pinned-identity"
+        },
+        {
+          "label": "Streams & [StreamId]",
+          "route": "/docs/v1.0.0/fundamentals/events/stream-id"
+        },
+        {
+          "label": "AOT JSON Contexts",
+          "route": "/docs/v1.0.0/extending/source-generators/json-contexts"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-02",
+        "tutorial-03"
+      ]
+    },
+    {
+      "id": "single-node-runtime",
+      "code": "1A",
+      "tree": "tree-1",
+      "treeLabel": "Series 1 · Single-Instance",
+      "col": 0,
+      "row": 2,
+      "title": "Zero-Broker Persistence & Turnkey Runtime",
+      "shortTitle": "Single-Node Runtime & DB",
+      "summary": "Start fast in memory or on a single SQLite/Postgres database with AddWhizbang() and zero message broker overhead.",
+      "isEntryRoot": true,
+      "prerequisites": [],
+      "detailIds": [
+        "D-12",
+        "D-46",
+        "D-49"
+      ],
+      "problemsSolved": [
+        "Simple products stalling behind broker clusters, Docker topologies, and ceremony.",
+        "Rewriting business handlers later just because storage moved from memory to SQL.",
+        "Missing response correlation when waiting for asynchronous side effects."
+      ],
+      "patternsUsed": [
+        "Ports & Adapters",
+        "Monolith First",
+        "Convention Over Configuration",
+        "Causal Sync"
+      ],
+      "capabilities": [
+        "Turnkey AddWhizbang() & InProcess transport",
+        "WithDriver.InMemory / SQLite / single PostgreSQL swap without handler rewrites",
+        "Explicit SyncMode & RPC result extraction"
+      ],
+      "seriesLabel": "Series 1 · Single-Node Foundations",
+      "primaryRoute": "/docs/v1.0.0/data/turnkey-initialization",
+      "videoLabel": "Included in Episode 00 & Tut 03",
+      "videoStatus": "Available",
+      "docLinks": [
+        {
+          "label": "Turnkey Initialization",
+          "route": "/docs/v1.0.0/data/turnkey-initialization"
+        },
+        {
+          "label": "Database Drivers",
+          "route": "/docs/v1.0.0/data/drivers"
+        },
+        {
+          "label": "In-Memory Transport",
+          "route": "/docs/v1.0.0/messaging/transports/in-memory"
+        },
+        {
+          "label": "RPC Extraction & SyncMode",
+          "route": "/docs/v1.0.0/fundamentals/dispatcher/rpc-extraction"
+        }
+      ],
+      "videoKeys": [
+        "episode-00",
+        "tutorial-03"
+      ]
+    },
+    {
+      "id": "tenancy-auth",
+      "code": "1C",
+      "tree": "tree-1",
+      "treeLabel": "Series 1 · Single-Instance",
+      "col": 0,
+      "row": 3,
+      "title": "Built-In Tenancy, Permissions & Audit Attribution",
+      "shortTitle": "Tenancy, Auth & Audit",
+      "summary": "Enforce tenant isolation, field-level permission masking, and caller audit trails automatically on every query and event.",
+      "isEntryRoot": true,
+      "prerequisites": [],
+      "detailIds": [
+        "D-57",
+        "D-58",
+        "D-59"
+      ],
+      "problemsSolved": [
+        "Developers forgetting manual WHERE TenantId filters and leaking tenant rows.",
+        "Restricted DTO fields or plaintext secrets accidentally serialized to callers or logs.",
+        "Missing attribution answering who initiated each state change."
+      ],
+      "patternsUsed": [
+        "Row-Level Security",
+        "Ambient Tenant Context",
+        "RBAC / ABAC",
+        "Fail-Closed Masking",
+        "Audit Log"
+      ],
+      "capabilities": [
+        "Automatic QueryScope & InheritScope filters",
+        "FieldPermission masking & SensitiveString protection",
+        "CallerInfo propagation & EventAudited trails"
+      ],
+      "seriesLabel": "Series 1 · Security Essentials",
+      "primaryRoute": "/docs/v1.0.0/fundamentals/security/multi-tenancy",
+      "videoLabel": "Planned Security Module",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Multi-Tenancy Overview",
+          "route": "/docs/v1.0.0/fundamentals/security/multi-tenancy"
+        },
+        {
+          "label": "Scoped Lenses",
+          "route": "/docs/v1.0.0/fundamentals/lenses/scoped-lenses"
+        },
+        {
+          "label": "Audit Logging",
+          "route": "/docs/v1.0.0/fundamentals/security/audit-logging"
+        }
+      ]
+    },
+    {
+      "id": "cqrs-perspectives",
+      "code": "0C",
+      "tree": "tree-0",
+      "treeLabel": "Series 1 · Core Foundations",
+      "col": 1,
+      "row": 0,
+      "title": "Pure CQRS Perspectives, MustExist & Read Lenses",
+      "shortTitle": "Perspectives & Read Lenses",
+      "summary": "Decouple write commits from fast read queries using pure replayable projections, fold-on-read, and causal sync barriers.",
+      "stoppingPointLabel": "Stop OK: Pure CQRS Read/Write App",
+      "prerequisites": [
+        "mediator-uow",
+        "contracts-streams"
+      ],
+      "detailIds": [
+        "D-29",
+        "D-30",
+        "D-32",
+        "D-37"
+      ],
+      "problemsSolved": [
+        "Heavy read queries locking checkout and command write tables under load.",
+        "Impure projections executing HTTP/clock side effects that break event replay.",
+        "Stale-read glitches immediately after a command completes."
+      ],
+      "patternsUsed": [
+        "CQRS",
+        "Materialized View",
+        "Pure Function",
+        "Hybrid Read-Time Fold",
+        "Read-Your-Own-Writes"
+      ],
+      "capabilities": [
+        "IPerspectiveFor<TModel, TEvent...> & [MustExist] lifecycle safety",
+        "Keyed perspectives & soft-delete support",
+        "IStreamModel<T> fold-on-read & PerspectiveSyncAwaiter barriers",
+        "Typed ILensQuery<T> query objects"
+      ],
+      "seriesLabel": "Series 1 · Tutorial 03",
+      "primaryRoute": "/docs/v1.0.0/learn/tutorials/03-events-and-perspectives",
+      "videoLabel": "Tutorial 03 Video Ready",
+      "videoStatus": "Available",
+      "docLinks": [
+        {
+          "label": "Tutorial 03: Events & Perspectives",
+          "route": "/docs/v1.0.0/learn/tutorials/03-events-and-perspectives"
+        },
+        {
+          "label": "Perspectives Reference",
+          "route": "/docs/v1.0.0/fundamentals/perspectives/perspectives"
+        },
+        {
+          "label": "Perspective Sync Barrier",
+          "route": "/docs/v1.0.0/fundamentals/perspectives/perspective-sync"
+        },
+        {
+          "label": "Read Lenses (ILensQuery)",
+          "route": "/docs/v1.0.0/fundamentals/lenses/lenses"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-03"
+      ]
+    },
+    {
+      "id": "local-event-store",
+      "code": "1A · ES",
+      "tree": "tree-1",
+      "treeLabel": "Series 1 · Single-Instance",
+      "col": 1,
+      "row": 1,
+      "title": "Local Event Sourcing on One Database (No Brokers)",
+      "shortTitle": "Local Event Store (1 DB)",
+      "summary": "Persist immutable domain event streams and synchronized perspectives inside one SQLite or Postgres DB—ideal when you never need distributed services.",
+      "stoppingPointLabel": "Stop OK: Local Event-Sourced App",
+      "prerequisites": [
+        "cqrs-perspectives",
+        "single-node-runtime"
+      ],
+      "detailIds": [
+        "D-21",
+        "D-46",
+        "D-64"
+      ],
+      "problemsSolved": [
+        "Wanting full immutable audit history and CQRS views without operating Kafka, RabbitMQ, or Service Bus.",
+        "Database query contention against live normalized write tables."
+      ],
+      "patternsUsed": [
+        "Event Sourcing",
+        "Single-Database CQRS",
+        "Turnkey Schema Provisioning"
+      ],
+      "capabilities": [
+        "Single-DB wh_event_store + perspective projection tables via WhizbangDbContext",
+        "Zero external message broker required—complete standalone architecture",
+        "EF Core Complex Types & compiled model support"
+      ],
+      "seriesLabel": "Series 1 · Tutorial 03 + Single DB",
+      "primaryRoute": "/docs/v1.0.0/data/event-store",
+      "videoLabel": "Tutorial 03 & Data Docs",
+      "videoStatus": "Available",
+      "docLinks": [
+        {
+          "label": "Event Store Storage",
+          "route": "/docs/v1.0.0/data/event-store"
+        },
+        {
+          "label": "Perspectives Storage",
+          "route": "/docs/v1.0.0/data/perspectives-storage"
+        },
+        {
+          "label": "EF Core Integration",
+          "route": "/docs/v1.0.0/data/efcore-integration"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-03"
+      ]
+    },
+    {
+      "id": "turnkey-apis-probes",
+      "code": "1B",
+      "tree": "tree-1",
+      "treeLabel": "Series 1 · Single-Instance",
+      "col": 1,
+      "row": 2,
+      "title": "Turnkey REST, AOT GraphQL, SignalR & Probes",
+      "shortTitle": "APIs, Push UX & Probes",
+      "summary": "Expose lens-backed REST & AOT GraphQL endpoints, transaction-bound SignalR notifications, and non-blocking Kubernetes probes.",
+      "stoppingPointLabel": "Stop OK: Complete Single-Node API",
+      "prerequisites": [
+        "single-node-runtime",
+        "tenancy-auth"
+      ],
+      "detailIds": [
+        "D-64",
+        "D-65"
+      ],
+      "problemsSolved": [
+        "Repetitive filter/sort/pagination boilerplate across REST and GraphQL.",
+        "Slow DB queries or lock stalls inside liveness probes triggering false Kubernetes restarts.",
+        "UI polling storms waiting for background updates."
+      ],
+      "patternsUsed": [
+        "REST/GraphQL Projection",
+        "Template Mutation Hooks",
+        "Transaction-Bound Signals",
+        "Liveness vs Readiness"
+      ],
+      "capabilities": [
+        "[RestLens] & AOT GraphQL 16 with shared filtering & scoping",
+        "[CommandEndpoint] mutations + SignalR / IAppSignalChannel push",
+        "Non-blocking /alive vs DB-verifying /health probes"
+      ],
+      "seriesLabel": "Series 1 · APIs & Push UX",
+      "primaryRoute": "/docs/v1.0.0/apis/rest/setup",
+      "videoLabel": "Covered in Tutorial 07",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "REST Lens Setup",
+          "route": "/docs/v1.0.0/apis/rest/setup"
+        },
+        {
+          "label": "GraphQL AOT & Scoping",
+          "route": "/docs/v1.0.0/apis/graphql/index"
+        },
+        {
+          "label": "SignalR Push UX",
+          "route": "/docs/v1.0.0/apis/signalr/signalr"
+        },
+        {
+          "label": "Health Checks",
+          "route": "/docs/v1.0.0/operations/infrastructure/health-checks"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-07",
+        "module-04",
+        "module-05"
+      ]
+    },
+    {
+      "id": "durable-outbox",
+      "code": "2A",
+      "tree": "tree-2",
+      "treeLabel": "Series 2 · Scaled Monolith",
+      "col": 2,
+      "row": 0,
+      "title": "Transactional Outbox, FIFO Ordering & Canary DLQ",
+      "shortTitle": "Outbox, FIFO & Canary DLQ",
+      "summary": "Eliminate crash event loss, out-of-order concurrent entity writes, pooled 25006 errors, and thundering-herd DLQ replays.",
+      "stoppingPointLabel": "Stop OK: Resilient Durable App",
+      "prerequisites": [
+        "contracts-streams",
+        "local-event-store"
+      ],
+      "detailIds": [
+        "D-44",
+        "D-46",
+        "D-47",
+        "D-49",
+        "D-50"
+      ],
+      "problemsSolved": [
+        "Crashes or rolling deploys between DB commit and async dispatch losing events.",
+        "Parallel workers overtaking older stream events and corrupting state.",
+        "Interactive user commands starving behind bulk backfill jobs.",
+        "DLQ mass replay flooding recovering dependencies."
+      ],
+      "patternsUsed": [
+        "Transactional Outbox",
+        "Per-Stream FIFO Queue",
+        "Traffic QoS Bulkhead",
+        "Cohort Canary Recovery"
+      ],
+      "capabilities": [
+        "Atomic wh_event_store + wh_outbox commit & ordered background pump",
+        "WorkBucket priority lanes & 25006 session auto-heal",
+        "Two-layer poison handling & cohort canary DLQ drainage"
+      ],
+      "seriesLabel": "Series 2 · Tutorial 04 Ready",
+      "primaryRoute": "/docs/v1.0.0/learn/tutorials/04-durable-outbox-postgres",
+      "videoLabel": "Tutorial 04 Video Ready",
+      "videoStatus": "Available",
+      "docLinks": [
+        {
+          "label": "Tutorial 04: Durable Outbox",
+          "route": "/docs/v1.0.0/learn/tutorials/04-durable-outbox-postgres"
+        },
+        {
+          "label": "Outbox Pattern Docs",
+          "route": "/docs/v1.0.0/messaging/outbox-pattern"
+        },
+        {
+          "label": "Work Coordinator Strategies",
+          "route": "/docs/v1.0.0/data/work-coordinator-strategies"
+        },
+        {
+          "label": "Execution Lifecycle",
+          "route": "/docs/v1.0.0/operations/workers/execution-lifecycle"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-04"
+      ]
+    },
+    {
+      "id": "monolith-coordination",
+      "code": "2B",
+      "tree": "tree-2",
+      "treeLabel": "Series 2 · Scaled Monolith",
+      "col": 2,
+      "row": 1,
+      "title": "Multi-Pod Leases, Connection Pools & Ordered Locks",
+      "shortTitle": "Pods, Pools & Locks",
+      "summary": "Scale one deployable across many Kubernetes pods without split-brain races, lock deadlocks, PgBouncer breakage, or dependency floods.",
+      "prerequisites": [
+        "durable-outbox"
+      ],
+      "detailIds": [
+        "D-51",
+        "D-52",
+        "D-53",
+        "D-54",
+        "D-66"
+      ],
+      "problemsSolved": [
+        "Two pods claiming the same stream or housekeeping duty at once.",
+        "Out-of-order advisory/row locks deadlocking concurrent pods.",
+        "PgBouncer transaction pooling breaking LISTEN/NOTIFY wakeups.",
+        "Bursting traffic or one noisy tenant starving all other streams."
+      ],
+      "patternsUsed": [
+        "AIMD Congestion Control",
+        "Weighted Fair Queuing",
+        "Connection Bulkheads",
+        "Epoch Fencing",
+        "Ordered Row Locks",
+        "Circuit Breaker"
+      ],
+      "capabilities": [
+        "Duty epochs, two-phase partition handover & ManagedResourceRunControl",
+        "Compile-time ordered LockDefinition (WHIZ183–193)",
+        "Direct vs pooled lanes, AIMD backpressure, StreamRateLimiter & CircuitBreaker"
+      ],
+      "seriesLabel": "Series 2 · Tutorial 06 & Mod 09",
+      "primaryRoute": "/docs/v1.0.0/operations/workers/claim-backpressure",
+      "videoLabel": "Tutorial 06 & Module 09",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Claim Backpressure (AIMD)",
+          "route": "/docs/v1.0.0/operations/workers/claim-backpressure"
+        },
+        {
+          "label": "Connection Pooling Lanes",
+          "route": "/docs/v1.0.0/operations/infrastructure/pooling"
+        },
+        {
+          "label": "Named Locks",
+          "route": "/docs/v1.0.0/fundamentals/locks/named-locks"
+        },
+        {
+          "label": "Circuit Breaker & Rate Limiter",
+          "route": "/docs/v1.0.0/resilience/circuit-breaker"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-06",
+        "module-09"
+      ]
+    },
+    {
+      "id": "event-lifecycle",
+      "code": "2C",
+      "tree": "tree-2",
+      "treeLabel": "Series 2 · Scaled Monolith",
+      "col": 2,
+      "row": 2,
+      "title": "Event Evolution, Compaction & Cold Archival",
+      "shortTitle": "Evolution & Cold Archival",
+      "summary": "Handle optimistic concurrency, schema upcasting, noisy telemetry, closing the books, and multi-year cold Azure Blob storage.",
+      "prerequisites": [
+        "contracts-streams",
+        "local-event-store"
+      ],
+      "detailIds": [
+        "D-21",
+        "D-22",
+        "D-23",
+        "D-24",
+        "D-25",
+        "D-26",
+        "D-27",
+        "D-28"
+      ],
+      "problemsSolved": [
+        "Concurrent updates overwriting prior state under clock skew.",
+        "Old schema shapes breaking projections after years in production.",
+        "Diagnostic or superseded events bloating operational event tables without gaps.",
+        "Multi-year immutable streams outgrowing fast hot SSD storage."
+      ],
+      "patternsUsed": [
+        "Optimistic Concurrency",
+        "Upcasting",
+        "Latest-Wins Compaction",
+        "Closing the Books",
+        "Tiered Cold Storage"
+      ],
+      "capabilities": [
+        "Monotonic Commit Stamper & OriginVersionOrder",
+        "Event Upcasters, Ephemeral Split & Superseding Events",
+        "Closing the Books & Two-Tier Cold Archival (Azure Blob; v2 range partitioning)"
+      ],
+      "seriesLabel": "Series 2 · Course Mod 08 & 10",
+      "primaryRoute": "/docs/v1.0.0/fundamentals/events/archive-store",
+      "videoLabel": "Course Modules 08 & 10",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Cold Archive Store",
+          "route": "/docs/v1.0.0/fundamentals/events/archive-store"
+        },
+        {
+          "label": "Closing the Books",
+          "route": "/docs/v1.0.0/fundamentals/events/closing-the-books"
+        },
+        {
+          "label": "Event Upcasting",
+          "route": "/docs/v1.0.0/fundamentals/events/event-upcasting"
+        },
+        {
+          "label": "Optimistic Concurrency",
+          "route": "/docs/v1.0.0/fundamentals/event-store/optimistic-concurrency"
+        }
+      ],
+      "videoKeys": [
+        "module-08",
+        "module-10"
+      ]
+    },
+    {
+      "id": "scaled-views-vectors",
+      "code": "2D",
+      "tree": "tree-2",
+      "treeLabel": "Series 2 · Scaled Monolith",
+      "col": 2,
+      "row": 3,
+      "title": "High-Scale Views, Vectors, Rebuilds & Collectives",
+      "shortTitle": "Scaled Views & Vectors",
+      "summary": "Index hot JSONB fields as physical SQL columns, share pgvector embeddings, run blue-green shadow rebuilds, and project fan-out & set updates.",
+      "prerequisites": [
+        "cqrs-perspectives",
+        "monolith-coordination"
+      ],
+      "detailIds": [
+        "D-11",
+        "D-30",
+        "D-31",
+        "D-33",
+        "D-34",
+        "D-35",
+        "D-36",
+        "D-38",
+        "D-39"
+      ],
+      "problemsSolved": [
+        "Sequential JSONB scans slowing hot dashboard queries.",
+        "Duplicating expensive LLM embeddings on every projection rebuild.",
+        "Down-time during projection schema rewrites or missing retention holds."
+      ],
+      "patternsUsed": [
+        "Write-Behind Coalescing",
+        "Blue-Green Shadow Swap",
+        "Promoted Physical Fields",
+        "GIN @> Rewriter",
+        "Set-Based Collective"
+      ],
+      "capabilities": [
+        "Multi-stream commands & sharded fan-out perspectives",
+        "Online rewind, snapshots, Blue-Green rebuilds & Pre-Destruction Holds",
+        "Promoted physical columns, shared pgvector search & Collective Events"
+      ],
+      "seriesLabel": "Series 2 · Projections at Scale",
+      "primaryRoute": "/docs/v1.0.0/fundamentals/perspectives/rebuild",
+      "videoLabel": "Course Module 08 & 13",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Online Rebuilds & Blue-Green",
+          "route": "/docs/v1.0.0/fundamentals/perspectives/rebuild"
+        },
+        {
+          "label": "Physical Fields & Indexes",
+          "route": "/docs/v1.0.0/fundamentals/perspectives/physical-fields"
+        },
+        {
+          "label": "Vector Search (pgvector)",
+          "route": "/docs/v1.0.0/fundamentals/lenses/vector-search"
+        },
+        {
+          "label": "Snapshots & Rewind",
+          "route": "/docs/v1.0.0/fundamentals/perspectives/rewind"
+        }
+      ],
+      "videoKeys": [
+        "module-08",
+        "module-13"
+      ]
+    },
+    {
+      "id": "schedules-ops",
+      "code": "2E",
+      "tree": "tree-2",
+      "treeLabel": "Series 2 · Scaled Monolith",
+      "col": 3,
+      "row": 1,
+      "title": "Durable Schedules, EnvFence, Rolling Upgrades & OTel",
+      "shortTitle": "Schedules, EnvFence & OTel",
+      "summary": "Prevent restored backups from sending live webhooks, supervise durable cron schedules, stand down gracefully during upgrades, and trace SQL lineage.",
+      "stoppingPointLabel": "Stop OK: High-Scale Production Monolith",
+      "prerequisites": [
+        "durable-outbox",
+        "monolith-coordination"
+      ],
+      "detailIds": [
+        "D-56",
+        "D-62",
+        "D-63",
+        "D-67",
+        "D-68",
+        "D-70"
+      ],
+      "problemsSolved": [
+        "Restored production databases firing live emails, charges, or webhooks in staging.",
+        "Rolling Kubernetes upgrades processing messages on stale pod code alongside newer nodes.",
+        "Operators unable to trace slow SQL statements or N+1 plans back to a perspective apply."
+      ],
+      "patternsUsed": [
+        "Environment Fence",
+        "Dry-Run Ledger",
+        "Version Stand-Down",
+        "Watchdog Sentinel",
+        "Query-Plan Assertion"
+      ],
+      "capabilities": [
+        "Durable temporal scheduler with pre-fire hooks",
+        "Operating Modes, EnvironmentFence & ReadOnly/DryRun modes",
+        "Rolling-upgrade version stand-down, OTel, SQL Attribution, ApplyStacks & QueryPlans"
+      ],
+      "seriesLabel": "Series 2 · Tutorial 08 & Mod 12/15",
+      "primaryRoute": "/docs/v1.0.0/learn/tutorials/08-production-readiness",
+      "videoLabel": "Tutorial 08 & Modules 12, 15",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Environment Fence",
+          "route": "/docs/v1.0.0/operations/operating-mode/environment-fence"
+        },
+        {
+          "label": "Rolling Upgrades Stand-Down",
+          "route": "/docs/v1.0.0/operations/startup/rolling-upgrades"
+        },
+        {
+          "label": "ApplyStacks & SQL Attribution",
+          "route": "/docs/v1.0.0/operations/observability/apply-stacks"
+        },
+        {
+          "label": "Query Plan Assertions",
+          "route": "/docs/v1.0.0/operations/testing/query-plans"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-08",
+        "module-12",
+        "module-15"
+      ]
+    },
+    {
+      "id": "brokers-inbox",
+      "code": "3A",
+      "tree": "tree-3",
+      "treeLabel": "Series 3 · SOA & Microservices",
+      "col": 3,
+      "row": 0,
+      "title": "Bounded Contexts, Brokers, Claim-Check & Idempotent Inbox",
+      "shortTitle": "Brokers, Offloads & Inbox",
+      "summary": "Break shared-database deployment locks across independent services using RabbitMQ or Azure Service Bus, wh_inbox deduplication, and payload offloads.",
+      "prerequisites": [
+        "durable-outbox",
+        "contracts-streams"
+      ],
+      "detailIds": [
+        "D-40",
+        "D-43",
+        "D-45",
+        "D-48",
+        "D-49",
+        "D-50"
+      ],
+      "problemsSolved": [
+        "Teams blocked from deploying independently because services share SQL schemas.",
+        "At-least-once broker redelivery executing charges or state changes twice.",
+        "Payloads exceeding Azure Service Bus 256 KB limits or SQL filter syntax caps."
+      ],
+      "patternsUsed": [
+        "Messaging Bridge",
+        "Publisher-Addressed Routing",
+        "Claim Check",
+        "Transactional Inbox",
+        "Idempotent Consumer"
+      ],
+      "capabilities": [
+        "RabbitMQ & Azure Service Bus transports with adaptive session governors",
+        "Atomic wh_inbox deduplication & Minted Composite expansion budgets",
+        "Encrypted claim-check body offloads (Azure Blob) & Broker DLQ policies"
+      ],
+      "seriesLabel": "Series 3 · Tutorial 05 & Mod 02–04",
+      "primaryRoute": "/docs/v1.0.0/learn/tutorials/05-cross-service-messaging",
+      "videoLabel": "Tutorial 05 & Course Mod 02–04",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Tutorial 05: Cross-Service Messaging",
+          "route": "/docs/v1.0.0/learn/tutorials/05-cross-service-messaging"
+        },
+        {
+          "label": "Inbox Pattern",
+          "route": "/docs/v1.0.0/messaging/inbox-pattern"
+        },
+        {
+          "label": "Azure Service Bus Transport",
+          "route": "/docs/v1.0.0/messaging/transports/azure-service-bus"
+        },
+        {
+          "label": "RabbitMQ Transport",
+          "route": "/docs/v1.0.0/messaging/transports/rabbitmq"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-05",
+        "module-02",
+        "module-03",
+        "module-04"
+      ]
+    },
+    {
+      "id": "stream-integrity-rules",
+      "code": "3B",
+      "tree": "tree-3",
+      "treeLabel": "Series 3 · SOA & Microservices",
+      "col": 3,
+      "row": 2,
+      "title": "Cross-Service Resequencer, Digests & Rule Negotiation",
+      "shortTitle": "Integrity Digests & Rules",
+      "summary": "Detect and automatically repair silent broker gaps with sealed epoch digests while preventing false alarms during mixed-version rollouts.",
+      "prerequisites": [
+        "brokers-inbox"
+      ],
+      "detailIds": [
+        "D-41",
+        "D-42"
+      ],
+      "problemsSolved": [
+        "Silent dropped messages or out-of-order cross-service arrivals corrupting remote projections.",
+        "Mixed-version canary rollouts triggering repair storms over legitimate schema additions."
+      ],
+      "patternsUsed": [
+        "Resequencer",
+        "Anti-Entropy Epoch Digests",
+        "Automated Repair",
+        "Contract Compatibility Negotiation"
+      ],
+      "capabilities": [
+        "Received stream resequencer + closed-epoch digest verification",
+        "Automated RedeliveryPump & reattribution",
+        "Whizbang.Rules pair version negotiation"
+      ],
+      "seriesLabel": "Series 3 · Course Mod 10",
+      "primaryRoute": "/docs/v1.0.0/resilience/stream-integrity",
+      "videoLabel": "Course Module 10",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Stream Integrity Overview",
+          "route": "/docs/v1.0.0/resilience/stream-integrity"
+        },
+        {
+          "label": "Resequencing Received Streams",
+          "route": "/docs/v1.0.0/operations/infrastructure/resequencing-received-streams"
+        },
+        {
+          "label": "Integrity Convergence Harness",
+          "route": "/docs/v1.0.0/resilience/integrity-convergence-harness"
+        }
+      ],
+      "videoKeys": [
+        "module-10"
+      ]
+    },
+    {
+      "id": "distributed-sagas",
+      "code": "3C",
+      "tree": "tree-3",
+      "treeLabel": "Series 3 · SOA & Microservices",
+      "col": 4,
+      "row": 0,
+      "title": "Autonomous Replicated Views & Watched Distributed Sagas",
+      "shortTitle": "Replicated Views & Sagas",
+      "summary": "Eliminate brittle cross-service HTTP joins with locally replicated views and supervise multi-step distributed workflows with explicit deadlines.",
+      "prerequisites": [
+        "brokers-inbox",
+        "monolith-coordination"
+      ],
+      "detailIds": [
+        "D-12",
+        "D-30",
+        "D-55"
+      ],
+      "problemsSolved": [
+        "Synchronous cross-service HTTP calls cascading outages and spiking latency.",
+        "Multi-service workflows stranding halfway without a global distributed DB transaction."
+      ],
+      "patternsUsed": [
+        "Event-Carried State Transfer",
+        "Replicated Materialized View",
+        "Saga (Orchestration/Choreography)",
+        "Finality Arbitration"
+      ],
+      "capabilities": [
+        "Locally replicated autonomous perspectives",
+        "Watched Sagas with AbandonAfter deadlines (WHIZ038)",
+        "PublishOnceAsync & finality race guards"
+      ],
+      "seriesLabel": "Series 3 · Course Mod 03, 05, 06",
+      "primaryRoute": "/docs/v1.0.0/fundamentals/locks/sagas",
+      "videoLabel": "Course Modules 03, 05, 06",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Sagas & Finality",
+          "route": "/docs/v1.0.0/fundamentals/locks/sagas"
+        },
+        {
+          "label": "PublishOnce Semantics",
+          "route": "/docs/v1.0.0/fundamentals/dispatcher/publish-once"
+        },
+        {
+          "label": "Multi-Stream Perspectives",
+          "route": "/docs/v1.0.0/fundamentals/perspectives/multi-stream"
+        }
+      ],
+      "videoKeys": [
+        "module-03",
+        "module-05",
+        "module-06"
+      ]
+    },
+    {
+      "id": "fleet-vault-gdpr",
+      "code": "3D",
+      "tree": "tree-3",
+      "treeLabel": "Series 3 · SOA & Microservices",
+      "col": 4,
+      "row": 1,
+      "title": "Fleet Security Context, GDPR Crypto-Shredding & Vault",
+      "shortTitle": "Crypto-Shredding & Vault",
+      "summary": "Propagate fail-closed remote caller identity over async queues and guarantee compliant right-to-be-forgotten erasure across immutable logs.",
+      "prerequisites": [
+        "brokers-inbox",
+        "tenancy-auth",
+        "distributed-sagas"
+      ],
+      "detailIds": [
+        "D-57",
+        "D-58",
+        "D-60",
+        "D-61"
+      ],
+      "problemsSolved": [
+        "Async background hops losing caller authorization or trusting unverified payloads.",
+        "Legal GDPR/CCPA erasure colliding with immutable append-only event logs."
+      ],
+      "patternsUsed": [
+        "Ambient Delta Context",
+        "Fail-Closed Remote Auth",
+        "Crypto-Shredding",
+        "Blind Index",
+        "Central Key Vault"
+      ],
+      "capabilities": [
+        "Fail-closed cross-service security context propagation & token refresh",
+        "Per-subject key destruction (crypto-shredding) across services",
+        "Whizbang.Central Vault & A256GCMKW key wrapping"
+      ],
+      "seriesLabel": "Series 3 · Fleet Security & Privacy",
+      "primaryRoute": "/docs/v1.0.0/fundamentals/security/subject-data-protection",
+      "videoLabel": "Fleet Privacy Track",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "Subject Data & GDPR Shredding",
+          "route": "/docs/v1.0.0/fundamentals/security/subject-data-protection"
+        },
+        {
+          "label": "Whizbang Central Vault",
+          "route": "/docs/v1.0.0/fundamentals/security/central-service"
+        },
+        {
+          "label": "Cross-Service Security Context",
+          "route": "/docs/v1.0.0/fundamentals/security/security-context-propagation"
+        }
+      ]
+    },
+    {
+      "id": "edge-simulation-contracts",
+      "code": "3E",
+      "tree": "tree-3",
+      "treeLabel": "Series 3 · SOA & Microservices",
+      "col": 4,
+      "row": 2,
+      "title": "Materialized BFF, MultiServiceHarness Chaos & Fleet Contracts",
+      "shortTitle": "BFF, Fleet Sim & Contracts",
+      "summary": "Serve real-time composite BFF UIs and test whole multi-service fleets deterministically in memory with wire fault injection before container runs.",
+      "stoppingPointLabel": "Full SOA / Microservices Fleet",
+      "prerequisites": [
+        "turnkey-apis-probes",
+        "distributed-sagas",
+        "stream-integrity-rules",
+        "schedules-ops"
+      ],
+      "detailIds": [
+        "D-64",
+        "D-70",
+        "D-71"
+      ],
+      "problemsSolved": [
+        "Slow, flaky multi-container integration suites delaying developer feedback.",
+        "Edge browsers polling 5 microservices for composite screens.",
+        "Breaking event schema contracts silently across independent release cadences."
+      ],
+      "patternsUsed": [
+        "Materialized BFF",
+        "In-Memory Fleet Simulation",
+        "Chaos Injection",
+        "Consumer-Driven Contracts",
+        "AsyncAPI Spec Emitter"
+      ],
+      "capabilities": [
+        "Materialized BFF + SignalR push (planned YARP helpers)",
+        "MultiServiceHarness, WireFaultInjector & Aspire topology integration",
+        "Planned CDCT & AsyncAPI 3.0 contracts + SLIs/SLOs governance"
+      ],
+      "seriesLabel": "Series 3 · Tut 07 & Mod 07, 11–18",
+      "primaryRoute": "/docs/v1.0.0/operations/testing/multi-service-harness",
+      "videoLabel": "Tutorial 07 & Mod 07, 11–18",
+      "videoStatus": "Planned",
+      "docLinks": [
+        {
+          "label": "MultiServiceHarness",
+          "route": "/docs/v1.0.0/operations/testing/multi-service-harness"
+        },
+        {
+          "label": "Chaos Injection",
+          "route": "/docs/v1.0.0/operations/testing/chaos-injection"
+        },
+        {
+          "label": "Aspire Orchestration",
+          "route": "/docs/v1.0.0/operations/infrastructure/aspire-integration"
+        },
+        {
+          "label": "Tutorial 07: BFF & SignalR",
+          "route": "/docs/v1.0.0/learn/tutorials/07-bff-and-signalr"
+        }
+      ],
+      "videoKeys": [
+        "tutorial-07",
+        "module-07",
+        "module-11",
+        "module-16",
+        "module-17",
+        "module-18"
+      ]
+    }
+  ],
+  "goalPresets": [
+    {
+      "id": "mediator-only",
+      "label": "Mediator-Only App",
+      "tagline": "Series 1 Core Only · Zero Event Store or Brokers",
+      "description": "Ideal for clean modular monoliths or APIs that just want decoupled receptors, business refusals, and atomic cascades.",
+      "accentColor": "#18D3ED",
+      "targetNodeIds": [
+        "mediator-uow"
+      ]
+    },
+    {
+      "id": "local-event-store",
+      "label": "Local Event Store (No Brokers)",
+      "tagline": "Series 1 · Single Database CQRS",
+      "description": "Pure CQRS views, immutable event streams, and Read-Your-Own-Writes on SQLite or Postgres with zero distributed complexity.",
+      "accentColor": "#10b981",
+      "targetNodeIds": [
+        "local-event-store"
+      ]
+    },
+    {
+      "id": "single-node-api",
+      "label": "Complete Single-Node Product",
+      "tagline": "Full Series 1 · Turnkey APIs & Auth",
+      "description": "Local Event Store plus REST/GraphQL lenses, SignalR push, non-blocking probes, tenancy filters, and audit logging.",
+      "accentColor": "#10b981",
+      "targetNodeIds": [
+        "local-event-store",
+        "turnkey-apis-probes"
+      ]
+    },
+    {
+      "id": "scaled-monolith",
+      "label": "High-Scale Monolith",
+      "tagline": "Series 1 & Full Series 2 · Multi-Pod Postgres",
+      "description": "Transactional outbox, multi-pod leases, cold archival, shared pgvector views, EnvironmentFence, and deep OTel lineage.",
+      "accentColor": "#F8AF12",
+      "targetNodeIds": [
+        "event-lifecycle",
+        "scaled-views-vectors",
+        "schedules-ops"
+      ]
+    },
+    {
+      "id": "soa-fleet",
+      "label": "SOA / Microservices Fleet",
+      "tagline": "Series 1–3 · Full Distributed Mastery",
+      "description": "Complete multi-service architecture over RabbitMQ/ASB, idempotent Inbox, watched Sagas, GDPR shredding, and deterministic fleet tests.",
+      "accentColor": "#FB32A2",
+      "targetNodeIds": [
+        "fleet-vault-gdpr",
+        "edge-simulation-contracts"
+      ]
+    }
+  ],
+  "docPrefixVideoRules": [
+    {
+      "prefix": "getting-started/quick-start",
+      "nodeId": null,
+      "title": "Whizbang Architecture & Getting Started",
+      "videoKeys": [
+        "episode-00",
+        "start-here"
+      ]
+    },
+    {
+      "prefix": "getting-started",
+      "nodeId": null,
+      "title": "What is Whizbang? Overview",
+      "videoKeys": [
+        "start-here",
+        "episode-00"
+      ]
+    },
+    {
+      "prefix": "learn/course",
+      "nodeId": null,
+      "title": "Curriculum & Architecture Overview",
+      "videoKeys": [
+        "episode-00",
+        "start-here"
+      ]
+    },
+    {
+      "prefix": "core-concepts/receptors",
+      "nodeId": "mediator-uow",
+      "title": "Mediator & Receptors",
+      "videoKeys": [
+        "tutorial-01",
+        "tutorial-02"
+      ]
+    },
+    {
+      "prefix": "core-concepts/dispatcher",
+      "nodeId": "mediator-uow",
+      "title": "Dispatcher & Cascades",
+      "videoKeys": [
+        "tutorial-01",
+        "tutorial-02"
+      ]
+    },
+    {
+      "prefix": "fundamentals/receptors/command-refusal",
+      "nodeId": "mediator-uow",
+      "title": "Validation & Command Refusal",
+      "videoKeys": [
+        "tutorial-02",
+        "tutorial-01"
+      ]
+    },
+    {
+      "prefix": "fundamentals/receptors/receptor-priority",
+      "nodeId": "mediator-uow",
+      "title": "Ordered Receptors & Cascades",
+      "videoKeys": [
+        "tutorial-02",
+        "tutorial-01"
+      ]
+    },
+    {
+      "prefix": "fundamentals/receptors",
+      "nodeId": "mediator-uow",
+      "title": "In-Process Mediator & Receptors",
+      "videoKeys": [
+        "tutorial-01",
+        "tutorial-02"
+      ]
+    },
+    {
+      "prefix": "fundamentals/dispatcher/message-cascade",
+      "nodeId": "mediator-uow",
+      "title": "Validation & Event Cascades",
+      "videoKeys": [
+        "tutorial-02",
+        "tutorial-01"
+      ]
+    },
+    {
+      "prefix": "fundamentals/dispatcher",
+      "nodeId": "mediator-uow",
+      "title": "Dispatcher & Unit of Work",
+      "videoKeys": [
+        "tutorial-01",
+        "tutorial-02"
+      ]
+    },
+    {
+      "prefix": "fundamentals/identity",
+      "nodeId": "contracts-streams",
+      "title": "Contracts, Streams & AOT Identity",
+      "videoKeys": [
+        "tutorial-02",
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "fundamentals/events/stream-id",
+      "nodeId": "contracts-streams",
+      "title": "Domain Streams & Identity",
+      "videoKeys": [
+        "tutorial-02",
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "core-concepts/perspectives",
+      "nodeId": "cqrs-perspectives",
+      "title": "Domain Events & Perspectives",
+      "videoKeys": [
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "fundamentals/perspectives",
+      "nodeId": "cqrs-perspectives",
+      "title": "Perspectives & Projections",
+      "videoKeys": [
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "fundamentals/lenses",
+      "nodeId": "cqrs-perspectives",
+      "title": "Read Lenses & CQRS Queries",
+      "videoKeys": [
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "core-concepts/event-store",
+      "nodeId": "local-event-store",
+      "title": "Local Event Store & Perspectives",
+      "videoKeys": [
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "data/event-store",
+      "nodeId": "local-event-store",
+      "title": "Event Store Storage",
+      "videoKeys": [
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "data/turnkey-initialization",
+      "nodeId": "single-node-runtime",
+      "title": "Single-Node Runtime & Setup",
+      "videoKeys": [
+        "episode-00",
+        "tutorial-03"
+      ]
+    },
+    {
+      "prefix": "data/work-coordinator",
+      "nodeId": "durable-outbox",
+      "title": "Durable Outbox & Work Coordinator",
+      "videoKeys": [
+        "tutorial-04"
+      ]
+    },
+    {
+      "prefix": "fundamentals/work-coordinator",
+      "nodeId": "durable-outbox",
+      "title": "Outbox & Work Coordinator",
+      "videoKeys": [
+        "tutorial-04"
+      ]
+    },
+    {
+      "prefix": "messaging/outbox-pattern",
+      "nodeId": "durable-outbox",
+      "title": "Transactional Outbox Pattern",
+      "videoKeys": [
+        "tutorial-04"
+      ]
+    },
+    {
+      "prefix": "messaging/work-coordinator",
+      "nodeId": "durable-outbox",
+      "title": "Durable Outbox & Workers",
+      "videoKeys": [
+        "tutorial-04"
+      ]
+    }
+  ]
+}

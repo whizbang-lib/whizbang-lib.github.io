@@ -1,0 +1,140 @@
+{
+  "statusOptions": [
+    "Available",
+    "Coming Soon",
+    "Disabled"
+  ],
+  "playlists": {
+    "learnWhizbang": "PLC4ZfUu0G2o0",
+    "series1": "PLXJtZ5Aevae8",
+    "series2": "PLK5vXyQH09OQ",
+    "series3": "PLPDc-MJ-KHjk",
+    "trailers": "PLRnAQcVv8xCI"
+  },
+  "videos": {
+    "trailer": {
+      "videoId": "yGN7fJEuKCU",
+      "episode": "Official Trailer",
+      "title": "Whizbang: Build it simple. Let it scale.",
+      "playlistId": "PLRnAQcVv8xCI",
+      "startSeconds": 23,
+      "duration": "1:27",
+      "status": "Available"
+    },
+    "start-here": {
+      "videoId": "7W_mUlXav7I",
+      "episode": "Start Here",
+      "title": "Start Here - What is Whizbang?",
+      "playlistId": "PLC4ZfUu0G2o0",
+      "duration": "6:43",
+      "status": "Available"
+    },
+    "episode-00": {
+      "videoId": "uX0erSZmTl8",
+      "episode": "Episode 00",
+      "title": "Architecture & Series Map | Whizbang Overview",
+      "playlistId": "PLXJtZ5Aevae8",
+      "duration": "8:50",
+      "status": "Available"
+    },
+    "tutorial-01": {
+      "videoId": "Ey5QNgdTNvQ",
+      "episode": "Tutorial 01",
+      "title": "The In-Process Mediator",
+      "playlistId": "PLXJtZ5Aevae8",
+      "duration": "7:32",
+      "slug": "learn/tutorials/01-in-process-mediator",
+      "status": "Available"
+    },
+    "tutorial-02": {
+      "videoId": "wC6iO95kq5E",
+      "episode": "Tutorial 02",
+      "title": "Validation & Event Cascades",
+      "playlistId": "PLXJtZ5Aevae8",
+      "duration": "8:02",
+      "slug": "learn/tutorials/02-validation-and-pipeline",
+      "status": "Available"
+    },
+    "tutorial-03": {
+      "videoId": "9Hu1plnZiRU",
+      "episode": "Tutorial 03",
+      "title": "Domain Events & Perspectives",
+      "playlistId": "PLXJtZ5Aevae8",
+      "duration": "9:00",
+      "slug": "learn/tutorials/03-events-and-perspectives",
+      "status": "Available"
+    },
+    "tutorial-04": {
+      "videoId": "AluVwtDxhag",
+      "episode": "Tutorial 04",
+      "title": "Durable Events & Outbox",
+      "playlistId": "PLK5vXyQH09OQ",
+      "duration": "8:06",
+      "slug": "learn/tutorials/04-durable-outbox-postgres",
+      "status": "Available"
+    },
+    "tutorial-05": {
+      "videoId": "",
+      "episode": "Tutorial 05",
+      "title": "Splitting Services & Cross-Service Messaging",
+      "playlistId": "PLPDc-MJ-KHjk",
+      "duration": "~12 min",
+      "slug": "learn/tutorials/05-cross-service-messaging",
+      "status": "Coming Soon"
+    },
+    "tutorial-06": {
+      "videoId": "",
+      "episode": "Tutorial 06",
+      "title": "Work Queues, Per-Stream Ordering & DLQ",
+      "playlistId": "PLK5vXyQH09OQ",
+      "duration": "~11 min",
+      "slug": "learn/tutorials/06-work-queues-and-streams",
+      "status": "Coming Soon"
+    },
+    "tutorial-07": {
+      "videoId": "",
+      "episode": "Tutorial 07",
+      "title": "Real-Time UI Without Polling (BFF & SignalR)",
+      "playlistId": "PLPDc-MJ-KHjk",
+      "duration": "~11 min",
+      "slug": "learn/tutorials/07-bff-and-signalr",
+      "status": "Coming Soon"
+    },
+    "tutorial-08": {
+      "videoId": "",
+      "episode": "Tutorial 08",
+      "title": "Production Readiness: Health, Resilience & OTel",
+      "playlistId": "PLK5vXyQH09OQ",
+      "duration": "~12 min",
+      "slug": "learn/tutorials/08-production-readiness",
+      "status": "Coming Soon"
+    },
+    "course-overview": {
+      "videoId": "",
+      "episode": "Course Map",
+      "title": "18-Module Microservices Course Overview",
+      "playlistId": "PLPDc-MJ-KHjk",
+      "duration": "Overview",
+      "slug": "learn/course/course-overview",
+      "status": "Coming Soon"
+    },
+    "module-01": { "videoId": "", "episode": "Module 01", "title": "Why Microservices (and When NOT to Use Them)", "playlistId": "PLPDc-MJ-KHjk", "duration": "~14 min", "slug": "learn/course/module-01-why-microservices", "status": "Coming Soon" },
+    "module-02": { "videoId": "", "episode": "Module 02", "title": "Domain Boundaries & Event Storming", "playlistId": "PLPDc-MJ-KHjk", "duration": "~16 min", "slug": "learn/course/module-02-domain-boundaries-event-storming", "status": "Coming Soon" },
+    "module-03": { "videoId": "", "episode": "Module 03", "title": "Communication Styles, Outbox, Inbox & Sagas", "playlistId": "PLPDc-MJ-KHjk", "duration": "~18 min", "slug": "learn/course/module-03-communication-outbox-sagas", "status": "Coming Soon" },
+    "module-04": { "videoId": "", "episode": "Module 04", "title": "Async Messaging & REST API Semantics", "playlistId": "PLPDc-MJ-KHjk", "duration": "~15 min", "slug": "learn/course/module-04-async-rest-semantics", "status": "Coming Soon" },
+    "module-05": { "videoId": "", "episode": "Module 05", "title": "Service Composition & Data Join Anti-Patterns", "playlistId": "PLPDc-MJ-KHjk", "duration": "~16 min", "slug": "learn/course/module-05-service-composition-anti-patterns", "status": "Coming Soon" },
+    "module-06": { "videoId": "", "episode": "Module 06", "title": "Building Asynchronous Event-Driven Workflows", "playlistId": "PLPDc-MJ-KHjk", "duration": "~17 min", "slug": "learn/course/module-06-async-event-driven-workflows", "status": "Coming Soon" },
+    "module-07": { "videoId": "", "episode": "Module 07", "title": "Edge Gateways, BFF & Real-Time Push UX", "playlistId": "PLPDc-MJ-KHjk", "duration": "~15 min", "slug": "learn/course/module-07-edge-gateways-bff-realtime", "status": "Coming Soon" },
+    "module-08": { "videoId": "", "episode": "Module 08", "title": "Data Ownership, Storage Reclamation & CDC", "playlistId": "PLPDc-MJ-KHjk", "duration": "~17 min", "slug": "learn/course/module-08-data-ownership-cdc", "status": "Coming Soon" },
+    "module-09": { "videoId": "", "episode": "Module 09", "title": "Fault Tolerance, Backpressure & Bulkheads", "playlistId": "PLPDc-MJ-KHjk", "duration": "~17 min", "slug": "learn/course/module-09-fault-tolerance-backpressure", "status": "Coming Soon" },
+    "module-10": { "videoId": "", "episode": "Module 10", "title": "Contracts, Type Identity & Schema Evolution", "playlistId": "PLPDc-MJ-KHjk", "duration": "~16 min", "slug": "learn/course/module-10-contracts-type-identity-evolution", "status": "Coming Soon" },
+    "module-11": { "videoId": "", "episode": "Module 11", "title": "Testing Microservices at Every Pyramid Layer", "playlistId": "PLPDc-MJ-KHjk", "duration": "~17 min", "slug": "learn/course/module-11-testing-microservices-pyramid", "status": "Coming Soon" },
+    "module-12": { "videoId": "", "episode": "Module 12", "title": "Distributed Observability, Tracing & Alerting", "playlistId": "PLPDc-MJ-KHjk", "duration": "~16 min", "slug": "learn/course/module-12-distributed-observability-tracing", "status": "Coming Soon" },
+    "module-13": { "videoId": "", "episode": "Module 13", "title": "Analytical Reporting, Caching & Lakehouse ELT", "playlistId": "PLPDc-MJ-KHjk", "duration": "~15 min", "slug": "learn/course/module-13-analytics-caching-lakehouse", "status": "Coming Soon" },
+    "module-14": { "videoId": "", "episode": "Module 14", "title": "Repository Strategy, CI/CD & GitOps", "playlistId": "PLPDc-MJ-KHjk", "duration": "~15 min", "slug": "learn/course/module-14-repo-strategy-cicd-gitops", "status": "Coming Soon" },
+    "module-15": { "videoId": "", "episode": "Module 15", "title": "Blue-Green, Canary & Zero-Downtime Upgrades", "playlistId": "PLPDc-MJ-KHjk", "duration": "~16 min", "slug": "learn/course/module-15-zero-downtime-blue-green-canary", "status": "Coming Soon" },
+    "module-16": { "videoId": "", "episode": "Module 16", "title": "Containers, Aspire Orchestration & 12-Factor Config", "playlistId": "PLPDc-MJ-KHjk", "duration": "~16 min", "slug": "learn/course/module-16-containers-aspire-12factor-config", "status": "Coming Soon" },
+    "module-17": { "videoId": "", "episode": "Module 17", "title": "Kubernetes Probes, Autoscaling & Partitions", "playlistId": "PLPDc-MJ-KHjk", "duration": "~16 min", "slug": "learn/course/module-17-kubernetes-probes-autoscaling-partitions", "status": "Coming Soon" },
+    "module-18": { "videoId": "", "episode": "Module 18", "title": "SLIs, SLOs, Metrics & Engineering Governance", "playlistId": "PLPDc-MJ-KHjk", "duration": "~15 min", "slug": "learn/course/module-18-slis-slos-metrics-governance", "status": "Coming Soon" }
+  }
+}

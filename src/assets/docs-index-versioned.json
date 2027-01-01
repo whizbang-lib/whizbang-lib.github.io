@@ -68,9 +68,9 @@
         "tags": "graphql, lens, graphql-lens-attribute, scope, query-generation, hotchocolate",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 7,
+        "readingTime": 8,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/apis/graphql/lens-integration.md",
-        "wordCount": 1345
+        "wordCount": 1479
       },
       {
         "slug": "v1.0.0/apis/graphql/native-aot",
@@ -112,6 +112,19 @@
         "wordCount": 417
       },
       {
+        "slug": "v1.0.0/apis/graphql/query-engines",
+        "title": "GraphQL Query Engines",
+        "category": "GraphQL",
+        "order": 4,
+        "description": "The two engines that answer generated GraphQL lens fields: Whizbang's SQL engine (the default) and Entity Framework Core. One setting picks the engine; this page compares them per member kind and operation, lists every behavior difference, and states each engine's native AOT status and known limitations.",
+        "tags": "graphql, query-engine, filtering, sorting, paging, projection, sql, efcore, native-aot",
+        "version": "v1.0.0",
+        "pageType": "reference",
+        "readingTime": 9,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/apis/graphql/query-engines.md",
+        "wordCount": 1761
+      },
+      {
         "slug": "v1.0.0/apis/graphql/scoping",
         "title": "GraphQL Scoping",
         "category": "GraphQL",
@@ -135,7 +148,7 @@
         "pageType": "guide",
         "readingTime": 12,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/apis/graphql/setup.md",
-        "wordCount": 2256
+        "wordCount": 2352
       },
       {
         "slug": "v1.0.0/apis/graphql/sorting",
@@ -289,39 +302,39 @@
         "tags": "drivers, storage, postgres, in-memory, efcore, abstraction, sqlite, dapper",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 17,
+        "readingTime": 18,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/data/drivers.md",
-        "wordCount": 3212
+        "wordCount": 3527
       },
       {
         "slug": "v1.0.0/data/efcore-complex-types",
         "title": "EF Core Complex Types",
         "category": "Data Access",
         "order": 3,
-        "description": "EF Core 10 ComplexProperty().ToJson() for perspective data, metadata, and scope - the generated ConfigureWhizbang() configuration, the concrete store and scope-aware lens query, in-place updates, and index corruption prevention",
+        "description": "EF Core ComplexProperty().ToJson() for perspective data, metadata, and scope - the generated ConfigureWhizbang() configuration, the concrete store and scope-aware lens query, in-place updates, and index corruption prevention",
         "tags": "ef-core, complex-types, json, jsonb, perspectives, metadata, scope, in-place-updates, complexproperty, source-generator, perspective-store, lens-query, tenant-scope",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 13,
+        "readingTime": 14,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/data/efcore-complex-types.md",
-        "wordCount": 2476
+        "wordCount": 2606
       },
       {
         "slug": "v1.0.0/data/efcore-integration",
         "title": "EF Core Integration",
         "category": "Data Access",
         "order": 2,
-        "description": "Full-featured ORM with EF Core 10 for complex domain models - JSONB support, UUIDv7, migrations, and advanced querying",
+        "description": "Full-featured ORM with EF Core (EF Core 10 on net10.0, EF Core 11 on net11.0) for complex domain models - JSONB support, UUIDv7, migrations, and advanced querying",
         "tags": "ef-core, entity-framework, postgresql, orm, jsonb, uuidv7",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 27,
+        "readingTime": 29,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/data/efcore-integration.md",
-        "wordCount": 5264
+        "wordCount": 5800
       },
       {
         "slug": "v1.0.0/data/efcore-json-configuration",
-        "title": "EF Core 10 JSON Configuration",
+        "title": "EF Core JSON Configuration",
         "category": "Data",
         "order": 10,
         "description": "How Whizbang configures JSON serialization for EF Core JSONB columns via JsonContextRegistry and the turnkey NpgsqlDataSource registration",
@@ -330,7 +343,7 @@
         "pageType": "concept",
         "readingTime": 5,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/data/efcore-json-configuration.md",
-        "wordCount": 801
+        "wordCount": 834
       },
       {
         "slug": "v1.0.0/data/event-store",
@@ -369,7 +382,7 @@
         "pageType": "concept",
         "readingTime": 10,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/data/postgres.md",
-        "wordCount": 1822
+        "wordCount": 1905
       },
       {
         "slug": "v1.0.0/data/schema-generation-pattern",
@@ -421,7 +434,7 @@
         "pageType": "concept",
         "readingTime": 11,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/data/work-coordinator-strategies.md",
-        "wordCount": 2147
+        "wordCount": 2145
       },
       {
         "slug": "v1.0.0/extending/attributes/auto-populate",
@@ -492,7 +505,7 @@
         "pageType": "reference",
         "readingTime": 22,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/extending/attributes/streamid.md",
-        "wordCount": 4276
+        "wordCount": 4286
       },
       {
         "slug": "v1.0.0/extending/attributes/streamkey",
@@ -629,7 +642,7 @@
         "pageType": "guide",
         "readingTime": 19,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/extending/extensibility/custom-transports.md",
-        "wordCount": 3704
+        "wordCount": 3774
       },
       {
         "slug": "v1.0.0/extending/extensibility/custom-work-coordinators",
@@ -642,7 +655,7 @@
         "pageType": "guide",
         "readingTime": 5,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/extending/extensibility/custom-work-coordinators.md",
-        "wordCount": 873
+        "wordCount": 870
       },
       {
         "slug": "v1.0.0/extending/extensibility/database-schema-framework",
@@ -694,7 +707,7 @@
         "pageType": "guide",
         "readingTime": 21,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/extending/extensibility/replaceable-services.md",
-        "wordCount": 4135
+        "wordCount": 4154
       },
       {
         "slug": "v1.0.0/extending/features/debugger-aware-clock",
@@ -824,7 +837,7 @@
         "pageType": "concept",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/extending/internals/stream-affinity.md",
-        "wordCount": 317
+        "wordCount": 334
       },
       {
         "slug": "v1.0.0/extending/internals/type-name-forms",
@@ -1006,7 +1019,7 @@
         "pageType": "overview",
         "readingTime": 13,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/dispatcher/dispatcher.md",
-        "wordCount": 2488
+        "wordCount": 2492
       },
       {
         "slug": "v1.0.0/fundamentals/dispatcher/message-cascade",
@@ -1056,9 +1069,9 @@
         "tags": "routing, namespace-routing, message-routing, inbox, topics, pub-sub, owned-domains, echo-suppression, absorbed-namespaces, excluded-event-types, opt-out",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 65,
+        "readingTime": 67,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/dispatcher/routing.md",
-        "wordCount": 12927
+        "wordCount": 13259
       },
       {
         "slug": "v1.0.0/fundamentals/dispatcher/rpc-extraction",
@@ -1112,9 +1125,9 @@
         "status": "current",
         "pageType": "concept",
         "audience": "consumer",
-        "readingTime": 43,
+        "readingTime": 44,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/event-store/origin-version-order.md",
-        "wordCount": 8540
+        "wordCount": 8601
       },
       {
         "slug": "v1.0.0/fundamentals/event-store/version-ordering",
@@ -1127,9 +1140,9 @@
         "status": "current",
         "pageType": "concept",
         "audience": "consumer",
-        "readingTime": 30,
+        "readingTime": 31,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/event-store/version-ordering.md",
-        "wordCount": 5873
+        "wordCount": 6019
       },
       {
         "slug": "v1.0.0/fundamentals/events/archive-store",
@@ -1140,9 +1153,9 @@
         "tags": "archive, run-stream, archive-store, stream-end-of-life, tombstone, origin-generation, wh_event_archive, azure-blob, brotli, wh_archive_manifest, read-through, restore-request, append-to-archived, perspective-rows, wh_event_archive_rows, archive-locations, wh_archive_locations, repoint, disaster-recovery, location-mismatch, normalized-location, archive-replicas, quorum, backfill, wh_archive_object_copies, redundancy",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 128,
+        "readingTime": 129,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/events/archive-store.md",
-        "wordCount": 25411
+        "wordCount": 25687
       },
       {
         "slug": "v1.0.0/fundamentals/events/closing-the-books",
@@ -1166,9 +1179,9 @@
         "tags": "events, ephemeral, destruction, transient-storage, ttl, rewind-grace, reaper, snapshots, composition, profiles, WHIZ130, WHIZ131, WHIZ132, WHIZ133, WHIZ134, WHIZ139, mixed-streams, compaction, stream-close, full-history",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 72,
+        "readingTime": 76,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/events/ephemeral-events.md",
-        "wordCount": 14323
+        "wordCount": 15110
       },
       {
         "slug": "v1.0.0/fundamentals/events/event-store-query",
@@ -1270,9 +1283,9 @@
         "tags": "event-streams, stream-lifecycle, end-of-life, archive, storage, event-store, sealing, terminal-event, finalize, disposition, final-snapshot, compaction, policies, idle-ttl, version-cap",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 52,
+        "readingTime": 61,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/events/stream-end-of-life.md",
-        "wordCount": 10286
+        "wordCount": 12050
       },
       {
         "slug": "v1.0.0/fundamentals/events/stream-id",
@@ -1296,9 +1309,9 @@
         "tags": "events, superseding, latest-wins, full-state, reaper, maintenance, storage, embeddings, WHIZ135, WHIZ136",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 40,
+        "readingTime": 41,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/events/superseding-events.md",
-        "wordCount": 7913
+        "wordCount": 8042
       },
       {
         "slug": "v1.0.0/fundamentals/events/system-events",
@@ -1324,7 +1337,7 @@
         "pageType": "concept",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/events/type-definition-fingerprint.md",
-        "wordCount": 233
+        "wordCount": 231
       },
       {
         "slug": "v1.0.0/fundamentals/identity/assembly-registry",
@@ -1441,7 +1454,7 @@
         "pageType": "concept",
         "readingTime": 89,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/identity/whizbang-ids.md",
-        "wordCount": 17641
+        "wordCount": 17768
       },
       {
         "slug": "v1.0.0/fundamentals/lenses/lens-query-factory",
@@ -1452,9 +1465,9 @@
         "tags": "lenses, factory, dbcontext, thread-safety, graphql, hotchocolate",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 9,
+        "readingTime": 10,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/lenses/lens-query-factory.md",
-        "wordCount": 1755
+        "wordCount": 1890
       },
       {
         "slug": "v1.0.0/fundamentals/lenses/lenses",
@@ -1558,7 +1571,7 @@
         "pageType": "concept",
         "readingTime": 21,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/lifecycle/lifecycle-coordinator.md",
-        "wordCount": 4080
+        "wordCount": 4078
       },
       {
         "slug": "v1.0.0/fundamentals/lifecycle/lifecycle-stages",
@@ -1569,9 +1582,9 @@
         "tags": "lifecycle, stages, hooks, message-processing, timing, coordinator",
         "version": "v1.0.0",
         "pageType": "reference",
-        "readingTime": 46,
+        "readingTime": 50,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/lifecycle/lifecycle-stages.md",
-        "wordCount": 9189
+        "wordCount": 9808
       },
       {
         "slug": "v1.0.0/fundamentals/lifecycle/lifecycle",
@@ -1806,9 +1819,9 @@
         "tags": [],
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 141,
+        "readingTime": 145,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/messaging/collective-events.md",
-        "wordCount": 28039
+        "wordCount": 28808
       },
       {
         "slug": "v1.0.0/fundamentals/messaging/composite-events",
@@ -1819,9 +1832,9 @@
         "tags": "composite-events, fan-out, bulk, inner-events, no-rebroadcast, dispatch-seam",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 44,
+        "readingTime": 45,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/messaging/composite-events.md",
-        "wordCount": 8669
+        "wordCount": 8880
       },
       {
         "slug": "v1.0.0/fundamentals/messaging/directed-messages",
@@ -1860,7 +1873,7 @@
         "pageType": "concept",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/messaging/publishing-events.md",
-        "wordCount": 292
+        "wordCount": 291
       },
       {
         "slug": "v1.0.0/fundamentals/messaging/sequence-integrity",
@@ -2016,7 +2029,7 @@
         "pageType": "concept",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/cursor-inversion.md",
-        "wordCount": 275
+        "wordCount": 336
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/dictionary-members",
@@ -2027,9 +2040,9 @@
         "tags": "perspectives, dictionary, jsonb, stored-forms, ef-core, query-translation, containment, migrations, whiz810",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 13,
+        "readingTime": 14,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/dictionary-members.md",
-        "wordCount": 2433
+        "wordCount": 2627
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/document-keys",
@@ -2079,9 +2092,9 @@
         "tags": "perspectives, jsonb, gin, indexing, query-translation, performance, configuration",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 25,
+        "readingTime": 28,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/jsonb-containment.md",
-        "wordCount": 4838
+        "wordCount": 5556
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/keyed-perspectives",
@@ -2094,7 +2107,7 @@
         "pageType": "concept",
         "readingTime": 16,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/keyed-perspectives.md",
-        "wordCount": 3083
+        "wordCount": 3119
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/managed-schema-objects",
@@ -2164,9 +2177,9 @@
         "tags": "perspectives, delete, purge, soft-delete, undelete, ApplyResult, ModelAction, row-removal, resurrect, purge-marker, lives, deleted-records",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 44,
+        "readingTime": 45,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/perspectives-with-actions.md",
-        "wordCount": 8613
+        "wordCount": 8830
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/perspectives",
@@ -2179,7 +2192,7 @@
         "pageType": "overview",
         "readingTime": 45,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/perspectives.md",
-        "wordCount": 8966
+        "wordCount": 8972
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/physical-fields",
@@ -2244,7 +2257,7 @@
         "pageType": "guide",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/query-translation.md",
-        "wordCount": 250
+        "wordCount": 254
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/read-contract",
@@ -2268,9 +2281,9 @@
         "tags": "perspectives, rebuild, blue-green, event-replay, migration, read-models, operational",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 70,
+        "readingTime": 75,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/rebuild.md",
-        "wordCount": 13912
+        "wordCount": 14927
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/registry",
@@ -2294,9 +2307,9 @@
         "tags": "perspectives, rewind, late-arriving-events, out-of-order, replay, snapshots, startup-scan, observability, operational, cursor-generation, origin-marks",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 88,
+        "readingTime": 96,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/rewind.md",
-        "wordCount": 17475
+        "wordCount": 19089
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/row-retention",
@@ -2307,9 +2320,9 @@
         "tags": "perspectives, retention, row-ttl, row-cap, stream-groups, eviction, cursors, snapshots, rebuild, resurrection, maintenance, read-models, storage-economy",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 17,
+        "readingTime": 18,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/row-retention.md",
-        "wordCount": 3299
+        "wordCount": 3590
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/snapshots",
@@ -2320,9 +2333,9 @@
         "tags": "perspectives, snapshots, rewind, late-arriving-events, replay, read-models, operational",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 28,
+        "readingTime": 29,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/snapshots.md",
-        "wordCount": 5492
+        "wordCount": 5751
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/stored-form-migrations",
@@ -2400,7 +2413,7 @@
         "pageType": "concept",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/perspectives/typed-accessors.md",
-        "wordCount": 268
+        "wordCount": 304
       },
       {
         "slug": "v1.0.0/fundamentals/perspectives/typed-associations",
@@ -2477,9 +2490,9 @@
         "tags": "receptors, firing contract, idempotency, guardrail, dedup, ReceptorIdempotent, double fire, at-most-once, once per service, ReceptorOnceAcrossServices",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 9,
+        "readingTime": 10,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/receptors/exactly-once-firing.md",
-        "wordCount": 1636
+        "wordCount": 1976
       },
       {
         "slug": "v1.0.0/fundamentals/receptors/lifecycle-receptors",
@@ -2490,9 +2503,22 @@
         "tags": "lifecycle, receptors, FireAt, attributes, ILifecycleContext, AOT, source-generators",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 38,
+        "readingTime": 41,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/receptors/lifecycle-receptors.md",
-        "wordCount": 7545
+        "wordCount": 8072
+      },
+      {
+        "slug": "v1.0.0/fundamentals/receptors/long-running-receptors",
+        "title": "Long-Running Receptors",
+        "category": "Core Concepts",
+        "order": 4,
+        "description": "A receptor that does long work inline declares the longest it may run with [LongRunning]. Its message's inbox row stays leased for that long, its token is canceled at the maximum and the attempt is retried. Covers what the declaration governs, what it does not, and which of the framework's own receptors are declared.",
+        "tags": "receptors, long-running, LongRunning, MaxDuration, lease, lease renewal, inbox, cancellation, retry, WHIZ904, built-in receptors",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 10,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/receptors/long-running-receptors.md",
+        "wordCount": 1905
       },
       {
         "slug": "v1.0.0/fundamentals/receptors/raw-receptors",
@@ -2542,9 +2568,9 @@
         "tags": "sagas, archived run, run stream, finality, closing, closed marker, cancel, refusal, start over, recovery, rolling deploy, abandon, deadline, stall, reclaim, grace, progress disposition, backfill, design choices",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 50,
+        "readingTime": 52,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/sagas/closing-the-books.md",
-        "wordCount": 9993
+        "wordCount": 10324
       },
       {
         "slug": "v1.0.0/fundamentals/sagas/commit-rollback",
@@ -2594,9 +2620,9 @@
         "tags": "sagas, workflows, event-sourcing, per-item-streams, exactly-once",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 22,
+        "readingTime": 23,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/sagas/whizbang-sagas.md",
-        "wordCount": 4369
+        "wordCount": 4526
       },
       {
         "slug": "v1.0.0/fundamentals/security/audit-logging",
@@ -2609,7 +2635,7 @@
         "pageType": "concept",
         "readingTime": 34,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/security/audit-logging.md",
-        "wordCount": 6662
+        "wordCount": 6684
       },
       {
         "slug": "v1.0.0/fundamentals/security/central-service",
@@ -2639,7 +2665,7 @@
         "audience": "consumer",
         "readingTime": 16,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/security/cryptography.md",
-        "wordCount": 3087
+        "wordCount": 3145
       },
       {
         "slug": "v1.0.0/fundamentals/security/effective-permissions",
@@ -2797,9 +2823,9 @@
         "status": "current",
         "pageType": "concept",
         "audience": "consumer",
-        "readingTime": 69,
+        "readingTime": 75,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/security/subject-data-protection.md",
-        "wordCount": 13706
+        "wordCount": 14807
       },
       {
         "slug": "v1.0.0/fundamentals/security/token-refresh",
@@ -2890,7 +2916,7 @@
         "pageType": "guide",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/temporal/saga-deadlines.md",
-        "wordCount": 221
+        "wordCount": 223
       },
       {
         "slug": "v1.0.0/fundamentals/temporal/temporal-engine",
@@ -2901,9 +2927,9 @@
         "tags": "temporal, scheduling, cron, recurring, schedule-worker, wh_schedules, observability",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 12,
+        "readingTime": 20,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/temporal/temporal-engine.md",
-        "wordCount": 2207
+        "wordCount": 3819
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/app-signals",
@@ -2940,22 +2966,22 @@
         "tags": "work-coordinator, flushers, batching, completions, lease-renewal, backpressure",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 18,
+        "readingTime": 17,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/batched-flushers.md",
-        "wordCount": 3415
+        "wordCount": 3383
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/claim-loop",
         "title": "Claim loop",
         "category": "Fundamentals",
         "order": 2,
-        "description": "How ClaimWorker polls claim_work: wake sources, adaptive backoff, the command lane, row-bounded acquisition, breadth-first head probing, claim-latency feedback on the adaptive window, work stealing, the per-category outstanding budget with the perspective drain cap, the release of unstarted leases by a stuck instance, outbox stream runs with the immediate re-claim after a full outbox acquisition, why the re-offer hands on only streams the drain can fetch, why a claim runs only the statements that can find work, how a claim keeps the queue tables' planner statistics true, how a claim ranks only the peers that are alive and eligible for work, why a caller that is not eligible claims nothing, how a claim decides by the published partition map and, with ownership by map on, waits rather than ranking itself, how an owner renews the inbox leases it let run out, why the perspective drain's calls are priced by their batch rather than the backlog or the applied history, why the per-stream walk stops at its row bound at every depth, where each re-offer walk starts and how a measurement fixes that start, why a claim no longer announces the caller's lifecycle phase, what wakes the loop and what does not, why the drain linger polls on every host, why the short-circuit and the guards ask only for work the claim could take now, why a claim plans its holder reads per call, and how lapsed leases are recovered from one release function and a slow safety sweep, and how fresh and re-taken inbox work each get a share of every claim, and how the outbox acquisition locks its rows in one sequence in stream order while overlapping claimers settle each stream by a token and move on.",
+        "description": "How ClaimWorker polls claim_work: wake sources, adaptive backoff, the command lane, row-bounded acquisition, breadth-first head probing, claim-latency feedback on the adaptive window, work stealing, the per-category outstanding budget with the perspective drain cap, the release of unstarted leases by a stuck instance, outbox stream runs with the immediate re-claim after a full outbox acquisition, why the re-offer hands on only streams the drain can fetch, why a claim runs only the statements that can find work, how a claim keeps the queue tables' planner statistics true, how a claim ranks only the peers that are alive and eligible for work, why a caller that is not eligible claims nothing, how a claim decides by the published partition map and, with ownership by map on, waits rather than ranking itself, how an owner renews the inbox leases it let run out, why the perspective drain's calls are priced by their batch rather than the backlog or the applied history, why the per-stream walk stops at its row bound at every depth, where each re-offer walk starts and how a measurement fixes that start, why a claim no longer announces the caller's lifecycle phase, what wakes the loop and what does not, why the drain linger polls on every host, why the short-circuit and the guards ask only for work the claim could take now, why a claim plans its holder reads per call, and how lapsed leases are recovered from one release function and a slow safety sweep, and how fresh and re-taken inbox work each get a share of every claim, and how the outbox acquisition locks its rows in one sequence in stream order while overlapping claimers settle each stream by a token and move on, and why a claim leases an outbox stream only from its first row.",
         "tags": "work-coordinator, claim-loop, claim-work, acquisition, backpressure, work-stealing, command-lane",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 113,
+        "readingTime": 128,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/claim-loop.md",
-        "wordCount": 22573
+        "wordCount": 25420
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/commit-sequence",
@@ -2966,9 +2992,9 @@
         "tags": "work-coordinator, commit-sequence, ordering, stamper, leader-election",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 18,
+        "readingTime": 19,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/commit-sequence.md",
-        "wordCount": 3567
+        "wordCount": 3700
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/configuration-reference",
@@ -2979,9 +3005,9 @@
         "tags": "work-coordinator, configuration, options, workers, tuning, reference",
         "version": "v1.0.0",
         "pageType": "reference",
-        "readingTime": 7,
+        "readingTime": 8,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/configuration-reference.md",
-        "wordCount": 1390
+        "wordCount": 1423
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/failure-and-recovery",
@@ -2992,9 +3018,9 @@
         "tags": "work-coordinator, failure, recovery, retries, lease-expiry, poison-gate, dead-letter",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 8,
+        "readingTime": 10,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/failure-and-recovery.md",
-        "wordCount": 1556
+        "wordCount": 1973
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/handler-commit",
@@ -3020,7 +3046,7 @@
         "pageType": "concept",
         "readingTime": 11,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/inbox-dispatch.md",
-        "wordCount": 2092
+        "wordCount": 2146
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/notifications-and-pgbouncer",
@@ -3046,7 +3072,7 @@
         "pageType": "overview",
         "readingTime": 4,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/overview.md",
-        "wordCount": 693
+        "wordCount": 710
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/partition-assignment",
@@ -3057,22 +3083,22 @@
         "tags": "work-coordinator, partition-assignment, partition-map, ownership-by-map, settle-window, claim-work, role-election, liveness, eligibility, fencing, handover, graceful-leave",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 57,
+        "readingTime": 59,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/partition-assignment.md",
-        "wordCount": 11346
+        "wordCount": 11614
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/per-stream-drain",
         "title": "Per-stream drain",
         "category": "Fundamentals",
         "order": 6,
-        "description": "How the drain workers turn claimed stream ids into ordered work, how long a stream whose drain is in flight stays out of the claim's re-offer, how stream signals are batched, how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the received events it fetches, why an event waiting for its predecessor is refunded once and never charged, and how the outbox continuation locks a stream's rows in stream order.",
+        "description": "How the drain workers turn claimed stream ids into ordered work, how long a stream whose drain is in flight stays out of the claim's re-offer, how stream signals are batched, how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the received events it fetches, why an event waiting for its predecessor is refunded once and never charged, how the outbox continuation locks a stream's rows in stream order, and why an outbox stream is published only as a prefix, so a message that can never be sent holds the rest of its stream until it is dead-lettered, and why the inbox fetch returns a stream's commands and its events each only as a prefix.",
         "tags": "work-coordinator, drain, inbox, outbox, streams, ordering, memory, working-set, backpressure",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 15,
+        "readingTime": 22,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/work-coordinator/per-stream-drain.md",
-        "wordCount": 2823
+        "wordCount": 4399
       },
       {
         "slug": "v1.0.0/fundamentals/work-coordinator/performance-tuning",
@@ -3135,9 +3161,9 @@
         "tags": "workers, maintenance, housekeeping, settledness, extension, reindex, run context, triggers",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 23,
+        "readingTime": 24,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/workers/maintenance-steps.md",
-        "wordCount": 4419
+        "wordCount": 4675
       },
       {
         "slug": "v1.0.0/fundamentals/workers/perspective-worker-notify",
@@ -3161,9 +3187,9 @@
         "tags": "workers, connections, pgbouncer, performance, throughput",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 11,
+        "readingTime": 12,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/workers/pinned-connection-pool.md",
-        "wordCount": 2147
+        "wordCount": 2352
       },
       {
         "slug": "v1.0.0/fundamentals/workers/transient-database-failures",
@@ -3176,7 +3202,7 @@
         "pageType": "concept",
         "readingTime": 29,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/workers/transient-database-failures.md",
-        "wordCount": 5706
+        "wordCount": 5749
       },
       {
         "slug": "v1.0.0/fundamentals/workers/worker-classification",
@@ -3189,7 +3215,7 @@
         "pageType": "reference",
         "readingTime": 5,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/fundamentals/workers/worker-classification.md",
-        "wordCount": 858
+        "wordCount": 844
       },
       {
         "slug": "v1.0.0/getting-started/glossary",
@@ -3213,9 +3239,9 @@
         "tags": "installation, setup, nuget, project-templates",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 9,
+        "readingTime": 10,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/getting-started/installation.md",
-        "wordCount": 1783
+        "wordCount": 1832
       },
       {
         "slug": "v1.0.0/getting-started/introduction",
@@ -3268,9 +3294,256 @@
         "audience": [
           "consumer"
         ],
-        "readingTime": 6,
+        "readingTime": 7,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/getting-started/supported-frameworks.md",
-        "wordCount": 1113
+        "wordCount": 1217
+      },
+      {
+        "slug": "v1.0.0/learn/course/course-overview",
+        "title": "Microservices Architecture & Patterns Course",
+        "category": "Microservices Patterns Course",
+        "order": 1,
+        "description": "An 18-module architecture and implementation curriculum teaching modern distributed systems, Domain-Driven Design, resilience, observability, and cloud-native .NET 10 with Whizbang.",
+        "tags": "course, microservices, architecture, ddd, event-driven, cqrs, whizbang, videos",
+        "version": "v1.0.0",
+        "pageType": "overview",
+        "readingTime": 4,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/course-overview.md",
+        "wordCount": 698
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-01-why-microservices",
+        "title": "Module 01: Why Microservices (and When NOT to Use Them)",
+        "category": "Microservices Patterns Course",
+        "order": 2,
+        "description": "Weigh monolith coupling against distributed-systems operational tax, apply the Modular Monolith first rule with IDispatcher, and tour the live ECommerce .NET Aspire topology.",
+        "tags": "course, microservices, monolith, modular-monolith, architecture, aspire, whizbang",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 4,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-01-why-microservices.md",
+        "wordCount": 650
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-02-domain-boundaries-event-storming",
+        "title": "Module 02: Domain Boundaries & Event Storming",
+        "category": "Microservices Patterns Course",
+        "order": 3,
+        "description": "Identify bounded contexts through Event Storming, avoid entity-driven distributed monoliths, and map domain stickies directly to Whizbang commands, events, Receptors, and Perspectives.",
+        "tags": "course, ddd, event-storming, bounded-contexts, stream-id, perspectives, receptors",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 4,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-02-domain-boundaries-event-storming.md",
+        "wordCount": 611
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-03-communication-outbox-sagas",
+        "title": "Module 03: Communication Styles, Outbox, Inbox & Sagas",
+        "category": "Microservices Patterns Course",
+        "order": 4,
+        "description": "Eliminate dual-write corruption with transactional wh_outbox and wh_inbox tables, and coordinate multi-service business processes using Sagas without distributed 2PC locks.",
+        "tags": "course, outbox, inbox, sagas, dual-write, choreography, orchestration",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-03-communication-outbox-sagas.md",
+        "wordCount": 573
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-04-async-rest-semantics",
+        "title": "Module 04: Async Messaging & REST API Semantics",
+        "category": "Microservices Patterns Course",
+        "order": 5,
+        "description": "Align HTTP APIs with asynchronous command execution using 202 Accepted status endpoints, idempotent writes, RFC 9457 ProblemDetails refusals, and MessageEnvelope tracing hops.",
+        "tags": "course, rest, http, async, 202-accepted, problem-details, envelopes, command-endpoint",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-04-async-rest-semantics.md",
+        "wordCount": 588
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-05-service-composition-anti-patterns",
+        "title": "Module 05: Service Composition & Data Join Anti-Patterns",
+        "category": "Microservices Patterns Course",
+        "order": 6,
+        "description": "Eliminate cross-service SQL joins and fragile synchronous HTTP scatter-gather fan-out by materializing local event-driven Perspectives and choosing safe fallback composition boundaries.",
+        "tags": "course, perspectives, data-joins, composition, cqrs, graphql, resilience",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 4,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-05-service-composition-anti-patterns.md",
+        "wordCount": 604
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-06-async-event-driven-workflows",
+        "title": "Module 06: Building Asynchronous Event-Driven Workflows",
+        "category": "Microservices Patterns Course",
+        "order": 7,
+        "description": "Walk through Whizbang's durable background worker loop, topic filtering, per-stream FIFO sequencing, cursor inversion perspective rewind, and scheduled temporal deadlines.",
+        "tags": "course, workers, claim-loop, per-stream, cursor-inversion, temporal, dead-letter",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-06-async-event-driven-workflows.md",
+        "wordCount": 481
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-07-edge-gateways-bff-realtime",
+        "title": "Module 07: Edge Gateways, BFF & Real-Time Push UX",
+        "category": "Microservices Patterns Course",
+        "order": 8,
+        "description": "Structure edge ingress cleanly by separating YARP reverse proxy gateways, OIDC token-handling BFF hosts, materialized BFF perspectives, PerspectiveSyncAwaiter, and SignalR client push.",
+        "tags": "course, bff, yarp, gateway, oidc, signalr, eventual-consistency, perspective-sync",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-07-edge-gateways-bff-realtime.md",
+        "wordCount": 506
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-08-data-ownership-cdc",
+        "title": "Module 08: Data Ownership, Storage Reclamation & CDC",
+        "category": "Microservices Patterns Course",
+        "order": 9,
+        "description": "Enforce database-per-service isolation, balance hybrid JSONB and promoted PhysicalField storage, reclaim old event streams safely, compare Outbox vs Debezium CDC, and prepare GDPR crypto-shredding.",
+        "tags": "course, data-ownership, postgres, jsonb, physical-fields, cdc, outbox, gdpr, archival",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-08-data-ownership-cdc.md",
+        "wordCount": 544
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-09-fault-tolerance-backpressure",
+        "title": "Module 09: Fault Tolerance, Backpressure & Bulkheads",
+        "category": "Microservices Patterns Course",
+        "order": 10,
+        "description": "Prevent cascading retry storms with exponential backoff and full jitter, enforce per-stream bulkheads with StreamRateLimiter, trip fast via CircuitBreaker, and recover dead-lettered work.",
+        "tags": "course, resilience, circuit-breaker, bulkhead, rate-limiter, jitter, dlq, backpressure",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-09-fault-tolerance-backpressure.md",
+        "wordCount": 538
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-10-contracts-type-identity-evolution",
+        "title": "Module 10: Contracts, Type Identity & Schema Evolution",
+        "category": "Microservices Patterns Course",
+        "order": 11,
+        "description": "Preserve backward and forward compatibility across distributed deployments using Tolerant Reader, PinnedId stability across assembly renames, IEventUpcaster pipelines, AsyncAPI, and contract testing.",
+        "tags": "course, contracts, schema-evolution, pinned-id, upcasting, asyncapi, cdct, versioning",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-10-contracts-type-identity-evolution.md",
+        "wordCount": 495
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-11-testing-microservices-pyramid",
+        "title": "Module 11: Testing Microservices at Every Pyramid Layer",
+        "category": "Microservices Patterns Course",
+        "order": 12,
+        "description": "Replace brittle mock-heavy suites with fast TUnit domain tests, MultiServiceHarness component orchestration, chaos fault injection, deterministic synchronization, and Testcontainers.",
+        "tags": "course, testing, tunit, multi-service-harness, chaos, testcontainers, aspire",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-11-testing-microservices-pyramid.md",
+        "wordCount": 477
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-12-distributed-observability-tracing",
+        "title": "Module 12: Distributed Observability, Tracing & Alerting",
+        "category": "Microservices Patterns Course",
+        "order": 13,
+        "description": "Instrument 12-Factor structured JSON logs, propagate W3C traceparent spans across outbox and broker hops with OpenTelemetry, emit six Whizbang metric families, and design noise-free alerts.",
+        "tags": "course, observability, opentelemetry, tracing, metrics, logging, aspire, grafana",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-12-distributed-observability-tracing.md",
+        "wordCount": 438
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-13-analytics-caching-lakehouse",
+        "title": "Module 13: Analytical Reporting, Caching & Lakehouse ELT",
+        "category": "Microservices Patterns Course",
+        "order": 14,
+        "description": "Protect transactional OLTP services from heavy BI queries using dedicated Analytics Perspectives, event-invalidated Redis read-model caches, and Parquet/Iceberg Lakehouse ELT pipelines.",
+        "tags": "course, analytics, caching, redis, lakehouse, parquet, cqrs, perspectives",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-13-analytics-caching-lakehouse.md",
+        "wordCount": 443
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-14-repo-strategy-cicd-gitops",
+        "title": "Module 14: Repository Strategy, CI/CD & GitOps",
+        "category": "Microservices Patterns Course",
+        "order": 15,
+        "description": "Structure monorepos vs polyrepos cleanly with trunk-based development, immutable OCI containers, Native AOT builds, coverage and Sonar quality gates, and GitOps delivery.",
+        "tags": "course, cicd, gitops, monorepo, polyrepo, trunk-based, containers, native-aot",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-14-repo-strategy-cicd-gitops.md",
+        "wordCount": 494
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-15-zero-downtime-blue-green-canary",
+        "title": "Module 15: Blue-Green, Canary & Zero-Downtime Upgrades",
+        "category": "Microservices Patterns Course",
+        "order": 16,
+        "description": "Coordinate zero-downtime rolling, blue-green, and canary deployments without breaking in-flight database schemas, mixed-version workers, or perspective state using Expand-and-Contract.",
+        "tags": "course, deployment, blue-green, canary, zero-downtime, migrations, rolling-upgrades, standby",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-15-zero-downtime-blue-green-canary.md",
+        "wordCount": 435
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-16-containers-aspire-12factor-config",
+        "title": "Module 16: Containers, Aspire Orchestration & 12-Factor Config",
+        "category": "Microservices Patterns Course",
+        "order": 17,
+        "description": "Fix configuration-baking anti-patterns with strict 12-Factor externalized environment config, startup manifest redaction, Key Vault secret rotation, and .NET Aspire local orchestration.",
+        "tags": "course, containers, aspire, configuration, 12-factor, secrets, security, docker",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-16-containers-aspire-12factor-config.md",
+        "wordCount": 439
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-17-kubernetes-probes-autoscaling-partitions",
+        "title": "Module 17: Kubernetes Probes, Autoscaling & Partitions",
+        "category": "Microservices Patterns Course",
+        "order": 18,
+        "description": "Separate Kubernetes /alive liveness from /health readiness probes safely using WhizbangManagedHealthCheck, drain stream leases gracefully on scale-down, and autoscale consumers by queue depth with KEDA.",
+        "tags": "course, kubernetes, health-checks, readiness, autoscaling, keda, partitions, leases",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-17-kubernetes-probes-autoscaling-partitions.md",
+        "wordCount": 476
+      },
+      {
+        "slug": "v1.0.0/learn/course/module-18-slis-slos-metrics-governance",
+        "title": "Module 18: SLIs, SLOs, Metrics & Engineering Governance",
+        "category": "Microservices Patterns Course",
+        "order": 19,
+        "description": "Measure system reliability rigorously with percentile Latency/Traffic/Errors/Saturation SLIs, Error Budgets, Whizbang outbox lag indicators, and lightweight architectural governance.",
+        "tags": "course, sre, sli, slo, error-budget, governance, adrs, metrics, golden-signals",
+        "version": "v1.0.0",
+        "pageType": "concept",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/course/module-18-slis-slos-metrics-governance.md",
+        "wordCount": 511
       },
       {
         "slug": "v1.0.0/learn/examples/event-sourcing-cqrs",
@@ -3455,6 +3728,110 @@
         "wordCount": 1451
       },
       {
+        "slug": "v1.0.0/learn/tutorials/01-in-process-mediator",
+        "title": "Tutorial 1: The In-Process Mediator",
+        "category": "Getting Started Tutorials",
+        "order": 1,
+        "description": "Start using Whizbang inside a single process with no database outbox or message broker. Decouple controllers and services using IDispatcher and IReceptor.",
+        "tags": "tutorial, mediator, in-process, dispatcher, receptors, monolith, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/01-in-process-mediator.md",
+        "wordCount": 554
+      },
+      {
+        "slug": "v1.0.0/learn/tutorials/02-validation-and-pipeline",
+        "title": "Tutorial 2: Validation & Receptor Pipelines",
+        "category": "Getting Started Tutorials",
+        "order": 2,
+        "description": "Enforce command invariants cleanly, refuse invalid operations early, and return tuples to auto-cascade domain events inside your process.",
+        "tags": "tutorial, validation, command-refusal, cascade, tuples, events, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 4,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/02-validation-and-pipeline.md",
+        "wordCount": 711
+      },
+      {
+        "slug": "v1.0.0/learn/tutorials/03-events-and-perspectives",
+        "title": "Tutorial 3: Domain Events & Perspectives",
+        "category": "Getting Started Tutorials",
+        "order": 3,
+        "description": "Separate write decisions from query shapes inside one application by folding domain events into Perspectives and querying them with ILensQuery.",
+        "tags": "tutorial, perspectives, events, cqrs, read-models, must-exist, lenses, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 4,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/03-events-and-perspectives.md",
+        "wordCount": 746
+      },
+      {
+        "slug": "v1.0.0/learn/tutorials/04-durable-outbox-postgres",
+        "title": "Tutorial 4: Durable Events & Outbox",
+        "category": "Getting Started Tutorials",
+        "order": 4,
+        "description": "Eliminate dual-write bugs by persisting state and outbound events in a single PostgreSQL transaction using wh_event_store and wh_outbox, drained in order by background workers.",
+        "tags": "tutorial, outbox, postgres, durability, dual-writes, workers, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 5,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/04-durable-outbox-postgres.md",
+        "wordCount": 826
+      },
+      {
+        "slug": "v1.0.0/learn/tutorials/05-cross-service-messaging",
+        "title": "Tutorial 5: Splitting Services & Cross-Service Messaging",
+        "category": "Getting Started Tutorials",
+        "order": 5,
+        "description": "Extract a separate worker service across RabbitMQ or Azure Service Bus without rewriting your Receptors, and verify multi-service message flows with MultiServiceHarness.",
+        "tags": "tutorial, microservices, transports, rabbitmq, azure-service-bus, testing, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 2,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/05-cross-service-messaging.md",
+        "wordCount": 385
+      },
+      {
+        "slug": "v1.0.0/learn/tutorials/06-work-queues-and-streams",
+        "title": "Tutorial 6: Work Queues, Ordering & Dead-Lettering",
+        "category": "Getting Started Tutorials",
+        "order": 6,
+        "description": "Scale workers safely with competing consumers, preserve strict per-stream FIFO ordering using PerStreamSerializer, renew in-flight leases, and handle poison messages cleanly.",
+        "tags": "tutorial, workers, fifo, ordering, stream-affinity, leases, dlq, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/06-work-queues-and-streams.md",
+        "wordCount": 445
+      },
+      {
+        "slug": "v1.0.0/learn/tutorials/07-bff-and-signalr",
+        "title": "Tutorial 7: Real-Time UI Without Polling (BFF & SignalR)",
+        "category": "Getting Started Tutorials",
+        "order": 7,
+        "description": "Deliver responsive user interfaces over eventually consistent architectures by combining materialized BFF Perspectives, generated REST/GraphQL Lenses, and SignalR push hooks.",
+        "tags": "tutorial, bff, signalr, perspectives, graphql, rest, eventual-consistency, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/07-bff-and-signalr.md",
+        "wordCount": 431
+      },
+      {
+        "slug": "v1.0.0/learn/tutorials/08-production-readiness",
+        "title": "Tutorial 8: Production Readiness: Health, Resilience & OTel",
+        "category": "Getting Started Tutorials",
+        "order": 8,
+        "description": "Prepare services for production with non-blocking startup migrations, separated liveness and readiness health checks, circuit breakers, rate limiters, and OpenTelemetry traces.",
+        "tags": "tutorial, production, health-checks, circuit-breaker, opentelemetry, aspire, getting-started",
+        "version": "v1.0.0",
+        "pageType": "tutorial",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/08-production-readiness.md",
+        "wordCount": 418
+      },
+      {
         "slug": "v1.0.0/messaging/addressed-delivery",
         "title": "Addressed Delivery",
         "category": "Messaging",
@@ -3465,7 +3842,7 @@
         "pageType": "concept",
         "readingTime": 21,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/addressed-delivery.md",
-        "wordCount": 4011
+        "wordCount": 4062
       },
       {
         "slug": "v1.0.0/messaging/commands-events",
@@ -3504,7 +3881,7 @@
         "pageType": "concept",
         "readingTime": 19,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/failure-handling.md",
-        "wordCount": 3658
+        "wordCount": 3775
       },
       {
         "slug": "v1.0.0/messaging/idempotency-patterns",
@@ -3517,7 +3894,7 @@
         "pageType": "concept",
         "readingTime": 13,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/idempotency-patterns.md",
-        "wordCount": 2496
+        "wordCount": 2521
       },
       {
         "slug": "v1.0.0/messaging/inbox-pattern",
@@ -3528,9 +3905,9 @@
         "tags": "inbox, exactly-once, deduplication, idempotency, message-processing",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 15,
+        "readingTime": 17,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/inbox-pattern.md",
-        "wordCount": 2833
+        "wordCount": 3386
       },
       {
         "slug": "v1.0.0/messaging/message-envelopes",
@@ -3567,9 +3944,9 @@
         "tags": "outbox, reliable-messaging, transactional-outbox, event-publishing, distributed-systems",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 16,
+        "readingTime": 18,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/outbox-pattern.md",
-        "wordCount": 3185
+        "wordCount": 3518
       },
       {
         "slug": "v1.0.0/messaging/topic-filters",
@@ -3593,9 +3970,9 @@
         "tags": "transports, azure-service-bus, messaging, topics, subscriptions, correlation-filters, aspire, aot, sessions, adaptive-acceptors, excluded-event-types",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 61,
+        "readingTime": 70,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/transports/azure-service-bus.md",
-        "wordCount": 12139
+        "wordCount": 13870
       },
       {
         "slug": "v1.0.0/messaging/transports/in-memory",
@@ -3645,9 +4022,9 @@
         "tags": "transports, rabbitmq, messaging, topic-exchange, dead-letter-queue, channel-pool, aot, testcontainers",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 35,
+        "readingTime": 38,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/transports/rabbitmq.md",
-        "wordCount": 6842
+        "wordCount": 7420
       },
       {
         "slug": "v1.0.0/messaging/transports/transport-consumer",
@@ -3660,20 +4037,20 @@
         "pageType": "concept",
         "readingTime": 40,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/transports/transport-consumer.md",
-        "wordCount": 7875
+        "wordCount": 7955
       },
       {
         "slug": "v1.0.0/messaging/transports/transport-options",
         "title": "Shared Transport Options",
         "category": "Messaging",
         "order": 10,
-        "description": "Reference for TransportOptions shared across RabbitMQ, Azure Service Bus, and in-process transports, including concurrency, prefetch, retries, and startup gates.",
+        "description": "Reference for TransportOptions, the base class a custom transport can derive its options from, with shared concurrency, prefetch, retry and provisioning settings and a check against the transport's capabilities.",
         "tags": "messaging, transports, configuration, prefetch, retries, concurrency",
         "version": "v1.0.0",
         "pageType": "reference",
-        "readingTime": 2,
+        "readingTime": 3,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/transports/transport-options.md",
-        "wordCount": 262
+        "wordCount": 486
       },
       {
         "slug": "v1.0.0/messaging/transports/transports",
@@ -3684,9 +4061,9 @@
         "tags": "transports, messaging, in-process, communication, bulk-publish, batch-subscribe",
         "version": "v1.0.0",
         "pageType": "overview",
-        "readingTime": 14,
+        "readingTime": 15,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/transports/transports.md",
-        "wordCount": 2716
+        "wordCount": 2989
       },
       {
         "slug": "v1.0.0/messaging/work-coordination",
@@ -3712,7 +4089,7 @@
         "pageType": "concept",
         "readingTime": 17,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/messaging/work-coordinator.md",
-        "wordCount": 3322
+        "wordCount": 3314
       },
       {
         "slug": "v1.0.0/migration-guide/01-concept-mapping",
@@ -3738,7 +4115,7 @@
         "pageType": "guide",
         "readingTime": 6,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/migration-guide/02-project-setup.md",
-        "wordCount": 1041
+        "wordCount": 1106
       },
       {
         "slug": "v1.0.0/migration-guide/03-handler-migration",
@@ -3803,7 +4180,7 @@
         "pageType": "guide",
         "readingTime": 8,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/migration-guide/07-outbox-migration.md",
-        "wordCount": 1475
+        "wordCount": 1474
       },
       {
         "slug": "v1.0.0/migration-guide/08-testing-migration",
@@ -3841,7 +4218,7 @@
         "pageType": "guide",
         "readingTime": 6,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/migration-guide/appendix-checklist.md",
-        "wordCount": 1185
+        "wordCount": 1184
       },
       {
         "slug": "v1.0.0/migration-guide/cli-wizard",
@@ -3878,9 +4255,9 @@
         "tags": "configuration, options, environment variables, appsettings, reference, binding",
         "version": "v1.0.0",
         "pageType": "reference",
-        "readingTime": 218,
+        "readingTime": 231,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/configuration/configuration-reference.md",
-        "wordCount": 43587
+        "wordCount": 46153
       },
       {
         "slug": "v1.0.0/operations/configuration/connection-tuning",
@@ -4023,7 +4400,7 @@
         "pageType": "concept",
         "readingTime": 9,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/dead-letter-queue/internal-dlq.md",
-        "wordCount": 1792
+        "wordCount": 1741
       },
       {
         "slug": "v1.0.0/operations/dead-letter-queue/operator-api",
@@ -4143,6 +4520,22 @@
         "wordCount": 2201
       },
       {
+        "slug": "v1.0.0/operations/deployment/dotnet-11-quick-jit",
+        "title": "The .NET 11 Quick JIT Fault",
+        "category": "Advanced Topics",
+        "order": 10,
+        "description": "On .NET 11.0.0 and 11.0.1 the JIT's quick first compile can lose a local variable across an await. Whizbang turns the quick compile off for a net11.0 application built with an affected SDK, and warns at startup (WHIZ713) when a process runs exposed. What the setting costs, how to opt out, and how the runtime decides which value applies.",
+        "tags": "net11.0, runtime async, jit, tiered compilation, TieredCompilationQuickJit, DOTNET_TC_QuickJit, WHIZ713, startup warning, deployment, upstream-workarounds",
+        "version": "v1.0.0",
+        "pageType": "guide",
+        "audience": [
+          "consumer"
+        ],
+        "readingTime": 7,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/deployment/dotnet-11-quick-jit.md",
+        "wordCount": 1243
+      },
+      {
         "slug": "v1.0.0/operations/deployment/monitoring",
         "title": "Monitoring & Observability",
         "category": "Advanced Topics",
@@ -4156,6 +4549,23 @@
         "wordCount": 2292
       },
       {
+        "slug": "v1.0.0/operations/deployment/native-aot-models-and-queries",
+        "title": "Native AOT: models and queries",
+        "category": "Advanced Topics",
+        "order": 4,
+        "description": "How to shape perspective models and write EF Core queries that EF Core's query precompiler can compile for a native AOT build: the settable perspective row, collections that need a public setter (WHIZ206), polymorphic models stored as one document, and the EF Core and Npgsql defects that still limit native AOT, each linked to its upstream issue.",
+        "tags": "native-aot, aot, ef-core, precompiled-queries, perspectives, perspective-row, collections, whiz206, upstream-workarounds",
+        "version": "v1.0.0",
+        "status": "current",
+        "pageType": "guide",
+        "audience": [
+          "consumer"
+        ],
+        "readingTime": 10,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/deployment/native-aot-models-and-queries.md",
+        "wordCount": 1910
+      },
+      {
         "slug": "v1.0.0/operations/deployment/native-aot",
         "title": "Native AOT",
         "category": "Advanced Topics",
@@ -4164,9 +4574,9 @@
         "tags": "native-aot, aot, reflection, trim-safe, deployment, clang, prerequisites, docker, dapper, dapper-aot, graphql, hotchocolate, upstream-workarounds",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 20,
+        "readingTime": 26,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/deployment/native-aot.md",
-        "wordCount": 3859
+        "wordCount": 5012
       },
       {
         "slug": "v1.0.0/operations/deployment/performance-tuning",
@@ -4231,7 +4641,7 @@
         "pageType": "troubleshooting",
         "readingTime": 16,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/deployment/troubleshooting.md",
-        "wordCount": 3066
+        "wordCount": 3069
       },
       {
         "slug": "v1.0.0/operations/diagnostics/convention-bound-parameters",
@@ -4261,9 +4671,9 @@
         "tags": "errors, error-reference, troubleshooting, runtime, logs, dead-letter-queue, transport, perspectives, rebuild, serialization",
         "version": "v1.0.0",
         "pageType": "reference",
-        "readingTime": 71,
+        "readingTime": 81,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/error-reference.md",
-        "wordCount": 14025
+        "wordCount": 16047
       },
       {
         "slug": "v1.0.0/operations/diagnostics/perspective-lives-disagree",
@@ -5521,6 +5931,41 @@
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/whiz064.md",
         "wordCount": 327
+      },
+      {
+        "slug": "v1.0.0/operations/diagnostics/whiz065",
+        "title": "WHIZ065: GraphQL Lens Default Filter Needs Filtering",
+        "category": "Diagnostics",
+        "order": 999,
+        "description": "Error when a GraphQL lens declares a DefaultFilter while its filtering is turned off, so the default filter has no filter argument to be combined with",
+        "tags": [
+          "diagnostics",
+          "graphql",
+          "lens"
+        ],
+        "version": "v1.0.0",
+        "pageType": "troubleshooting",
+        "readingTime": 2,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/whiz065.md",
+        "wordCount": 210
+      },
+      {
+        "slug": "v1.0.0/operations/diagnostics/whiz066",
+        "title": "WHIZ066: GraphQL Lens with a Custom Query Runs Through Entity Framework Core",
+        "category": "Diagnostics",
+        "order": 999,
+        "description": "Warning when a GraphQL lens's implementation adds logic of its own to its Query: the lens keeps reading through it, Entity Framework Core's path, on every query engine, so the logic runs but the field is not native AOT ready",
+        "tags": [
+          "diagnostics",
+          "graphql",
+          "lens",
+          "native-aot"
+        ],
+        "version": "v1.0.0",
+        "pageType": "troubleshooting",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/whiz066.md",
+        "wordCount": 504
       },
       {
         "slug": "v1.0.0/operations/diagnostics/whiz070",
@@ -7198,6 +7643,26 @@
         "wordCount": 234
       },
       {
+        "slug": "v1.0.0/operations/diagnostics/whiz206",
+        "title": "WHIZ206: A collection in a perspective model has no setter a native AOT build can use",
+        "category": "Diagnostics",
+        "order": 999,
+        "description": "Warning diagnostic in a native AOT build of a project on the EF Core driver when a collection in a perspective model's mapped document is get-only or init-only: EF Core's precompiled queries cannot read it through its backing field, so it needs a public setter.",
+        "tags": [
+          "diagnostics",
+          "perspectives",
+          "native-aot",
+          "ef-core",
+          "collections",
+          "analyzer"
+        ],
+        "version": "v1.0.0",
+        "pageType": "troubleshooting",
+        "readingTime": 4,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/whiz206.md",
+        "wordCount": 647
+      },
+      {
         "slug": "v1.0.0/operations/diagnostics/whiz300",
         "title": "WHIZ300: Inconsistent Perspective Model Types",
         "category": "Diagnostics",
@@ -7750,6 +8215,44 @@
         "wordCount": 465
       },
       {
+        "slug": "v1.0.0/operations/diagnostics/whiz615",
+        "title": "WHIZ615: Testcontainers Resource Built Outside ReaperFreeContainers",
+        "category": "Diagnostics",
+        "order": 999,
+        "description": "A repository check: test code in the Whizbang repository builds a Testcontainers container or network itself, with Testcontainers' defaults, instead of starting it through ReaperFreeContainers",
+        "tags": [
+          "diagnostics",
+          "repository-check",
+          "testing",
+          "testcontainers",
+          "analyzer"
+        ],
+        "version": "v1.0.0",
+        "pageType": "troubleshooting",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/whiz615.md",
+        "wordCount": 427
+      },
+      {
+        "slug": "v1.0.0/operations/diagnostics/whiz616",
+        "title": "WHIZ616: Test That Waits On a Container Start Has No ContainerStartTimeout",
+        "category": "Diagnostics",
+        "order": 999,
+        "description": "A repository check: a test in the Whizbang repository can wait on a container start in its own body, under a timeout that may pass before the start does",
+        "tags": [
+          "diagnostics",
+          "repository-check",
+          "testing",
+          "testcontainers",
+          "analyzer"
+        ],
+        "version": "v1.0.0",
+        "pageType": "troubleshooting",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/whiz616.md",
+        "wordCount": 433
+      },
+      {
         "slug": "v1.0.0/operations/diagnostics/whiz701",
         "title": "WHIZ701: EF Core Perspective Discovery",
         "category": "Diagnostics",
@@ -8289,6 +8792,25 @@
         "wordCount": 427
       },
       {
+        "slug": "v1.0.0/operations/diagnostics/whiz904",
+        "title": "WHIZ904: A receptor's long-running declaration is invalid",
+        "category": "Diagnostics",
+        "order": 999,
+        "description": "Error when a receptor's [LongRunning] declaration cannot be used: MaxDuration is missing, is not TimeSpan text, is zero or negative, or the execution mode is not one this version knows. A maximum is always required.",
+        "tags": [
+          "diagnostics",
+          "receptors",
+          "long-running",
+          "lease",
+          "source-generator"
+        ],
+        "version": "v1.0.0",
+        "pageType": "troubleshooting",
+        "readingTime": 3,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/diagnostics/whiz904.md",
+        "wordCount": 508
+      },
+      {
         "slug": "v1.0.0/operations/infrastructure/aspire-integration",
         "title": ".NET Aspire Integration",
         "category": "Infrastructure",
@@ -8312,7 +8834,7 @@
         "pageType": "guide",
         "readingTime": 17,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/backend-memory.md",
-        "wordCount": 3396
+        "wordCount": 3395
       },
       {
         "slug": "v1.0.0/operations/infrastructure/capabilities",
@@ -8364,7 +8886,7 @@
         "pageType": "concept",
         "readingTime": 15,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/maintenance.md",
-        "wordCount": 2837
+        "wordCount": 2919
       },
       {
         "slug": "v1.0.0/operations/infrastructure/migrations",
@@ -8375,9 +8897,9 @@
         "tags": "migrations, schema, hash-tracking, blue-green, rollback, preview, database, ddl, perspective-tracking, data-migration, wh-settings",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 134,
+        "readingTime": 135,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/migrations.md",
-        "wordCount": 26743
+        "wordCount": 26888
       },
       {
         "slug": "v1.0.0/operations/infrastructure/operational-retention",
@@ -8390,7 +8912,7 @@
         "pageType": "guide",
         "readingTime": 16,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/operational-retention.md",
-        "wordCount": 3006
+        "wordCount": 3106
       },
       {
         "slug": "v1.0.0/operations/infrastructure/partitioned-ledgers",
@@ -8455,7 +8977,7 @@
         "pageType": "reference",
         "readingTime": 9,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/postgres-extensions.md",
-        "wordCount": 1693
+        "wordCount": 1722
       },
       {
         "slug": "v1.0.0/operations/infrastructure/purging-streams",
@@ -8475,13 +8997,26 @@
         "title": "Re-sequencing Received Streams",
         "category": "Infrastructure",
         "order": 13,
-        "description": "Store a received stream that was stored out of its origin's order back in that order, in place: each origin's events take the versions they already hold in the origin's order, local events stay put, one function decides the order the window finds a stream by and the plan stores, the stream's perspectives replay it from the first event it moved, and the run is bounded, never waits on a writer, caps the rewinds it declares, holds a stream that keeps coming back with no new received event, can be repeated, and has a dry run",
+        "description": "Store a received stream that was stored out of its origin's order back in that order, in place: each origin's events take the versions they already hold in the origin's order, local events stay put, one function decides the order the window finds a stream by and the plan stores, the stream's perspectives replay it from the first event it moved, and the run is bounded, never waits on a writer, caps the rewinds it declares, holds a stream that keeps coming back with no new evidence of its origin's order, can be repeated, and has a dry run",
         "tags": "operations, streams, ordering, received events, origin order, origin stream version, re-sequence, repair, dry run, rewind, snapshots, convergence guard, held stream, wh_received_stream_order, IReceivedStreamResequencer",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 32,
+        "readingTime": 35,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/resequencing-received-streams.md",
-        "wordCount": 6217
+        "wordCount": 6966
+      },
+      {
+        "slug": "v1.0.0/operations/infrastructure/run-on-demand",
+        "title": "Run Scheduled Work on Demand",
+        "category": "Infrastructure",
+        "order": 9,
+        "description": "How an operator runs, on demand, the work Whizbang otherwise runs only on a schedule or when the service is idle: the maintenance cycle's tasks and steps, the integrity checks, and the other timed workers. The three commands, every name they take, the wh_run_requests table that carries each run, the idle gate, reporting back, and the options.",
+        "tags": "operations, maintenance, run now, on demand, RunMaintenanceNowCommand, RunIntegrityNowCommand, RunWorkerNowCommand, wh_run_requests, RunRequestCompleted, idle gate, SkipIdleGate, ReportBack, duty holder, maintainer, deep audit, full-history compare, seal recheck, table rewrite, maintenance window, Whizbang:RunRequests",
+        "version": "v1.0.0",
+        "pageType": "guide",
+        "readingTime": 16,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/run-on-demand.md",
+        "wordCount": 3149
       },
       {
         "slug": "v1.0.0/operations/infrastructure/settling-stream-starts",
@@ -8501,13 +9036,13 @@
         "title": "Storage Maintenance",
         "category": "Infrastructure",
         "order": 10,
-        "description": "How Whizbang keeps its own tables from bloating: autovacuum and fillfactor settings on the framework tables, and how a table that has already grown is rewritten, as the table rewrite strategy and AllowTableRewrite decide, including the online rewrite through pg_squeeze or pg_repack that the maintenance cycle drives within a per-cycle byte budget, how bloat is measured across the heap and its TOAST relation, the configured rewrite thresholds and the post-rewrite floor that stops a freshly rewritten table being rewritten again, and the concurrent rebuild of bloated indexes on the queue tables that churn to empty",
+        "description": "How Whizbang keeps its own tables from bloating: autovacuum and fillfactor settings on the framework tables, and how a table that has already grown is rewritten, as the table rewrite strategy and AllowTableRewrite decide, including the online rewrite through pg_squeeze or pg_repack that the maintenance cycle drives within a per-cycle byte budget, how bloat is measured across the heap and its TOAST relation, the configured rewrite thresholds and the post-rewrite floor that stops a freshly rewritten table being rewritten again, and the concurrent rebuild of bloated indexes on the queue tables that churn to empty, and how the indexes a pg_squeeze rewrite left with blank entries are prevented, found and repaired",
         "tags": "operations, storage, autovacuum, fillfactor, hot, vacuum, bloat, toast, postgres, maintenance, table rewrite, pg_squeeze, pg_repack, pgstattuple, brin, index, correlation, reindex, index bloat",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 70,
+        "readingTime": 83,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/infrastructure/storage-maintenance.md",
-        "wordCount": 13985
+        "wordCount": 16495
       },
       {
         "slug": "v1.0.0/operations/locks/lock-operations",
@@ -8576,7 +9111,7 @@
         "pageType": "reference",
         "readingTime": 33,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/observability/logging-categories.md",
-        "wordCount": 6477
+        "wordCount": 6460
       },
       {
         "slug": "v1.0.0/operations/observability/metrics",
@@ -8587,9 +9122,9 @@
         "tags": "metrics, opentelemetry, counters, histograms, monitoring, Prometheus, Grafana, passive-counters, maintenance",
         "version": "v1.0.0",
         "pageType": "reference",
-        "readingTime": 92,
+        "readingTime": 98,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/observability/metrics.md",
-        "wordCount": 18365
+        "wordCount": 19451
       },
       {
         "slug": "v1.0.0/operations/observability/opentelemetry-integration",
@@ -8628,7 +9163,7 @@
         "pageType": "concept",
         "readingTime": 12,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/observability/stuck-row-sentinel.md",
-        "wordCount": 2374
+        "wordCount": 2400
       },
       {
         "slug": "v1.0.0/operations/observability/tracing",
@@ -8688,7 +9223,24 @@
         ],
         "readingTime": 7,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/operating-mode/changing-the-mode.md",
-        "wordCount": 1322
+        "wordCount": 1346
+      },
+      {
+        "slug": "v1.0.0/operations/operating-mode/disconnected",
+        "title": "Disconnected",
+        "category": "Operating Mode",
+        "order": 9,
+        "description": "What an instance does when it cannot reach its database: it stops receiving at once, enters the Disconnected mode after the fault window, refuses new work with the reason, leaves the load balancer without being restarted, and returns by itself. Covers how a busy database is told from a lost one, the reasons, the metrics and the settings.",
+        "tags": "operating-mode, disconnected, outage, database, probe, connection-pool, readiness, backpressure",
+        "version": "v1.0.0",
+        "status": "current",
+        "pageType": "concept",
+        "audience": [
+          "consumer"
+        ],
+        "readingTime": 6,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/operating-mode/disconnected.md",
+        "wordCount": 1016
       },
       {
         "slug": "v1.0.0/operations/operating-mode/environment-fence",
@@ -8722,7 +9274,7 @@
         ],
         "readingTime": 9,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/operating-mode/framework-behavior.md",
-        "wordCount": 1621
+        "wordCount": 1643
       },
       {
         "slug": "v1.0.0/operations/operating-mode/modes-and-capabilities",
@@ -8737,9 +9289,9 @@
         "audience": [
           "consumer"
         ],
-        "readingTime": 10,
+        "readingTime": 11,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/operating-mode/modes-and-capabilities.md",
-        "wordCount": 1940
+        "wordCount": 2005
       },
       {
         "slug": "v1.0.0/operations/operating-mode/observability",
@@ -8754,9 +9306,9 @@
         "audience": [
           "consumer"
         ],
-        "readingTime": 8,
+        "readingTime": 9,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/operating-mode/observability.md",
-        "wordCount": 1595
+        "wordCount": 1704
       },
       {
         "slug": "v1.0.0/operations/operating-mode/operating-mode",
@@ -8861,16 +9413,16 @@
         "title": "Profiling a Service Running Whizbang",
         "category": "Performance",
         "order": 2,
-        "description": "How to profile a service that runs Whizbang: the triage order from dotnet-counters to dotnet-trace to Linux perf, the Whizbang meters and traces to start from for a slow outbox drain, an inbox backlog or perspective lag, when to go to the database instead, lock contention and allocation traces, what runtime async on the .NET 11 build changes in stack traces and measured cost, and the runtime settings a host can try and measure.",
+        "description": "How to profile a service that runs Whizbang: the triage order from dotnet-counters to dotnet-trace to Linux perf, the Whizbang meters and traces to start from for a slow outbox drain, an inbox backlog or perspective lag, when to go to the database instead, lock contention and allocation traces, why the .NET 11 build does not use runtime async and what to do on a version that did, and the runtime settings a host can try and measure.",
         "tags": "profiling, performance, dotnet-counters, dotnet-trace, perf, contention, allocations, thread pool, server gc, DATAS, sockets, runtime settings, runtime async, net11.0, stack traces",
         "version": "v1.0.0",
         "pageType": "guide",
         "audience": [
           "consumer"
         ],
-        "readingTime": 20,
+        "readingTime": 22,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/performance/profiling.md",
-        "wordCount": 3932
+        "wordCount": 4275
       },
       {
         "slug": "v1.0.0/operations/startup/capabilities-and-duties",
@@ -8883,7 +9435,7 @@
         "pageType": "concept",
         "readingTime": 38,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/startup/capabilities-and-duties.md",
-        "wordCount": 7550
+        "wordCount": 7561
       },
       {
         "slug": "v1.0.0/operations/startup/instance-exits",
@@ -8894,9 +9446,9 @@
         "tags": "exit, exit-code, exitcause, shutdown, eviction, crash, wh_instance_exits, run-control, operations, kubernetes, supervisor",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 18,
+        "readingTime": 19,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/startup/instance-exits.md",
-        "wordCount": 3583
+        "wordCount": 3668
       },
       {
         "slug": "v1.0.0/operations/startup/rolling-upgrades",
@@ -8907,9 +9459,9 @@
         "tags": "rolling-upgrades, assess, verdict, current, stand-down, standby, handshake, eviction, semver, versioning, migrations, multi-instance, deployment, rollback, application-version, override, down-migrations, allow-lossy-rollback, two-verdicts, content-hash, restored-database",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 61,
+        "readingTime": 63,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/startup/rolling-upgrades.md",
-        "wordCount": 12191
+        "wordCount": 12498
       },
       {
         "slug": "v1.0.0/operations/startup/startup-pipeline",
@@ -8922,7 +9474,7 @@
         "pageType": "concept",
         "readingTime": 23,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/startup/startup-pipeline.md",
-        "wordCount": 4503
+        "wordCount": 4598
       },
       {
         "slug": "v1.0.0/operations/startup/startup-status",
@@ -8948,7 +9500,7 @@
         "pageType": "guide",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/testing/chaos-injection.md",
-        "wordCount": 223
+        "wordCount": 225
       },
       {
         "slug": "v1.0.0/operations/testing/lifecycle-synchronization",
@@ -8974,7 +9526,7 @@
         "pageType": "guide",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/testing/multi-service-harness.md",
-        "wordCount": 266
+        "wordCount": 278
       },
       {
         "slug": "v1.0.0/operations/testing/query-plans",
@@ -9065,7 +9617,7 @@
         "pageType": "concept",
         "readingTime": 2,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/workers/concurrency-governor.md",
-        "wordCount": 316
+        "wordCount": 318
       },
       {
         "slug": "v1.0.0/operations/workers/database-readiness",
@@ -9098,13 +9650,13 @@
         "title": "Housekeeping Arbitration — Ranks, Idle Gating, and the Starvation Floor",
         "category": "Workers",
         "order": 6,
-        "description": "How dead-letter recovery, integrity work, and maintenance sweeps share one service without racing each other or degrading live traffic: the rank order, the settledness gate and what counts as busy, the bounded-deferral escape that prevents permanent starvation, and the decisions/running/items metrics that make every verdict a dashboard fact.",
+        "description": "How dead-letter recovery, integrity work, and maintenance sweeps share one service without racing each other or degrading live traffic: the rank order, the settledness gate and what counts as busy, the bounded-deferral escape that prevents permanent starvation, and the decisions, running, run-duration and items metrics that make every verdict a dashboard fact.",
         "tags": "housekeeping, arbitration, dead-letter-recovery, maintenance, integrity, idle, settledness, deferral, wait-for-idle, starvation, observability",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 18,
+        "readingTime": 19,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/workers/housekeeping-arbitration.md",
-        "wordCount": 3413
+        "wordCount": 3673
       },
       {
         "slug": "v1.0.0/operations/workers/inbox-dispatch-worker",
@@ -9141,9 +9693,9 @@
         "tags": "perspective-worker, cursors, background-worker, lease-based-coordination, deduplication, error-tracking",
         "version": "v1.0.0",
         "pageType": "concept",
-        "readingTime": 52,
+        "readingTime": 54,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/operations/workers/perspective-worker.md",
-        "wordCount": 10315
+        "wordCount": 10621
       },
       {
         "slug": "v1.0.0/operations/workers/process-work-batch-lease-semantics",
@@ -9182,7 +9734,7 @@
         "pageType": "guide",
         "readingTime": 3,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/database-availability-middleware.md",
-        "wordCount": 449
+        "wordCount": 473
       },
       {
         "slug": "v1.0.0/resilience/integrity-convergence-harness",
@@ -9193,9 +9745,9 @@
         "tags": "stream-integrity, convergence, harness, snapshot, era-matrix, liveness, testing, contributors",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 60,
+        "readingTime": 67,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/integrity-convergence-harness.md",
-        "wordCount": 11861
+        "wordCount": 13221
       },
       {
         "slug": "v1.0.0/resilience/integrity-exclusions",
@@ -9206,22 +9758,22 @@
         "tags": "stream-integrity, exclusions, escape-hatch, operator, audit, eligibility-rule, rolling-upgrade",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 13,
+        "readingTime": 21,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/integrity-exclusions.md",
-        "wordCount": 2510
+        "wordCount": 4100
       },
       {
         "slug": "v1.0.0/resilience/legacy-composite-children",
         "title": "Legacy Composite Children",
         "category": "Resilience",
         "order": 7,
-        "description": "Composite children a receiver holds under the ids it derived before #2266: the four states they can be in and what each needs, how to identify them in a store, and how an operator clears the duplicates among them now instead of after days of re-asks, through the integrity exclusion path, reversibly.",
+        "description": "Composite children a receiver holds under the ids it derived before #2266: the five states they can be in and what each needs, how a duplicate is recognized by structure whatever its body, how to identify them in a store, and how an operator clears the duplicates among them now instead of after days of re-asks, through the integrity exclusion path, reversibly.",
         "tags": "stream-integrity, legacy-composite-children, composite-events, exclusions, operator, runbook, duplicates",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 15,
+        "readingTime": 29,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/legacy-composite-children.md",
-        "wordCount": 2951
+        "wordCount": 5737
       },
       {
         "slug": "v1.0.0/resilience/managed-resource-health",
@@ -9232,9 +9784,9 @@
         "tags": "health, liveness, readiness, migration, resilience, kubernetes",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 16,
+        "readingTime": 17,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/managed-resource-health.md",
-        "wordCount": 3118
+        "wordCount": 3268
       },
       {
         "slug": "v1.0.0/resilience/managed-resource-run-control",
@@ -9258,9 +9810,9 @@
         "tags": "stream-integrity, anti-entropy, re-delivery, backfill, digest, manifest, continuity, checkpoint, repair, cross-service, bootstrap",
         "version": "v1.0.0",
         "pageType": "guide",
-        "readingTime": 660,
+        "readingTime": 717,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/resilience/stream-integrity.md",
-        "wordCount": 131969
+        "wordCount": 143362
       },
       {
         "slug": "v1.0.0/resilience/stream-rate-limiter",
@@ -9314,16 +9866,16 @@
         "title": "Moving from .NET 10 to .NET 11",
         "category": "Upgrading",
         "order": 2,
-        "description": "What changes for an application that runs Whizbang when it moves its target framework from net10.0 to net11.0: which package build it gets, runtime async in that build, dependencies, generators, wire and storage formats, and a staged move of a fleet. Every package has carried both builds since 0.4457.0.",
+        "description": "What changes for an application that runs Whizbang when it moves its target framework from net10.0 to net11.0: which package build it gets, why to avoid the versions that used runtime async, dependencies, generators, wire and storage formats, and a staged move of a fleet. Every package has carried both builds since 0.4457.0.",
         "tags": "upgrading, net11.0, net10.0, target framework, runtime async, migration, nuget, dependencies, rolling upgrade",
         "version": "v1.0.0",
         "pageType": "guide",
         "audience": [
           "consumer"
         ],
-        "readingTime": 5,
+        "readingTime": 6,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/upgrading/dotnet-10-to-11.md",
-        "wordCount": 849
+        "wordCount": 1114
       },
       {
         "slug": "v1.0.0/upgrading/upgrade-guide",
@@ -9337,9 +9889,9 @@
         "audience": [
           "consumer"
         ],
-        "readingTime": 53,
+        "readingTime": 65,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/upgrading/upgrade-guide.md",
-        "wordCount": 10498
+        "wordCount": 12883
       }
     ]
   },
@@ -9506,7 +10058,7 @@
         "pageType": "reference",
         "readingTime": 73,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/drafts/operations/configuration/configuration-reference.md",
-        "wordCount": 14504
+        "wordCount": 14416
       },
       {
         "slug": "drafts/test-error-display",
@@ -9721,6 +10273,18 @@
         "readingTime": 11,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/proposals/destruction-hooks-ttl.md",
         "wordCount": 2136
+      },
+      {
+        "slug": "proposals/distributed-cancellation",
+        "title": "Distributed Cancellation",
+        "category": "Architecture & Design",
+        "order": 41,
+        "description": "Planned distributed cancellation tokens that travel on the message envelope, so canceling a schedule, a saga run or a caller-created token stops the work it covers in every service: in an outbox, in an inbox, and in a running receptor through the CancellationToken it was handed.",
+        "tags": "cancellation, cancellation-token, cancellation-token, outbox, inbox, receptors, schedules, sagas, deadlines, signal-bus, multi-instance",
+        "version": "proposals",
+        "readingTime": 167,
+        "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/proposals/distributed-cancellation.md",
+        "wordCount": 33376
       },
       {
         "slug": "proposals/domain-ownership",
@@ -10255,9 +10819,9 @@
         "description": "\n# Writing SQL migrations\n\nThe PostgreSQL migrations in `src/Whizbang.Data.Postgres/Migrations/` are the single source of truth for the\nframework schema. Both drivers run the same embedded files on every startup: the Dapper driver through\n`PostgresSchemaInitializer`, and the EF Core driver through the generated `EnsureWhizbangDatabaseInitializedAsync`.\nEach file is tracked by its content hash, so an unchanged file is skipped and a changed file runs again (see\n[Migration Tracking](../../v1.0.0/operations/infrastructure/migrations.md)). The full list of authoring rules is kept\nnext to the files, in `Migrations/README.md`. This page describes how a migration names the schema it works in,\nbecause that is where the two drivers differ.\n\n## How each driver substitutes the schema\n\nA migration writes the service schema as the placeholder `__SCHEMA__` and qualifies every framework object with\nit (`__SCHEMA__.wh_inbox`). The drivers replace the placeholder differently:\n\n| Driver | `__SCHEMA__` becomes | Other rewriting |\n|",
         "tags": [],
         "version": "contributors",
-        "readingTime": 23,
+        "readingTime": 25,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/contributors/data-engines/writing-migrations.md",
-        "wordCount": 4560
+        "wordCount": 4877
       },
       {
         "slug": "contributors/gravity",
@@ -10291,7 +10855,7 @@
         ],
         "readingTime": 6,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/contributors/loop-waits.md",
-        "wordCount": 1138
+        "wordCount": 1193
       },
       {
         "slug": "contributors/new-code-coverage",
@@ -10366,7 +10930,7 @@
         "title": "Repository Checks and Diagnostic IDs",
         "category": "General",
         "order": 5,
-        "description": "The build errors this repository raises on its own code and tests (WHIZ600 to WHIZ614), what each one protects, and how a new diagnostic gets its ID from the one registry of every WHIZ ID",
+        "description": "The build errors this repository raises on its own code and tests (WHIZ600 to WHIZ616), what each one protects, and how a new diagnostic gets its ID from the one registry of every WHIZ ID",
         "tags": "contributing, analyzers, diagnostics, testing, sharding, ci",
         "version": "contributors",
         "status": "current",
@@ -10376,7 +10940,7 @@
         ],
         "readingTime": 9,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/contributors/repository-checks.md",
-        "wordCount": 1691
+        "wordCount": 1760
       },
       {
         "slug": "contributors/roslyn-builds",
@@ -10427,7 +10991,7 @@
         ],
         "readingTime": 4,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/contributors/testing/loop-waits.md",
-        "wordCount": 619
+        "wordCount": 719
       },
       {
         "slug": "contributors/testing/test-infrastructure",
@@ -10442,9 +11006,9 @@
         "audience": [
           "contributor"
         ],
-        "readingTime": 4,
+        "readingTime": 8,
         "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/contributors/testing/test-infrastructure.md",
-        "wordCount": 740
+        "wordCount": 1401
       },
       {
         "slug": "contributors/type-naming",
