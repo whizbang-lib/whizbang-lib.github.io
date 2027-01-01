@@ -1421,9 +1421,9 @@ Meter name: `Whizbang.StreamIntegrity` (`StreamIntegrityMetrics`)
 | `whizbang.stream_integrity.rebuilds_requested` | Counter\<long\> | Local rebuilds dispatched for coverage gaps; tagged by `perspective` |
 | `whizbang.stream_integrity.coverage_catch_ups_requested` | Counter\<long\> | Bulk coverage catch-ups the audit queued for a perspective past `CoverageCatchUpThreshold` ([a large backlog is caught up in bulk](../../resilience/stream-integrity#a-large-backlog-is-caught-up-in-bulk)); tagged by `perspective` |
 | `whizbang.stream_integrity.coverage_catch_up_streams` | Counter\<long\> | Gap streams a bulk coverage catch-up handed to its batches' rebuilds: the catch-up's repair rate; tagged by `perspective` |
-| `whizbang.stream_integrity.coverage_walk_queries` | Counter\<long\> | Queries the audit's coverage walk ran; it moves while [a lap spread over several audits](../../resilience/stream-integrity#a-lap-of-a-large-store-takes-several-audits) goes on |
-| `whizbang.stream_integrity.coverage_laps_completed` | Counter\<long\> | Laps of the coverage walk completed, from the start of the store to its end |
-| `whizbang.stream_integrity.coverage_lap_duration` | Histogram\<double\> (s) | One completed lap, the time between its audits included: the longest a new coverage gap waits to be found |
+| `whizbang.stream_integrity.coverage_walk_queries` | Counter\<long\> | Queries the coverage half of the audit ran: pages of the [full pass](../../resilience/stream-integrity#the-full-coverage-pass), of new events and of the open list |
+| `whizbang.stream_integrity.coverage_laps_completed` | Counter\<long\> | Full coverage passes completed over the event store |
+| `whizbang.stream_integrity.coverage_lap_duration` | Histogram\<double\> (s) | One completed full pass, the time between its audits included: the longest a gap that no audit could see waits to be found |
 | `whizbang.stream_integrity.manifests_requested` | Counter\<long\> | Manifest requests sent to origins; tagged by `origin` + `sweep` |
 | `whizbang.stream_integrity.manifest_chunks_sent` | Counter\<long\> | Manifest chunks answered as an origin; tagged by `level` |
 | `whizbang.stream_integrity.drill_downs_requested` | Counter\<long\> | Type-level mismatches escalated to stream-level requests; tagged by `origin` |

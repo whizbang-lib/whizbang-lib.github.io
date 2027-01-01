@@ -258,10 +258,13 @@ healthy case, so a log with no Warning here is evidence of health.
 |---|---|---|---|
 | `Whizbang.Core.Observability.IntegrityHealthLog` | 31640 | `HealthLog:Level` (Warning) | An origin pair is not healthy: once per pair in each full report (every `HealthLog:Interval`, one hour by default), and at once when a pair turns unhealthy. Names the reason (`pinned`, `sealed_epoch`, `held_events`, `epoch_answer_over_one_chunk`, `awaiting_operator`, or a health fact) and links what to do; "the seal stops because" introduces only a pin or a recorded stop (#3293). |
 | `Whizbang.Core.Observability.IntegrityHealthLog` | 31641 | `HealthLog:Level` (Warning) | The service's own findings: a service health fact, such as `coverage_gap_streams`, is above zero. |
-| `Whizbang.Core.Observability.IntegrityHealthLog` | 31642 | Information | Every origin pair and the service are healthy: in each full report, and at once when the last unhealthy one recovers. |
+| `Whizbang.Core.Observability.IntegrityHealthLog` | 31642 | Information | Every origin pair and the service are healthy: in each full report, and at once when the last unhealthy one recovers. It also says what perspective coverage is verified, or that it is not yet. |
 | `Whizbang.Core.Observability.IntegrityHealthLog` | 31643 | Information | A pair that was not healthy is healthy again. |
 | `Whizbang.Core.Workers.MaintenanceWorker` | 89 | Warning | The health findings could not be read: the health gauges report nothing and no report is logged until a later tick reads them. Carries the exception. |
 | `Whizbang.Core.Workers.IntegrityAuditWorker` | 102 | Warning | The audit found coverage-gap streams but could not record their count; the report states the previous audit's count until the next audit records one. Carries the exception. |
+| `Whizbang.Core.Workers.IntegrityAuditWorker` | 113 | Information | Every audit: through which commit sequence [perspective coverage is verified](../../resilience/stream-integrity#what-the-coverage-audit-reports), what is open and how far the full pass is. |
+| `Whizbang.Core.Workers.IntegrityAuditWorker` | 114 | Information | A full coverage pass over the store completed, with its duration and the gaps it found. |
+| `Whizbang.Core.Workers.IntegrityAuditWorker` | 115 | Warning | The full coverage pass is over its period (`CoverageFullPassPeriod`): the store is too large for the audits within it. |
 
 `Whizbang:StreamIntegrity:HealthLog:Enabled` (default `true`) switches the four report lines off; the two failure lines
 are always logged.
