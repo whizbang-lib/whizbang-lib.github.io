@@ -21,9 +21,6 @@ Whizbang:Workers:OutboxPublish                           # configuration-referen
 
 Whizbang:StreamIntegrity:Exclusions              # temporary: read by whizbang#2636 (#2588); drop once it merges
 Whizbang:PerspectiveTable                     # an EF Core model annotation name on a shared vector field's entity (vector-search#shared-vector-fields), not a configuration key
-Whizbang:Transports:RabbitMQ:PublishConfirmTimeout                # temporary: read by whizbang#3479 (#3369); drop once it merges
-Whizbang:Workers:Perspective:LifecycleReplay:DutyRetryInterval    # temporary: read by whizbang#3479 (#3335); drop once it merges
-Whizbang:Workers:Perspective:LifecycleReplay:Lookback             # temporary: read by whizbang#3479 (#3335); drop once it merges
 Whizbang:Transports:AzureServiceBus:ReceiveLivenessBusyCheckInterval  # temporary: read by whizbang integrity round 23 (#3462); drop once it merges
 Whizbang:Transports:AzureServiceBus:ReceiveLivenessMaxRecoveryDelay   # temporary: read by whizbang integrity round 23 (#3462); drop once it merges
 Whizbang:Transports:AzureServiceBus:ReceiveLivenessRecoverySpread     # temporary: read by whizbang integrity round 23 (#3462); drop once it merges
