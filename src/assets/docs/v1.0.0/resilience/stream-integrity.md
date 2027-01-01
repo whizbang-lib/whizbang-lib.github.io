@@ -55,6 +55,8 @@ codeReferences:
   - src/Whizbang.Core/Workers/IntegrityAuditWorker.cs
   - src/Whizbang.Core/Transports/ControlPlaneDestination.cs
   - src/Whizbang.Data.EFCore.Postgres/IntegrityCheckpointReceptor.cs
+  - src/Whizbang.Data.EFCore.Postgres/IntegrityCheckpointReceptor.Confirmation.cs
+  - src/Whizbang.Core/Messaging/IIntegrityGapRecheck.cs
   - src/Whizbang.Data.EFCore.Postgres/IntegrityManifestReceptors.cs
   - src/Whizbang.Core/Messaging/Redelivery.cs
   - src/Whizbang.Core/SystemEvents/AuditLedgerRebuild.cs
@@ -362,6 +364,8 @@ testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Security/ControlPlaneSecurityExemptionTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityCheckpointAdvanceTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityCheckpointReceptorTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityCheckpointReceptorTests.Recheck.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/ConvergenceQuietOriginTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntegrityManifestReceptorTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RedeliveryRequestReceptorTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SelectRedeliveryEventsTests.cs
@@ -845,16 +849,17 @@ emitted these per-(tenant, type) counts" — a bounded bucket list. Consumers co
 have persisted from that origin inside the same window (keyed by the already-stored origin
 sequence) for the types they subscribe to, and compare.
 
-- A deficit that persists past the NEXT checkpoint (two-cycle confirmation, absorbing in-flight
-  stragglers) is a **confirmed gap** → typed integrity report event, and — when auto-repair is
+- A deficit that persists past the NEXT checkpoint, or for one checkpoint interval when the origin sends none
+  ([the recheck](#a-pending-gap-is-rechecked-without-a-checkpoint)) (two-cycle confirmation, absorbing in-flight
+  stragglers), is a **confirmed gap** → typed integrity report event, and — when auto-repair is
   enabled on the ladder — a scoped `RequestRedeliveryCommand` for exactly that window
   (`FromCommitSequence = W₁`, `ToCommitSequence = W₂`, the deficit's types/tenant). Window repair
   converges by identity: already-present events conflict-skip, missing ones land.
 - Detects the incident class **within one to two checkpoint intervals**, not at the next nightly
   audit.
 - Near-zero origin cost: one `GROUP BY` over the stamped window per interval; checkpoints are
-  doorbell-sized control messages. A checkpoint goes out when the window moved; while it did not, a
-  heartbeat goes out every `CheckpointHeartbeatMinutes` (15 by default), and a missing heartbeat is
+  doorbell-sized control messages. A checkpoint goes out when the window counts an event the origin wrote; while it
+  counts none, a heartbeat goes out every `CheckpointHeartbeatMinutes` (15 by default), and a missing heartbeat is
   itself a **liveness alarm** (see [Checkpoints go out on change](#checkpoints-go-out-on-change)).
 - Subscription subsets are handled by construction — buckets are per *type*, so a consumer only
   compares types it consumes. At-most-once schedule occurrences are excluded from the counts (a
@@ -937,7 +942,7 @@ A new process loads both once, before the first read that needs them: the checkp
 checkpoint worker's liveness check and the repair drain each call `IntegrityGapTracker.EnsureHydratedAsync`, and
 concurrent first callers share one load (`IWorkCoordinator.IntegrityLoadGapTrackerStateAsync`). So the first audit
 after a restart asks the origins the service already knew, and the first checkpoint after it confirms a gap seen
-before it.
+before it, or [the recheck](#a-pending-gap-is-rechecked-without-a-checkpoint) does when the origin sends none.
 
 Why each choice:
 
@@ -2768,6 +2773,7 @@ flowchart LR
 | Origin, a manifest request | Answers with its own rules and no digests (`PairHalted`), so the consumer names the same types; a request with no rules is not answered |
 | Consumer, a manifest | Compares nothing, records no seal and no match |
 | Consumer, a checkpoint | Keeps the origin known (address, ownership, liveness) and verifies nothing |
+| Consumer, [the recheck of its pending gaps](#a-pending-gap-is-rechecked-without-a-checkpoint) | Keeps them pending and reads nothing, by the pair's last verdict {verified: IntegrityPairGuardTests.IsHalted_IsTheLastVerdictOfThatSide_AndFalseForAnUnknownPairAsync} |
 | Origin, a redelivery request the comparison made | Refuses it (`redelivery_requests_ignored{reason=pair_halted}`) |
 
 A halt is logged once at Error, naming the peer, this service's side, the reason (`no_fingerprint` or `type_rules`),
@@ -4308,8 +4314,8 @@ run.
 :::warning
 **The confirmed-gap premise fails when a consumer is BEHIND.** The reasoning above rests on repair
 acting only on a gap that is provably real. Confirmation is two-cycle: a deficit seen on one
-checkpoint, still short when the origin's next checkpoint arrives. That window is the checkpoint
-cadence — `CheckpointIntervalSeconds`, **60 seconds** by default.
+checkpoint, still short when the origin's next checkpoint arrives, or one interval later when none does. That window is
+the checkpoint cadence, `CheckpointIntervalSeconds`: **60 seconds** by default.
 
 A consumer running minutes or hours behind reports the same shortfall on BOTH checks and confirms a
 gap while nothing has been lost. The events are not missing; they are queued. Repair then requests
@@ -6764,6 +6770,9 @@ registered for, such as one recorded by a different library version. Integrity t
 is dropped at its bound rather than dead-lettered: the next checkpoint, audit or repair cycle asks again. A pass that
 fails as a whole is logged and leaves every delivery queued for the next pass.
 
+After its deliveries, an admitted pass [rechecks the pending gaps](#a-pending-gap-is-rechecked-without-a-checkpoint) that
+are due.
+
 Because the drain handles deliveries on one instance, redelivery reconciles no longer run in parallel.
 Bundles for the same streams used to queue on the per-stream advisory locks inside the database, each waiting
 session holding a pooled connection that ordinary message work needed.
@@ -6844,32 +6853,92 @@ requester's ceiling is measured from its own first deferral and re-armed only by
 
 ### Checkpoints go out on change {#checkpoints-go-out-on-change}
 
-{verified: IntegrityCheckpointWorkerTests.RunCheckpointOnce_AnUnmovedWindow_WaitsForTheHeartbeat_AndAMovedOneGoesAtOnceAsync, IntegrityCheckpointWorkerTests.RunCheckpointOnce_AnOriginQuietForLessThanItsHeartbeat_IsNotStaleAsync, IntegrityCheckpointWorkerTests.Options_CheckpointHeartbeatMinutes_DefaultsTo15Async}
+{verified: IntegrityCheckpointWorkerTests.RunCheckpointOnce_AnUnmovedWindow_WaitsForTheHeartbeat_AndAMovedOneGoesAtOnceAsync, IntegrityCheckpointWorkerTests.RunCheckpointOnce_AWatermarkThatRoseOverNothingCounted_WaitsForTheHeartbeatAsync, IntegrityCheckpointOwnershipTests.RunCheckpointOnce_OwnedDomainsRegistered_AWindowOfOthersTypes_WaitsForTheHeartbeatAsync, IntegrityCheckpointAdvanceTests.Advance_ReceivedEventsAndIntegrityTraffic_MoveTheWatermark_AndAreCountedByNoBucketAsync, IntegrityCheckpointAdvanceTests.Advance_OneAuthoredEventAmongReceivedOnes_IsCountedAloneInItsWindowAsync, IntegrityCheckpointAdvanceTests.TwoServicesWithNoEventsOfTheirOwn_ExchangingCheckpoints_SendOnlyHeartbeatsAsync, IntegrityCheckpointWorkerTests.RunCheckpointOnce_AnOriginQuietForLessThanItsHeartbeat_IsNotStaleAsync, IntegrityCheckpointWorkerTests.Options_CheckpointHeartbeatMinutes_DefaultsTo15Async}
 
-Every `CheckpointIntervalSeconds` the origin advances its checkpoint watermark. A checkpoint is published only when that
-advance moved the window (its upper commit sequence is above its lower one), or when `CheckpointHeartbeatMinutes`
-(default 15) have passed since the last checkpoint this instance sent. The first cycle after a start always sends. A
-heartbeat of 0 sends every cycle, as before.
+Every `CheckpointIntervalSeconds` the origin advances its checkpoint watermark over every event its store sequenced since
+the last one. A checkpoint is published when the window it covered **counts at least one event this service wrote**, or
+when `CheckpointHeartbeatMinutes` (default 15) have passed since the last checkpoint this instance sent. The first cycle
+after a start always sends. A heartbeat of 0 sends every cycle, as before.
+
+**What counts as written here.** An event stored with no origin, of a type in the service's owned domains when it
+registered any, that a checkpoint [counts](#one-eligibility-rule). Two things in the same store never count, whether or
+not owned domains are registered:
+
+| In the window | Why it is not this service's news |
+| --- | --- |
+| An event received from another service | It carries its origin. Its author checkpoints it; a consumer could never match a count of it against this service |
+| Control-plane traffic: a received checkpoint or manifest, an integrity report | Published straight to the transport, so it is stored with no origin, and is told apart by its type |
+
+**Why not the watermark.** Until #3497 a window went out whenever its upper commit sequence had risen. A received
+checkpoint is stored and sequenced like any event, so it raised the receiver's watermark, the receiver answered with a
+checkpoint of its own in its next cycle, and that raised the watermark of everyone who received it. Idle services kept
+each other sending every minute, which is the cost the heartbeat was introduced to remove. The watermark still advances
+over every row, so nothing is read twice.
+
+**A window that is not sent leaves no hole.** It counted nothing, so there was nothing in it to compare, and a consumer
+verifies each window on its own counts and never requires one window to start where the last it received ended.
 
 **Why.** An idle origin used to send a checkpoint every minute to every consumer, each one stored, claimed and recounted
 on the consumer. On a measured 16-service deployment that was 1.41 messages a second with nothing written anywhere, two
-thirds of all idle inbox traffic, and a cost that grew with time and the number of services. A checkpoint over an
-unmoved window counts nothing, so skipping it loses no comparison; the consumer only needs to hear that the origin is
+thirds of all idle inbox traffic, and a cost that grew with time and the number of services. A checkpoint over a
+window that counts nothing loses no comparison when it is skipped; the consumer only needs to hear that the origin is
 alive, and a slow heartbeat says that. Cost now grows with writes.
 
 **Liveness.** A consumer calls an origin stale once its heartbeat plus two checkpoint intervals have passed without a
 checkpoint from it (17 minutes with the defaults), widened by any deferral of the integrity delivery queue as before. A
 lost origin is therefore noticed within about 17 minutes rather than 3; a lost *event* is still noticed within one or
-two intervals, because a window that moved is sent at once. The one case that waits longer is the two-cycle
-confirmation of a deficit when the origin falls idle right after the window that carried it: the confirming checkpoint
-is then the next heartbeat, so that gap is confirmed within `CheckpointHeartbeatMinutes` instead of one interval.
+two intervals: a window that counts one is sent at once, and the deficit is confirmed
+[without waiting for another checkpoint](#a-pending-gap-is-rechecked-without-a-checkpoint).
 
 **During a rolling deploy.** A consumer still on the previous release calls an origin stale after three intervals, so
 while the fleet is mixed it may log the liveness warning for an idle origin that has moved to heartbeats. The warning
 is a log line only; it clears once that consumer is upgraded.
 
+Services on a release before #3497 still answer a received checkpoint with one of their own, so a mixed fleet quiets
+down as it is upgraded. A consumer on such a release also confirms a deficit only on the origin's next checkpoint, so until
+it is upgraded, a gap in the last window of an origin that went quiet waits for that origin's heartbeat.
+
 **Every cycle still advances.** The watermark advance stays on every interval, because it is what picks one winner per
-window among instances and what a moved window is measured against.
+window among instances and what the next window is counted from.
+
+### A pending gap is rechecked without a checkpoint {#a-pending-gap-is-rechecked-without-a-checkpoint}
+
+{verified: IntegrityCheckpointReceptorTests.Recheck_ADeficitOfAnOriginGoneQuiet_IsConfirmedOneIntervalAfterItsFirstSight_NotSoonerAsync, IntegrityCheckpointReceptorTests.Recheck_AStragglerThatArrivedInBetween_HealsTheGapSilentlyAsync, IntegrityCheckpointReceptorTests.Recheck_AConsumerThatIsBehind_Defers_AndConfirmsOnceItCaughtUp_WithoutAnotherCheckpointAsync, IntegrityCheckpointReceptorTests.Recheck_AfterARestart_ConfirmsAGapSeenBeforeIt_WithoutACheckpointAsync, IntegrityCheckpointReceptorTests.Recheck_WithNoPendingGap_ReadsNothingAfterTheOneLoadOfAProcessAsync, IntegrityCheckpointReceptorTests.Recheck_AHaltedPair_KeepsItsGaps_ReadsNothing_AndConfirmsOnceThePairAgreesAsync, IntegrityCheckpointReceptorTests.Recheck_AcrossRepeatedRechecksInAnInterval_SpendsOneCheckpointsRepairAndReportBudgetAsync, IntegrityCheckpointReceptorTests.Recheck_ThatFails_KeepsEveryGapItHadNotSettled_AndTriesAgainAnIntervalLaterAsync, IntegrityCheckpointReceptorTests.Recheck_AndACheckpoint_NeverWorkOnTheSameGapTogetherAsync, IntegrityDeliveryWorkerTests.AnAdmittedPass_RechecksPendingGapsAfterTheDrain_InsideTheDrain_OnTheWorkersClockAsync, IntegrityDeliveryWorkerTests.APassThatIsNotAdmitted_RechecksNothingAsync, ConvergenceQuietOriginTests.ADeficitInTheLastWindowOfAnOriginGoneQuiet_IsConfirmedAndRepaired_WithoutAnotherCheckpointAsync, ConvergenceQuietOriginTests.AStragglerThatArrivesBeforeTheRecheck_HealsTheGap_AndNothingIsReportedAsync}
+
+A deficit found in a checkpoint's window is pending until it is looked at again: a straggler may still be on its way. An
+origin that keeps writing sends another checkpoint a minute later, and that one confirms the deficit or finds it healed.
+An origin that goes quiet right after the window that carried it sends nothing until its heartbeat. So the consumer looks
+again itself (#3497): one `CheckpointIntervalSeconds` after it last looked at a pending gap, it confirms it, heals it or
+defers it, whether or not its origin sent anything.
+
+```mermaid{caption="A deficit in an origin's last window: confirmed by the next checkpoint when one comes, by the consumer's own recheck one interval later when none does." tests=["IntegrityCheckpointReceptorTests.Recheck_ADeficitOfAnOriginGoneQuiet_IsConfirmedOneIntervalAfterItsFirstSight_NotSoonerAsync", "IntegrityCheckpointReceptorTests.Recheck_AConsumerThatIsBehind_Defers_AndConfirmsOnceItCaughtUp_WithoutAnotherCheckpointAsync"]}
+flowchart LR
+  D[Deficit in a window:<br/>pending, timed] --> N{Next checkpoint<br/>or one interval,<br/>whichever is first}
+  N --> R[Recount]
+  R -- enough now --> H[Healed]
+  R -- short, service behind --> P[Deferred:<br/>timed again]
+  P --> N
+  R -- short, service settled --> C[Confirmed: reported,<br/>repaired when enabled]
+```
+
+- **Never sooner than an interval.** A gap is timed by the drain pass that first finds it pending, and is due one interval
+  from there. The drain passes every `IntegrityDeliveryIntervalSeconds` (15), so a gap is confirmed within about 75
+  seconds of its first sight with the defaults.
+- **One implementation.** The recheck and the received checkpoint run the same confirmation, with every gate it has:
+  ownership, the recount cooldown, the deferral while the service is behind, the repair policy and the repair ledger.
+  A [halted pair](#the-pair-guard) keeps its gaps pending and reads nothing.
+- **One budget.** `MaxAutoRepairRequestsPerCheckpoint` and `MaxGapReportsPerCheckpoint` bound an origin's checkpoint and
+  the rechecks of the interval after it together. A recheck starts a budget of its own only when the last one is an
+  interval old, and a checkpoint that follows within that interval spends from it too. So rechecks never add a second
+  budget to an interval.
+- **One at a time.** A checkpoint and a recheck take turns over the pending gaps, so no gap is worked on twice at once.
+  A recheck that fails puts back what it had not settled and looks again an interval later.
+- **Where it runs.** At the end of every admitted pass of the integrity delivery drain: on the maintainer, under the idle
+  gate, where received checkpoints are handled. It has no switch of its own; `GapDetectionEnabled` turns off both.
+- **What it costs.** With nothing pending it reads nothing, beyond the one load a new process makes of
+  [what the last one kept](#the-gap-tracker-survives-a-restart). A due gap costs what a checkpoint's confirmation costs.
+- **After a restart.** The kept gaps do not say when they were seen, so a new process gives each a whole interval from
+  its first pass. The pair guard's last verdict is what it goes by until the origin is heard from again.
 
 ### Checkpoints are not idle-gated {#checkpoints-are-not-idle-gated}
 
