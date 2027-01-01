@@ -330,6 +330,20 @@ event is stored as. The id's ordinal field holds 12 bits, so a child at ordinal 
 and its hash cannot be recomputed without the true ordinal: such an id is the composite's child when it carries the
 composite's first 80 bits (migration 1511).
 {verified: CompositeChildIdentityTests.IsDerivedChild_PastTheSaturatedOrdinal_IsRecognizedByItsCompositesPrefixAsync, CompositeChildIdentityTests.IsDerivedChild_AChildDerivedBefore2266_IsNotRecognized_AndNothingStoredCanTellItFromAnEmissionAsync}
+
+:::warning[Known limit: an emission past the 4,095th of one handling reads as a composite child]
+At the saturated ordinal the first 80 bits alone decide, and an ordinary event a receptor emits shares the first 80
+bits of the message it was handling, which its first hop names as its cause
+([returned message lineage](../messages/cascade-context.md#returned-message-lineage)). So an ordinary event that is the
+4,096th or later emission of one handling (ordinal 4095 and up) is recognized as a composite child of the handled
+message. It matters only when that event is received with no origin position at all: it is then placed at the handled
+message's place instead of by its own id, which can put it before lower-ordinal emissions of the same handling that
+also lack a position. Counts, ids and digests are not affected. The emission at ordinal 4094 is not recognized. This is
+a limit of the recognition, not a wanted behavior; closing it changes the recognition in both languages and needs a
+migration.
+:::
+
+{verified: CompositeChildIdentityTests.IsDerivedChild_KnownLimit_AnOrdinaryEmissionAtTheSaturatedOrdinal_IsTakenForAChildOfItsCauseAsync}
 One check does it in each language:
 
 | Language | Check |
