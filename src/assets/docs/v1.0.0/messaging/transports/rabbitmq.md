@@ -17,6 +17,7 @@ codeReferences:
   - src/Whizbang.Transports.RabbitMQ/ServiceCollectionExtensions.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQOptions.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQChannelPool.cs
+  - src/Whizbang.Transports.RabbitMQ/PublisherConfirmWait.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQConnectionRetry.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQSubscription.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQInfrastructureProvisioner.cs
@@ -24,7 +25,11 @@ codeReferences:
   - src/Whizbang.Transports.RabbitMQ/RabbitMQReadinessCheck.cs
   - src/Whizbang.Transports.RabbitMQ/RabbitMQBrokerExclusionSupport.cs
 testReferences:
+- tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQPoisonQuarantineTests.cs
+- tests/Whizbang.Transports.RabbitMQ.Integration.Tests/RabbitMQBatchPoisonQuarantineIntegrationTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQTransportTests.cs
+  - tests/Whizbang.Transports.RabbitMQ.Component.Tests/RabbitMQPublisherConfirmTests.cs
+  - tests/Whizbang.Transports.RabbitMQ.Integration.Tests/RabbitMQPublisherConfirmIntegrationTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQChannelPoolTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Integration.Tests/RabbitMQConnectionRetryTests.cs
   - tests/Whizbang.Transports.RabbitMQ.Tests/RabbitMQBatchSubscribeTests.cs
@@ -129,10 +134,10 @@ flowchart TD
 
 #### Publishing
 
-```mermaid{caption="Publish path — PublishAsync rents a channel, declares the exchange, serializes the envelope, BasicPublishes to the routing key, then returns the channel to the pool." tests=["RabbitMQTransportTests.PublishAsync_WithValidMessage_RentsAndReturnsChannelAsync"]}
+```mermaid{caption="Publish path: PublishAsync rents a channel, declares the exchange, serializes the envelope, BasicPublishes to the routing key, waits for the broker's confirm, then returns the channel to the pool." tests=["RabbitMQTransportTests.PublishAsync_WithValidMessage_RentsAndReturnsChannelAsync"]}
 flowchart TD
     Publisher["Publisher (Order Service)"]
-    Transport["RabbitMQTransport<br/><br/>- Rent channel from pool<br/>- Declare exchange (idempotent)<br/>- Serialize MessageEnvelope<br/>- Set BasicProperties:<br/>• MessageId<br/>• CorrelationId<br/>• EnvelopeType (for deser)<br/>- BasicPublish(exchange, key)<br/>- Return channel to pool"]
+    Transport["RabbitMQTransport<br/><br/>- Rent channel from pool<br/>- Declare exchange (idempotent)<br/>- Serialize MessageEnvelope<br/>- Set BasicProperties:<br/>• MessageId<br/>• CorrelationId<br/>• EnvelopeType (for deser)<br/>- BasicPublish(exchange, key)<br/>- Wait for the broker's confirm<br/>- Return channel to pool"]
     Exchange["RabbitMQ Exchange: #quot;orders#quot;<br/>Type: topic"]
     Queue["Queue: #quot;fulfillment-orders-queue#quot;<br/>Binding: #quot;order.*#quot;"]
 
@@ -545,6 +550,7 @@ Every option below also binds from `Whizbang:Transports:RabbitMQ` (for example `
 | Property | Default | Description |
 |----------|---------|-------------|
 | `MaxChannels` | 10 | Maximum pooled channels for publishing |
+| `PublishConfirmTimeout` | 30 seconds | How long the broker may stay silent before a publish counts as failed ([publisher confirms](#publisher-confirms)); zero waits without a limit |
 | `MaxDeliveryAttempts` | 10 | Retry limit before dead-lettering |
 | `DefaultQueueName` | `null` | Fallback queue name if not specified |
 | `PrefetchCount` | 200 | QoS prefetch count per consumer (high default sized for batch receive; match to `TransportBatchOptions.BatchSize`) |
@@ -737,6 +743,28 @@ public class ProductService {
 }
 ```
 
+### Publisher confirms {#publisher-confirms}
+
+{verified: RabbitMQPublisherConfirmTests.PublishAsync_NoConfirmInTime_FailsAsync, RabbitMQPublisherConfirmTests.PublishBatchAsync_EachConfirmStartsTheWaitAgainAsync, RabbitMQPublisherConfirmTests.ChannelClosedUnderAPublish_TheNextPublishDeclaresTheExchangeAgainAsync, RabbitMQPublisherConfirmTests.PublishBatchAsync_AnItemThatClosesTheChannel_FailsAloneAsync, RabbitMQPublisherConfirmIntegrationTests.PublishBatchAsync_AMessageTheBrokerClosesTheChannelFor_FailsAloneAsync}
+
+A publish counts as sent only once the broker has confirmed it. The broker confirms a persistent message once it is stored in
+every queue it was routed to. The publish fails, and the outbox sends the message again, when:
+
+- the broker refuses it;
+- the channel or the connection closes first; or
+- the broker stays silent for `PublishConfirmTimeout`. In a batch the time starts again at each confirm, so it bounds the
+  broker's silence and not the whole batch.
+
+A message whose confirm was lost is sent twice, and the receiving inbox drops the copy by its message id. A message that
+matches no queue is still confirmed, so it counts as sent.
+
+**One bad message fails alone.** The broker refuses some messages by closing the channel, without saying which one it was.
+Each message of the batch it had not confirmed is then sent again by itself, so only the one at fault fails.
+
+**Order after a refusal.** The outbox sends a stream's messages together. When the broker refuses one, the later ones may
+already be stored, so the refused message arrives after them on its retry. None is lost. Holding a stream back until each
+message is confirmed would cost a round trip per message.
+
 ### Subscribing to Messages
 
 ```csharp{title="Subscribing to Messages" description="Subscribing to Messages" category="Configuration" difficulty="ADVANCED" tags=["Messaging", "Transports", "Subscribing", "Messages"] tests=["RabbitMQTransportBatchPathTests.SubscribeBatchAsync_BatchSizeReached_InvokesHandlerWithAllMessagesAndAcksEachAsync", "RabbitMQTransportBatchPathTests.SubscribeBatchAsync_HandlerThrows_NacksAllWithRequeueAsync"]}
@@ -919,6 +947,29 @@ and acked. The `discardPolicy` constructor parameter of `RabbitMQTransport` is k
 is no longer consulted on receive.
 :::
 {verified: RabbitMQReceiveStoresBeforeSettlingTests.Flush_ABodyTheDeserializerThrowsOn_IsDeadLettered_AndItsNeighborsAreStoredAndAckedAsync, RabbitMQReceiveStoresBeforeSettlingTests.Flush_AnEnvelopeOfATypeThisServiceDoesNotKnow_IsHandedOnToBeStoredBeforeItIsAckedAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_AMessageNoLocalConsumerTakes_IsHandedOnToBeStoredBeforeItIsAckedAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_AnEnvelopeOfATypeThisServiceDoesNotKnow_IsHandedOnToBeStoredAsync, RabbitMQReceiveStoresBeforeSettlingTests.Flush_AValidEnvelopeWithNoEnvelopeTypeHeader_IsHandedOnWithNoTypeAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_AValidEnvelopeWithNoEnvelopeTypeHeader_IsHandedOnWithNoTypeAsync, RabbitMQReceiveStoresBeforeSettlingTests.Flush_AnEnvelopeWhoseIdIsNotAMessageId_IsDeadLettered_AndTheFlushCompletesAsync, RabbitMQReceiveStoresBeforeSettlingTests.Deliver_ABodyTheDeserializerThrowsOn_IsDeadLetteredNotLoopedAsync}
+
+### The poison check runs on every delivery {#poison-check-on-receive}
+{verified: RabbitMQPoisonQuarantineTests.DeliverBatch_DetectorQuarantines_NacksWithoutRequeueAndNeverHandsItToTheHandlerAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_OnePoisonedMessage_DeadLettersOnlyItAndHandsOnTheRestAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_DetectorThrowsForOneMessage_RequeuesOnlyItAndHandsOnTheRestAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_AgedMessage_IsAcceptedAndReportedAsync, RabbitMQPoisonQuarantineTests.DeliverBatch_NoPublisherTimestamp_ReportsTheSurfaceDegradedAndDeliversAsync, RabbitMQBatchPoisonQuarantineIntegrationTests.SubscribeBatch_QuarantineVerdict_LandsInTheDeadLetterQueueAsync, RabbitMQBatchPoisonQuarantineIntegrationTests.SubscribeBatch_OnePoisonedMessage_DeliversTheRestAndDeadLettersOnlyItAsync}
+
+Batch subscriptions (`SubscribeBatchAsync`, which hosts use) and single-message subscriptions run the same receive-time
+[poison check](../../fundamentals/dispatcher/routing#poison-messages) on every delivery, as Azure Service Bus does. It
+runs first, on the broker's metadata alone, before the body is read:
+
+- **A message the poison detector quarantines** is nacked without requeue, so the queue's
+  [dead-letter exchange](#dead-lettering) routes it to the dead-letter queue. It never reaches the batch handler, and the
+  rest of its batch is still delivered.
+- **An aged message** is accepted and delivered, and reported on the aged-on-receive counter.
+- **A message without a publisher timestamp** is delivered, and the poison-detection health component reports the
+  surface degraded, since its age cannot be judged.
+- **A detector that throws for one message** fails only that message: it is requeued, or dead-lettered once it reaches
+  its delivery limit, as on the single-message path, and its neighbors are delivered.
+
+No configuration change is needed.
+
+:::updated
+Before this release the batch path skipped the check, so a custom poison detector's quarantine verdict was ignored on
+it, and the missing-timestamp report and the aged-on-receive report never fired for batch subscriptions.
+:::
 
 ---
 
@@ -1315,6 +1366,7 @@ The RabbitMQ transport supports the following `TransportCapabilities`:
 | **PublishSubscribe** | ✅ Yes | Topic exchanges with wildcard routing |
 | **Reliable** | ✅ Yes | At-least-once delivery with retries |
 | **BulkPublish** | ✅ Yes | Bulk publish over pooled channels |
+| **MultiStreamBatch** | ✅ Yes | One batch carries the messages of several streams, in the order given |
 | **Ordered** | ⚠️ Conditional | Claimed only when `EnableSingleActiveConsumer` is true |
 | **RequestResponse** | ❌ No | Not implemented in v1.0.0 |
 | **ExactlyOnce** | ❌ No | Use inbox/outbox pattern (Whizbang.Core) |
@@ -1427,8 +1479,18 @@ rabbitmqadmin delete queue name=<queue>
 
 ### Throughput Characteristics
 
+**Publish** (messages of 1 KB on one server with a local broker, measured until the broker stored them):
+
+| How | Messages a second |
+|---|---|
+| The outbox, in batches | about 8,600 |
+| Single publishes, 10 at a time | about 2,900 |
+| Single publishes, one at a time | about 470 |
+
+A single publish waits for its [confirm](#publisher-confirms), a round trip to the broker; a batch waits once for all its
+messages. A broker further away makes single publishes slower still, so send through the outbox when there are many.
+
 **Baseline** (local RabbitMQ, default settings):
-- **Publish**: ~2,000-5,000 msg/sec
 - **Subscribe**: ~1,000-3,000 msg/sec (depends on handler)
 
 **Tuning for High Throughput**:

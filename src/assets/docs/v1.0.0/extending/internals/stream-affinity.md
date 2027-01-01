@@ -36,16 +36,19 @@ flowchart LR
 - **Idle eviction and clean shutdown**: Quiet stream channels are evicted after `IdleEvictionWindow`, while active work drains cleanly on `FlushAndStopAsync` {verified: PerStreamSerializerTests.IdleStream_PastEvictionWindow_DisposesChannelOnSweepAsync, PerStreamSerializerTests.FlushAndStopAsync_DrainsPendingItemsBeforeReturningAsync}.
 
 ```csharp{title="Serialize inbound messages per stream while draining cleanly" description="Constructs a PerStreamSerializer<T> keyed by StreamId with bounded channel capacity and drains on shutdown." framework="NET10" category="Extending" difficulty="ADVANCED" tags=["internals", "concurrency", "stream-affinity"] tests=["PerStreamSerializerTests.SameStream_SequentialEnqueue_ProcessesInArrivalOrderAsync", "PerStreamSerializerTests.FlushAndStopAsync_DrainsPendingItemsBeforeReturningAsync"]}
-await using var serializer = new PerStreamSerializer<TransportMessage>(
-  streamIdSelector: msg => msg.StreamId,
-  processor: async (msg, ct) => await handleAsync(msg, ct),
+using Whizbang.Core.Workers;
+
+// Any item type works; the selector says which stream an item belongs to.
+await using var serializer = new PerStreamSerializer<OrderUpdate>(
+  streamIdSelector: update => update.OrderId,
+  processor: async (update, ct) => await applyAsync(update, ct),
   logger: logger,
   options: new PerStreamSerializerOptions {
     StreamChannelCapacity = 1000,
     DrainBatchWindow = TimeSpan.FromMilliseconds(50)
   });
 
-await serializer.EnqueueAsync(incomingMessage, cancellationToken);
+await serializer.EnqueueAsync(new OrderUpdate(orderId), cancellationToken);
 await serializer.FlushAndStopAsync(cancellationToken);
 ```
 

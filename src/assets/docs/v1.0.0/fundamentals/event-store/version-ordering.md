@@ -33,10 +33,12 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/923_APerspectiveClaimFollowsItsStreamsVersions.sql
   - src/Whizbang.Core/Perspectives/StreamOrderRule.cs
   - src/Whizbang.Data.Postgres/Migrations/1201_AReceivedStreamIsStoredInItsOriginsVersionOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/EmissionOrderVersioningSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ReceiveOrderVersioningSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FetchInboxBatchStreamOrderSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/StreamOrderNeverByIdGuardTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/StreamOrderTests.cs
   - tests/Whizbang.Core.Component.Tests/Messaging/StreamOrderSourceGuardTests.cs
@@ -332,9 +334,9 @@ orders a stream by id.
 The live paths hand a stream on in the same order, and the rank travels with each item, so no worker has to work it
 out again (migration 576).
 
-**The inbox fetch ranks a stream by kind.** `fetch_inbox_batch_in_stream_order` ranks a stream's **received events by
-their stored version** and its **commands by their arrival**, and deals each kind into the arrival slots it holds. It
-returns the rank as `stream_position`, which the drivers read into `InboxBatchRow.StreamPosition`; the byte budget's
+**The inbox fetch ranks a stream by kind.** The drain calls `fetch_inbox_batch_stored`, which ranks a stream's
+**received events by their stored version** and its **commands by their arrival**, and deals each kind into the arrival
+slots it holds. It returns the rank as `stream_position`, which the drivers read into `InboxBatchRow.StreamPosition`; the byte budget's
 running total follows the same order. A command has no version, so its position is its arrival:
 `wh_inbox.arrival_position`, a value from the sequence `wh_inbox_arrival_seq` that `store_inbox_messages` takes for
 each element in the order it is handed the delivery, so the lock order of its inserts decides nothing.
@@ -347,6 +349,13 @@ For example, a stream whose rows arrived in the order E2, C1, E1 (events E1 and 
 | Dispatched | E1 (version 1) | C1 | E2 (version 2) |
 
 The events keep their version order in the slots events hold, and the command keeps its arrival slot.
+
+**The inbox fetch returns only a prefix of each kind.** The drain's fetch returns a stream's commands, and its events, each
+only up to the first pending row of that kind this instance does not hold under a live lease, and ranks what it returns
+as above. So a failed message is retried before the later messages of its kind on its stream are fetched. What releases
+them, and the limit for rows already handed to the dispatcher, are in
+[an inbox stream is dispatched only as a prefix](../work-coordinator/per-stream-drain#an-inbox-stream-is-dispatched-only-as-a-prefix).
+{verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}
 
 **The perspective read carries each event's version.** `get_stream_events_in_stream_order` returns each event's version
 (`out_version`), which the drivers carry as `StreamEventData.Version` onto the envelope's `LocalStreamVersion`, so the
@@ -407,7 +416,13 @@ Before migration 897 the deadline was a gap, so rows 3 and 4 waited the three da
 `scheduled_for` to the backoff and releases the rest of its run behind it. That row already had its turn in the
 stream's order, so it still holds every row after it until the retry goes out, and the stream stays in order through a
 transient failure. "Scheduled for later" is therefore `scheduled_for` in the future on a row that has never failed; a
-deferred retry, and a terminally parked at-most-once schedule occurrence, keep holding their stream.
+deferred retry keeps holding its stream
+([until it is sent or dead-lettered](../work-coordinator/per-stream-drain#a-message-that-can-never-be-sent-holds-its-stream)).
+
+**A row parked for good is not a retry.** An at-most-once schedule occurrence whose publish failed is never sent again
+(`scheduled_for` is `infinity`), so since migrations 1690 to 1692 it holds back nothing. Before them it held the rest of
+its stream forever.
+{verified: OutboxDrainPrefixSqlTests.Claim_ARowParkedForever_HoldsBackNothingAsync, OutboxDrainPrefixSqlTests.Fetch_ARowParkedForever_HoldsBackNothingAsync, OutboxDrainPrefixSqlTests.Continue_ARowParkedForever_HoldsBackNothingAsync}
 
 **What a consumer sees.** A scheduled message can reach a receiver after messages its producer emitted later on the
 same stream. That is what scheduling it means; a message that must not be overtaken should not be scheduled ahead on

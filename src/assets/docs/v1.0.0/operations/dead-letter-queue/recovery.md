@@ -34,7 +34,13 @@ codeReferences:
   - src/Whizbang.Data.Postgres/UnrecoverableMessageIdNotices.cs
   - src/Whizbang.Data.Postgres/Migrations/1330_ARecoveredMessageSettlesItsOlderDeadLetters.sql
   - src/Whizbang.Core/Messaging/MessageFailureReason.cs
+  - src/Whizbang.Data.Postgres/Migrations/1540_AMissingRegistrationIsReplayedOnceAfterADeploy.sql
+  - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
 testReferences:
+  - tests/Whizbang.Core.Component.Tests/Workers/MissingRegistrationReplayWorkerTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/MissingRegistrationReplaySqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/MissingRegistrationReplayIntegrationTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerUndeserializablePayloadTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PreTimeOrderedOccurrenceRecoveryTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/UnrecoverableMessageIdNoticesTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/DeadLetterRecoveryWorkerTests.cs
@@ -279,8 +285,9 @@ were stored as background work on partition 0.
 | `AwaitingRestore` (27, [an archived stream under AutoRestore](../../fundamentals/events/archive-store.md#restore-requests); held by its restore request until the restore makes it due) | AfterRestore | 3 | 1 min | HoldForReview |
 | `DerivedIdCollision` (34, [a derived-id collision](../../fundamentals/dispatcher/message-cascade.md#a-collision-is-refused); the message is a different emission whose derived id another already holds, so redriving it would be refused again) | HoldForReview | 0 | none | HoldForReview |
 | `SecurityContextRequired` (35, [a missing required security context](../../fundamentals/security/message-security#missing-context-dead-letter); the stored envelope carries no context, so every retry is refused the same way) | HoldForReview | 0 | none | HoldForReview |
+| `SerializerRegistrationMissing` (36, [the build has no serializer registration for the message's type](#a-missing-registration-is-replayed-after-a-deploy); held on the build that dead-lettered it, and given one attempt when a later build replays it) | HoldUntilDeploy | 0 | none | HoldForReview |
 
-{verified: DefaultDeadLetterRecoveryPolicyTests.GetPolicy_OutboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_InboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamSealed_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamArchived_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync, LifecycleExceptionInvariantTests.RecoveryPolicy_ADerivedIdCollision_IsHeldForReviewNotRetriedAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync}
+{verified: DefaultDeadLetterRecoveryPolicyTests.GetPolicy_OutboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_InboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamSealed_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamArchived_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync, LifecycleExceptionInvariantTests.RecoveryPolicy_ADerivedIdCollision_IsHeldForReviewNotRetriedAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SerializerRegistrationMissing_HoldsOnTheBuildThatFailedAsync}
 
 A `StreamArchived` dead letter is not held for good when its stream's type starts restoring: the archive restore step
 moves it to `AwaitingRestore` (its stream's restore queued, the dead letter held by the request), and it is redriven
@@ -322,7 +329,10 @@ second dead letter for the same refusal.
 
 Reasons that indicate **data corruption or schema mismatch**
 (`ValidationError`, `SerializationError`, `EventStorageFailure`) skip recovery
-entirely — they're held for an operator to look at. Reasons that indicate
+entirely: they're held for an operator to look at. `SerializerRegistrationMissing`
+is held too, but on the build that dead-lettered it only: the gap is in the build,
+not in the message, so the first start of a later build
+[replays it once](#a-missing-registration-is-replayed-after-a-deploy). Reasons that indicate
 **transient broker stress** (`Throttled`, `TransportException`) retry
 aggressively. `MaxAttemptsExceeded` gets one careful retry after a 6-hour
 cooldown — long enough that whatever caused the original attempt to fail
@@ -404,11 +414,14 @@ combo) it dead-lettered under. On every deploy:
 1. The `DeadLetterRecoveryWorker` runs the sweep
    (`reset_dead_letters_for_generation`) once at startup.
 2. For every row whose current generation is NOT in
-   `retried_on_generations`, `next_recovery_at` is reset to `NOW()` and
-   `recovery_status` returns to `Pending`. The sweep skips
-   `PermanentlyFailed` rows and rows held via operator disposition
-   `HoldIndefinitely` — but `HoldForReview` rows are included, so a held
-   row gets one fresh attempt on each new build.
+   `retried_on_generations`, `next_recovery_at` is reset (staggered across
+   `GenerationReplayStaggerMinutes`, default 30) and `recovery_status` returns
+   to `Pending`. The sweep skips `PermanentlyFailed` rows, rows held via
+   operator disposition `HoldIndefinitely`, and `HoldForReview` rows: held
+   rows belong to the [canary campaigns](#canary-verdicts-are-standing-evidence),
+   which probe a sample of each held cohort and release it on proof. Held
+   rows of one reason are re-offered by a replay of their own beside this
+   sweep: [a missing serializer registration](#a-missing-registration-is-replayed-after-a-deploy).
 3. The generation is appended to `retried_on_generations` so the next
    deploy doesn't re-trigger it.
 
@@ -417,8 +430,9 @@ need to manually trigger a sweep after a hotfix; the row gets a free attempt
 on the new generation. If the fix didn't address it, the row falls back to
 its normal recovery cadence.
 
-Disable via the options API (`DeadLetterRecoveryOptions` is registered with
-`AddOptions()` and is not auto-bound from `appsettings.json`):
+Disable it in configuration (`Whizbang:DeadLetterRecovery:EnableGenerationReplay`,
+`DeadLetterRecoveryOptions` binds from the `Whizbang:DeadLetterRecovery` section)
+or via the options API:
 
 ```csharp{
 title: "Disable generation-tagged auto-replay"
@@ -442,6 +456,71 @@ services.Configure<DeadLetterRecoveryOptions>(o => {
   o.ScanBatchChurnThreshold = 0.5; // ratio above which the batch halves under pressure
 });
 ```
+
+### A missing registration is replayed after a deploy {#a-missing-registration-is-replayed-after-a-deploy}
+{verified: MissingRegistrationReplayIntegrationTests.AMessageDeadLetteredForAMissingRegistration_IsHandledAfterTheFixedBuildStarts_WithNoOperatorActionAsync, MissingRegistrationReplayWorkerTests.AtStartup_TheHeldRowsOfTheMissingRegistrationReason_AreReplayedOntoThisBuildAsync, MissingRegistrationReplayWorkerTests.AReplayedRowOfAnEarlierBuild_IsGivenItsOneAttempt_ThoughItsRuleAllowsNoneAsync, MissingRegistrationReplayWorkerTests.ARowOfThisBuild_IsHeld_NotRetriedAsync, MissingRegistrationReplayWorkerTests.AReplayedRowWhoseAttemptIsSpent_IsHeld_NeverLoopedAsync, MissingRegistrationReplayWorkerTests.AMalformedPayloadOfAnEarlierBuild_IsHeld_NotGivenAnAttemptAsync, MissingRegistrationReplaySqlTests.AHeldRowOfAnEarlierBuild_IsReOffered_WithItsAttemptsClearedAsync, MissingRegistrationReplaySqlTests.ARowTheReplayMustLeaveHeld_StaysHeldAsync, MissingRegistrationReplaySqlTests.AReplayThatFailedTheSameWay_IsNeverReplayedAgainAsync, MissingRegistrationReplaySqlTests.TheReplay_IsOncePerGeneration_AndStaggeredAsync, InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync, DefaultDeadLetterRecoveryPolicyTests.Options_ReplayMissingRegistrationsAfterDeploy_DefaultsOnAsync}
+
+When the inbox dispatch cannot read a payload because **the build has no serializer registration for its type**, the
+gap is in the build, not in the message: the same bytes read on a build that registers the type. The inbox
+dead-letters such a message as `MessageFailureReason.SerializerRegistrationMissing` (36): the stored type name
+resolves to no registered type, or a type it needs has no JSON metadata in any registered context. A payload the
+serializer refuses as malformed JSON (a `JsonException` anywhere in the failure) keeps `SerializationError` and stays
+held for review, even when a registration gap was reported beside it.
+
+Before [#3220](https://github.com/whizbang-lib/whizbang/issues/3220) both were `SerializationError`, held for review
+with no recovery attempts. The generation replay skips held rows, so after the fixed build shipped, the pile waited
+for an operator. Now:
+
+1. **Held on the build that dead-lettered it.** The `HoldUntilDeploy` rule allows no attempts, since a retry on that
+   build fails the same way.
+2. **Re-offered by the first start of a later build.** Beside the generation replay, the recovery worker calls
+   `wh_replay_held_dead_letters_for_generation` (migration 1540) for reason 36. It re-offers every held row of that
+   reason that an earlier build dead-lettered, with its recovery attempts cleared and its due time staggered across
+   `GenerationReplayStaggerMinutes`, and appends the current build to `retried_on_generations`.
+3. **One attempt.** The worker gives a replayed row of an earlier build one attempt, although its rule allows none.
+4. **Once per message.** A replay that fails the same way writes a new dead letter on the current build, and the
+   replayed row is held for review. Neither is ever replayed again: the function leaves held a row already replayed
+   on a build other than its own, and a row whose message dead-lettered for the same reason on another build.
+5. **Operator holds are never touched.** Only rows in `HoldForReview` are re-offered. A row under an operator's
+   disposition (`HoldIndefinitely` or `MarkPermanentlyFailed`) or held by an operator stays as it is.
+
+```mermaid{caption="A message whose type the build did not register: held on that build, replayed once by the first start of a later build, and held for review if the replay fails the same way. A malformed payload is never replayed." tests=["InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync", "MissingRegistrationReplayIntegrationTests.AMessageDeadLetteredForAMissingRegistration_IsHandledAfterTheFixedBuildStarts_WithNoOperatorActionAsync", "MissingRegistrationReplaySqlTests.AReplayThatFailedTheSameWay_IsNeverReplayedAgainAsync"]}
+flowchart TB
+  A["Build 1: inbox dispatch<br/>cannot read the payload"] --> B{"Malformed JSON?"}
+  B -->|"yes"| C["SerializationError (3)<br/>held for review"]
+  B -->|"no: type not registered,<br/>or no context holds its metadata"| D["SerializerRegistrationMissing (36)<br/>held on build 1"]
+  D --> E["Build 2 starts:<br/>re-offered once, attempts cleared, staggered"]
+  E --> F["One recovery attempt"]
+  F -->|"build 2 registers the type"| G["Handled"]
+  F -->|"fails the same way"| H["Held for review,<br/>never replayed again"]
+
+  style C fill:#f8d7da,stroke:#dc3545,stroke-width:2px
+  style H fill:#f8d7da,stroke:#dc3545,stroke-width:2px
+  style D fill:#fff3cd,stroke:#ffc107,stroke-width:2px
+  style G fill:#d4edda,stroke:#28a745,stroke-width:2px
+```
+
+The rows it re-offers count with the generation replay: in the startup log line (EventId 5), in
+`whizbang.dead_letters.generation_replay_scheduled`, and toward the
+[automatic canary](#canary-verdicts-are-standing-evidence) a new build starts. A replay that throws is logged (EventId
+4, Warning) and recovery runs on.
+
+| Key | Default | Effect |
+|---|---|---|
+| `Whizbang:DeadLetterRecovery:ReplayMissingRegistrationsAfterDeploy` | `true` | Replays held `SerializerRegistrationMissing` rows of earlier builds once when a new build starts. `false` replays nothing, and an earlier build's row stays held with no attempt |
+| `Whizbang:DeadLetterRecovery:EnableGenerationReplay` | `true` | The startup replay. The missing-registration replay runs only while this is on |
+| `Whizbang:DeadLetterRecovery:GenerationReplayStaggerMinutes` | `30` | The window both replays spread their re-offers across; `0` makes them due at once |
+
+{verified: MissingRegistrationReplayWorkerTests.WithTheSwitchOff_NothingIsReplayed_AndAnEarlierBuildsRowIsHeldAsync, MissingRegistrationReplayWorkerTests.WithTheGenerationReplayOff_NothingIsReplayedAsync, MissingRegistrationReplayWorkerTests.AReplayThatFails_IsLogged_AndRecoveryRunsOnAsync, MissingRegistrationReplayWorkerTests.AServiceWithoutTheReplay_ReplaysNothing_AndRecoveryRunsOnAsync}
+
+**Rolling deploys.** The replay is a new function, so an instance on an earlier release never calls it. A row this
+release re-offers is due like any pending row, and an earlier release, which has no rule for reason 36, recovers it
+under its `Unknown` rule. A recovery service written before this release replays nothing: the interface's default
+answers zero.
+
+**Cost.** One call per recovery worker start, never on a hot path. The held rows of the reason are found through
+`wh_dead_letters_reason_status_idx`, and each candidate's other dead letters through
+`wh_dead_letters_source_lookup_idx`.
 
 ## Adaptive scan batch
 

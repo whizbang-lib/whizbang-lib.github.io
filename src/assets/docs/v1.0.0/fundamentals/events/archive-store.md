@@ -318,7 +318,7 @@ the archive.
 | `no_carry_forward`, `cursor_behind` | A prefix the truncate refused; nothing moved. |
 | `not_past_first_version` | A prefix through a version below 1; nothing moved ([the archive rules](#the-archive-rules)). |
 | `snapshot_in_range` | A prefix that reaches the newest snapshot a perspective holds for the stream; nothing moved ([the archive rules](#the-archive-rules)). |
-| `awaiting_seal` | The batch reaches history this service has not sealed yet, or a received event whose origin position this service is still waiting for; nothing moved, and the caller asks again once the epochs close or the position arrives ([a cut waits for the seal](../../resilience/stream-integrity#a-cut-waits-for-the-seal), [a cut waits for a received event's position](../../resilience/stream-integrity#a-cut-waits-for-a-received-events-position)). |
+| `awaiting_seal` | The batch reaches history this service has not sealed yet, or a received event whose origin position this service is still waiting for (an event placed by verification waits only for its epoch); nothing moved, and the caller asks again once the epochs close or the position arrives ([a cut waits for the seal](../../resilience/stream-integrity#a-cut-waits-for-the-seal), [a cut waits for a received event's position](../../resilience/stream-integrity#a-cut-waits-for-a-received-events-position)). |
 | `awaiting_replay` | The stream waits for the replay of appends it was restored for: its restore request is open, or an append it refused while archived is due or being replayed. Nothing moved; the stream stays hot until those appends land, then its policy applies again ([a restored stream waits for its replay](#a-restored-stream-waits-for-its-replay)). A whole-stream batch returns it, and a prefix batch returns it through the prefix truncate. |
 | `restored`, `nothing_archived`, `version_conflict` | A restore's outcomes (below). |
 
@@ -889,6 +889,31 @@ arguments and one before that with 7, and each gets the candidates it always got
 overload to sweep.
 
 {verified: ArchivedRunStreamSqlTests.TheCandidateFunction_HasOneOverload_AndAnInstanceBeforeThisVersion_StillCallsItWithSevenArgumentsAsync, ArchivedRunStreamSqlTests.AnInstanceOfTheVersionBefore_StillCallsTheCandidatesWithOnePrefixPerPolicy_AndGetsWhatItAlwaysGotAsync}
+
+### A run that ended before closed claims {#a-run-that-ended-before-closed-claims}
+
+{verified: EndedRunWithoutClaimSqlTests.ARunWhoseStreamShowsItEnded_WithNoClosedClaim_IsArchivedOncePastItsIdleTime_AndNotBeforeAsync, EndedRunWithoutClaimSqlTests.ARunWithNoEnding_OrOpenedAgainSince_IsOpenAsync, EndedRunWithoutClaimSqlTests.ARunThatEnded_WithAMessageStillWaiting_IsNotEndedEarly_AndIsOnceItLandedAsync, EndedRunWithoutClaimSqlTests.AnOldMisfiledRun_ThatEndedWithNoClaim_IsCorrected_HeldADay_ThenArchivedByItsOwnPolicy_NeverPurgedAsync, EndedRunWithoutClaimSqlTests.HoweverManyRunsAreUnclosed_OneCallReadsNoMoreStreamsThanItsLimitAsync}
+
+This is about the service that runs the saga. A service that only receives a run's stream registers no closed claim prefix
+for it, and its policy ends the stream with no claim, as before.
+
+A run stream is ended by its policy once the run's closed claim exists. A run that finished before the framework took closed
+claims has none. Its stream answers instead. The run is ended when all of these hold:
+
+- the newest deciding event on the stream ends the run (completed, canceled, abandoned or closed), and nothing opened the run
+  again after it (initiated, or an item reset);
+- the stream has been quiet for `Whizbang:StreamLifecycle:EndedRunGrace` (default 7 days, above zero);
+- no message of the stream waits in the outbox or the inbox;
+- the policy's own trigger (`IdleTtl`, `MaxAge`, `TenantByteCap`) picks it, and the usual readiness checks pass.
+
+A run that never ended stays, however old, and is asked about once a day. A stall or an outcome signal alone does not end a
+run. A run that the ledger recorded under another event's type is first
+[corrected and held for a day](stream-end-of-life#runs-typed-as-something-else), then ended this way. The check is part of the
+disposition step's batch, so one cycle still takes at most `SweepBatchSize` streams.
+
+Design choice, with its lock: no closed claim is written for such a run. A closed claim also arms the run's reclaim, by an
+event appended to its stream, and refuses new work on the run. Locked by
+`EndedRunWithoutClaimSqlTests.ARunWhoseStreamShowsItEnded_WithNoClosedClaim_IsArchivedOncePastItsIdleTime_AndNotBeforeAsync`.
 
 ### What the append policy costs {#what-the-append-policy-costs}
 

@@ -28,13 +28,14 @@ Because `DeadlineScheduleId(sagaStreamId, deadlineName)` is derived deterministi
 - Calling `CancelDeadlineAsync` requires no stored schedule ID beyond the saga stream and deadline name {verified: SagaDeadlineSchedulerTests.CancelDeadline_CancelsTheDerivedScheduleAsync}.
 
 ```csharp{title="Set and cancel a saga deadline" description="Schedules a keyed one-shot deadline on the saga stream and cancels it when the saga finishes early." framework="NET10" category="Temporal" difficulty="INTERMEDIATE" tags=["temporal", "sagas", "deadlines"] tests=["SagaDeadlineSchedulerTests.SetDeadline_CreatesKeyedOneShotOnSagaStreamAsync", "SagaDeadlineSchedulerTests.CancelDeadline_CancelsTheDerivedScheduleAsync"]}
+using Whizbang.Core;
 using Whizbang.Core.Temporal;
 
 await deadlineScheduler.SetDeadlineAsync(
   sagaStreamId: orderId,
   deadlineName: "payment-timeout",
   at: DateTimeOffset.UtcNow.AddMinutes(15),
-  eventType: typeof(PaymentTimedOut).AssemblyQualifiedName!,
+  eventType: TypeNameFormatter.Format(typeof(PaymentTimedOut)),
   authorityPrincipalId: actorId,
   cancellationToken: ct);
 

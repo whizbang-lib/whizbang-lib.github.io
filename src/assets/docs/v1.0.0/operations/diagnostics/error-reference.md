@@ -41,7 +41,13 @@ codeReferences:
   - src/Whizbang.Core/Messaging/LegacyCompositeChildren.cs
   - src/Whizbang.Data.EFCore.Postgres/Perspectives/PerspectiveLivesAgreement.cs
   - src/Whizbang.Core/Workers/OperationalRetentionOptions.cs
+  - src/Whizbang.Core/Workers/DamagedIndexRepairStep.cs
+  - src/Whizbang.Core/Workers/MaintenanceWorkerOptionsValidator.cs
+  - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DamagedIndexRepairStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs
+  - tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/LegacyCompositeChildOptionsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/IntegrityHealthLogOptionsTests.cs
@@ -244,6 +250,23 @@ A location written only in another case, with surrounding whitespace, a trailing
 
 **Fix**: Nothing. The line records a correction the framework made; it stops once the history an earlier release moved to the owner has gone back to its writers.
 
+### This service's own events refused {#returned-own-events-refused}
+
+{verified: InboxDispatchWorkerCompositeCommitTests.Redelivery_FromAConsumer_RefusesThisServicesOwnEvents_AChildUnderTheConsumersIdAndAPlainEventUnderItsOwnAsync, TransportConsumerWorkerStoresBeforeSkippingTests.AnOwnEventAttributedToAnotherService_IsStoredSettled_AsReturned_AndLoggedNamingTheSenderAsync}
+
+```text
+Composite {CompositeMessageId} carried {Count} event(s) of this service's own types attributed to origin {Origin}, which only received them (first {EventId}, {EventType}); they were refused and not stored: this service's own events are never stored as another service's (#3246)
+Received message {MessageId} ({MessageType}) is this service's own event attributed to origin {Origin}, sent by {SenderService}, which only received it; it was refused and stored settled, never handled or copied into the event store: this service's own events are never stored as another service's (#3246)
+```
+
+**Source**: The first form is the inbox dispatch worker (`InboxDispatchWorker`, log event 91) expanding a composite or a redelivery bundle; the second is the transport consumer (`TransportConsumerWorker`) receiving a single event. Both are Warnings.
+
+**Trigger**: An event of a type in this service's owned domains arrived attributed to another service: that service received the event from this one and sent it back, in a repair answer or a re-publish, naming itself as its origin ([an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back)).
+
+**What happens next**: Nothing is stored for a composite's refused children; a single event is stored settled with the reason `returned_own_event` and never handled. This service's own lane is unchanged.
+
+**Fix**: Find why the named service sends this service's events back: a release of it that answers repairs with events it only received (before #2032), or a receptor that re-publishes received events. Copies stored before this release are cleared with `IReturnedOwnEventCleanup`.
+
 ### Derived id is already stored for another emission {#derived-id-collision}
 
 {verified: DerivedIdCollisionSqlTests.Outbox_AnAwaitedCollision_RaisesNamingBothEmissions_AndStoresNothingOfTheWriteAsync, DerivedIdCollisionSqlTests.Outbox_ACollisionNobodyAwaits_IsDeadLettered_AndTheRestOfTheWriteIsStoredAsync, DerivedIdCollisionRefusalTests.RunAsync_TheStoreRefusesACollision_ThrowsWithTheIdBothTypesAndBothFingerprintsAsync, DapperDerivedIdCollisionTests.StoreOutboxMessagesAsync_AnAwaitedCollision_ThrowsNamingBothEmissionsAsync}
@@ -276,6 +299,36 @@ A derived-id collision was refused at {Store}, not deduplicated: {Refusal}
 **What happens next**: The windows that hold the events stay undecided, so the origin's seal on this service does not advance past them. Each event is reported once (and counted once on `whizbang.stream_integrity.origin_positions_escalated`); it stays on the `whizbang.stream_integrity.origin_positions_awaiting_operator` gauge until it is settled, and the origin is asked about it again on an [exponential backoff](../../resilience/stream-integrity#an-event-the-origin-keeps-answering-unknown-backs-off), in case it comes to know it.
 
 **Fix**: Check whether the events are genuine (the origin lost them) or copies the origin never wrote. Then exclude them with the selection the message names ([integrity exclusions](../../resilience/integrity-exclusions#selections)), or repair the origin.
+
+### Events an origin lost after delivering them {#events-the-origin-lost}
+
+{verified: OriginPositionFillSqlTests.Fill_AnAnswerFromAnOriginThatCanSay_RecordsTheSurplusEventsItDoesNotHoldAsLost_AndChangesNothingElseAsync}
+
+```text
+{Count} event(s) this service holds at positions inside a sealed epoch were answered unknown by '{OriginServiceName}' ({OriginServiceId}): the origin no longer holds them, in its store, its archive or any record of a purge, so the epoch cannot match and the seal stays below it. Nothing excludes them on its own: wh_origin_surplus_checks names each one (answer 2), and an operator who accepts the loss excludes them through the reversible exclusion path (origin_lost_positioned_events, #3266)
+```
+
+**Source**: The origin-position answer receptor (`OriginPositionReceptors`), a Warning (EventId 12).
+
+**Trigger**: This service holds more of a (tenant, type) bucket in one of the origin's sealed epochs than the origin folded, the audit recorded the bucket's events to ask about, and the origin, at the level that names composite children's ids, answered these unknown ([an event the origin lost](../../resilience/stream-integrity#an-event-the-origin-lost)).
+
+**What happens next**: The seal stays at the epoch. The events are counted in the `origin_lost_positioned_events` health fact, and the pair's health line names the loss and the remedy. They are asked again every `OriginPositionFill:UnknownRecheckAfter`; an event the origin then holds leaves the count.
+
+**Fix**: Decide whether the loss is accepted. If it is, list the events (the query in [an event the origin lost](../../resilience/stream-integrity#an-event-the-origin-lost)) and exclude them by id through [integrity exclusions](../../resilience/integrity-exclusions#the-api), a dry run first; the exclusion is reversed by its request id. Otherwise restore the events at the origin.
+
+### A surplus too large to ask about {#a-surplus-too-large-to-ask-about}
+
+{verified: IntegrityManifestReceptorTests.WindowedType_ASurplusInASealedEpoch_IsRecordedToAskTheOriginAbout_AndEachOutcomeIsLoggedAsync}
+
+```text
+Integrity vs origin '{OriginServiceName}': this service holds more {EventType} (tenant '{TenantScope}') in the sealed epoch [{Since}, {Through}) than the origin folded, but more of them than Whizbang:StreamIntegrity:OriginPositionFill:SurplusAskMaxEventsPerBucket ({MaxEvents}) allows to ask about; none is asked, and the seal stays at the epoch until a wider bound, the origin or an operator settles it (#3266)
+```
+
+**Source**: The integrity manifest receptor (`IntegrityManifestReceptor`), a Warning.
+
+**Trigger**: The bucket holds more events in the epoch than `OriginPositionFill:SurplusAskMaxEventsPerBucket` (5,000 by default), so none of them is recorded to ask the origin about ([an event the origin lost](../../resilience/stream-integrity#an-event-the-origin-lost)).
+
+**Fix**: Raise `SurplusAskMaxEventsPerBucket` past the count, and the next audit of the epoch asks about them within the fill's re-ask budget; or settle the bucket another way (redeliver from the origin, or exclude what the origin lost).
 
 ### A purge of a collective's stream was refused: an apply still needs it {#collective-stream-retained}
 
@@ -479,6 +532,45 @@ IClaimedEmissionStore is not registered. Call AddWhizbangClaimedEmissionStore()
 **Fix**: Exactly as stated — `AddWhizbangClaimedEmissionStore()` with the Postgres driver, or register a custom `IClaimedEmissionStore`.
 
 ---
+
+### Run request refused {#run-request-refused}
+{verified: RunRequestIntakeTests.UnknownNames_AreRefusedByName_AndTheRefusalIsRecordedAsync, RunRequestIntakeTests.AHaltedInstance_RefusesWithWhyAsync, RunRequestIntakeTests.AnAuthorizerThatRejects_RecordsTheRequestRefused_WithItsReasonAsync, RunNowActionsTests.ATableRewrite_RunsOnlyInsideTheMaintenanceWindowAsync}
+
+```text
+Run request {RequestId} ({Kind}) refused: {Reason} (#3290)
+```
+
+Where `{Reason}` is one of:
+
+```text
+run requests are disabled in this service (Whizbang:RunRequests:Enabled)
+processing is paused on this instance
+this instance stands down for a newer version
+this instance is stopping
+unknown {kind} name(s): {names}; registered: {names}
+a {kind} request names what to run; registered: {names}
+it names {count} tasks, more than Whizbang:RunRequests:MaxTargets ({max})
+no run request kind '{kind}' is registered in this service
+cannot be limited to an origin service: {names}
+a maintenance request cannot be limited to an origin service
+refused by the run request authorizer: {reason}
+```
+
+A task the holder refuses while running the request is recorded on its result instead:
+
+```text
+a table rewrite runs only inside the maintenance window, and none is configured (Whizbang:RunRequests:MaintenanceWindowStart)
+a table rewrite runs only inside the maintenance window, which opens daily at {start} UTC for {duration}
+no {kind} named '{name}' is registered in this host
+```
+
+**Source**: `RunRequestIntake` on the instance that receives a `RunMaintenanceNowCommand`, `RunIntegrityNowCommand` or `RunWorkerNowCommand` (logged as a Warning), and the duty holder's executor for a task-level refusal.
+
+**Trigger**: The request names something this service does not register, the service will not run requests now (disabled, paused, standing down, stopping), the authorizer rejects it, or a table rewrite is asked for outside the maintenance window.
+
+**What happens next**: The request is recorded in `wh_run_requests` with status `Refused` and the reason in `error`, and nothing runs. With `ReportBack`, `RunRequestCompleted` is published with the refusal. A redelivered command finds the refused row and records nothing new.
+
+**Fix**: Correct the names against the registered list the message gives (see [kinds and names](../infrastructure/run-on-demand#kinds-and-names)), resume the instance, configure the maintenance window, or send a new request with a new request id once the cause is gone.
 
 ## Perspectives & Rebuild
 
@@ -1012,6 +1104,27 @@ The database's name could not be read, so its sample windows are phased as an un
 
 **Fix**: Nothing, if it was a moment of unavailability. If it repeats, check that the service's connection reaches its database at start.
 
+### A table was not rewritten, or its index is damaged {#squeeze-damaged-index}
+{verified: UnwrittenDefaultIndexTests.ATableWhoseLockIsNotHad_IsLeftForALaterCycleAsync, UnwrittenDefaultIndexTests.AServerThatRefusesThePlugin_IsReportedWithWhatToSetAsync, UnwrittenDefaultIndexTests.ASqueezeThatDidNotRun_KeepsTheRequest_AndVouchesForNoIndexAsync, UnwrittenDefaultIndexTests.ASqueezeThatStillDamagesAnIndex_IsRepaired_AndNotRepeatedAsync, DamagedIndexRepairStepTests.RowsUnderOneKeyThatNoEventsCanResolve_AreReportedAndLeftAsync, DamagedIndexRepairStepTests.AStreamThatCannotBeReplayed_KeepsBothRowsAsync, DamagedIndexRepairStepTests.WhenTheRebuildThatConfirmsTheRowFails_ItWarnsAsync}
+
+| Message (Warning) | What to do |
+|---|---|
+| `Table {Table} was not rewritten: it has a column default PostgreSQL never wrote into its older rows, and the brief exclusive lock that makes it safe to squeeze was not free within ...` | Nothing if it was a moment of load; a later cycle tries again. If it repeats, look for a transaction that stays open on the table |
+| `Table {Table} was not rewritten: output_plugin_libraries is '{Value}', and the server lets pg_squeeze decode changes only when it lists pg_squeeze ...` (or `the server refused pg_squeeze as an output plugin ...`) | [Add pg_squeeze to the setting](../infrastructure/storage-maintenance#output-plugin-libraries) |
+| `Table {Table} was not rewritten: pg_squeeze returned without rewriting it, as it does while another squeeze is running in this database ...` | Nothing; a later cycle tries again |
+| `Table {Table} was not rewritten: pg_squeeze rewrote it and left blank index entries although it had been made safe first: ...`, then `... an earlier squeeze left blank entries in its index {Index} ...` | [Read the record and allow the table again](../infrastructure/storage-maintenance#squeeze-stops) |
+| `Index repair: {Index} on {Table} was damaged by a table rewrite (...) and has been rebuilt` | Nothing; it is repaired |
+| `Index repair: {Index} on {Table} is damaged (...) and was not rebuilt: lookups by its full key can miss rows. ...` | [Resolve the rows by hand](../infrastructure/storage-maintenance#damaged-index-by-hand) |
+| `Index repair: stream {Stream} of {Perspective} holds two rows under one key in {Table} and could not be rebuilt from its events, so both rows are kept` | The same. An exception logged before it says why a rebuild failed |
+| `Index repair: stream {Stream} of {Perspective} has one row in {Table} again, but the rebuild that confirms its content did not succeed; rebuild the stream` | [Rebuild the stream](../../fundamentals/perspectives/rebuild) |
+| `Index repair: the rebuild of {Index} on {Table} gave up: a lock wait passed ...` (or `failed`) | Nothing at first; a later cycle tries again. The first names the sessions it waited on |
+
+**Source**: The PostgreSQL work coordinators (`Table ... was not rewritten`) and `DamagedIndexRepairStep` (`Index repair: ...`), on the holder of the maintainer duty.
+
+**Trigger**: A pg_squeeze rewrite that could not run, or an index that one left with [blank entries](../infrastructure/storage-maintenance#blank-index-entries).
+
+**What happens next**: The table stays queued, or the index stays reported, until a later cycle succeeds. The `index-integrity` health component reads `Degraded` while a damaged index is left.
+
 ---
 
 ## Configuration
@@ -1066,18 +1179,20 @@ Whizbang:StreamIntegrity:PairGuard:HaltedAlertAfter must be positive (was 00:00:
 
 ```text
 Whizbang:StreamIntegrity:OriginPositionFill:UnknownAnswersBeforeResolution must be at least 1 (was 0); it is how many unknown answers resolve an event, and a bound below one would resolve an event no origin was asked about (#2818).
+Whizbang:StreamIntegrity:OriginPositionFill:UnknownAnswersBeforePlacement must be at least 1 (was 0); it is how many unknown answers let a digest place an event, and a bound below one would place an event its origin may be about to position (#3343).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpBacklog must be at least 1 (was 0); it is the backlog of one origin at which a cycle catches up, and a mark below one catches up on every cycle (#2817).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpMaxBatchesPerCycle must be at least 1 (was 0); it bounds the position requests one catching-up cycle sends, and a bound below one sends none (#2817).
 Whizbang:StreamIntegrity:OriginPositionFill:CatchUpTarget must be positive (was 00:00:00); it is the time a catching-up backlog is sized to drain in, and an empty target cannot size a cycle (#2862).
 Whizbang:StreamIntegrity:OriginPositionFill:MaxRowsReadPerBatch must be at least 1 (was 0); it bounds the held rows one position request's batch reads, and a bound below one reads none (#2862).
 Whizbang:StreamIntegrity:OriginPositionFill:MaxPlacementAsksPerCycle must be at least 1 (was 0); it bounds the verified-placement asks one maintenance cycle sends, and a bound below one sends none (#2979).
+Whizbang:StreamIntegrity:OriginPositionFill:SurplusAskMaxEventsPerBucket must be at least 1 (was 0); it bounds the events of a sealed epoch's surplus bucket the origin is asked about, and a bound below one asks about none (#3266).
 ```
 
 **Source**: `StreamIntegrityOptionsValidator`, through the options pipeline (`ValidateOnStart`), as an `OptionsValidationException`.
 
-**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions) or [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
+**Trigger**: [`OriginPositionFill:UnknownAnswersBeforeResolution`](../../resilience/stream-integrity#an-event-the-origin-never-stored-is-resolved), [`UnknownAnswersBeforePlacement`](../../resilience/stream-integrity#a-digest-places-a-held-event-after-one-unknown-answer), [`CatchUpBacklog` or `CatchUpMaxBatchesPerCycle`](../../resilience/stream-integrity#catching-up-a-large-backlog), [`MaxRowsReadPerBatch`](../../resilience/stream-integrity#filling-missing-origin-positions), [`MaxPlacementAsksPerCycle`](../../resilience/stream-integrity#an-event-purged-before-its-position-was-kept-is-placed-by-verification) or [`SurplusAskMaxEventsPerBucket`](../../resilience/stream-integrity#an-event-the-origin-lost) set below 1, or [`CatchUpTarget`](../../resilience/stream-integrity#catching-up-a-large-backlog) set to zero or less.
 
-**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 10,000, 400, 2,000, 10 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
+**Fix**: Set 1 or more (a positive time for `CatchUpTarget`), or remove the key to take the default (3, 1, 10,000, 400, 2,000, 10, 5,000 and `02:00:00`). To turn catching up off, set `CatchUpMaxBatchesPerCycle` to `MaxBatchesPerCycle` rather than below one.
 
 ### An origin position fill backoff factor that does not grow the wait {#origin-position-fill-backoff-factor-not-above-one}
 {verified: OriginPositionFillOptionsTests.OriginPositionFill_ABackoffFactorThatDoesNotGrowTheWait_FailsNamingTheKeyAsync}
@@ -1118,6 +1233,28 @@ Whizbang:StreamIntegrity:LegacyCompositeChildren:SampleSize must be from 0 to 10
 **Trigger**: [`LegacyCompositeChildren:MaxRowsRead`](../../resilience/legacy-composite-children#configuration) set below 1, or `SampleSize` set below 0 or above 100.
 
 **Fix**: Set a value in range, or remove the key to take the default (10,000 and 5).
+
+### An epoch's answer came in more than one chunk {#epoch-answer-over-one-chunk}
+{verified: IntegrityManifestReceptorTests.ManifestReceptor_AnAnswerFromAnOriginThatPredatesAssembly_IsNotCertified_AndStopsTheSealForItsOwnReasonAsync, TwoServiceChunkedEpochTests.AnOriginThatPredatesAssembly_LeavesTheSealAtTheEpoch_AndTheStopSaysWhyAsync, IntegrityHealthLogTests.AnEpochAnswerOverOneChunkStop_IsNamedAsSuch_WithWhatToRaiseAsync}
+
+```text
+Integrity vs origin 'orders-svc': the window [100000, 200000) matched, but its answer came in 2 manifest chunks holding 640 digests (blank: the origin does not say) and cannot be certified from them: the origin predates answers assembled across chunks, a chunk was split further to fit the transport, or an earlier answer for the window never had every chunk compared. The seal stops there (epoch_answer_over_one_chunk); upgrade the origin, or raise Whizbang:StreamIntegrity:MaxDigestsPerManifest on it above the digest count while one answer still fits a transport message (#3293)
+```
+
+**Source**: `IntegrityManifestReceptor`, at Information, with the seal stop `epoch_answer_over_one_chunk` it records for the
+[integrity health report](../../resilience/stream-integrity#health-report-reasons) (whose line 31640 then reads "The seal
+stops because the window it stands at matched, but the origin's answer for it came in more than one manifest chunk ...").
+
+**Trigger**: A type-level audit window the seal stands at, one sealed epoch richer than one manifest chunk, matched in a
+chunk that cannot [complete its answer](../../resilience/stream-integrity#an-answer-in-several-chunks-is-assembled): the
+origin runs a release before #3293 and names no answer, a chunk was split further to fit the transport limit, or an
+earlier answer for the same window never had every chunk compared (declined at the compare gate, or compared by an
+instance on an earlier release).
+
+**Fix**: Upgrade the origin (and every instance of this service). Until then, raise
+`Whizbang:StreamIntegrity:MaxDigestsPerManifest` on the origin above the digest count the line names, for every consumer
+it answers; that helps only while one answer still fits a transport message. On two current releases a lasting stop
+means chunks are declined at the compare gate: read the `compares_declined` counter.
 
 ### Integrity halted for a service pair {#integrity-pair-halted}
 {verified: IntegrityPairGuardTests.Admit_ADifferentSharedType_HaltsWithOneErrorNamingBothSidesAndTheTypeAsync, TwoServicePairGuardTests.ASharedTypesRulesDiffer_ThePairIsHaltedOnBothSides_WithTheReason_AndResumesOnceTheyMatchAsync}
@@ -1200,6 +1337,41 @@ Whizbang:StreamLifecycle:SweepBatchSize is '{value}'; it must be a whole number 
 **What happens next**: The host fails at start; no maintenance cycle runs with the unusable value.
 
 **Fix**: Set the key to a whole number of 1 or more, or remove it to use the default (3 restores; 500 streams).
+
+---
+
+### A squeeze or damaged-index setting out of range {#squeeze-setting-out-of-range}
+{verified: PgSqueezeTableRewriterTests.TheLockTimeout_IsValidatedAsync, DamagedIndexRepairStepTests.TheStreamsPerCycle_DefaultTo100_BindFromConfiguration_AndAreValidatedAsync}
+
+```text
+Whizbang:Workers:Maintenance:SqueezeLockTimeout must be positive and at most 2147483647 milliseconds (was {Value}); zero would let the lock wait, and every statement queued behind it, last as long as an open transaction does.
+Whizbang:Workers:Maintenance:DamagedIndexStreamsPerCycle must be 0 (rebuild none) or more; it is {Value}.
+```
+
+**Source**: `MaintenanceWorkerOptionsValidator`, as an `OptionsValidationException`.
+
+**Trigger**: [`SqueezeLockTimeout` or `DamagedIndexStreamsPerCycle`](../configuration/configuration-reference#maintenanceworkeroptions) set outside its range.
+
+**What happens next**: The host fails at start; no maintenance cycle runs with the unusable value.
+
+**Fix**: Set the key inside its range, or remove it to take the default (2 seconds; 100 streams).
+
+### A receive-liveness time out of range {#receive-liveness-setting-out-of-range}
+{verified: ReceiveLivenessWatchdogTests.Constructor_BusyCheckIntervalNotPositive_ThrowsNamingTheOptionAsync, ReceiveLivenessWatchdogTests.Constructor_MaxRecoveryDelayNotPositive_ThrowsNamingTheOptionAsync, ReceiveLivenessWatchdogTests.Constructor_RecoverySpreadNegative_ThrowsNamingTheOptionAsync}
+
+```text
+options.ReceiveLivenessBusyCheckInterval ('00:00:00') must be greater than '00:00:00'. (Parameter 'options.ReceiveLivenessBusyCheckInterval')
+options.ReceiveLivenessMaxRecoveryDelay ('00:00:00') must be greater than '00:00:00'. (Parameter 'options.ReceiveLivenessMaxRecoveryDelay')
+options.ReceiveLivenessRecoverySpread ('-00:00:01') must be greater than or equal to '00:00:00'. (Parameter 'options.ReceiveLivenessRecoverySpread')
+```
+
+**Source**: The [receive-liveness watchdog](../../messaging/transports/azure-service-bus.md#receive-liveness), as an `ArgumentOutOfRangeException` when the Azure Service Bus transport is created.
+
+**Trigger**: `ReceiveLivenessBusyCheckInterval` or `ReceiveLivenessMaxRecoveryDelay` is zero or negative, or `ReceiveLivenessRecoverySpread` is negative. Nothing is checked while the watchdog is off.
+
+**What happens next**: The transport is not created, so the service does not receive.
+
+**Fix**: Set a longer `ReceiveLivenessBusyCheckInterval` to check less often. Set `ReceiveLivenessRecoverySpread` to `00:00:00` for no spread. Remove a key to take its default (5 minutes, 1 hour, 2 minutes).
 
 ---
 
@@ -1390,10 +1562,13 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ612 | Error | [Wait Raced in Task.WhenAny by Hand Instead of on a WakeSet](whiz612.md) (repository check) |
 | WHIZ613 | Error | [A PeriodicTimer Tick's Answer Is Ignored, So a Stopped Timer Never Ends the Loop](whiz613.md) (repository check) |
 | WHIZ614 | Error | [Dapper Is Handed an NpgsqlConnection, So Its Commands Skip the Framework's Command](whiz614.md) (repository check) |
+| WHIZ615 | Error | [Testcontainers Resource Built Outside ReaperFreeContainers](whiz615.md) (repository check) |
+| WHIZ616 | Error | [Test That Waits On a Container Start Has No ContainerStartTimeout](whiz616.md) (repository check) |
 | WHIZ701 | Info | [EF Core Perspective Discovery](whiz701.md) |
 | WHIZ702 | Info | [EF Core Migration Files Discovery](whiz702.md) |
 | WHIZ703 | Info | [No DbContext Found](whiz703.md) |
 | WHIZ711 | Error | [DbContext overrides OnConfiguring](whiz711.md) |
+| WHIZ713 | Warning | [This .NET Runtime Can Lose a Local Variable Across an Await](../deployment/dotnet-11-quick-jit.md#startup-warning) (logged at startup) |
 | WHIZ801 | Error | [VectorField Invalid Type](whiz801.md) |
 | WHIZ802 | Error | [VectorField Invalid Dimensions](whiz802.md) |
 | WHIZ803 | Retired | [PhysicalField Complex Type](whiz803.md) (retired: never reported, ID never reused) |
@@ -1418,6 +1593,7 @@ WHIZ600 to WHIZ699 are checks on the Whizbang repository's own code and tests an
 | WHIZ901 | Warning | [No Stream Model Exists for This Model](whiz901.md) |
 | WHIZ902 | Warning | [Receptor Reads Its Own Stream Through a Lens](whiz902.md) |
 | WHIZ903 | Warning | [[AwaitPerspectiveSync] on a Command Receptor](whiz903.md) |
+| WHIZ904 | Error | [A Receptor's Long-Running Declaration Is Invalid](whiz904.md) |
 
 ---
 

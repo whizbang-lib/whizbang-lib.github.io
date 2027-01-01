@@ -20,7 +20,7 @@ codeReferences:
   - src/Whizbang.Core/Lifecycle/ILifecycleCoordinator.cs
   - src/Whizbang.Core/Lifecycle/ILifecycleTracking.cs
   - src/Whizbang.Core/Dispatcher.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
+  - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Messaging/WorkCoordinatorFlushHelper.cs
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Core/Workers/TransportConsumerWorker.cs
@@ -53,6 +53,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Messaging/DetachedLifecycleWorkTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/BatchStrategyShutdownFlushTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/DetachedStagesShutdownTests.cs
+  - tests/Whizbang.Core.Component.Tests/Shutdown/EndedApplyDetachedStageHostStopTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/RunnerBase/RunnerBaseDetachedStageTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/DispatchWorkerShutdownTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/StrategyFlushShutdownTests.cs
 lastMaintainedCommit: '01f07906'
@@ -133,7 +135,7 @@ Every stage name answers two questions: what triggers the stage, and whether any
 | `LocalImmediateInline` | The handler runs in the caller's process. The caller waits and gets the result or the exception. |
 | `LocalImmediateDetached` | Runs in the caller's process in its own scope. The caller does not wait, and errors never reach the caller. |
 | `ImmediateDetached` | Runs once in each service that handles the message, right after the handler, whether it was handled locally or on receipt. Nobody waits for it, and its errors never affect the message. For timing, metrics and activity tracking. |
-| Pipeline stages (`PreOutbox*`, `PostInbox*`, `*Perspective*`, `PostLifecycle*`, and the rest) | Fire when the message reaches that step in this service, durably and with retries, with the Inline or Detached behavior above. |
+| Pipeline stages (`PreOutbox*`, `PostInbox*`, `*Perspective*`, `PostLifecycle*`, and the rest) | Fire when the message reaches that step in this service, with the Inline or Detached behavior above. An **Inline** pipeline stage runs inside the worker's durable unit of work: where its failure fails that unit, the message is retried and the stage runs again. A **Detached** pipeline stage is in-memory and fire-and-forget on the instance that started it: nothing stores it, it is not retried when it fails, and it is not run again after a crash. |
 
 
 ---
@@ -147,9 +149,9 @@ A dispatch is not either/or. Local stages fire whenever this service handles a m
 | Path | When | Default Stages | Persistence |
 |------|------|---------------|-------------|
 | **Local** | this service handles the message in-process (`LocalInvokeAsync`, or a `SendAsync`/`PublishAsync`/cascade it has a handler for) | `LocalImmediateInline` | ❌ None (in-process) |
-| **Distributed** | the message is written to the outbox and delivered through the transport | `PostInboxDetached` (receiver) | ✅ Outbox/Inbox |
+| **Distributed** | the message is written to the outbox and delivered through the transport | Registered at `PostInboxDetached` (receiver); run inline with `PostInboxInline`, before the inbox row is completed | ✅ Outbox/Inbox |
 
-Receptors **without** `[FireAt]` are registered at `LocalImmediateInline` + `PostInboxDetached` (locked by generator tests). A receptor declared `[FireAt(LocalImmediateInline)]` is a local handler, like a default one. A receptor declared `[FireAt(LocalImmediateDetached)]` is a hook that starts in the background after the handler whenever this service handles the message in-process. There is no default sender-side outbox stage.
+Receptors **without** `[FireAt]` are registered at `LocalImmediateInline` + `PostInboxDetached` (locked by generator tests). A receptor at both is the default registration: for a received message it runs with the inline PostInbox stage, after the `PostInboxInline` receptors and before the row's completion, so a failure retries the message ([when a receptor throws](../../messaging/inbox-pattern#when-a-receptor-throws)), and it is handed a [schedule occurrence](../temporal/temporal-engine#how-an-occurrence-reaches-its-receptor) this service fired. A receptor declared `[FireAt(LocalImmediateInline)]` is a local handler, like a default one. A receptor declared `[FireAt(LocalImmediateDetached)]` is a hook that starts in the background after the handler whenever this service handles the message in-process. There is no default sender-side outbox stage.
 
 **Key Points**:
 - A message this service handles **and** sends out takes both paths; its outbox copy is marked as handled here, so this service does not run it again when its own copy comes back
@@ -578,19 +580,20 @@ Source: [`LifecycleInvocationHelper`](https://github.com/whizbang-lib/whizbang/b
 - Blocking - receptor invocation waits
 - Message received from transport but not yet processed
 
-#### `PostInboxDetached` ⭐ **Default Stage for Distributed Receiver**
+#### `PostInboxDetached`
 
 **Timing**: After the received message is processed and stored (fire-and-forget, own scope).
 
 **Use Cases**:
-- **Default receptors** (receptors WITHOUT `[FireAt]` fire here for messages arriving from other services!)
+- A receptor attributed `[FireAt(LifecycleStage.PostInboxDetached)]` that must not delay or fail its message
 - Post-processing metrics
 - Success logging, cleanup, notifications
 
 **Guarantees**:
 - Detached - fire-and-forget, does not block the inbox worker
 - Fires after event storage
-- **Default stage** for receptors WITHOUT `[FireAt]` on the distributed path (receiver side); source-service filtering skips it for messages this service dispatched itself (those already fired at `LocalImmediateDetached`)
+- Not retried: a failure is logged, and the stage is not run again after a crash
+- A receptor WITHOUT `[FireAt]` is **registered** here and at `LocalImmediateInline`, and that pair is how the framework recognizes a default receptor. It does not **run** here for a received message: it runs with `PostInboxInline`, below, before the inbox row is completed. Source-service filtering skips the stage for messages this service dispatched itself
 
 #### `PostInboxInline`
 
@@ -603,6 +606,9 @@ Source: [`LifecycleInvocationHelper`](https://github.com/whizbang-lib/whizbang/b
 **Guarantees**:
 - **Blocking** - completion waits for all handlers
 - Message stored and deduplicated
+- **Where default receptors run for a received message**: after this stage's own receptors, the receptors WITHOUT `[FireAt]` run with it, each once
+- **Retried**: the inbox row is completed only after these receptors return and none failed. A failure leaves the row to be offered again after its backoff and dead-lettered past `MaxInboxAttempts`, so these receptors are delivered at least once and must be safe to run again
+- The row stays leased while they run; a receptor that needs longer than the default renewal cap declares it with [`[LongRunning]`](../receptors/long-running-receptors)
 
 ---
 
@@ -900,7 +906,7 @@ public class CountReapedTelemetry : IReceptor<TelemetryRecorded> {
 
 Each worker processes a specific **segment** of the lifecycle. `PostLifecycle` fires at the end of whichever worker is the last to act on the event:
 
-```mermaid{caption="Pipeline overview — each worker (Dispatcher, OutboxWorker, TransportConsumer, PerspectiveWorker) processes one lifecycle segment; PostLifecycle fires at the end of whichever worker is last to act, gated by WhenAll for multi-path events." tests=["LifecycleCoordinatorTests.WhenAll_BothComplete_FiresPostLifecycleOnceAsync", "LifecycleCoordinatorTests.SignalSegmentComplete_NoWhenAll_FiresPostLifecycleImmediatelyAsync"]}
+```mermaid{caption="Pipeline overview — each worker (Dispatcher, OutboxDrainWorker, TransportConsumer, PerspectiveWorker) processes one lifecycle segment; PostLifecycle fires at the end of the dispatcher's, the transport consumer's or the perspective worker's segment, whichever is last to act, gated by WhenAll for multi-path events. The outbox drain worker fires only its PreOutbox and PostOutbox stages." tests=["LifecycleCoordinatorTests.WhenAll_BothComplete_FiresPostLifecycleOnceAsync", "LifecycleCoordinatorTests.SignalSegmentComplete_NoWhenAll_FiresPostLifecycleImmediatelyAsync"]}
 graph LR
     subgraph DIS["Dispatcher"]
         direction TB
@@ -913,17 +919,15 @@ graph LR
         DIS0 --> DIS1 --> DIS2 --> DIS3 --> DIS4 --> DIS5
     end
 
-    subgraph OBW["OutboxWorker"]
+    subgraph OBW["OutboxDrainWorker"]
         direction TB
         OBW0["ENTRY: load from DB"]
         OBW1["PreOutboxDetached"]
         OBW2["PreOutboxInline"]
         OBW3["PostOutboxDetached"]
         OBW4["PostOutboxInline"]
-        OBW5["PostLifecycleDetached ‡"]
-        OBW6["PostLifecycleInline ‡"]
-        OBW7["EXIT: transport / WhenAll"]
-        OBW0 --> OBW1 --> OBW2 --> OBW3 --> OBW4 --> OBW5 --> OBW6 --> OBW7
+        OBW5["EXIT: transport"]
+        OBW0 --> OBW1 --> OBW2 --> OBW3 --> OBW4 --> OBW5
     end
 
     subgraph TC["TransportConsumer"]
@@ -960,7 +964,6 @@ graph LR
 ```
 
 - `†` fires if this is the only processing path (Route.Local), OR via WhenAll
-- `‡` fires if no further processing (event leaves service), OR via WhenAll
 - `*` fires for events WITHOUT perspectives, OR via WhenAll
 - `**` fires AFTER ALL perspectives complete (PostAllPerspectives → PostLifecycle), OR via WhenAll
 
@@ -1063,9 +1066,10 @@ stage and the message. With nothing in flight the stop does not wait at all.
 
 | Owner | Its detached work | Waited for by |
 |---|---|---|
-| Lifecycle tracking (local dispatch, outbox publish, the perspective worker, transport receipt) | Every `*Detached` stage it advances to | The host's `DetachedLifecycleWork`, drained by the stop-time flush |
+| Lifecycle tracking (local dispatch, the perspective worker, transport receipt) | Every `*Detached` stage it advances to | The host's `DetachedLifecycleWork`, drained by the stop-time flush |
 | Inbox dispatch, outbox drain, perspective, Service Bus and transport consumer workers | The detached stages each starts directly | The worker's own `StopAsync` |
 | Destruction stages | `PreDestructionDetached`, `PostDestructionDetached` | The host's `DetachedLifecycleWork` |
+| The perspective runner | The `PrePerspectiveDetached` and `PostPerspectiveDetached` stages an apply starts | The apply, at its end, and the host's `DetachedLifecycleWork` |
 | Tag handling | Tag handlers, which outlive the stage that starts them | The host's `DetachedLifecycleWork` |
 
 Every one of them is registered by `TryAddWhizbangDefaults`, which `AddWhizbang` and every standalone registration
@@ -1080,12 +1084,40 @@ began, so a `PostLifecycle` or `PostAllPerspectives` detached receptor could sto
 deploy ([#2683](https://github.com/whizbang-lib/whizbang/issues/2683)).
 :::
 
+**The stages a perspective apply starts.** An apply starts its `PrePerspectiveDetached` and `PostPerspectiveDetached`
+stages in the background and waits for them before it completes. An apply that fails or is canceled can end before its
+stage does. A stopping host still waits for that stage, within the same grace period.
+
+- The stages run on the host's detached-stage token, not on the apply's lease. A lease that ends stops the apply's wait,
+  not the stage.
+- A stage that fails is logged at Error with its stage, perspective and stream. If its apply is still waiting for it,
+  the apply fails too.
+- A stage the host's stop ends is logged at Information, and one its own receptor cancels at Warning.
+
+{verified: EndedApplyDetachedStageHostStopTests.AnApplyThatFails_LeavesItsDetachedStage_ToTheHostsStopAsync, EndedApplyDetachedStageHostStopTests.AnApplyTheStopCancels_LeavesItsDetachedStage_ToTheHostsStopAsync, RunnerBaseDetachedStageTests.AStage_NeverRunsOnItsApplysTokenAsync, RunnerBaseDetachedStageTests.AStageThatFails_AfterItsApplyFailed_IsLogged_AndTheApplysExceptionStandsAsync, RunnerBaseDetachedStageTests.AStageThatFails_WhileItsApplyWaitsForIt_StillFailsTheApplyAsync, RunnerBaseDetachedStageTests.AStageTheHostsStopEnds_IsLoggedAsNotFinished_NotAsAFailureAsync, RunnerBaseDetachedStageTests.AStageItsReceptorCancels_IsLoggedAtWarning_WithItsExceptionAsync}
+
+**The terminal stages of a perspective batch.** `PostAllPerspectives` and `PostLifecycle` run in the background after a
+batch is applied, so the next batch is applied without waiting for their receptors. A stopping host waits for those of
+every batch, and of the [write-behind](../perspectives/write-modes#write-behind) flush the stop itself makes, for as long
+as its shutdown timeout (`HostOptions.ShutdownTimeout`) allows. The stop also cancels the token a batch's inline stages run
+on, so a receptor that watches it ends early.
+{verified: PerspectiveWorkerDrainModeLifecycleTests.Stop_WaitsForTheTerminalStagesOfEveryBatch_NotOnlyTheLastStartedAsync, PerspectiveWorkerDrainModeLifecycleTests.Stop_WaitsForTerminalStagesStartedOutsideTheConsumerLoopsAsync, PerspectiveWorkerDrainModeLifecycleTests.Stop_WithATerminalStageThatOutlastsTheShutdownLimit_EndsAtTheLimitAsync}
+
+**What becomes of an event whose stages were cut short.** Its completion marker is written only after
+`PostLifecycleInline`, so it has none, and the next start of an instance that hosts the perspectives replays its
+`PostAllPerspectives` and `PostLifecycle` stages from the first one: a receptor that had already run runs again. The
+replay looks back 30 minutes from the start, by when the event was stored, and replays at most 2,000 events per start,
+oldest first. An event stored earlier than that is not replayed, and its cut stages are lost. A detached stage or a tag
+handler cut short after its grace period is not replayed either once the event's inline stages finished: the marker does
+not wait for it. The log names the stage and the message.
+{verified: PerspectiveWorkerStartupAndMaintenanceTests.Startup_OrphanedLifecycles_ReplaysTerminalStagesAndRecordsCompletionAsync, EFCoreWorkCoordinatorLifecycleAndJanitorTests.GetOrphanedLifecycleEventsAsync_AllPerspectivesCaughtUpNoCompletionMarker_ReturnsEventAsync, EFCoreWorkCoordinatorLifecycleAndJanitorTests.GetOrphanedLifecycleEventsAsync_CompletionMarkerExists_ReturnsEmptyAsync}
+
 A detached receptor that throws `OperationCanceledException` itself (its own timeout, say) did not finish either. That is
 logged at Warning with the stage and the message id (`... was canceled by its receptor before it finished`), and a tag
 handler that is canceled after its stage returned is logged at Information with the message type and the stage.
 {verified: DetachedStageCanceledByItsReceptorTests.PerspectiveWorker_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.TransportConsumer_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.ServiceBusConsumer_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.DestructionStage_ADetachedStageItsReceptorCanceled_IsLoggedAsync, DetachedStageCanceledByItsReceptorTests.TagHandling_ATagHandlerCanceledAfterTheStageReturned_IsLoggedAsync}
 
-{verified: DetachedStageTokenTests.Tracking_ADetachedStageWhoseCallersTokenIsCanceledAfterItStarted_RunsUncanceledAsync, DetachedStageTokenTests.Tracking_ADetachedStageStartedWithAnAlreadyCanceledCallersToken_StillRunsAsync, DetachedStageTokenTests.Tracking_UnderAHost_ADetachedStageRunsOnTheHostsStoppingTokenAsync, DetachedStageTokenTests.Tracking_ADetachedStageTheHostsStopEnds_IsLoggedAsync, DetachedStageTokenTests.Inbox_ADispatchWithoutAStoppingToken_RunsADetachedStageThatStartsAfterTheDispatchReturnedAsync, DetachedStageTokenTests.Inbox_ADetachedStageGivenNoDetachedToken_NeverRunsOnTheDispatchsTokenAsync, DetachedStageTokenTests.Inbox_ADetachedStageTheWorkersStopEnds_IsLoggedAndIsNoFailureAsync, DetachedStageTokenTests.OutboxDrain_ADetachedStageWhoseCallersTokenIsCanceledAfterItStarted_RunsUncanceledAsync, LocalDetachedStageTokenComponentTests.LocalInvoke_ACallersTokenCanceledAfterTheCallReturned_LeavesTheDetachedStageRunningAsync, OutboxPublishWorkerTrackingEndsTests.SingularPublish_ADetachedStageThatGoesOnAfterThePublishReturned_RunsUncanceledAsync, PerspectiveWorkerDrainModeLifecycleTests.FirePostLifecycle_ABatchTokenCanceledAfterTheDetachedStageStarted_LeavesTheStageRunningAsync, PerspectiveWorkerDeepPathChannelTests.Worker_WithoutACoordinator_ADetachedPrePerspectiveStageNeverRunsOnTheBatchsTokenAsync, ServiceBusConsumerWorkerCommandRefusalTests.Stages_AHandlingTokenCanceledAfterTheDetachedStageStarted_LeavesTheStageRunningAsync}
+{verified: DetachedStageTokenTests.Tracking_ADetachedStageWhoseCallersTokenIsCanceledAfterItStarted_RunsUncanceledAsync, DetachedStageTokenTests.Tracking_ADetachedStageStartedWithAnAlreadyCanceledCallersToken_StillRunsAsync, DetachedStageTokenTests.Tracking_UnderAHost_ADetachedStageRunsUntilTheHostStopsAsync, DetachedStageTokenTests.Tracking_ADetachedStageTheHostsStopEnds_IsLoggedAsync, DetachedStageTokenTests.Inbox_ADispatchWithoutAStoppingToken_RunsADetachedStageThatStartsAfterTheDispatchReturnedAsync, DetachedStageTokenTests.Inbox_ADetachedStageGivenNoDetachedToken_NeverRunsOnTheDispatchsTokenAsync, DetachedStageTokenTests.Inbox_ADetachedStageTheWorkersStopEnds_IsLoggedAndIsNoFailureAsync, DetachedStageTokenTests.OutboxDrain_ADetachedStageWhoseCallersTokenIsCanceledAfterItStarted_RunsUncanceledAsync, LocalDetachedStageTokenComponentTests.LocalInvoke_ACallersTokenCanceledAfterTheCallReturned_LeavesTheDetachedStageRunningAsync, PerspectiveWorkerDrainModeLifecycleTests.FirePostLifecycle_ABatchTokenCanceledAfterTheDetachedStageStarted_LeavesTheStageRunningAsync, PerspectiveWorkerDeepPathChannelTests.Worker_WithoutACoordinator_ADetachedPrePerspectiveStageNeverRunsOnTheBatchsTokenAsync, ServiceBusConsumerWorkerCommandRefusalTests.Stages_AHandlingTokenCanceledAfterTheDetachedStageStarted_LeavesTheStageRunningAsync}
 
 :::updated
 A detached stage used to run on the token of whatever started it. The inbox worker read a default stopping token as
@@ -1275,7 +1307,7 @@ See [Lifecycle Receptors](../receptors/lifecycle-receptors.md) for API details.
 |-------|------|-----------------|
 | `ImmediateDetached` | `Dispatcher.cs` | After business receptor completes |
 | `PreDistribute*` / `DistributeDetached` / `PostDistribute*` | `WorkCoordinatorFlushHelper.cs` | Around the flush's outbox and inbox store calls |
-| `PreOutbox*` / `PostOutbox*` | `OutboxPublishWorker.cs` | Around transport publish |
+| `PreOutbox*` / `PostOutbox*` | `OutboxDrainWorker.cs` | Around transport publish |
 | `PreInbox*` / `PostInbox*` | `InboxDispatchWorker.cs` | Around receptor dispatch (`PostInbox` fires after event storage) |
 | `PrePerspective*` | `PerspectiveRunnerBase.cs` (Whizbang.Core) | Before event processing loop (once for each event of the batch) |
 | `PostPerspectiveDetached` | `PerspectiveRunnerBase.cs` (Whizbang.Core) | After perspective data flush, before checkpoint save |
@@ -1302,7 +1334,7 @@ See [Lifecycle Receptors](../receptors/lifecycle-receptors.md) for API details.
 - **Two paths, one dispatch can take both**: local (this service handles it in-process) and distributed (its outbox copy); the [dispatch policy](../dispatcher/dispatch-policy.md) decides
 - **Default stages** for receptors without `[FireAt]`:
   - **Local path**: `LocalImmediateInline`
-  - **Distributed path**: `PostInboxDetached` (receiver) — source-service filtering prevents double-fire
+  - **Distributed path**: registered at `PostInboxDetached` (receiver) and run inline with `PostInboxInline`, before the inbox row is completed; source-service filtering prevents double-fire
 - **PostLifecycle** fires exactly once per event at the end of whichever worker is last to act
 - **Lifecycle Coordinator** guarantees each stage fires once per event — no duplicate firings
 - **Tags fire at ALL stages** as lifecycle observers

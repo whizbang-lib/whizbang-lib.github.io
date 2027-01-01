@@ -11,14 +11,14 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Core/Workers/ClaimWorker.cs
   - src/Whizbang.Core/Workers/InboxHandlerWorker.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
+  - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Workers/OutboxCompletionFlushWorker.cs
   - src/Whizbang.Core/Workers/HeartbeatWorker.cs
   - src/Whizbang.Core/Workers/LeaseRenewalWorker.cs
   - src/Whizbang.Data.Postgres/Migrations/255_LeaseRenewalIsScopedToTheHolder.sql
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/InboxHandlerWorkerTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerCoverageTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxCompletionFlushWorkerTests.cs
 ---
 
@@ -42,7 +42,7 @@ The work coordinator pumps messages through three queues — outbox (transport p
                     │     └─────┬─────┘                             │
                     │           │                                   │
    ┌────────────┐   │           ▼                                   │
-   │  Transport │◄──┼────  OutboxPublishWorker                      │
+   │  Transport │◄──┼────  OutboxDrainWorker                        │
    │  (publish) │   │                                               │
    └────────────┘   │     ┌───────────┐   ┌────────────────┐        │
                     │     │perspective│──►│ Perspective    │        │
@@ -63,7 +63,7 @@ The work coordinator pumps messages through three queues — outbox (transport p
 | `ClaimWorker` | The only poller. Calls `claim_work`, distributes to channels. Adaptive backoff + wake semaphore. |
 | `HeartbeatWorker` | Decoupled timer. Calls `record_heartbeat` every 5 s. |
 | `InboxHandlerWorker` | Drains handler-result channel, calls `commit_handler_batch` (SAVEPOINT-per-handler). |
-| `OutboxPublishWorker` | (existing) Reads outbox channel, publishes to transport, signals completion. |
+| `OutboxDrainWorker` | Reads claimed outbox stream ids from the drain channel, fetches each stream's leased rows with `fetch_outbox_batch`, publishes them to the transport in stream order, signals completion. |
 | `OutboxCompletionFlushWorker` | Drains outbox-completion channel, batches, calls `complete_outbox_published`. |
 | `PerspectiveProcessWorker` | Reads perspective channel, runs projection, signals completion. |
 | `PerspectiveCompletionFlushWorker` | Drains perspective-completion channel, batches, calls `complete_perspective`. |

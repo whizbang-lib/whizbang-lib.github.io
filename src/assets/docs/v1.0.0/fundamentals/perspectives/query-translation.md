@@ -20,9 +20,9 @@ testReferences:
 
 ## Composition Order
 
-When both the framework and a consumer plugin offer a translation for a LINQ method call, EF Core selects the first translator that matches. Whizbang intentionally evaluates framework translators first so perspective queries cannot have their semantics altered by a consumer plugin, then evaluates consumer plugins in registration order {verified: ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_InExpectedOrderAsync}.
+When both the framework and a consumer plugin offer a translation for a LINQ method call, EF Core selects the first translator that matches. Whizbang intentionally evaluates framework translators first so perspective queries cannot have their semantics altered by a consumer plugin, then evaluates consumer plugins in registration order {verified: ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_EitherCallOrderAsync}.
 
-```mermaid{caption="EF Core resolves Whizbang's built-in translators before consumer plugins added with AddWhizbangQueryTranslator<TPlugin>." tests=["ConsumerTranslatorSeamTests.AConsumersTranslator_ReachesTheGeneratedSqlAsync", "ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_InExpectedOrderAsync"]}
+```mermaid{caption="EF Core resolves Whizbang's built-in translators before consumer plugins added with AddWhizbangQueryTranslator<TPlugin>." tests=["ConsumerTranslatorSeamTests.AConsumersTranslator_ReachesTheGeneratedSqlAsync", "ConsumerTranslatorSeamTests.TheFrameworksOwnTranslators_SurviveTheConsumerRegistration_EitherCallOrderAsync"]}
 flowchart LR
     LINQ["LINQ Method Call"] --> WB["Whizbang Translators"]
     WB -->|Matched| SQL["PostgreSQL SQL"]
@@ -36,6 +36,9 @@ flowchart LR
 Call `AddWhizbangQueryTranslator<TPlugin>` inside `UseNpgsql` (with or without an explicit `UseWhizbangFunctions()` call). Registering the same plugin type more than once deduplicates it, and separate contexts with distinct plugins remain isolated {verified: ConsumerTranslatorSeamTests.RegisteringTheSamePluginTwice_RegistersItOnceAsync, ConsumerTranslatorSeamTests.TwoContextsWithDifferentPlugins_DoNotShareOneServiceProviderAsync}.
 
 ```csharp{title="Register a custom EF Core query translator plugin" description="Registers a consumer IMethodCallTranslatorPlugin alongside Whizbang's built-in PostgreSQL query functions." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "efcore", "query-translation"] tests=["ConsumerTranslatorSeamTests.AConsumersTranslator_ReachesTheGeneratedSqlAsync"]}
+using Microsoft.EntityFrameworkCore;
+using Whizbang.Data.EFCore.Postgres.Functions;
+
 builder.Services.AddDbContext<AppDbContext>(options => {
   options.UseNpgsql(connectionString, npgsql => {
     npgsql.UseWhizbangFunctions();

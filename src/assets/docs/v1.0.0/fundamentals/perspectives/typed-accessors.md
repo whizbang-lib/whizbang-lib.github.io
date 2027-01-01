@@ -17,29 +17,33 @@ testReferences:
 
 # Generated Typed Property Accessors
 
-`PerspectiveAccessorGenerator` emits compile-time expression switches that map dot-separated property paths on perspective read models to strongly typed LINQ expressions without runtime reflection or trimming warnings.
+`PerspectiveAccessorGenerator` emits one `<Model>Accessors` class per perspective model, beside the model. It holds an expression per property and a lookup by dot-separated path, so a filter built from text needs no runtime reflection.
 
 ## How Accessor Generation Works
 
-- **Top-level and nested paths**: Scalar, struct, and plain reference-type members are flattened up to `MAX_DEPTH = 3`, turning paths such as `"Customer.Email"` into compiled `Expression<Func<TModel, TValue>>` lookups {verified: PerspectiveAccessorGeneratorTests.Accessors_CoverTopLevelAndNestedPaths_AndLookUpByNameAsync}.
+- **Top-level and nested paths**: Members are flattened up to `MAX_DEPTH = 3`, turning paths such as `"Customer.Email"` into compiled `Expression<Func<TModel, TValue>>` lookups {verified: PerspectiveAccessorGeneratorTests.Accessors_CoverTopLevelAndNestedPaths_AndLookUpByNameAsync}.
 - **Cycle protection**: Self-referencing models are bounded by depth so recursive object graphs never cause unbounded code generation {verified: PerspectiveAccessorGeneratorTests.Accessors_DoNotRecurseForeverThroughASelfReferenceAsync}.
-- **Exclusions**: Static properties, write-only properties, and collections are skipped cleanly {verified: PerspectiveAccessorGeneratorTests.Accessors_SkipStaticAndWriteOnlyPropertiesAsync, PerspectiveAccessorGeneratorTests.Accessors_StopAtACollection_AndAreNotWrittenForAModelWithNoScalarMembersAsync}.
+- **Exclusions**: Static, write-only and non-public properties get no accessor {verified: PerspectiveAccessorGeneratorTests.Accessors_SkipStaticAndWriteOnlyPropertiesAsync}.
+- **Collections**: A collection has an accessor of its own, and its elements have none, because no path says which element {verified: PerspectiveAccessorGeneratorTests.Accessors_StopAtACollection_AndAreNotWrittenForAModelWithNoPathsAsync}.
 
 ```mermaid{caption="PerspectiveAccessorGenerator discovers model properties up to depth 3 and emits AOT-safe expression switches." tests=["PerspectiveAccessorGeneratorTests.Accessors_CoverTopLevelAndNestedPaths_AndLookUpByNameAsync", "PerspectiveAccessorGeneratorTests.Accessors_DoNotRecurseForeverThroughASelfReferenceAsync"]}
 flowchart LR
     Model["Perspective Read Model"] --> Walk["Source Generator Property Walk (max depth 3)"]
-    Walk -->|Scalar / Nested Object| Emit["Generated Switch on Property Path"]
-    Walk -->|Static / WriteOnly / Collection| Skip["Excluded"]
+    Walk -->|"Any other property"| Emit["Generated Switch on Property Path"]
+    Walk -->|"Static, write-only, non-public"| Skip["Excluded"]
     Emit --> Expr["Expression<Func<TModel, TProp>>"]
 ```
 
 ## Querying Without Reflection
 
-```csharp{title="Filter a perspective model with a compiled path accessor" description="Uses generated property accessors to translate string property names into EF-translatable predicates without reflection." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "aot", "filtering"] tests=["PerspectiveAccessorGeneratorTests.Accessors_ForANestedModel_AreNamedAndSeenAsTheModelIsAsync"]}
-// Unknown or ungenerated paths resolve safely without throwing reflection errors
-var orders = query
-  .Where(order => order.Customer.Tier == "Gold")
-  .OrderByDescending(order => order.PlacedAt);
+```csharp{title="Filter a perspective model by a path from text" description="Uses the generated accessor directly, and looks one up by the path a filter names." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "aot", "filtering"] tests=["PerspectiveAccessorGeneratorTests.Accessors_ForANestedModel_AreNamedAndSeenAsTheModelIsAsync"]}
+// CustomerModel is a perspective model; CustomerModelAccessors is generated beside it
+var byCity = query.OrderBy(CustomerModelAccessors.AddressCity);
+
+// A path from a request: false when the model has no such path
+if (!CustomerModelAccessors.TryGet("Address.City", out var accessor)) {
+  return;
+}
 ```
 
 ## Related

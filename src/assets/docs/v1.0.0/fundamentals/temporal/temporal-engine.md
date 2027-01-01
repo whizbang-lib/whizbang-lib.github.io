@@ -69,9 +69,28 @@ early.
 
 An occurrence is a message this service fires for itself. The engine writes it straight into the outbox, so nothing
 dispatched it and no receptor has seen it. The service receives it where the outbox is drained: the outbox drain worker
-hands a schedule occurrence to the receptors registered for its type at `PreOutboxInline`, which is where the built-in
-schedule receptors (scheduled erasure, scheduled prefix truncate, the scheduled integrity checks) register, and where
-your own receptor for an occurrence type registers too.
+hands a schedule occurrence to two sets of receptors for its type: those registered at `PreOutboxInline`, which is where
+the built-in schedule receptors (scheduled erasure, scheduled prefix truncate, the scheduled integrity checks) register,
+and those with the default registration, meaning a receptor with no `[FireAt]`. The default registration is
+recognized by what it is: a receptor registered at both default stages, `LocalImmediateInline` and
+`PostInboxDetached`, which is what a receptor with no attribute gets. So the plain
+`IReceptor<MyScheduledMessage>` you write for a scheduled message runs when its schedule fires, with no attribute.
+
+Each receptor runs once per delivery, even when it is registered at more than one of these stages.
+`[FireAt(LifecycleStage.PreOutboxInline)]` still works. A receptor attributed with any other single stage is not handed
+the occurrence by this delivery, including one attributed with only one of the two default stages. An occurrence whose
+message type has no receptor completes normally, as any message with no receptor does. Messages that are not schedule occurrences are unaffected: the drain never runs a default-stage receptor for them.
+
+The delivery is exempt from the owned-domain filter. That filter stops the outbox echo of a message the service
+dispatched, and an occurrence was never dispatched, so a scheduled command in an owned namespace and a scheduled event
+in a namespace owned elsewhere reach their receptors. The exemption applies at both pre-outbox stages, the only two
+the filter acts at: `PreOutboxInline`, and `PreOutboxDetached`, where a receptor attributed with that stage is handed
+such an occurrence too. `PreOutboxDetached` runs only its own receptors; the default-registration receptors run once,
+with the inline stage. The filter is unchanged for every message that is not a schedule occurrence.
+
+A receptor that throws leaves the occurrence to be retried: see [when a receptor fails](#when-a-receptor-fails).
+
+{verified: ReceptorInvokerOccurrenceDeliveryTests.AnOccurrenceDelivery_RunsThePreOutboxInlineReceptorsFirst_ThenTheDefaultOnes_EachOnceAsync, ReceptorInvokerOccurrenceDeliveryTests.AReceptorAtOneDefaultStageOnly_OrAtAnotherStage_IsNotRunAsync, OutboxDrainWorkerCoverageTests.AnAttributeFreeReceptor_ReceivesADestinationlessOccurrence_Once_OnBothPathsAsync, OutboxDrainWorkerCoverageTests.AReceptorAtTheDefaultStagesAndAtPreOutboxInline_RunsOncePerOccurrence_GeneratedOrRuntimeAsync, OutboxDrainWorkerCoverageTests.AReceptorAttributedWithAnotherStageOnly_IsNotHandedAnOccurrenceAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWithNoReceptorAtAll_CompletesNormally_OnBothPathsAsync, OutboxDrainWorkerCoverageTests.ARowThatIsNotADestinationlessOccurrence_IsNeverHandedToADefaultStageReceptor_ByTheDrainAsync, OutboxDrainWorkerCoverageTests.ADefaultStageReceptor_RunsUnderTheOccurrencesRunAsPrincipal_AndOnlyWhenTheGateLetsItAsync, HostedScheduleOccurrenceTests.AConsumersScheduledMessage_ReachesItsReceptorThatHasNoFireAt_OnceAsync, ReceptorInvokerOccurrenceOwnedDomainTests.AnOccurrenceDelivery_ReachesItsReceptors_WhateverTheOwnedDomainFilterSaysOfItsTypeAsync, ReceptorInvokerOccurrenceOwnedDomainTests.ADeliveryThatIsNotAnOccurrences_IsFilteredByOwnedDomain_AsBeforeAsync, ReceptorInvokerOccurrenceOwnedDomainTests.AnOccurrenceAtPreOutboxDetached_IsExemptFromTheOwnedDomainFilter_AndRunsOnlyThatStagesReceptorsAsync, ReceptorInvokerInboxHandlingTests.TheDefaultRegistration_IsAReceptorAtBothDefaultStages_InItsLocalOrderAsync, OutboxDrainWorkerCoverageTests.AScheduledOwnedCommand_ReachesItsReceptors_InAServiceWithOwnedDomains_OnBothPathsAsync, OutboxDrainWorkerCoverageTests.AnOrdinaryOwnedCommand_AndAnOrdinaryNonOwnedEvent_AreStillFilteredAtTheDrainAsync}
 
 ```mermaid{caption="A fired occurrence's one delivery path: the claim writes it to the outbox, and the outbox drain asks the pre-fire hook, applies the run-as principal, and hands it to the receptor before the row is completed." tests=["HostedScheduleOccurrenceTests.AScheduledPrefixTruncate_AndAScheduledIntegrityCheck_AreDeliveredByTheHostedPipelineAsync", "HostedScheduledErasureTests.TheHostsScheduleWorker_FiresTheOccurrence_ThePipelineDeliversIt_AndTheSubjectIsErasedAsync", "HostedScheduledErasureTests.UnderShippedMessageSecurity_TheHookIsAskedFirst_ASkippedErasureNeverRuns_AndTheOtherRunsAsItsPrincipalAsync"]}
 flowchart LR
@@ -81,25 +100,83 @@ flowchart LR
   H -->|skip or cancel| X[Completed, not delivered]
   H -->|defer| L[Left for its new time]
   H -->|proceed| P[2. run-as principal applied]
-  P --> R[3. receptor at PreOutboxInline]
+  P --> R[3. receptors: PreOutboxInline and default]
   R -->|succeeds| C[Row completed]
   R -->|fails| F[Reported failed, tried again]
 ```
 
-Three rules follow from that being the occurrence's **only** delivery:
+Four rules follow from that being the occurrence's **only** delivery:
 
 | Rule | What happens | Why |
 |---|---|---|
 | A failing receptor leaves the occurrence undelivered | The row is reported failed and not completed, so it is tried again | For a message that is also sent, the transport delivers it, so a failing pre-outbox receptor only records the failure. An occurrence has no other delivery: completing it would lose the work it was fired for |
 | Retries are bounded | Each failure charges an attempt; past `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts` (10 by default) the row is moved to dead letters, like any outbox row | A receptor that can never succeed must not retry forever |
+| A waiting occurrence holds its stream | An occurrence whose receptor failed, or that the pre-fire hook deferred, stops its stream for the rest of the drain cycle: the rows behind it on that stream are not published ahead of it, whether the transport publishes one row at a time or in batches. Rows of other streams go out as usual, and a skipped or canceled occurrence holds nothing | A stream's rows are delivered in order. Publishing past a row that is still waiting would complete later work before the work it follows |
 | Only occurrences are treated this way | Any other row with no destination (an event stored for the event store only) is passed over, as before, and its metadata is not parsed | Its receptors already ran when it was dispatched |
 
-{verified: OutboxDrainWorkerCoverageTests.OnlyARowWithADestination_OrADestinationlessScheduleOccurrence_ReachesTheOutboxStagesAsync, OutboxDrainWorkerCoverageTests.ADestinationlessOccurrence_IsHandedToTheReceptorsAtPreOutboxInlineAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsNotCompleted_AndIsReportedFailed_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsLeftOutOfTheBatch_WhileItsNeighborIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.ARowWithADestination_WhoseReceptorFails_IsStillPublishedAndCompleted_OnBothPaths_OccurrenceOrNotAsync, OutboxDrainWorkerBranchCoverageTests.AScheduleOccurrencePastTheAttemptLimit_IsDeadLettered_AndIsHandedToNoReceptorAgainAsync}
+{verified: OutboxDrainWorkerCoverageTests.OnlyARowWithADestination_OrADestinationlessScheduleOccurrence_ReachesTheOutboxStagesAsync, OutboxDrainWorkerCoverageTests.ADestinationlessOccurrence_IsHandedToTheReceptorsAtPreOutboxInlineAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsNotCompleted_AndIsReportedFailed_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_IsLeftOutOfTheBatch_WhileItsNeighborIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.ARowWithADestination_WhoseReceptorFails_IsStillPublishedAndCompleted_OnBothPaths_OccurrenceOrNotAsync, OutboxDrainWorkerBranchCoverageTests.AScheduleOccurrencePastTheAttemptLimit_IsDeadLettered_AndIsHandedToNoReceptorAgainAsync, OutboxDrainWorkerCoverageTests.ADeferredOccurrence_HoldsTheRowsBehindItOnItsStream_WhileAnotherStreamIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.AnOccurrenceWhoseReceptorFails_HoldsTheRowsBehindItOnItsStream_WhileAnotherStreamIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.ADroppedOccurrence_HoldsNothing_AndTheRowBehindItOnItsStreamIsPublished_OnTheBulkPathAsync, OutboxDrainWorkerCoverageTests.AStreamStoppedOnTheSingleRowPath_ByAFailedOrDeferredOccurrence_StaysStoppedForTheRestOfTheCycleAsync}
 
-The outbox drain runs only in a service that has a transport: a transport package registers the publish strategy the
-drain needs. A service with no transport logs that its outbox drain is disabled at startup, and its occurrences wait
-in the outbox. In a test host, `AddDrainingInMemoryOutbox` (in `Whizbang.Testing`, internal to this repository's
-tests) registers the in-memory wire and a publish strategy over it.
+### When a receptor fails {#when-a-receptor-fails}
+
+What happens to an occurrence whose receptor throws depends on the schedule's delivery guarantee
+(`ScheduleDefinition.DeliveryGuarantee`):
+
+| Guarantee | A failed occurrence |
+|---|---|
+| `AtLeastOnce` (default) | Released and rescheduled for a retry after its backoff. The retry is the same occurrence: the schedule fires no other for it. Its receptors run again, and when they succeed the occurrence completes |
+| `AtMostOnce` | Parked for good and never run again. The failure is recorded in the run history, which is what makes not retrying it safe. It holds nothing back on its stream |
+
+The occurrence has one [run history](#run-history) row throughout. For an at-least-once occurrence that fails once and
+then succeeds, that row reads Failed with attempt 1 after the failure, and Succeeded with attempt 2 after the retry,
+and it keeps the first attempt's failure text beside the attempts. No second row is written.
+
+A failed attempt is never run a second time on the attempt that failed. The drain remembers the failure until its
+report has landed, so a fetch that returns the same row in the meantime delivers nothing, the retry waits for its
+backoff, and an at-most-once occurrence cannot be run twice. The retry belongs to the next claim that takes the row
+once its time has come. Before this release the retry skipped the receptor: its stage was still counted as fired, so
+the row was completed with its receptor never having succeeded.
+
+Receptors must be idempotent under `AtLeastOnce`. The retry runs the delivery again as a whole, so when an occurrence
+is handled by several receptors, one that succeeded on the failed attempt can run again beside the one that threw.
+
+{verified: HostedScheduleDeliveryGuaranteeTests.AtLeastOnce_AFailedOccurrence_IsRecorded_AndKeptForARetryAtALaterTimeAsync, HostedScheduleDeliveryGuaranteeTests.AtLeastOnce_AFailedOccurrence_IsRetriedWhenItsTimeComes_AndSucceedsAsync, HostedScheduleDeliveryGuaranteeTests.AtMostOnce_AFailedOccurrence_IsRecorded_Parked_AndItsReceptorIsNeverCalledForItAgainAsync, HostedFailedReceptorRetryTests.AnOccurrenceWhoseReceptorThrowsOnce_IsRetried_RunsItsReceptorTwice_AndCompletesOnceAsync, HostedFailedReceptorRetryTests.AnAtMostOnceOccurrenceWhoseReceptorThrows_IsParked_AndIsNotRunAgainAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AFailedOccurrence_IsNotRunAgainOnTheAttemptThatFailed_HoldsItsStream_AndItsRetryRunsItAsync}
+
+### A host with no transport {#a-host-with-no-transport}
+
+A service that registers no transport package still delivers its schedules. A schedule occurrence with no destination
+needs no transport: the outbox drain is its only delivery, to the service's own receptors, and the drain runs for those
+occurrences on a host with no transport, with the same pre-fire hook, run-as principal, attempt limit and retry on a
+failed receptor as anywhere else. The absent transport is never asked whether it is ready.
+
+What such a host does with the rest of its outbox:
+
+| Outbox message | On a host with no transport |
+|---|---|
+| A schedule occurrence with no destination | Delivered to its receptors and completed |
+| Any other message with no destination (an event stored for the event store only, a locally routed message) | Completed with nothing sent and no receptor run, as a transport's publish strategy completes it, so the outbox does not grow without bound |
+| A message that has a destination | Not claimed: it stays unleased, with no attempt counted, for an instance that has a transport. It is not sent, completed, failed or dead-lettered here |
+
+A message that has a destination holds nothing back on this host. It is never sent here, so the messages behind it on
+its stream, an occurrence among them, are delivered past it. An occurrence whose own receptor failed still holds its
+stream until its retry, as on any host.
+
+In a service where some instances have a transport and others do not, the instances with one take the
+destination-bound messages once they own their partitions. In a service where no instance has a transport, those
+messages wait in the outbox: see [an instance with no transport](../work-coordinator/claim-loop#an-instance-with-no-transport)
+for what the claim takes and the limit, and
+[the drain's side](../work-coordinator/per-stream-drain#an-instance-with-no-transport) for the log events.
+
+At startup the drain logs one warning saying that no transport is registered and what is still delivered.
+`OutboxDrainWorkerOptions.Enabled = false` turns the worker off entirely.
+
+{verified: OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceReachesItsReceptor_AndIsCompleted_OnTheSingleRowPathAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrenceReachesItsReceptor_AndIsCompleted_OnTheBulkPath_AndTheStrategyIsNeverAskedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowThatNeedsATransport_IsLeftExactlyAsItWas_HoweverOftenItIsOfferedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrencePassesTheRowsOnItsStreamThatNeedATransport_AndTheyAreLeftAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowWithNoDestination_IsCompletedWithNothingSentAndNoReceptorRun_ExactlyAsOnAHostWithATransportAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AReceptorThatThrows_LeavesTheOccurrenceToBeRetried_AndHoldsItsStreamAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AFailedOccurrence_IsNotRunAgainOnTheAttemptThatFailed_HoldsItsStream_AndItsRetryRunsItAsync, OutboxDrainWorkerCoverageTests.WithATransport_TheStrategyIsAskedAndHandedEveryRow_AsBeforeAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_StartupSaysWhatIsStillDelivered_AndOnlyEnabledFalseSaysDisabledAsync, HostedScheduleOccurrenceTests.AHostWithNoTransport_DeliversItsScheduledMessageToItsReceptor_OnceAsync, HostedScheduleOccurrenceTests.AHostWithNoTransport_LeavesARowThatNeedsOne_Unleased_AndDeliversItsOccurrencesAsync}
+
+:::updated
+Before this release a service with no transport left its outbox drain idle, so its schedule occurrences waited in the
+outbox and were never delivered, and a receptor with no `[FireAt]` was never handed an occurrence. An instance with no
+transport also leased the destination-bound messages it could not send, which kept them from an instance that could
+and counted an attempt against them on every claim.
+:::
 
 ### The pre-fire hook {#the-pre-fire-hook}
 
@@ -223,6 +300,73 @@ the check off.
 **What an overdue schedule usually means:** the instance that owns it (its partition's owner in map mode, its stream's pin otherwise) is live but not firing (its worker
 is disabled with `Whizbang:Temporal:Enabled=false`, or its run permit is closed), or the database refuses the claim
 (the warning from the drain loop names the error).
+
+## Canceling a schedule {#canceling-a-schedule}
+
+Canceling a schedule (`CancelAsync`, `CancelByKeyAsync`, or a pre-fire hook that answers Cancel) stops its future fires
+and also cancels the occurrences it has already fired that have not been delivered yet, in the same transaction: ones
+waiting to be picked up, ones a pre-fire hook deferred to a later time, and ones waiting on a retry. Each is removed from
+the outbox and its run is recorded as Canceled.
+
+| Occurrence when the cancel runs | What happens |
+|---|---|
+| Not leased, or its lease has lapsed | Removed, and its run says Canceled |
+| Leased and in flight, or locked by a claim at that moment | Left to finish. It ends Succeeded, or Canceled with its error if it fails; it is not retried |
+
+An occurrence that was just fired is leased to the instance that fired it for the lease duration, so it counts as in
+flight until it is delivered or that lease lapses. The cancel never waits on a drain in progress: it takes the schedule,
+then the outbox rows it can lock without waiting, then their run rows.
+
+Canceling does not interrupt a receptor that is already running.
+
+{verified: ScheduleCancelCascadeTests.Cancel_WhileAClaimHoldsTheOccurrence_DoesNotWait_AndLeavesItToItsClaimerAsync, ScheduleCancelCascadeTests.AClaim_WhileACancelHoldsTheOccurrence_NeverDeadlocks_AndTakesNothingAsync}
+
+:::updated
+Before this release canceling a schedule stopped future fires only. Occurrences it had already fired still ran,
+including one a pre-fire hook had deferred to a later time.
+:::
+
+## Run history {#run-history}
+
+Each fire of a schedule has one row in `wh_schedule_runs`. The row is written when the schedule fires, with the status
+Fired, and the same row is given the outcome when delivery finishes.
+
+| Status | Meaning |
+|---|---|
+| Fired | The occurrence is queued and not finished yet. This is not success |
+| Succeeded | Its receptors ran and the occurrence completed |
+| Failed | Its last attempt failed; the row carries the error message and stack trace. A retry that succeeds changes the same row to Succeeded, with the attempt count raised and the failure text kept. See [when a receptor fails](#when-a-receptor-fails) |
+| DeadLettered | It reached its attempt limit and was moved to dead letters |
+| Canceled | Its schedule was canceled before it was delivered |
+| Skipped | A misfire policy or a pre-fire hook skipped it |
+
+The outcome carries the duration, the attempt number (1 for a first-try success) and the instance that finished it. It
+is written by the statements that already complete or fail the outbox row, so an occurrence costs no extra round trip,
+and a batch that names no occurrence runs the same statement as before. The update changes no indexed column, and the
+table leaves room on each page so it is a heap-only update.
+
+{verified: ScheduleRunOutcomeSqlTests.TheOutcome_ChangesNoIndexedColumn_AndIsAHeapOnlyUpdateAsync, ScheduleRunOutcomeSqlTests.ACompletionThatNamesNoOccurrence_LeavesTheRunHistoryAloneAsync}
+
+### How much history is kept {#how-much-history-is-kept}
+
+`MaintenanceRetentionOptions.ScheduleRunHistory` chooses what is kept for a service:
+
+| Value | Kept |
+|---|---|
+| `All` (default) | Every run |
+| `FailuresOnly` | Runs that failed or were dead-lettered |
+| `None` | Nothing once an occurrence finishes |
+
+The setting applies to the whole service, not to one instance. With `FailuresOnly` or `None` a run's row still exists
+while its occurrence is in flight, and rows recording a skipped misfire stay until the retention sweep removes them.
+A schedule that fires very often is the case for `FailuresOnly`.
+
+{verified: ScheduleRunOutcomeSqlTests.TheHistorySetting_DecidesWhichOutcomesAreKeptAsync}
+
+:::updated
+Before this release a run was recorded as successful when its occurrence was queued, before any receptor ran; a failure
+added a second row with the message only, and a retry that later succeeded recorded nothing.
+:::
 
 ## Configuration {#configuration}
 

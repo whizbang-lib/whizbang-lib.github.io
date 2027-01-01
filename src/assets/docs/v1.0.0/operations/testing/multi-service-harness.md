@@ -32,12 +32,13 @@ Single-service tests cannot catch bugs that only occur when a message leaves its
 using Whizbang.Testing.MultiService;
 
 await using var harness = await MultiServiceHarness.Create()
-  .AddService("orders", services => { /* configure orders host */ })
-  .AddService("inventory", services => { /* configure inventory host */ })
-  .StartAsync(cancellationToken);
+  .AddService("orders", service => service.Configure(services => { /* register the orders receptors */ }))
+  .AddService("inventory", service => service.Configure(services => { /* register the inventory receptors */ }))
+  .StartAsync();
 
 using (harness.SuppressDeliveries("inventory")) {
-  await harness.PublishAsync("orders", new OrderCreated(orderId), cancellationToken);
+  // Reaches orders and is dropped for inventory
+  await harness.PublishAsync(new OrderCreated(orderId));
 }
 ```
 

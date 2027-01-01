@@ -5,8 +5,8 @@ version: 1.0.0
 category: Messaging
 order: 10
 description: >-
-  Reference for TransportOptions shared across RabbitMQ, Azure Service Bus, and
-  in-process transports, including concurrency, prefetch, retries, and startup gates.
+  Reference for TransportOptions, the base class a custom transport can derive its options from, with shared
+  concurrency, prefetch, retry and provisioning settings and a check against the transport's capabilities.
 tags: 'messaging, transports, configuration, prefetch, retries, concurrency'
 codeReferences:
   - src/Whizbang.Core/Transports/TransportOptions.cs
@@ -16,32 +16,47 @@ testReferences:
 
 # Shared Transport Options
 
-`TransportOptions` is the abstract base class inherited by transport-specific option classes (`RabbitMQOptions`, `AzureServiceBusOptions`, and test transports). Settings are validated at startup against each transport's declared `TransportCapabilities`; if a setting requires a capability the transport does not support, a warning is logged and the option is ignored.
+`TransportOptions` is an abstract base class for the options of a transport you write yourself. It holds the settings most
+transports need, with defaults, and can warn about a setting the transport has no capability for.
+
+The RabbitMQ and Azure Service Bus transports do not derive from it. Each has its own options class with its own names and
+defaults, so set those on [RabbitMQ](rabbitmq.md) and [Azure Service Bus](azure-service-bus.md) instead.
 
 ## Shared Settings
 
-| Property | Default | Capability Gate | Purpose |
+| Property | Default | Needs capability | Purpose |
 |---|---|---|---|
-| `ConcurrentMessageLimit` | `10` | `PublishSubscribe` | Maximum messages processed concurrently by one consumer. |
-| `MessagePrefetchCount` | `0` | `PublishSubscribe` | Sliding-window broker buffer size (`0` disables prefetch). |
-| `FailedMessageRetryLimit` | `10` | `Reliable` | Delivery attempts before dead-lettering. |
-| `InitialConnectionRetryAttempts` | `5` | Connection retry | Initial broker connect retries before backoff/escalation. |
+| `ConcurrentMessageLimit` | `10` | `PublishSubscribe` | Messages one consumer processes at the same time. |
+| `MessagePrefetchCount` | `0` | `PublishSubscribe` | Messages buffered from the broker ahead of processing (`0` disables prefetch). |
+| `FailedMessageRetryLimit` | `10` | `Reliable` | Delivery attempts before a message is dead-lettered. |
+| `AutoProvisionDeadLetterInfrastructure` | `true` | `Reliable` | Create the dead-letter queue when it is missing. |
+| `EnableOrderedDelivery` | `true` | `Ordered` | Deliver the messages of one stream in order. |
+| `ConcurrentOrderedStreams` | `64` | `Ordered` | Ordered streams processed at the same time. |
+| `AutoProvisionInfrastructure` | `true` | None | Create the topics, queues and subscriptions that are missing. |
+| `InitialConnectionRetryAttempts` | `5` | None | Connection attempts made at startup before `RetryConnectionIndefinitely` decides whether to go on. |
+| `InitialConnectionRetryDelay` | `00:00:01` | None | Wait before the first connection retry. |
+| `MaxConnectionRetryDelay` | `00:02:00` | None | Longest wait between connection retries. |
+| `ConnectionRetryBackoffMultiplier` | `2.0` | None | Growth of the wait after each failed attempt. |
+| `RetryConnectionIndefinitely` | `true` | None | Keep retrying after the initial attempts, with the growing wait. |
 
-```mermaid{caption="Startup validation compares configured TransportOptions properties against the active transport's TransportCapabilities flags." tests=["TransportOptionsTests.ConcurrentMessageLimit_DefaultsTo10Async", "TransportOptionsTests.MessagePrefetchCount_DefaultsTo0Async", "TransportOptionsTests.FailedMessageRetryLimit_DefaultsTo10Async"]}
-flowchart LR
-    Opts["TransportOptions (Derived)"] --> Check{"Transport declares required capability?"}
-    Check -->|Yes| Apply["Apply concurrency, prefetch, and retry limits"]
-    Check -->|No| Warn["Log warning & ignore unsupported setting"]
-```
+{verified: TransportOptionsTests.ConcurrentMessageLimit_DefaultsTo10Async, TransportOptionsTests.MessagePrefetchCount_DefaultsTo0Async, TransportOptionsTests.FailedMessageRetryLimit_DefaultsTo10Async, TransportOptionsTests.ConcurrentOrderedStreams_DefaultsTo64Async, TransportOptionsTests.InitialConnectionRetryAttempts_DefaultsTo5Async, TransportOptionsTests.MaxConnectionRetryDelay_DefaultsTo120SecondsAsync}
 
-## Example Configuration
+## Deriving Options for a Custom Transport
 
-```csharp{title="Configure shared TransportOptions defaults" description="Sets shared concurrency, prefetch, and failure retry limits through a concrete TransportOptions derivation." framework="NET10" category="Messaging" difficulty="BEGINNER" tags=["transports", "configuration", "retries"] tests=["TransportOptionsTests.ConcurrentMessageLimit_DefaultsTo10Async", "TransportOptionsTests.MessagePrefetchCount_DefaultsTo0Async", "TransportOptionsTests.FailedMessageRetryLimit_DefaultsTo10Async"]}
-services.Configure<RabbitMQOptions>(options => {
-  options.ConcurrentMessageLimit = 16;
-  options.MessagePrefetchCount = 32;
-  options.FailedMessageRetryLimit = 5;
-});
+The settings do nothing by themselves: your transport reads them. Call `ValidateForCapabilities` when the transport starts
+to log a warning for each setting whose capability it does not declare
+{verified: TransportOptionsTests.ValidateForCapabilities_WarnsOnMessagePrefetchCount_WhenNotPublishSubscribeAsync, TransportOptionsTests.ValidateForCapabilities_NoWarnings_WhenAllCapabilitiesPresentAsync}. `EnableOrderedDelivery` is on by default, so a
+transport without ordered delivery turns it off to avoid that warning {verified: TransportOptionsTests.ValidateForCapabilities_WarnsOnEnableOrderedDelivery_WhenNotOrderedAsync}.
+
+```csharp{title="Derive the options of a custom transport" description="Inherits the shared settings, adds one of its own, and checks them against the transport's capabilities." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["transports", "configuration", "extending"] tests=["TransportOptionsTests.Subclass_InheritsUnchangedDefaultsAsync", "TransportOptionsTests.ValidateForCapabilities_WarnsOnEnableOrderedDelivery_WhenNotOrderedAsync"]}
+using Whizbang.Core.Transports;
+
+public sealed class MyBrokerOptions : TransportOptions {
+  public required string Endpoint { get; set; }
+}
+
+var options = new MyBrokerOptions { Endpoint = "broker.internal", ConcurrentMessageLimit = 16, EnableOrderedDelivery = false };
+options.ValidateForCapabilities(TransportCapabilities.PublishSubscribe | TransportCapabilities.Reliable, logger);
 ```
 
 ## Related

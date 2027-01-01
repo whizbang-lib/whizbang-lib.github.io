@@ -17,7 +17,6 @@ codeReferences:
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Core/Messaging/IDeadLetterStore.cs
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Data.Postgres/Migrations/017_ProcessOutboxFailures.sql
   - src/Whizbang.Data.Postgres/Migrations/018_ProcessInboxFailures.sql
@@ -29,7 +28,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/DefaultDeadLetterRecoveryPolicyTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageProcessingStatusTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresFunctionTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerBranchCoverageTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeadLetterFilterTests.cs
 lastMaintainedCommit: '62abd3a45'
@@ -104,13 +103,15 @@ public enum MessageFailureReason {
     StreamVersionConflict = 33,                // Another writer appended between the handling's read and its commit; delivered again
     DerivedIdCollision = 34,                   // A derived id already held by a different emission; held for review
     SecurityContextRequired = 35,              // The receiver's policy requires a security context the message lacks; held, never retried
+    SerializerRegistrationMissing = 36,        // The build has no serializer registration for the message's type; a later build replays it once
     Unknown = 99                               // Default (not classified)
 }
 ```
 
-`AwaitingStreamHead` (30) is a waiting state, not a failure. An inbox row shows it while it is held back behind an
+`AwaitingStreamHead` (30) is a waiting state, not a failure. An inbox row an instance leases shows it while it is held back behind an
 earlier event of its stream that is not yet stored; it costs no attempt, never dead-letters the row, and clears when
-the row is stored. See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
+the row is stored. `wh_report_inbox_rows_awaiting_head()` lists the rows that wait for their stream head, leased or not.
+See [A row waiting for its stream head](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 {verified: AwaitingStreamHeadSqlTests.Claim_ARowHeldBackBehindAnUnstoredHead_ShowsItAwaitsTheStreamHeadAsync, AwaitingStreamHeadSqlTests.Claim_OnceTheHeadIsHeld_TheWaitingRowIsStored_AndNoLongerShowsItWaitsAsync}
 
 `SecurityContextRequired` (35) and `SecurityContextEstablishmentFailure` (10) are different failures. Reason 35 is a
@@ -119,6 +120,14 @@ refusal, before any receptor runs, and recovery holds it for review without retr
 is refused the same way every time. Reason 10 is a context lookup that timed out, which is transient and retried. See
 [the receiver holds a message with no context](../fundamentals/security/message-security#missing-context-dead-letter).
 {verified: InboxDispatchWorkerSecurityContextRequiredTests.AMissingRequiredContext_DeadLettersAsSecurityContextRequired_NotMaxAttemptsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync}
+
+`SerializerRegistrationMissing` (36) and `SerializationError` (3) are different failures too. Reason 36 is a payload the
+build that received it cannot read because it has no serializer registration for the message's type: the stored type
+name resolves to no registered type, or a type it needs has no JSON metadata in any registered context. The gap is in
+the build, so recovery holds it on that build and the first start of a later build replays it once, with no operator
+action. Reason 3 is a payload the serializer refuses as malformed JSON, which no build changes, so it stays held for
+review. See [a missing registration is replayed after a deploy](../operations/dead-letter-queue/recovery.md#a-missing-registration-is-replayed-after-a-deploy).
+{verified: InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SerializerRegistrationMissing_HoldsOnTheBuildThatFailedAsync}
 
 **Purpose**:
 - Enable typed filtering (e.g., "retry only TransportUnavailable failures")
@@ -142,7 +151,10 @@ Attempts at failure time:
 
 Note: the failure functions record the error and release the lease but do **not** increment `attempts` — attempt counting happens solely at claim time (`claim_orphaned_outbox` / `claim_orphaned_inbox` set `attempts = attempts + 1`), so each claim-process-fail cycle counts exactly once.
 
-One exception to the backoff schedule: a failing temporal-schedule occurrence whose schedule declares an at-most-once delivery guarantee is parked terminally (`scheduled_for = 'infinity'`, never claimable again) instead of retried, with the failure durably recorded in `wh_schedule_runs`. All other messages take the exponential-backoff path above.
+One exception to the backoff schedule: a failing temporal-schedule occurrence whose schedule declares an at-most-once delivery guarantee is parked terminally (`scheduled_for = 'infinity'`, never claimable again) instead of retried, with the failure durably recorded in `wh_schedule_runs`. A parked row holds back nothing on its stream. All other messages take the exponential-backoff path above.
+
+A failed message that waits for its retry holds back the later messages of its stream until it succeeds or is dead-lettered. In the inbox that applies to a stream's commands and events separately. See [a stream moves from its first row](../fundamentals/work-coordinator/claim-loop.md#a-stream-moves-from-its-first-row).
+{verified: InboxStreamPrefixClaimSqlTests.Claim_ARetryOnItsWay_HoldsTheRowsAfterItAsync, InboxStreamPrefixClaimSqlTests.Claim_ACommandAndAnEventOfOneStream_NeverWaitForEachOtherAsync}
 
 ## Failure Processing Flow {#failure-flow}
 
@@ -215,7 +227,7 @@ When message M1 in stream S fails, what happens to messages M2, M3, M4 that come
 The work-pump decomposition removed the legacy single batch API through which a caller could release rows by completing them with `Status = 0`. This area changed in two ways:
 
 1. The `Status = 0` release branch still exists in SQL (`process_outbox_completions`, migration `013`), but nothing in the current release calls that function: outbox completions flow through `CompleteOutboxPublishedAsync`, which deletes the row. Releasing the rows behind a failure is now automatic, done by the failure report itself (below).
-2. `claim_orphaned_outbox` enforces a stream-ordering check: a later message cannot be claimed while an **earlier** unprocessed message in the same stream has `scheduled_for` in the future. Releasing downstream leases therefore does not let the stream skip past a scheduled failed message; downstream messages become claimable only once the failed message's `scheduled_for` elapses or its row is removed.
+2. `claim_orphaned_outbox` enforces a stream-ordering check: a later message cannot be claimed while an **earlier** message in the same stream failed and waits for its retry. Releasing downstream leases therefore does not let the stream skip past a scheduled failed message; downstream messages become claimable only once the failed message's `scheduled_for` elapses or its row is removed.
 
 The built-in mechanism that actually unblocks a stream today is dead-letter promotion (below), which deletes the failed row from the work table. The rest of this section describes the release the failure report performs.
 :::
@@ -232,6 +244,8 @@ The built-in mechanism that actually unblocks a stream today is dead-letter prom
 - M2, M3: Leases cleared (`instance_id = NULL`, `lease_expiry = NULL`), attempt refunded
 - M2, M3: Status unchanged (still `Stored`)
 - M2, M3: Unowned, but the claim's ordering rule keeps them behind M1 until M1's `scheduled_for` elapses or M1 leaves the work table (for example by dead-letter promotion)
+
+The drain keeps the same order when it fetches: it returns a stream only up to its first pending row the instance does not hold, so a row leased after the failure is not published ahead of the retry ([a stream is published only as a prefix](../fundamentals/work-coordinator/per-stream-drain#a-stream-is-published-only-as-a-prefix)).
 
 ### Cascade Release Sequence Diagram
 
@@ -340,7 +354,7 @@ Whizbang ships a first-class internal dead-letter queue (the `wh_dead_letters` t
 | Path | Worker | Option (default) |
 |---|---|---|
 | Inbox dispatch | `InboxDispatchWorker` | `InboxDispatchWorkerOptions.MaxInboxAttempts = 10` |
-| Outbox publish | `OutboxPublishWorker` / `OutboxDrainWorker` | `MaxOutboxAttempts = 10` |
+| Outbox publish | `OutboxDrainWorker` (pre-publish gate) | `OutboxDrainWorkerOptions.MaxOutboxAttempts = 10` |
 | Perspective apply | `PerspectiveWorker` (pre-apply filter) | `PerspectiveWorkerOptions.MaxPerspectiveEventAttempts = 10` |
 
 When the cap is exceeded, the row is moved to `wh_dead_letters` with `MessageFailureReason.MaxAttemptsExceeded` (preserving the last real error text as the forensic snapshot) and deleted from its work table, unblocking the stream. Setting an option to `null` restores infinite-retry behavior. See the Dead Letter Queue operations pages for recovery flows.
@@ -581,5 +595,5 @@ public record MessageFailure {
 
 - `tests/Whizbang.Data.Dapper.Postgres.Tests/PostgresFunctionTests.cs` — `ProcessOutboxFailures_SetsFailureFlagsAndSchedulesRetryAsync` and related SQL-function tests
 - `tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageFailureTests.cs` — failure record + reason classification
-- `tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs` — outbox max-attempts dead-letter promotion
+- `tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerBranchCoverageTests.cs` — outbox max-attempts dead-letter promotion (`AttemptsOverLimit_DeadLetterMoveCompletesAsynchronously_RowIsMovedAndNotPublishedAsync`, `AttemptsWithinLimit_WithDeadLetterMetrics_CountsNoPromotionAsync`)
 - `tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeadLetterFilterTests.cs` — perspective pre-apply dead-letter filter

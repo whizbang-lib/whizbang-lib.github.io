@@ -480,6 +480,17 @@ is walking, spends none of them. A complete walk costs one row read per type per
 
 {verified: TypeHistoryWalkSqlTests.Reconcile_CostTracksTheTypesOwnEvents_NotTheStoreAsync, TypeHistoryWalkSqlTests.TheWalk_ReadsTheTypeThroughItsIndex_NeverTheStoreAsync, TypeHistoryWalkSqlTests.Reconcile_SeveralTypesInOneCycle_ShareTheBatchBudget_AndACompleteTypeSpendsNoneOfItAsync}
 
+### A batch that times out {#a-batch-that-times-out}
+
+5,000 events is the size a walk starts each cycle with. A batch that runs past the connection's command timeout rolls
+back and is retried with half the events it read, down to one. A batch that takes more than half the timeout is followed
+by a smaller one, and the size grows back once batches are cheap. A batch that timed out counts as one of the cycle's
+20. An event that times out alone leaves its type for the next cycle; the other types are still walked, and the step
+then fails with that timeout, so maintenance reports it. Every history walk works this way, and there is nothing to
+configure beyond the connection's `Command Timeout`.
+
+{verified: TypeHistoryWalkTimeoutSqlTests.ABatchThatTimesOut_IsRetriedSmaller_AndTheWalkFinishesAsync, TypeHistoryWalkTimeoutSqlTests.ASlowBatch_IsFollowedByAHalfOne_AndACheapOneByADoubledOneAsync, TypeHistoryWalkTimeoutSqlTests.AnEventThatTimesOutAlone_FailsTheCycle_AfterTheOtherTypesWereWalkedAsync}
+
 The index is built concurrently after the migrations, by the maintenance cycle
 ([indexes built after the migrations](../../operations/infrastructure/migrations#indexes-built-after-the-migrations)).
 Until it is valid the walk gives the same answer through the index on the event type alone, reading the type's events to

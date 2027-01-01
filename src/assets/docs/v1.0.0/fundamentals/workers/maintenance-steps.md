@@ -23,6 +23,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/440_LedgerSweepsAreBoundedAndReturnDrainedDefaults.sql
   - src/Whizbang.Core/Workers/RetentionSettingsBridge.cs
   - src/Whizbang.Core/Workers/QueueIndexReindexStep.cs
+  - src/Whizbang.Core/Workers/DamagedIndexRepairStep.cs
   - src/Whizbang.Data.EFCore.Postgres/FrameworkIndexBuildMaintenanceStep.cs
   - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
   - src/Whizbang.Data.EFCore.Postgres/StreamDigestIdLaneBackfillMaintenanceStep.cs
@@ -32,6 +33,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/346_MisattributedOriginCorrection.sql
   - src/Whizbang.Data.Postgres/UnregisteredPerspectiveCleanupStep.cs
   - src/Whizbang.Data.Postgres/Migrations/602_ARewindStartsOnlyFromAnEventThePerspectiveReads.sql
+  - src/Whizbang.Core/Workers/IMaintenanceTickStep.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveStampPruneTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerStepTests.cs
@@ -44,12 +46,14 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperLedgerRetentionSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/QueueIndexReindexStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DamagedIndexRepairStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/QueueIndexReindexSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StreamDigestIdLaneBackfillSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MisattributedOriginCorrectionSqlTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperMisattributedOriginCorrectionTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/UnregisteredPerspectiveCleanupStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MaintenanceWorkerTickStepTests.cs
 ---
 
 # Maintenance steps {#maintenance-steps}
@@ -118,6 +122,85 @@ the cycle that runs every step, so nothing else is wired.
 The framework's own steps are registered by the packages that own them; an application adds its own with this call
 rather than registering `IMaintenanceStep` by hand.
 
+A step that has to keep moving while the service is busy is a [tick step](#tick-steps) instead, added with
+`services.AddMaintenanceTickStep<TStep>()`, which registers it the same way: scoped, once however often it is called,
+and returning the collection.
+
+## Tick steps {#tick-steps}
+
+{verified: MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync, MaintenanceWorkerTickStepTests.ATickStep_DoesNotRunOnAnInstanceThatDoesNotHoldTheMaintainerDutyAsync, MaintenanceWorkerTickStepTests.WithNoTickStepRegistered_TheTickRunsThePassAsBeforeAsync, MaintenanceWorkerTickStepTests.ATickStepThatThrows_IsLoggedByName_AndTheNextTickStepAndThePassStillRunAsync, MaintenanceWorkerTickStepTests.ATickStepThatCannotBeConstructed_FailsTheTickStepsByName_AndThePassStillRunsAsync, MaintenanceWorkerTickStepTests.ShutdownDuringATickStep_StopsTheTickAsync, MaintenanceWorkerTickStepTests.AddMaintenanceTickStep_RegistersTheStepScoped_AndOnceHoweverOftenItIsCalledAsync}
+
+A maintenance step runs in a pass, and the housekeeping idle gate defers the pass while the service is busy; on a
+service that is never idle a pass is forced only about once per `Whizbang:Housekeeping:MaxDeferral` (an hour by
+default). Work that must keep moving on such a service, but is light and bounded, is an `IMaintenanceTickStep`
+([#3217](https://github.com/whizbang-lib/whizbang/issues/3217)). A tick step runs on **every tick**
+(`Whizbang:Workers:Maintenance:IntervalMinutes`, 10 minutes by default), on the instance holding the
+[maintainer duty](../../operations/startup/capabilities-and-duties), **ahead of the idle gate**:
+
+```mermaid{caption="Each maintenance tick: the run requests, the work every instance does, the maintainer's ungated work including the tick steps, and only then the idle gate and the pass's steps." tests=["MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync","MaintenanceWorkerTickStepTests.ATickStep_DoesNotRunOnAnInstanceThatDoesNotHoldTheMaintainerDutyAsync"]}
+flowchart TD
+  T[Maintenance tick] --> R[Maintainer: run requests that do not<br/>wait for the gate, on no lane slot]
+  R --> E[Every instance: integrity gauges,<br/>sealed-epoch refold drain]
+  E --> M{This instance's turn<br/>as maintainer?}
+  M -- no --> Z[Tick ends]
+  M -- yes --> U[Ungated maintainer work:<br/>health report, policies, lease sweep]
+  U --> K[Tick steps, in registration order]
+  K --> G{Idle gate admits the pass?}
+  G -- no --> Z
+  G -- yes --> P[Pass: every IMaintenanceStep]
+```
+
+```csharp{
+title: "A tick step"
+description: "Bounded work that runs on every maintenance tick, on the maintainer, ahead of the idle gate."
+framework: "NET10"
+category: "Workers"
+difficulty: "ADVANCED"
+tags: ["maintenance", "tick-step", "workers", "extension-point"]
+tests: ["MaintenanceWorkerTickStepTests.ATickStep_RunsOnEveryTick_WhileTheIdleGateDefers_AndAPassStepOnlyInTheAdmittedPassAsync", "MaintenanceWorkerTickStepTests.AddMaintenanceTickStep_RegistersTheStepScoped_AndOnceHoweverOftenItIsCalledAsync"]
+}
+using Whizbang.Core.Workers;
+
+namespace MyApp.Maintenance;
+
+// IAskQueue is the application's own service; the step only bounds and sends.
+public sealed class OutboundAskStep(IAskQueue queue) : IMaintenanceTickStep {
+  public string Name => "outbound-asks";
+
+  public async Task RunTickAsync(MaintenanceTickContext context) {
+    // Bound the work: a tick step runs every tick, whether or not the service is busy.
+    await queue.SendNextAsync(maxBatches: 10, context.CancellationToken);
+  }
+}
+
+// Registration
+services.AddMaintenanceTickStep<OutboundAskStep>();
+```
+
+| `MaintenanceTickContext` property | What it says |
+|---|---|
+| `Services` | The tick's scoped service provider |
+| `StartedAt` | When the tick started, on the host's `TimeProvider` |
+| `Interval` | The configured wait between ticks (`Whizbang:Workers:Maintenance:IntervalMinutes`) |
+| `CancellationToken` | Set at shutdown |
+
+- **It must bound its own work.** Nothing gates it, so it runs whatever the service's load. Ask, enqueue or send in
+  bounded batches; leave anything heavy (writes over many rows, rewinds, locks on shared tables) to a pass step, which
+  the idle gate paces. The framework's own tick step, the
+  [position walk's asks](../../resilience/stream-integrity#the-walk-asks-on-every-tick) (`origin-position-walk`), asks
+  on the tick and leaves applying the answers to the gated drain, holding itself back with a bound on outstanding asks.
+- **Isolated by name.** The tick steps run in registration order. One that throws is logged under its `Name` and
+  counted as a failed task, and the next tick step and the pass still run. A step that cannot be constructed fails the
+  tick steps as one task, `maintenance_tick_steps`, and the pass still runs. A shutdown stops the tick.
+- **It borrows no heavy slot.** A tick step and a pass step run on the tick's heavy
+  [maintenance lane](../../operations/configuration/configuration-reference#the-maintenance-lane) slot. Neither may run
+  work that borrows a heavy slot itself: at the default lane size it would wait for the slot the tick holds
+  ([#3344](https://github.com/whizbang-lib/whizbang/issues/3344)). Give such work a
+  [run-now action](../../operations/infrastructure/run-on-demand) instead.
+- **No pass context.** A tick step is not part of a pass, so it has no `Trigger`, `Admission`, `Pass` or `Role`; it runs
+  only where the maintainer runs.
+- **With none registered** the tick runs exactly as before.
+
 ## The run context {#the-run-context}
 
 {verified: MaintenanceRunContextTests.TheContext_CarriesTheCyclesFacts_ScopeClockTokenIntervalAndStepCountAsync, MaintenanceRunContextTests.OnTheMaintainerDutysHolder_TheRoleIsTheHolderAsync, MaintenanceRunContextTests.AThrowingStep_DoesNotStopTheStepsAfterItAsync}
@@ -148,6 +231,7 @@ The context is a record with init-only properties, so a test builds one with an 
 | `FirstAfterStart` | The first pass this process ran since the host started |
 | `Interval` | Every later pass, on the configured interval |
 | `Direct` | A step run directly, outside the cycle ([running a step directly](#running-a-step-directly)) |
+| `OnDemand` | A pass a run request asked for ([run scheduled work on demand](../../operations/infrastructure/run-on-demand#running-maintenance-now)): it runs only the tasks and steps the requests name, and is not one of the interval's passes, so `Pass` is the count of those so far {verified: MaintenanceRunRequestTests.APassOverTheGate_GivesItsStepsTheOnDemandTriggerAndThePassedOverAdmissionAsync} |
 
 A tick is a pass only when it runs the steps. A tick the idle gate deferred, or one that was another instance's turn
 under the maintainer duty, runs nothing and is not counted, so `FirstAfterStart` is the first pass that ran its steps,
@@ -177,6 +261,7 @@ server-wide admission of heavy work ([heavy work after a start](../../operations
 | `Unmeasured` | Settledness could not be measured (the backend does not report it, or the reading failed), so the pass ran as it would without the gate |
 | `ForcedAfterDeferrals` | The service did not settle once across the deferral window (`Whizbang:Housekeeping:MaxDeferral`), so the pass was [forced through](../../operations/workers/housekeeping-arbitration) |
 | `Ungated` | No gate was asked: the host registers no housekeeping coordinator, or the step was run directly |
+| `PassedOver` | A run request passed over the idle gate (`SkipIdleGate`): the service may be busy, so a step with heavy, optional work may leave it for a settled pass, as under `ForcedAfterDeferrals` {verified: MaintenanceRunRequestTests.APassOverTheGate_GivesItsStepsTheOnDemandTriggerAndThePassedOverAdmissionAsync} |
 
 A forced pass runs while the service is busy. A step whose work is heavy and can wait returns early on
 `ForcedAfterDeferrals` and does it on a settled pass; work that must not wait forever (space that has to be reclaimed)
@@ -255,6 +340,19 @@ transaction gives up, names it, drops its copy and is tried on a later cycle. `A
 
 [Storage maintenance: rebuilding queue-table indexes](../../operations/infrastructure/storage-maintenance#queue-index-rebuild)
 has the survey, the threshold, the leftovers and the reason for each rule.
+
+## Damaged-index repair {#damaged-index-repair}
+
+{verified: DamagedIndexRepairStepTests.ADamagedIndexWithOneRowPerKey_IsRebuilt_WarnsAndCountsItAsync, DamagedIndexRepairStepTests.RowsUnderOneKeyOfAPerspective_AreResolvedFromTheEvents_ThenTheIndexIsRebuiltAsync, DamagedIndexRepairStepTests.AStreamThatCannotBeReplayed_KeepsBothRowsAsync}
+
+The framework's own `damaged-index-repair` step finds the indexes an earlier pg_squeeze rewrite left with blank entries
+and rebuilds them, one lock wait bounded by `ReindexLockTimeout`. Where a perspective table holds two rows under one key,
+it rebuilds the stream from its events first, at most `Whizbang:Workers:Maintenance:DamagedIndexStreamsPerCycle` streams
+per cycle (default 100; `0` rebuilds none). It runs ahead of the online rewrite, so a damaged table is repaired before it
+is squeezed again. `AddWhizbangWorkers` registers it once.
+
+[Storage maintenance: blank index entries](../../operations/infrastructure/storage-maintenance#blank-index-entries) says
+what is repaired, what is only reported, and why.
 
 ## Framework index build {#framework-index-build}
 

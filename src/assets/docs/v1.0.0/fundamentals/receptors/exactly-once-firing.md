@@ -42,9 +42,43 @@ Whizbang's firing contract is straightforward: **a receptor fires exactly once f
 
 ## The contract
 
-A receptor registered at one or more lifecycle stages (explicit `[FireAt]` or the default stages `LocalImmediateInline` + `PostInboxDetached`) is only expected to produce **one invocation per message**. The stage-level filters in [`ReceptorInvoker`](lifecycle-receptors) (source-service filtering at `PostInbox`, owned-domain filtering and the local-dispatch flag at `PreOutbox`) are designed so that exactly one of a receptor's registered stages fires per message lifetime — the other stages short-circuit.
+A receptor registered at one or more lifecycle stages (explicit `[FireAt]` or the default stages `LocalImmediateInline` + `PostInboxDetached`) is only expected to produce **one successful invocation per message**. The stage-level filters in [`ReceptorInvoker`](lifecycle-receptors) (source-service filtering at `PostInbox`, owned-domain filtering and the local-dispatch flag at `PreOutbox`) are designed so that exactly one of a receptor's registered stages fires per message lifetime: the other stages short-circuit.
 
 If a receptor fires twice for the same message — whether at the same stage or across two different stages — that is a bug. The guardrail described below catches it.
+
+### A stage that failed has not fired {#a-stage-that-failed-has-not-fired}
+
+"Exactly once" is a statement about successful firing. The lifecycle stage tracker stops one message's stage from
+firing twice in a process, and it counts a stage only when the stage succeeded:
+
+| The stage | Its claim | On the worker's retry of the message |
+|---|---|---|
+| Succeeded | Kept | Not fired again in this process |
+| Is still running | Held | A second invocation is skipped |
+| Threw (a receptor, or its tag processing) | Given back | Runs again, whole |
+| Runs its receptors in isolation (the Distribute stages) and one reported a failure | Given back | Runs again, whole |
+| Ended in a [refusal](command-refusal) | Kept | Not run again: a refusal is the message's outcome, not a failure |
+
+So a receptor that throws is run again when its message is retried, and the message is not completed as handled
+without it. Because the failed stage runs again as a whole, a receptor of that stage that succeeded on the failed
+attempt can run again beside the one that threw: receptors at a retried stage must be safe to run again for the same
+message. A perspective-scoped stage is released for that perspective only.
+
+For a [composite](../messaging/composite-events#pre-fanout-hook), a failed attempt commits nothing, so the claims of
+the stages before its fan-out are all released and the retry runs them again and fans out again.
+
+Which stages are retried at all is the path's decision, not the tracker's: an inline stage of the
+[inbox](../../messaging/inbox-pattern#when-a-receptor-throws) leaves its row uncompleted, a schedule occurrence's
+[one delivery](../temporal/temporal-engine#when-a-receptor-fails) leaves the occurrence to be retried, and a detached
+stage is never retried.
+
+{verified: ReceptorInvokerStageRetryTests.AStageWhoseReceptorThrew_RunsAgainWhenTheMessageIsRetriedAsync, ReceptorInvokerStageRetryTests.AStageThatSucceeded_DoesNotFireAgainForTheSameMessage_EvenAfterAFailedStageWasRetriedAsync, ReceptorInvokerStageRetryTests.WhileAStageIsRunning_AnotherInvocationOfTheSameMessageIsSkipped_AndItsFailureLetsTheNextOneRunAsync, ReceptorInvokerStageRetryTests.APerspectiveStageWhoseReceptorThrew_RunsAgainForThatPerspectiveOnly_OnRetryAsync, ReceptorInvokerStageRetryTests.AStageWhoseTagProcessingThrew_RunsAgainWhenTheMessageIsRetriedAsync, ReceptorInvokerIsolatedStageRetryTests.AnIsolatedStageWhoseReceptorsFailureWasReported_RunsAgain_WholeWhenTheMessageIsInvokedAgainAsync, ReceptorInvokerIsolatedStageRetryTests.AnIsolatedStageWhoseReceptorsAllSucceeded_DoesNotFireAgainForTheSameMessageAsync, ReceptorInvokerIsolatedStageRetryTests.AnIsolatedStageThatEndedInARefusal_KeepsItsClaim_SoTheRefusedMessageIsNotHandledAgainAsync}
+
+:::updated
+Before this release a stage that threw was still counted as fired. The worker's retry skipped it and completed the
+message: a schedule occurrence lost its only delivery, and a composite message and a perspective's inline stages were
+retried without their receptor.
+:::
 
 ### Exception: perspective-scoped stages fire once per perspective
 

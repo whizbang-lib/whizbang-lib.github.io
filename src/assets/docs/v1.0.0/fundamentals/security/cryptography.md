@@ -31,6 +31,7 @@ codeReferences:
 testReferences:
   - tests/Whizbang.Core.Tests/Offloads/AesGcmEnvelopeCipherTests.cs
   - tests/Whizbang.Core.Tests/Offloads/BodyCipherDescriptorFormatTests.cs
+  - tests/Whizbang.Packages.Component.Tests/JsonAbsentMemberDefaultTests.cs
   - tests/Whizbang.Core.Tests/Offloads/MessageBodyKeyringTests.cs
   - tests/Whizbang.Core.Tests/Offloads/RotatingAesKeyWrapperTests.cs
   - tests/Whizbang.Core.Tests/Offloads/StoredCipherDescriptorTests.cs
@@ -89,6 +90,15 @@ alone says what produced each ciphertext, and a new algorithm or wrap scheme can
 | `WrappedKey` | The data key, wrapped |
 | `FormatVersion` | `1` or `2`; `1` when absent, which is how every descriptor from before the field existed reads |
 | `WrapAlgorithm` | The scheme that wrapped the data key (`A256GCMKW` for the built-in wrap); absent on older descriptors |
+
+A descriptor with no format, which is how every release before the format was recorded wrote it, is format 1 on every
+runtime.
+{verified: BodyCipherDescriptorFormatTests.MixedFleet_ThisReleaseOpensADescriptorThePreviousReleaseWroteAsync, JsonAbsentMemberDefaultTests.EveryInitOnlyMemberOfASerializedType_KeepsItsDefault_WhenTheJsonLeavesItOutAsync}
+
+:::updated
+On .NET 10 a receiver used to read such a descriptor as format 0 and could not open the body
+([#3277](https://github.com/whizbang-lib/whizbang/issues/3277)). Upgrade the receiver; nothing stored needs repair.
+:::
 
 The two formats differ in what the authentication tags cover:
 

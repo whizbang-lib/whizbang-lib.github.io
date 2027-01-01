@@ -39,6 +39,8 @@ mid-migration. Whizbang's default is the opposite, out of the box:
 - **The availability gate serves reads and 503s writes** while the schema isn't ready, then becomes a
   pass-through — so a migrating host still serves read traffic (the read-model tables aren't touched by
   an event-store migration) while the write path waits.
+- **The gate also refuses while the instance is [disconnected](../operations/operating-mode/disconnected)** from its
+  database: a covered request gets a 503 with `X-Whizbang-Operating-Mode: Disconnected` and `Retry-After`.
 - **Everything is auto-wired.** No `app.Use…` calls; opt out anywhere.
 
 ## Turnkey — how it wires itself

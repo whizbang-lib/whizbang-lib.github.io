@@ -261,7 +261,7 @@ Verbosity levels are hierarchical - higher levels include all output from lower 
 | `Verbose` | 3 | Outbox/Inbox operations, handler discovery |
 | `Debug` | 4 | Full payload, timing breakdown, perspectives |
 
-## Explicit Tracing with [WhizbangTrace] {#explicit-tracing}
+## Explicit Tracing with [WhizbangTrace]
 
 Mark types for **always-on tracing** regardless of global verbosity:
 

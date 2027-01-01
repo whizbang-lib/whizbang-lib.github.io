@@ -29,10 +29,14 @@ Whizbang computes content hashes for every compiled message type in `IMessageTyp
 - **Non-fatal errors**: Reconciliation failures are logged and never crash host startup {verified: TypeDefinitionReconcilerHostedServiceTests.AReconcileFailureIsLoggedAndNeverFatalAsync}.
 - **Bounded historical reclassification**: `TypeDefinitionReconciler` detects retention and classification drift at startup, while historical event reclassification runs asynchronously in bounded batches during the maintenance cycle when opted in via `EphemeralOptions.ReconcileHistoricalOnStartup`, so host startup never stalls on large tables.
 
-```csharp{title="Configure historical fingerprint reconciliation" description="Configures EphemeralOptions to opt into historical reclassification when a message type definition changes." framework="NET10" category="Configuration" difficulty="INTERMEDIATE" tags=["fingerprint", "ephemeral", "configuration"] unverified="illustrative EphemeralOptions wiring; reconciler pass verified in TypeDefinitionReconcilerHostedServiceTests"}
-services.AddWhizbang(options => {
-  // Options bind under Whizbang:Ephemeral
-});
+```json{title="Turn on historical reclassification" description="Opts in to reclassifying events stored before their type became ephemeral." category="Configuration" difficulty="INTERMEDIATE" tags=["ephemeral", "configuration"] unverified="configuration key; the reconciler pass is verified in TypeDefinitionReconcilerHostedServiceTests"}
+{
+  "Whizbang": {
+    "Ephemeral": {
+      "ReconcileHistoricalOnStartup": true
+    }
+  }
+}
 ```
 
 ## See Also

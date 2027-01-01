@@ -31,11 +31,11 @@ At transport receive, inbox dispatch, and outbox publish boundaries, Whizbang de
 | `DomainNotOwned` | Subscription delivered a topic outside owned namespaces. | Warning log and discard |
 | `RetiredType` | Event type is marked retired and not declared locally. | Discard without storing |
 
-```mermaid{caption="Discard gates consult retired-type config, compile-time receptors, runtime HasRuntimeConsumerFor registrations, and composite/offload exceptions." tests=["MessageDiscardPolicyTests.EvaluateReceive_TypeWithNoConsumer_ReturnsShouldDiscard_NoLocalConsumerAsync", "MessageDiscardPolicyTests.EvaluateReceive_ARetiredType_IsDiscardedAsRetired_EvenWhenConsumedAsync", "MessageDiscardPolicyTests.EvaluateReceive_BodyOffloadClaimEnvelope_NeverDiscardsAsync"]}
+```mermaid{caption="Discard gates consult retired-type config, compile-time receptors, runtime HasRuntimeConsumerFor registrations, and composite/offload exceptions." tests=["MessageDiscardPolicyTests.EvaluateReceive_TypeWithNoConsumer_ReturnsShouldDiscard_NoLocalConsumerAsync", "MessageDiscardPolicyTests.EvaluateReceive_ARetiredType_IsDiscardedAsRetired_EvenWhenConsumedOrAbsorbedAsync", "MessageDiscardPolicyTests.EvaluateReceive_BodyOffloadClaimEnvelope_NeverDiscardsAsync"]}
 flowchart LR
     Msg["Message Envelope"] --> Gate{"Check Offload / Composite / Retired"}
     Gate -->|Offload Claim| Keep["Keep (None)"]
-    Gate -->|Retired (not declared locally)| Retired["Discard (RetiredType)"]
+    Gate -->|"Retired (not declared locally)"| Retired["Discard (RetiredType)"]
     Gate -->|Active| Consumer{"Compile-time or HasRuntimeConsumerFor?"}
     Consumer -->|Yes| Keep
     Consumer -->|No| Skip["Discard (NoLocalConsumer / RegistryChanged)"]

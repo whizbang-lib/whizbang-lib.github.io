@@ -46,6 +46,21 @@ This generates a GraphQL query field named `orders` with full data operations su
 | `EnableProjection` | `bool` | `true` | Enable field selection optimization |
 | `DefaultPageSize` | `int` | `10` | Default items per page |
 | `MaxPageSize` | `int` | `100` | Maximum items per page |
+| `DefaultFilter` | `string?` | `null` | A filter literal combined with every request's `where` ([default filter](#default-filter)) |
+
+## Default filter {#default-filter}
+
+`DefaultFilter` is a `where` literal the lens always applies. The field combines it with the request's own filter as
+`{ and: [default, request] }`, so a request can narrow the lens's rows but never see past them. It works on both
+[query engines](query-engines.md), and it is how a lens restricts its rows without a [custom query](query-engines.md#custom-query).
+
+```csharp{title="A catalog that never shows deleted products" description="The default filter is combined with every request's where" category="API" difficulty="BEGINNER" tags=["Apis", "Graphql", "GraphQLLens"] tests=["GraphQLLensDefaultFilterGeneratorTests.ADefaultFilter_IsMergedIntoTheFilterArgument_OnBothEnginesAsync"]}
+[GraphQLLens(QueryName = "products", DefaultFilter = "{ data: { deletedAt: { eq: null } } }")]
+public interface IProductCatalogLens : ILensQuery<ProductDto>;
+```
+
+A default filter needs filtering: with `EnableFiltering = false` the build reports
+[WHIZ065](../../operations/diagnostics/whiz065.md).
 
 ## GraphQLLensScopes {#scope}
 

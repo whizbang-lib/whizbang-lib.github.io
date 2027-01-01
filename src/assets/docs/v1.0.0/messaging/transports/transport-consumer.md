@@ -460,13 +460,16 @@ flowchart TD
 
 The consumer still decides not to process some messages. It no longer drops them before the store: it
 stores them already settled, with the reason in `InboxMessage.DiscardedOnReceive` (one of the
-`InboxReceiveDiscard` constants):
+`InboxReceiveDiscard` constants). `ServiceBusConsumerWorker`, which a host registers itself, applies the same
+no-consumer, directed-message and echo rules from the same gate (#3295; see
+[the Service Bus consumer worker](../../fundamentals/dispatcher/routing#service-bus-consumer-worker-receive-rules)):
 
 | Reason | When |
 |---|---|
 | `no_local_consumer` | No receptor, lifecycle receptor, perspective or runtime receptor on this service consumes the message's type. Offloaded bodies and composites are exempt, since their consumers are known only after rehydration or fan-out. Events in an [absorbed namespace](../../fundamentals/dispatcher/routing#absorbed-namespaces) are exempt too, since they are kept for the event store with no consumer (see [below](#absorbed-events-on-receive)). |
 | `foreign_target` | The envelope is directed at another service (its target names a different service). Framework traffic directed elsewhere is [discarded with no row](#framework-traffic-discarded-on-receipt). |
-| `owned_echo` | An event of a namespace this service owns, delivered back to it: its own event, already stored here (see [echo suppression](../../fundamentals/dispatcher/routing#transport-echo-suppression)). |
+| `owned_echo` | An event of a namespace this service owns, delivered back to it: its own event, already stored here (see [echo suppression](../../fundamentals/dispatcher/routing#transport-echo-suppression)). Matched on the payload's type, as the wire names it (#3295). |
+| `returned_own_event` | An event of a namespace this service owns, attributed to another service: this service's own event, sent back by a service that only received it. Logged at Warning naming the sender (see [an event this service wrote comes back](../../resilience/stream-integrity#an-event-this-service-wrote-comes-back), #3246). |
 | `self_echo` | A command of a namespace this service owns whose last hop is this service: its own send, delivered back. |
 | `unknown_event_type` | An event whose type was not among the event types this service knew when it started receiving. |
 
@@ -647,9 +650,12 @@ still stores and reads what the transport can.
 {verified: JsonContextRegistryCompleteChainTests.WithCompleteChain_HostOptions_ResolvesRegisteredTypesTheHostCannotAsync}
 
 - An inbox row whose payload the serializer refuses or whose message type fails to resolve at dispatch is dead-lettered
-  with its body (`SerializationError`) and never completed or deduplicated. Without a dead-letter
+  with its body and never completed or deduplicated. The reason says whose fault it is: a message type name this build
+  has not registered, or JSON metadata no registered context holds, is `SerializerRegistrationMissing` (36), which the
+  first start of a later build [replays once](../../operations/dead-letter-queue/recovery.md#a-missing-registration-is-replayed-after-a-deploy);
+  JSON the serializer refuses as malformed is `SerializationError`, which stays held for review. Without a dead-letter
   store (or if the dead-letter move fails), the failure is recorded on the row and the attempts bound governs it so it can be reprocessed once registered.
-  {verified: InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefusedBySerializer_DeadLettersWithBody_AndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.LifecycleStages_PayloadRefused_NoStageRuns_AndNoCompletionIsEnqueuedAsync}
+  {verified: InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefusedBySerializer_DeadLettersWithBody_AndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_UnregisteredMessageType_DeadLettersWithBody_AndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadMissingMetadata_NotSupported_DeadLettersAndNeverCompletesAsync, InboxDispatchWorkerUndeserializablePayloadTests.ClassifyPayloadRefusal_SeparatesARegistrationGapFromAMalformedPayloadAsync, InboxDispatchWorkerUndeserializablePayloadTests.LifecycleStages_PayloadRefused_NoStageRuns_AndNoCompletionIsEnqueuedAsync}
 
 ## Failed batches {#failed-batches}
 

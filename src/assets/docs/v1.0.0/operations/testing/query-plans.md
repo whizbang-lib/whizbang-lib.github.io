@@ -29,7 +29,7 @@ using Whizbang.Testing;
 var plan = await QueryPlan.CaptureAsync(connection, sql, parameters, cancellationToken);
 
 plan
-  .MustUseIndex("ix_wh_outbox_pending")
+  .MustUseIndex("idx_outbox_outstanding_by_instance")
   .MustNotSequentiallyScan("wh_outbox")
   .MustNotAmplifyBeyond(buffersPerRow: 10);
 ```

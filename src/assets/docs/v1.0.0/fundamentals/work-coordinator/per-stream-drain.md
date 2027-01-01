@@ -4,10 +4,13 @@ pageType: concept
 order: 6
 version: 1.0.0
 description: >-
-  How the drain workers turn claimed stream ids into ordered work, how stream signals are batched,
+  How the drain workers turn claimed stream ids into ordered work, how long a stream whose drain is in flight stays
+  out of the claim's re-offer, how stream signals are batched,
   how the inbox drain bounds the payload bytes a process holds in memory, why the inbox drain stores the
-  received events it fetches, why an event waiting for its predecessor is refunded once and never charged, and how
-  the outbox continuation locks a stream's rows in stream order.
+  received events it fetches, why an event waiting for its predecessor is refunded once and never charged, how
+  the outbox continuation locks a stream's rows in stream order, and why an outbox stream is published only as a
+  prefix, so a message that can never be sent holds the rest of its stream until it is dead-lettered, and why the
+  inbox fetch returns a stream's commands and its events each only as a prefix.
 tags: 'work-coordinator, drain, inbox, outbox, streams, ordering, memory, working-set, backpressure'
 codeReferences:
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
@@ -26,7 +29,19 @@ codeReferences:
   - src/Whizbang.Data.Postgres/InboxDrainStoreSql.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Data.Postgres/Migrations/1340_OutboxClaimsAndContinuationsLockInOnePass.sql
+  - src/Whizbang.Data.Postgres/Migrations/1691_TheDrainPublishesAStreamOnlyAsAPrefix.sql
+  - src/Whizbang.Data.Postgres/Migrations/1692_ARowParkedForGoodDoesNotHoldItsStream.sql
+  - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
+  - src/Whizbang.Data.Postgres/Migrations/1802_TheReOfferPassesOverAStreamThatWaitsForItsHead.sql
+  - src/Whizbang.Data.Postgres/Migrations/930_AFailureFlushTakesItsRowsInOnePass.sql
+  - src/Whizbang.Core/Messaging/InFlightDrainMarkers.cs
+  - src/Whizbang.Core/Workers/ClaimWorkerOptionsValidator.cs
+  - src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InFlightDrainMarkersTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InFlightDrainMaxAgeBindingTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ClaimWorkerOptionsValidatorTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperDrainChannelMaxAgeTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDrainWorkerGapTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxChannelWriterHeldRowsTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/InboxPayloadTests.cs
@@ -43,6 +58,11 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperDrainStoreTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimDrainStoresTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PrePublishGateForensicPreservationTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxWaitingStreamsDoNotCrowdTheReOfferTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperInboxDrainPrefixTests.cs
 ---
 
 # Per-stream drain
@@ -87,6 +107,144 @@ as the [claim](claim-loop.md#outbox-claim-lock-sequence):
 The drain still retries a continuation that loses a deadlock or a serialization failure, from the same stream cursors
 (see [concurrent drains and a deadlock](failure-and-recovery.md#concurrent-drains-and-a-deadlock)).
 
+## A stream is published only as a prefix {#a-stream-is-published-only-as-a-prefix}
+{verified: OutboxDrainPrefixSqlTests.Fetch_AFailureReleasedWhileAClaimLeasedPastTheRun_ReturnsNothingAheadOfTheRetryAsync, OutboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsBackInTheInstancesHands_TheStreamDrainsInOrderAsync, OutboxDrainPrefixSqlTests.Fetch_AStreamWhoseEarlierRowAnotherInstanceStillLeases_ReturnsNothingOfItAsync, OutboxDrainPrefixSqlTests.Fetch_TheStreamsOfOtherInstancesAndSingletons_AreUnaffectedAsync}
+
+The drain's fetch returns a stream's leased rows only up to the stream's first pending row this instance does not hold
+under a live lease (migration 1691, [#3001](https://github.com/whizbang-lib/whizbang/issues/3001)). A claim can lease
+rows behind ones the instance is still publishing. If one of those fails, it is released for its retry while the rows
+behind it can stay leased; the fetch then returns nothing of the stream until the failed row is back in this instance's
+hands. The rows held back stay leased, and go out after the retry, in order.
+
+The continuation follows the same rule, and so does the claim
+([a stream moves from its first row](claim-loop#a-stream-moves-from-its-first-row)).
+{verified: OutboxDrainPrefixSqlTests.Continue_AfterAFailureReleasedTheStreamsFirstRow_ContinuesNothingAsync}
+
+**A row that will never be retried holds back nothing.** An at-most-once occurrence whose publish failed is parked for
+good, and the claim (migration 1690), the fetch (1691) and the continuation (1692) all move past it. A row merely
+scheduled for later holds back nothing either.
+{verified: OutboxDrainPrefixSqlTests.Fetch_ARowParkedForever_HoldsBackNothingAsync, OutboxDrainPrefixSqlTests.Claim_ARowParkedForever_HoldsBackNothingAsync, OutboxDrainPrefixSqlTests.Continue_ARowParkedForever_HoldsBackNothingAsync, OutboxDrainPrefixSqlTests.Fetch_ARowMerelyScheduledForLater_HoldsBackNothingAsync}
+
+### A message that can never be sent holds its stream {#a-message-that-can-never-be-sent-holds-its-stream}
+
+A row that keeps failing holds the rest of its stream until it is published, or until its attempts run out and it is
+[dead-lettered](../../operations/dead-letter-queue/internal-dlq). The usual cause is a message sent to a topic that does
+not exist. Its stream stops visibly rather than going out with a hole in it; every other stream goes on.
+
+With the defaults that lasts a little over 40 minutes:
+
+- **Attempts.** `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts` is 10 by default. The row is tried ten times, and the
+  drain dead-letters it, before any publish, when it is claimed an eleventh time.
+- **Waits.** Each failure defers the retry by 30 seconds times 2 to the power of the row's attempts, at most five
+  minutes. The first attempt is already counted when it fails, so the waits are 1, 2 and 4 minutes, then 5 minutes each:
+  42 minutes over the ten waits, plus the time the attempts take.
+
+Once the row is dead-lettered, the rows behind it are claimed and published in order. With the setting `null`, the row
+is never dead-lettered: it is retried, and holds its stream, for as long as it fails. A
+transport that is not ready charges no attempt, so an outage does not run a row out of attempts.
+
+To see which rows are holding a stream now:
+
+```sql{title="Outbox rows holding their stream" description="Lists the failed outbox rows waiting for a retry, which hold the rest of their streams, with the error of the last attempt" category="Operations" difficulty="INTERMEDIATE" tags=["Outbox", "SQL", "Operations"]}
+SELECT stream_id, message_id, destination, attempts, scheduled_for AS next_retry, error
+FROM wh_outbox
+WHERE processed_at IS NULL
+  AND (status & 32768) <> 0          -- the last attempt failed
+  AND scheduled_for < 'infinity'     -- and it will be retried
+ORDER BY attempts DESC;
+```
+
+Fix the cause (create the topic, or correct the routing) and the next retry publishes the row and frees its stream. To
+let a poisoned row go sooner, lower both settings: the stream is freed earlier, and a transient failure has fewer
+retries before its message is dead-lettered.
+
+## An instance with no transport {#an-instance-with-no-transport}
+{verified: OutboxDrainWorkerCoverageTests.WithNoTransport_ARowThatNeedsATransport_IsLeftExactlyAsItWas_HoweverOftenItIsOfferedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrencePassesTheRowsOnItsStreamThatNeedATransport_AndTheyAreLeftAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowWithNoDestination_IsCompletedWithNothingSentAndNoReceptorRun_ExactlyAsOnAHostWithATransportAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowAContinuationBrings_IsLeftToo_AndTheStreamIsContinuedPastItAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_EitherPublishPath_HandedARowThatNeedsATransport_LeavesIt_AndDeliversWhatFollowsItOnItsStreamAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_StartupSaysWhatIsStillDelivered_AndOnlyEnabledFalseSaysDisabledAsync, TransportlessClaimSqlTests.Fetch_ForAnInstanceWithNoTransport_ARowThatNeedsOneHoldsBackNothing_AndForAnyOtherCallerItStillDoesAsync, TransportlessClaimSqlTests.Fetch_ForAnInstanceWithNoTransport_ARowWithNoDestinationItDoesNotHold_StillHoldsBackWhatFollowsAsync, TransportlessClaimSqlTests.Continue_ForAnInstanceWithNoTransport_SkipsTheRowsThatNeedOne_UnleasedAndUncharged_AndForAnyOtherCallerLeasesThemAsync, TransportlessClaimCoordinatorTests.TheDrainsFetchAndContinuation_ForAnInstanceWithNoTransport_PassTheRowsThatNeedOneAsync}
+
+The outbox drain runs on a host that registers no transport (the host's `IMessagePublishStrategy` reports
+`IsConfigured` false). What it does with a row depends on whether the row has a destination:
+
+| Outbox row | On an instance with no transport |
+|---|---|
+| A schedule occurrence with no destination | Delivered to the service's own receptors, its only delivery, with the same pre-fire hook, run-as principal, attempt limit and retry as anywhere else. See [a host with no transport](../temporal/temporal-engine#a-host-with-no-transport) |
+| Any other row with no destination: an event stored for the event store only, a locally routed message | Completed with nothing sent and no receptor run, exactly as a transport's publish strategy completes it, so the outbox does not grow without bound |
+| A row that has a destination | Left for an instance that has a transport |
+
+**A destination-bound row is never leased here.** The [claim](claim-loop.md#an-instance-with-no-transport) of an
+instance with no transport leaves it unleased with its attempts untouched, and the drain's two calls follow the same
+rule (migration 1840, [#3426](https://github.com/whizbang-lib/whizbang/issues/3426)):
+
+- **The fetch** does not treat such a row as the stream's first pending row. The
+  [prefix rule](#a-stream-is-published-only-as-a-prefix) still holds for every row this instance can deliver: a row
+  with no destination that it does not hold still holds back what follows.
+- **The continuation** skips such a row as the claim's walk does, so it leases and charges none, and the run goes on
+  behind it.
+
+So a destination-bound row holds nothing back on this instance: the rows behind it on its stream, an occurrence among
+them, are delivered past it. The absent transport is never asked whether it is ready, and no pass waits on it.
+
+**The drain's own check is a safety net.** A destination-bound row can still reach the drain: the instance leased it
+before it lost its transport, or the store is a custom coordinator that does not read the fact (`IWorkCoordinator`'s
+transport-aware overloads of `FetchOutboxBatchAsync` and `ContinueOutboxStreamsAsync` default to the existing calls).
+The drain then leaves the row exactly as it found it: not handed to the publish strategy, not completed, not reported
+as failed (a failure report would release the row and its next claim would charge an attempt), not dead-lettered, and
+its lease not renewed. The stream goes on past it.
+
+**What an operator sees.**
+
+| EventId | Level | When |
+|---|---|---|
+| 4 | Warning | Once at startup: no transport is registered. Says that a message with no destination is handled here (an occurrence delivered, any other completed with nothing sent) and that a message with a destination stays in the outbox, unpublished |
+| 63 | Debug | The safety net left a destination-bound row: names the message and the stream that goes on past it |
+
+Category `Whizbang.Core.Workers.OutboxDrainWorker`. `OutboxDrainWorkerOptions.Enabled = false` is what turns the worker
+off; a missing transport does not.
+
+**The accepted limit.** A destination-bound row is sent only by an instance that has a transport. In a fleet where no
+instance has one, those rows wait in the outbox, unleased and with no attempt counted, and are never failed or
+dead-lettered. The query under [an instance with no transport](claim-loop.md#an-instance-with-no-transport) on the
+claim loop page lists them.
+
+## An inbox stream is dispatched only as a prefix {#an-inbox-stream-is-dispatched-only-as-a-prefix}
+{verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_ARowInTheMiddleFails_WhatStandsBeforeItStillGoesOutAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync, InboxDrainPrefixSqlTests.Fetch_AFirstRowThisInstanceDoesNotHold_HoldsBackTheRowsBehindItAsync, InboxDrainPrefixSqlTests.Fetch_OtherStreams_AndRowsWithNoStream_AreUnaffected_AndAStreamNamedTwiceIsReturnedOnceAsync, DapperInboxDrainPrefixTests.TheHeadOfALeasedRunFails_TheRowsBehindItWaitForItsRetry_ThenGoOutInOrderAsync}
+
+The inbox fetch follows the same rule, for each **kind** of message on a stream: its commands, and its events. It returns
+a kind's rows only up to the first pending row of that kind this instance does not hold under a live lease (migration
+1800). Rows with no stream are independent and wait for nothing.
+
+One claim can lease several rows of a stream. If the first one fails, it is released for its retry, and the rows behind it
+stay leased. The fetch does not return them ahead of the retry.
+
+| An earlier pending row of the same kind | Does it hold back the rows behind it? |
+|---|---|
+| Failed, and waiting for its retry | Yes |
+| Leased by another instance | Yes |
+| Leased by nobody, and due | Yes |
+| Held by this instance under a live lease | No |
+| Scheduled for later, and never failed | No |
+| Failed, and parked for good | No: it will never be retried |
+| Of the other kind (a command before events, an event before commands) | No |
+
+{verified: InboxDrainPrefixSqlTests.Fetch_ARowParkedForGood_AndARowMerelyScheduledForLater_HoldBackNothingAsync}
+
+**What releases the rows behind it.** Either of these:
+
+- This instance claims the earlier row again. The fetch then returns it with the rows behind it, in order.
+- The earlier row leaves the queue, because it completed or was
+  [dead-lettered](../../operations/dead-letter-queue/internal-dlq).
+
+The waiting rows keep their leases. While all the rows a stream could offer wait, the claim passes over the stream
+([the re-offer](claim-loop#the-re-offer-hands-on-only-what-the-drain-can-fetch)), so it takes no place from streams that
+can go. It is offered again at the first poll after its rows are released, so no lease has to run out first. **Waiting is charged no attempt:** the fetch writes nothing.
+{verified: InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheHeadIsGone_TheRowsBehindItAreOfferedAndDispatched_UnderTheLeaseTheyHaveAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingUrgentStream_DoesNotKeepALeasedDispatchableStreamFromTheDrainAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingStream_IsOfferedAgainOnceItsHeadIsDue_AndGoesOutInOrderAsync}
+
+**The limit: rows already fetched.** The rule is applied by the fetch. When one fetch has handed several rows of a stream
+to the dispatcher and an earlier one of them then fails, the later ones are not held back: they are still dispatched,
+ahead of its retry.
+
+To see which rows wait, and the failed message that holds them, use the report
+[`wh_report_inbox_rows_awaiting_head()`](claim-loop#a-row-waiting-for-its-stream-head).
+
 ## Sliding window {#sliding-window}
 
 Stream signals are batched before the drain fetches. When a stream id arrives, the drain waits up to
@@ -103,10 +261,50 @@ The outbox drain reads the same shape from `Whizbang:Workers:OutboxDrain:Batcher
 [SlidingWindowBatcherOptions](../../operations/configuration/configuration-reference.md#sliding-window-options)
 for the full option list.
 
+## A stream in flight is held out of the re-offer {#in-flight-markers}
+{verified: InFlightDrainMarkersTests.AMarkerLapses_AtItsMaximumAge_AndNotBeforeAsync, InFlightDrainMarkersTests.AMarkerRefreshedAfterItWasReadAsLapsed_IsNotEvictedAsync, InFlightDrainMarkersTests.AMarkerStillAsRead_IsEvicted_AndReportedAsync, InFlightDrainMarkersTests.AMarkerAlreadyCleared_IsNotEvictedAgain_NorReportedAsync, InFlightDrainMaxAgeBindingTests.TheDefault_IsTwoMinutesAsync, InFlightDrainMaxAgeBindingTests.AChannelBuiltWithoutAnAge_LapsesItsMarkersAtTheDefaultAsync, InFlightDrainMaxAgeBindingTests.TheWorkerPipeline_BindsTheAge_IntoEveryDrainChannelAsync, DapperDrainChannelMaxAgeTests.TheTurnkeyPerspectiveDrainChannel_LapsesItsMarkersAtTheClaimsAgeAsync, ClaimWorkerOptionsValidatorTests.Validate_AnInFlightDrainMaxAgeBelowOneSecond_FailsNamingTheKeyAsync, ClaimWorkerOptionsValidatorTests.Validate_AnInFlightDrainMaxAgeOfOneSecond_SucceedsAsync}
+
+Each drain channel (outbox, inbox and perspective) keeps a marker for every stream its drain is working on. A drain
+marks its stream when it starts, refreshes the marker each time it fetches again, and clears it when it ends. The claim
+names the marked streams to `claim_work`, which does not re-offer them
+([the claim loop](claim-loop.md#releasing-unstarted-work)), so a stream is not handed to the drain again while its
+drain is still running. An inbox stream also counts as in flight while one of its rows is
+[held for dispatch](inbox-dispatch.md#held-rows); that hold follows its own rules, not the marker age below.
+
+A marker that its drain neither refreshes nor clears **lapses** after
+`Whizbang:Workers:Claim:InFlightDrainMaxAgeSeconds` (default **120**), and the next claim offers its stream again. That
+is what keeps a drain that hangs, a drain task that dies before clearing its marker, or a canceled drain from holding
+its stream out of the re-offer for good: the stream waits at most that long. Before
+[#3218](https://github.com/whizbang-lib/whizbang/issues/3218) the age was a fixed 600 seconds.
+
+- **Allowed values.** At least 1 second, with no upper bound. A value below 1 fails host start with a message that
+  names the key. A channel built without an age (a hand-built channel, for example) uses the default.
+- **Too short** costs little: a drain that runs past the age has its stream re-offered on every poll, as every held
+  stream was before streams in flight were held back, and the drain's own checks skip the rows it already holds.
+- **Too long** stalls a stream behind a hung drain for the whole age. The default sits far above a healthy drain pass,
+  which takes seconds, and well inside the claim's 300-second lease.
+- **An eviction never throws away a fresh marker.** Lapsed markers are evicted when the set is read or marked, never
+  on a timer. An eviction removes a marker only if it still holds the time it was read with: a drain that refreshed it
+  in between keeps it, so its stream is not offered again while it drains.
+
+```json{title="Shorten how long a hung drain holds its stream" description="Lets a stream whose drain neither refreshes nor clears its in-flight marker be offered again after 30 seconds instead of the default 120" category="Configuration" difficulty="INTERMEDIATE" tags=["Drain", "Claim", "Configuration", "In-flight"] tests=["InFlightDrainMaxAgeBindingTests.TheWorkerPipeline_BindsTheAge_IntoEveryDrainChannelAsync"]}
+{
+  "Whizbang": {
+    "Workers": {
+      "Claim": {
+        "InFlightDrainMaxAgeSeconds": 30
+      }
+    }
+  }
+}
+```
+
 ## Rows this process already holds
 
-The claim re-offers every stream whose rows this instance holds on every poll, and the inbox fetch
-returns every leased, unprocessed row of the stream. Without a check, a row already waiting in a
+The claim re-offers every stream whose rows this instance holds and whose drain is not
+[in flight](#in-flight-markers) on every poll, and the inbox fetch
+returns the leased, unprocessed rows of the stream, up to the first one it
+[holds back](#an-inbox-stream-is-dispatched-only-as-a-prefix). Without a check, a row already waiting in a
 dispatch queue would be copied into it again on each poll. The inbox drain skips any row this process
 already [holds](inbox-dispatch.md#held-rows), so a row is queued once however often its stream is
 offered. {verified: InboxDrainWorkerGapTests.ExecuteAsync_ARowAlreadyHeld_IsNotQueuedAgainAsync, InboxDrainWorkerGapTests.ExecuteAsync_RepeatedRowsAtCap_HeldRowsAreNotQueuedTwiceAsync}
@@ -221,7 +419,9 @@ unstored and undispatched, with the attempt its claim charged given back. That *
   lapse, and does not overwrite its marker with `LeaseExpired` (migration 1121): it has not run, and its wait is the
   store's to end. Any other row taken after a lapse is charged and stamped as before.
 - **Re-offered on the claim's cadence.** With the drain storing, the claim's re-offer offers a held stream's waiting
-  events too, so the drain's fetch retries them on every claim, as the claim's own pass did.
+  events too, so the drain's fetch retries them on every claim, as the claim's own pass did. The exception is a stream
+  whose rows all wait behind an earlier pending one this instance does not hold: it is
+  [passed over](claim-loop#the-re-offer-hands-on-only-what-the-drain-can-fetch) until that row is out of the way.
 
 | Choice | Why | Verified |
 |---|---|---|
@@ -230,7 +430,7 @@ unstored and undispatched, with the attempt its claim charged given back. That *
 
 ## Immediate wake on new work {#immediate-poll}
 
-When a flush strategy writes new outbox or perspective rows, `IWorkChannelWriter.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
+When a flush strategy writes new outbox or perspective rows, `INewWorkSignal.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
 
 ## Log events {#log-events}
 

@@ -50,6 +50,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1140_EveryReleaseGoesThroughOneFunction.sql
   - src/Whizbang.Data.Postgres/Migrations/1141_AnInboxRowNamesItsIntakeOwner.sql
   - src/Whizbang.Data.Postgres/Migrations/1143_OutboxAndPerspectiveRowsNameTheirIntakeOwner.sql
+  - src/Whizbang.Data.Postgres/Migrations/1713_BulkWritersLockTheirRowsInOrder.sql
+  - src/Whizbang.Data.Postgres/Migrations/1960_AFlipStaysOpenUntilASweepHasReStampedIt.sql
   - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/LivenessRuleReadersSqlTests.cs
@@ -94,8 +96,11 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SoleOwnerClaimSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ClaimPathsDecideThroughTheOwnershipTableGuardTests.SoleOwner.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeRestampSqlTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperIntakeRestampTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerQueuesSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/IntakeOwnerCharacterizationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/BulkWriterLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/MapModeStarvationSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimIntakeIndexSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HolderReleaseSqlTests.cs
@@ -518,7 +523,8 @@ event-store chains that queue perspective work and the perspective store.
 
 **What NULL means.** A NULL intake owner is read by **every** claimer. It is NULL in legacy mode, from a writer on an
 earlier release, for a row with no partition, for a row `recompute_partition_numbers` renumbered, for the perspective
-work a rewind or a resequence queues again, and for an outbox row a dead-letter recovery writes.
+work a rewind or a resequence queues again, for an outbox row a dead-letter recovery writes, and for a coalesced message
+released on its deadline.
 
 **How each claim reads.** An acquisition's window reads two ranges, each bounded by the window: `intake_owner = the
 claimer` (map mode only) and `intake_owner IS NULL`. It never reads another owner's range. The inbox's three arrival
@@ -573,11 +579,31 @@ owner read about 1,500 rows instead of 50,929, and a claim beside a peer's 6,000
 entries instead of 2,069.
 
 **Flips rewrite it.** A handover's acknowledgement and its deadline sweep rewrite the intake owner of every pending row
-of the partitions they flip, leased or not (a leased row released later must land in the new owner's window), in the
-flip's transaction, and record the flip in `wh_partition_flips` (one row per former owner, with when it flipped). A store
+of the partitions they flip, leased or not (a leased row released later must land in the new owner's window), and record
+the flip in `wh_partition_flips` (one row per former owner, with when it flipped). The first batch of rows is rewritten in
+the flip's transaction and the rest right after it, [a batch a transaction](failure-and-recovery.md#bulk-writers);
+`rewrite_pending` on the flip's row is true until the rewrite is finished.
+{verified: BulkWriterLockOrderSqlTests.AcknowledgeHandover_ThroughTheCoordinator_FinishesTheRewriteOfALargeFlipAsync, BulkWriterLockOrderSqlTests.Ack_OfMoreRowsThanABatch_RewritesABatch_AndTheRestFollowsInBatchesOfItsOwnAsync}
+A store
 that read the old owner and committed after the flip leaves its row under the old owner; the maintainer's
-[safety sweep](claim-loop.md#the-safety-sweep) re-stamps those, reading only rows received since ten minutes before a
-flip away from their owner, and only within two of its graces after that flip.
+[safety sweep](claim-loop.md#the-safety-sweep) re-stamps those, reading the former owner's rows written since ten minutes
+before the flip. The flip stays open until a sweep a grace or more after it has finished, however late that is. A row
+under a running lease is left to its holder until the lease ends.
+{verified: IntakeRestampSqlTests.AStoreThatCommitsAfterAFlip_IsReStampedAndClaimed_HoweverLateTheFirstSweepRunsAsync, IntakeRestampSqlTests.AFlip_StaysOpenThroughASweepWithinTheGrace_AndIsSettledByTheFirstOneAfterItAsync, IntakeRestampSqlTests.AFlipOlderThanADay_IsReStampedBeforeItsRecordIsRemovedAsync, IntakeRestampSqlTests.ARowUnderALiveLease_IsLeftToItsHolder_AndReStampedOnceTheLeaseIsOverAsync, DapperIntakeRestampTests.AStoreThatCommitsAfterAFlip_IsReStampedAndClaimed_HoweverLateTheFirstSweepRunsAsync}
+
+Each sweep also looks for rows no open flip leads to, such as rows an earlier release left behind:
+
+- **Owners that own no partition,** one index step each in the owner-led indexes below.
+- **The next `intake_check_rows` rows** ([`wh_settings`](../../operations/configuration/configuration-reference.md#database-side-settings),
+  5000 by default) of each work table, resuming where the last sweep stopped. So every row is reached in turn, and no
+  sweep reads the whole queue.
+
+All waiting rows of a former owner found this way are re-stamped.
+{verified: IntakeRestampSqlTests.ARowWhoseFormerOwnerHasNoFlipRecord_IsRecoveredAsync, IntakeRestampSqlTests.ARowNamingALiveFormerOwner_WithNoFlipRecord_IsRecoveredAsync, IntakeRestampSqlTests.AGoneOwnersRow_BehindMoreRowsThanTheCheckReads_IsFoundThroughTheOwnerIndexAsync, IntakeRestampSqlTests.TheCheck_GoesOnWhereItStopped_SoItReachesEveryRow_AndStartsAgainAtTheEndAsync, IntakeRestampSqlTests.ASweepWithNothingStranded_DoesNotReadTheBacklogAsync, DapperIntakeRestampTests.ARowWhoseFormerOwnerHasNoFlipRecord_IsRecoveredAsync}
+
+A coalesced message released on its deadline names no owner, so every claimer reads it. A flip does not rewrite a message
+while it is parked in its group, so the owner it was stored with may have lost the partition since.
+{verified: CoalesceFoldCoordinatorSqlTests.ReleaseMatured_OfASingleWhosePartitionMovedWhileItWasParked_LeavesItToThePartitionsOwnerAsync, DapperIntakeRestampTests.ReleaseMatured_OfASingleWhosePartitionMovedWhileItWasParked_LeavesItToThePartitionsOwnerAsync}
 
 | Choice | Why | Verified |
 |---|---|---|
@@ -586,11 +612,12 @@ flip away from their owner, and only within two of its graces after that flip.
 | `wh_i_own` still decides. | A recorded owner can go stale between a flip and its re-stamp; the window narrows what is read, the ownership table decides what is taken. | {verified: MapModeStarvationSqlTests.APeerBacklogInsideTheWindow_LeavesTheClaimersDueRowToItAsync, MapModeStarvationSqlTests.OutboxAndPerspective_APeerBacklogInsideTheWindow_LeavesTheClaimersRowsToItAsync} |
 | Split indexes for rows with and without an owner. | An owner-led index cannot serve an ordered `IS NULL` read, which is every read in legacy mode. | {verified: ClaimIntakeIndexSqlTests.ABacklogOfNoRecordedOwner_IsReadToItsWindowsBoundsAndNoFurtherAsync, ClaimIntakeIndexSqlTests.OutboxAndPerspectiveWindows_ReadEachOwnerRangeOnce_AndNoPeerRowAsync} |
 | A flip rewrites leased rows too. | A row released later must land in its new owner's window, not its old one. | {verified: IntakeOwnerSqlTests.Ack_RewritesTheIntakeOwnerOfEveryPendingRowOfTheMovedPartitions_LeasedOrNotAsync} |
+| A flip stays open until a sweep has settled it, not for a set time. | The sweep can be paused for long, as during a deployment. A time limit would leave a row stored at the flip waiting for good, with no attempt and no error. | {verified: IntakeRestampSqlTests.AStoreThatCommitsAfterAFlip_IsReStampedAndClaimed_HoweverLateTheFirstSweepRunsAsync, IntakeRestampSqlTests.AnOpenFlip_ReachesItsRow_WithoutTheBoundedCheckFindingItAsync} |
 | A renumbered row loses its owner. | Its partition changed, so its recorded owner says nothing about it; NULL is read by everyone. | {verified: IntakeOwnerSqlTests.Recompute_ARenumberedRow_LosesItsIntakeOwner_SoEveryClaimerReadsItAsync, IntakeOwnerQueuesSqlTests.Recompute_ARenumberedOutboxRow_LosesItsIntakeOwnerAsync} |
 
 **Rolling deploy.** An older writer stores NULL, which every claimer reads; an older claim ignores the column. No
 function signature changes. **Cost:** one read per store call in map mode (the owners of its partitions), nothing
-written that was not written before; a flip writes the rows of the partitions it moves, which it already locks.
+written that was not written before; a flip writes the rows of the partitions it moves, in bounded batches.
 
 ## Fencing {#fencing}
 {verified: OwnershipFencingSqlTests.HeldEpoch_IsTheOwnersEpochInEitherState_AndMinusOneForAnyoneElseAsync, OwnershipFencingSqlTests.EpochIsCurrent_OnlyForThePartitionsCurrentEpoch_AndAlwaysForAWriteThatNamesNoneAsync, OwnershipFencingSqlTests.Flush_AnOutboxCompletionUnderAStaleEpoch_AffectsNoRow_AndIsReportedFencedAsync, OwnershipFencingSqlTests.Flush_AnOutboxCompletionUnderTheCurrentEpoch_CompletesAsBeforeAsync, OwnershipFencingSqlTests.Flush_APerspectiveEventCompletionUnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.Flush_ACursorAdvanceUnderAStaleEpoch_LeavesTheCursorAsItWasAsync, OwnershipFencingSqlTests.Flush_AFailureUnderAStaleEpoch_IsNotRecordedAsync, OwnershipFencingSqlTests.ReportedFailure_UnderAStaleEpoch_IsNotRecorded_AndOneThatNamesNoEpochIsAsync, OwnershipFencingSqlTests.PublishMark_UnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.CompletePerspective_UnderAStaleEpoch_AffectsNoRowAsync, OwnershipFencingSqlTests.HandlerCommit_UnderAStaleEpoch_CommitsNothing_NeitherTheCompletionNorWhatTheHandlerEmittedAsync, OwnershipFencingSqlTests.HandlerBatch_AStaleItemIsReturnedFenced_AndTheRestCommitAsync, OwnershipFencingSqlTests.SwitchOff_AnEpochIsIgnored_AndTheWriteLandsAsBeforeAsync, OwnershipFencingSqlTests.MapMode_AWriteThatNamesNoEpoch_LandsAsBeforeAsync}
@@ -774,11 +801,12 @@ implements `CompleteExpiredHandoversAsync`. `IWorkCoordinator` gains `GetPartiti
 ### Releasing a holder's leases {#releasing-a-holders-leases}
 {verified: HolderReleaseSqlTests.EveryWholeHolderRelease_GoesThroughTheOneReleaseFunction_AndWritesNoLeaseOfItsOwnAsync, HolderReleaseSqlTests.Ack_ARowRefundedBackToNoClaim_UnrecordsItsDerivationSchemeAsync, HolderReleaseSqlTests.DeadlineSweep_AnInboxRowWhoseLeaseRanOut_IsStampedAs740sLapsedLaneStampsItAsync, HolderReleaseSqlTests.Reap_AnInboxRowWhoseLeaseRanOut_IsStamped_AndOneStillLeasedIsNotAsync, HolderReleaseSqlTests.Ack_RingsTheNewOwnerOnce_AndNeverTheOldOwnerAsync, HolderReleaseSqlTests.Ack_WithNothingHeld_StillRingsTheNewOwner_ForWhatArrivedWhileNobodyCouldClaimAsync, HolderReleaseSqlTests.DeadlineSweep_RingsTheNewOwnerOnceAsync, HolderReleaseSqlTests.Deregister_RingsTheLiveOwnerOfWhatItReleased_AndNotItselfAsync, HolderReleaseCharacterizationSqlTests.Reap_WakesEveryLiveInstanceItself_AndQueuesNoDoorbellAsync, HolderReleaseCoordinatorTests.AcknowledgeHandover_ThroughTheCoordinator_TheNewOwnerHearsItAsync, HolderReleaseCoordinatorTests.CompleteExpiredHandovers_ThroughTheAssignerStore_TheNewOwnerHearsItAsync, DapperHolderReleaseTests.Deregister_ThroughTheCoordinator_TheOwnerOfWhatItReleasedHearsItAsync}
 
-Every release that hands a holder's leases back goes through one function, `wh_release_holder_leases(holder,
+Every release that hands a whole holder's leases back goes through one function, `wh_release_holder_leases(holder,
 partitions or all, refund, stamp, expired before, ring)` (migration 1140): the heartbeat's reap of a dead instance
-(`cleanup_stale_instances`), a graceful deregistration, a handover's acknowledgement, the deadline sweep, and the
-[safety sweep](claim-loop.md#the-safety-sweep). It keeps the filters and lock order of the release it generalizes (the
-outbox in stream, created, id order), and rows go back unowned.
+(`cleanup_stale_instances`), a graceful deregistration, a handover's acknowledgement and the deadline sweep. The
+[safety sweep](claim-loop.md#the-safety-sweep) releases every holder's lapsed leases at once, so it writes them itself, by
+the same rules (migration 1714). Rows are locked in [each table's one order](failure-and-recovery.md#one-lock-order-per-work-table)
+and go back unowned.
 
 | Rule | Why | Verified |
 |---|---|---|

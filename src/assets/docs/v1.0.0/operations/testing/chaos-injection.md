@@ -37,6 +37,7 @@ flowchart LR
 - **Active in tests**: Enable `Guardrails.EnableChaosHooks = true` and register a custom `IChaosInjector` to simulate crashes, exceptions, or pauses at exact worker checkpoints {verified: ChaosInjectorDefaultTests.ARealInjectorIsInvokedAtACheckpointAsync, ChaosInjectorInvokerTests.BeforeCheckpointAsync_Active_DelegatesToInjectorWithCheckpointNameAsync}.
 
 ```csharp{title="Inject a fault at a named checkpoint in tests" description="Enables Guardrails.EnableChaosHooks and registers a test IChaosInjector to intercept worker execution." framework="NET10" category="Testing" difficulty="INTERMEDIATE" tags=["testing", "chaos", "fault-injection"] tests=["ChaosInjectorDefaultTests.ARealInjectorIsInvokedAtACheckpointAsync", "ChaosInjectorDefaultTests.ARealInjectorReportsActiveWhenHooksAreEnabledAsync"]}
+using Whizbang.Core.Configuration;
 using Whizbang.Core.Messaging;
 
 services.Configure<WhizbangOptions>(o => o.Guardrails.EnableChaosHooks = true);

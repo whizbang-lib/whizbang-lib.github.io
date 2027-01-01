@@ -23,6 +23,7 @@ codeReferences:
   - src/Whizbang.Transports.AzureServiceBus/AsbThrottleBackoffPolicy.cs
   - src/Whizbang.Transports.AzureServiceBus/AsbAcceptorMetrics.cs
   - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
+  - src/Whizbang.Transports.AzureServiceBus/ReceiveSlotTracker.cs
   - src/Whizbang.Transports.AzureServiceBus/AzureServiceBusConnectionRetry.cs
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusSubscriptionNameHelper.cs
   - src/Whizbang.Transports.AzureServiceBus/IServiceBusAdminClient.cs
@@ -42,6 +43,10 @@ testReferences:
     tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
   - >-
     tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusTransportLivenessWiringTests.cs
+  - >-
+    tests/Whizbang.Transports.AzureServiceBus.Tests/ReceiveSlotTrackerTests.cs
+  - >-
+    tests/Whizbang.Transports.AzureServiceBus.Component.Tests/AzureServiceBusTransportBatchPipelineTests.cs
   - >-
     tests/Whizbang.Transports.AzureServiceBus.Tests/AzureServiceBusConnectionRetryTests.cs
   - >-
@@ -562,6 +567,9 @@ busy, timeouts) go through the SDK's retry policy; communication problems and ti
 session that cannot be locked), quota and general errors are not disconnects; nor are errors from a handler,
 settlement, lock renewal or closing a session.
 
+A processor can also stop receiving, or leave one message unreceived, without any error. The
+[receive-liveness watchdog](#receive-liveness) finds that case and reports it as a disconnect too.
+
 A subscription reports at most one disconnect. None is reported while the application has paused the subscription
 (a reconnect would hand back an active subscription and undo the pause), nor after the subscription or the transport
 is disposed.
@@ -588,13 +596,16 @@ worker.SubscriptionStatusChanged += (_, e) => {
 ### Unavailable topics and subscriptions {#unavailable-entities}
 
 A processor whose topic or subscription does not exist (`MessagingEntityNotFound`) or is disabled
-(`MessagingEntityDisabled`) fails every receive at once. The SDK retries such a receive with no delay of its own and
-calls the error handler for every attempt on every receive slot, so a subscription missing from the broker (on the
-emulator, or with [auto-provisioning](#auto-provisioning) off) used to produce thousands of Error lines a second for as
-long as the host ran ([#3118](https://github.com/whizbang-lib/whizbang/issues/3118)).
+(`MessagingEntityDisabled`), or whose identity may not receive from it (an `UnauthorizedAccessException`, reported as
+`Unauthorized`), fails every receive at once. The SDK retries such a receive for as long as the processor runs and calls
+the error handler for every attempt on every receive slot, so a subscription missing from the broker (on the emulator, or
+with [auto-provisioning](#auto-provisioning) off) or a removed role assignment used to produce an Error line for each
+attempt, for as long as the host ran ([#3118](https://github.com/whizbang-lib/whizbang/issues/3118),
+[#3147](https://github.com/whizbang-lib/whizbang/issues/3147)). SDK versions before 7.20.2 had no delay between attempts,
+which made it thousands of lines a second; later ones wait a few seconds per slot.
 
-The transport now answers such a failure, when it comes from receiving or accepting a session and is not marked
-transient, the same way for every subscription, whoever subscribed:
+The transport now answers such a failure, when it comes from receiving or accepting a session and, for a Service Bus
+error, is not marked transient, the same way for every subscription, whoever subscribed:
 
 - **Reported once.** The first failure writes one Error naming the topic and subscription and the reason, with the
   exception attached:
@@ -606,6 +617,10 @@ transient, the same way for every subscription, whoever subscribed:
 - **Cleared when it delivers again.** The first message received from the entity afterward writes
   `Service Bus entity {TopicName}/{SubscriptionName} is delivering again after it was reported unavailable` at
   Information level and resets the backoff. If the entity goes away again later, that is reported afresh.
+- **Lost rights recover the same way.** Once the role assignment is back, the next restart receives again, at most 60
+  seconds later plus the time Azure takes to apply the assignment. Nothing needs restarting. The provisioned topic and
+  subscription are kept, since the entity still exists.
+  {verified: AzureServiceBusUnavailableEntityBackoffTests.Unauthorized_ManyFailedReceives_IsReportedOnceNamingTheReasonAsync, AzureServiceBusUnavailableEntityBackoffTests.Unauthorized_RightsReturn_TheProcessorIsRestartedAndDeliversAgainAsync, AzureServiceBusUnavailableEntityBackoffTests.Unauthorized_OnSettlement_IsLoggedAndLeavesTheProcessorRunningAsync}
 
 The report and the backoff are kept per topic and subscription, not per subscription object, so a caller that replaces
 the subscription (the [transport consumer's reconnect](#processor-stops)) continues the backoff instead of starting
@@ -1079,7 +1094,7 @@ var destination = new TransportDestination(
 await transport.PublishAsync(envelope, destination, cancellationToken: ct);
 ```
 
-### Subscribing to Messages
+### Subscribing to Messages {#batch-subscribe}
 
 The transport exposes **batch** subscription — `TransportConsumerWorker` uses `SubscribeBatchAsync` and feeds batches into the inbox pipeline:
 
@@ -1287,7 +1302,7 @@ receive.
 
 ## Retry and Error Handling
 
-### Automatic Retry with Abandon
+### Automatic Retry with Abandon {#dead-lettering}
 
 ```csharp{title="Automatic Retry with Abandon" description="Automatic Retry with Abandon" category="Configuration" difficulty="INTERMEDIATE" tags=["Messaging", "Transports", "Automatic", "Retry"] unverified="raw Azure Service Bus SDK processing loop — not exercised by a test"}
 try {
@@ -1399,21 +1414,156 @@ subscription until the process restarts. The transport's other defenses cannot s
 failure mode — error-driven recovery needs a surfaced exception, and connectivity checks only
 detect a disposed client, never a dead link on a live one.
 
-The **receive-liveness watchdog** closes the gap by combining two signals, so genuinely idle
-services are never restarted:
+The **receive-liveness watchdog** closes the gap. Every `ReceiveLivenessProbeInterval` it looks at
+each subscription this instance has, and it decides in two steps.
 
-1. A subscription has been **silent** (no received messages) past
-   `ReceiveLivenessSilenceThreshold`, **and**
-2. The admin plane reports a **non-empty backlog** for it.
+**A stall is suspected** when a message is waiting on a subscription the watchdog checks. It checks two kinds:
 
-Silence with an empty backlog is healthy idle — the watchdog re-baselines the silence window
-and does not query the admin plane again until the threshold elapses anew. A failed backlog
-probe is inconclusive (logged, no recovery), and the sweep loop survives any error. On
-detection the watchdog invokes the transport's existing recovery path — dispose and
-resubscribe all destinations, the same path used for surfaced connection errors — and resets
-every silence window.
+- **A silent subscription:** this instance received no message on it for `ReceiveLivenessSilenceThreshold`. The suspicion
+  is logged at Information.
+- **A subscription that keeps receiving:** once per `ReceiveLivenessBusyCheckInterval`, because one message can be stuck
+  while others are received. On a busy subscription some message is nearly always waiting, so this is routine and is
+  logged at Debug. Each check costs one admin-plane count and one peek.
 
-```csharp{title="Receive-Liveness Options" description="Watchdog configuration with defaults" category="Configuration" difficulty="INTERMEDIATE" tags=["Messaging", "Transports", "Liveness", "Recovery"] tests=["AzureServiceBusTransportUnitTests.EnableReceiveLivenessWatchdog_DefaultsToTrueAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessProbeInterval_DefaultsToSixtySecondsAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessSilenceThreshold_DefaultsToFiveMinutesAsync"]}
+The watchdog remembers the oldest waiting message. It does nothing more yet: the message may have just
+arrived, or another instance may be handling it. A message stays on the subscription, and in its
+active count, until it is settled, and the broker does not show that it is locked.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_NeverSilentWithAStuckMessage_RecoversAtTheDocumentedDelayAsync, ReceiveLivenessWatchdogTests.ProbeAsync_BusyHealthySubscription_ReadsTheBrokerOncePerBusyCheckIntervalAsync, ReceiveLivenessWatchdogTests.ProbeAsync_BusyCheckIntervalSet_ChecksAReceivingSubscriptionThatOftenAsync}
+
+**A stall is confirmed** when that same message is still the oldest one waiting after
+`ReceiveLivenessStallConfirmation`, and this instance [had room to take it](#receive-liveness-slots) all that time. By
+default that is `MaxAutoLockRenewalDuration` plus `SubscriptionLockDuration`, the longest any receiver can hold a
+message: 10 minutes with their defaults. Each instance adds
+[its share of a short spread](#receive-liveness-several-instances). Nobody is receiving the message, so the watchdog logs
+a Warning and recovers the subscription.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_BacklogStaysPastTheConfirmationTime_RecoversAtTheDocumentedDelayAsync, ReceiveLivenessWatchdogTests.ProbeAsync_AnotherInstanceHoldsOneMessageAcrossSeveralSweeps_DoesNotRecoverAsync, ReceiveLivenessWatchdogTests.StallConfirmation_NotSet_IsTheLongestAReceiverCanHoldAMessageAsync}
+
+**A suspicion is cleared** when any of these happens:
+
+- This instance received **that** message, or the subscription was established again. Receiving other messages does not
+  clear it: they show that the subscription receives, not that anybody receives the message that is stuck.
+- No message is waiting any more.
+- The oldest message has changed, so some receiver is working through the backlog.
+
+A cleared suspicion is logged with its reason, at the level it was raised at.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_SameMessageStaysTheOldestWhileOthersAreReceived_RecoversOnceConfirmedAsync, ReceiveLivenessWatchdogTests.ProbeAsync_OldestMessageIsDeliveredHereAgainAndAgain_DoesNotRecoverAsync, AzureServiceBusTransportLivenessWiringTests.EveryReceivePath_OnlyTheSuspectedMessageEndsTheSuspicionAsync, ReceiveLivenessWatchdogTests.ProbeAsync_MessageArrivesAsTheSubscriptionIsProbedThenIsReceived_DoesNotRecoverAsync, ReceiveLivenessWatchdogTests.ProbeAsync_CountedMessageIsGoneWhenPeeked_SuspectsNothingAsync, ReceiveLivenessWatchdogTests.ProbeAsync_OldestMessageChangesWhileOthersAreReceived_DoesNotRecoverAsync, ReceiveLivenessWatchdogTests.ProbeAsync_AnotherInstanceKeepsASteadyBacklogMoving_DoesNotRecoverAsync, ReceiveLivenessWatchdogTests.ProbeAsync_OldestMessageChangesThenSticks_IsConfirmedFromTheNewOneAsync}
+
+```mermaid{caption="How the watchdog judges one subscription: a waiting message is only a suspicion, and it is a stall once the same message stayed the oldest for the confirmation time while this instance had room to take it." tests=["ReceiveLivenessWatchdogTests.ProbeAsync_BacklogStaysPastTheConfirmationTime_RecoversAtTheDocumentedDelayAsync","ReceiveLivenessWatchdogTests.ProbeAsync_BusyHealthySubscription_ReadsTheBrokerOncePerBusyCheckIntervalAsync","ReceiveLivenessWatchdogTests.ProbeAsync_OldestMessageChangesWhileOthersAreReceived_DoesNotRecoverAsync","ReceiveLivenessWatchdogTests.ProbeAsync_DeepBacklogWithEverySlotBusyForAnHour_DoesNotRecoverAsync","ReceiveLivenessWatchdogTests.ProbeAsync_RecoveryDoesNotHelp_WaitsTwiceAsLongBeforeEachFurtherOneAsync"]}
+flowchart TD
+  C{Silent, or busy check due?} -->|no| N[Nothing to do]
+  C -->|yes| W{A message is waiting?}
+  W -->|no| H[Healthy]
+  W -->|yes| S{Same oldest message<br/>as before?}
+  S -->|no| F[Suspected: follow this message]
+  S -->|yes| T{The oldest for the confirmation time<br/>while this instance had room?}
+  T -->|no| K[Keep following it]
+  T -->|yes| R[Warning: replace this subscription]
+  R --> D[Same message again:<br/>the next wait is twice as long]
+```
+
+Silence with nothing waiting is healthy idle: the silence window starts again, and the broker is not
+asked again until it has passed. When the broker cannot be read, the sweep skips that subscription
+with a Warning and keeps any suspicion as it was. The sweep loop survives any error. Deferred
+messages are passed over, because no receiver is given them.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_SilentPastThresholdWithoutBacklog_RebaselinesInsteadOfRecoveringAsync, ReceiveLivenessWatchdogTests.ProbeAsync_BrokerReadFails_KeepsTheSuspicionAndGoesOnToTheNextAsync, AzureServiceBusTransportLivenessWiringTests.OldestWaitingMessage_DeferredMessagesAhead_AreNotTheStuckMessageAsync}
+
+### Detection delay {#receive-liveness-delay}
+
+A subscription with a stuck message is replaced **within 19 minutes** with the defaults. The parts are:
+
+| Part | Option | Default |
+|---|---|---|
+| Until the message is first looked at, on a silent subscription | `ReceiveLivenessSilenceThreshold`, from the last message received | 5 minutes |
+| The same, on a subscription that keeps receiving | `ReceiveLivenessBusyCheckInterval`, from the moment it became the oldest one waiting | 5 minutes |
+| Until the stall is confirmed | `ReceiveLivenessStallConfirmation` | 10 minutes |
+| This instance's share of the spread | up to `ReceiveLivenessRecoverySpread` | 2 minutes |
+| Until the next sweep, twice | two `ReceiveLivenessProbeInterval`s | 2 minutes |
+
+Time the message spends [waiting for a slot](#receive-liveness-slots) comes on top, and so does the longer wait
+[after a recovery that did not help](#receive-liveness-repeated).
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_BacklogStaysPastTheConfirmationTime_RecoversAtTheDocumentedDelayAsync, ReceiveLivenessWatchdogTests.ProbeAsync_NeverSilentWithAStuckMessage_RecoversAtTheDocumentedDelayAsync}
+
+- **To detect a stall sooner,** set `ReceiveLivenessStallConfirmation` to a shorter time, but no
+  shorter than your longest message handling time. Below that, a message another instance is still
+  handling looks like a stall.
+- **With unlimited lock renewal, set it.** When `MaxAutoLockRenewalDuration` is
+  `Timeout.InfiniteTimeSpan` there is no longest hold to use. While the option is unset a stall is
+  only logged as suspected, and the subscription is never recovered.
+  {verified: ReceiveLivenessWatchdogTests.StallConfirmation_NotSetWithUnlimitedRenewal_NeverConfirmsAsync, ReceiveLivenessWatchdogTests.StallConfirmation_Set_IsUsedAsItIsAsync}
+
+### Waiting for a slot {#receive-liveness-slots}
+
+Under a deep backlog the oldest message can wait a long time only because this instance is busy. It takes
+`MaxConcurrentSessions` sessions at once, or without sessions `MaxConcurrentCalls` messages. While every one of these
+slots is in use, the message is waiting its turn. It is not stuck.
+
+- **The confirmation time counts from the last moment this instance had no room.** When a slot frees, the count starts
+  again from there.
+- **One Information line says so, once per message,** when the message has waited the whole confirmation time and only the
+  busy slots explain it: `Message <n> on <topic>/<subscription> has been the oldest for <s>s, and is waiting for a slot`.
+- **Hung handlers are still found.** A slot with no new delivery for the confirmation time no longer counts as busy. So
+  handlers that hang on every slot delay the recovery by that time, and do not prevent it.
+- **A stuck message is not confirmed while load stays at the limit.** An instance that fills every slot at least once per
+  confirmation time keeps starting the count again. It confirms a stuck message only once load drops. Raise
+  `MaxConcurrentSessions`, or add instances, if the Information line keeps appearing.
+
+A [batch subscription](#batch-subscribe) without sessions hands each message on at once, so it always has room.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_DeepBacklogWithEverySlotBusyForAnHour_DoesNotRecoverAsync, ReceiveLivenessWatchdogTests.ProbeAsync_SlotsFullThenFreed_CountsFromTheMomentTheyFreedAsync, ReceiveLivenessWatchdogTests.ProbeAsync_EverySlotHung_IsStillReportedAndRecoveredAsync, ReceiveLivenessWatchdogTests.ProbeAsync_SameOldestMessageWithASlotFree_RecoversAsync, AzureServiceBusTransportLivenessWiringTests.SessionSubscription_EverySlotHeld_CountsTheStallFromTheSlotThatFreesAsync, AzureServiceBusTransportLivenessHandlingTests.NonSessionSubscription_EveryCallInProgress_CountsTheStallFromTheCallThatEndsAsync, ReceiveSlotTrackerTests.Hold_AfterAnotherSlotOutlivedItsHold_IsNotFullAsync}
+
+### What is recovered {#receive-liveness-recovery}
+
+The whole stalled subscription is replaced, and only that one, even when it is still receiving other messages. The SDK
+gives no way to close one session from outside its handler, and the broker does not say which session is stuck. Nothing
+in flight is lost. The processor is stopped first, which waits for its running handlers. A message they could not
+complete is left to the broker, which delivers it again.
+{verified: AzureServiceBusTransportLivenessHandlingTests.StalledSubscription_StillHandlingAnotherMessage_IsReportedOnceAndTheMessageCompletesAsync, AzureServiceBusTransportBatchPipelineTests.NonSessionBatch_ReceiverClosedBeforeCompletion_LeavesRedeliveryToTheBrokerAsync}
+
+The transport reports it as a
+[subscription disconnect](transports.md#subscription-disconnects), and whoever listens for its
+disconnect disposes it and subscribes again. The transport consumer always listens. The other
+subscriptions keep running, with the messages they are handling.
+{verified: AzureServiceBusTransportLivenessWiringTests.StalledSubscription_WithADisconnectListener_IsTheOnlyOneReportedAsync, ReceiveLivenessWatchdogTests.ProbeAsync_OneStalledAmongHealthySubscriptions_RecoversOnlyThatOneAsync}
+
+A subscription with no `OnDisconnected` handler cannot be replaced this way. The transport then calls
+its recovery handler, which establishes **every** subscription again. If your own code
+subscribes, attach a handler. A subscription your application disposed is left alone.
+{verified: AzureServiceBusTransportLivenessWiringTests.Subscribe_WithoutReceives_SilencePastThresholdInvokesRecoveryHandlerAsync, AzureServiceBusTransportLivenessWiringTests.DisposedSubscription_SilentWithABacklog_IsNotRecoveredAsync}
+
+### When a recovery does not help {#receive-liveness-repeated}
+
+A recovery that leaves the same message the oldest one waiting did not help, and each one interrupts the messages the
+subscription is handling. So while that message stays the oldest, each further recovery waits twice as long as the one
+before, starting from the confirmation time, up to `ReceiveLivenessMaxRecoveryDelay` (1 hour by default). A Warning says
+that the last recovery did not help, and names the message and how many there were in a row.
+
+With the defaults the waits are 10, 20, 40 and then 60 minutes, each after the check that finds the message again.
+Receiving the message, finding another one the oldest, or finding none waiting starts over. A value below the
+confirmation time never shortens it.
+
+When several recoveries do not free the message, this instance's receiver is probably not what holds it back. Look at the
+message itself and at the receivers of the other instances.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_RecoveryDoesNotHelp_WaitsTwiceAsLongBeforeEachFurtherOneAsync, ReceiveLivenessWatchdogTests.ProbeAsync_MaxRecoveryDelayBelowTheConfirmationTime_KeepsTheConfirmationTimeAsync, ReceiveLivenessWatchdogTests.ProbeAsync_MessageReceivedAfterARecovery_StartsOverAsync, ReceiveLivenessWatchdogTests.ProbeAsync_AnotherMessageSticksAfterARecovery_StartsOverAsync, ReceiveLivenessWatchdogTests.ProbeAsync_NothingWaitsAfterARecovery_StartsOverAsync}
+
+### Several instances {#receive-liveness-several-instances}
+
+Every instance that shares the subscription sees the same stuck message, and the broker does not say whose receiver holds
+it back. So each instance that confirms the stall replaces its own subscription. To keep them from all doing it at once,
+each one draws a share of `ReceiveLivenessRecoverySpread` (2 minutes by default) when it starts, and waits that much
+longer. The first recovery can then free the message before the next instance acts. `00:00:00` has every instance
+recover as soon as it confirms the stall.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_TwoInstancesConfirmTheSameStall_OnlyTheFirstRecoversAsync, ReceiveLivenessWatchdogTests.ProbeAsync_RecoverySpread_DelaysThisInstanceByItsShareAsync}
+
+### Known limit {#receive-liveness-limit}
+
+When several instances share a subscription and only one of them has a stalled receiver, the others
+keep the backlog moving, so the oldest message keeps changing and the stall is not detected. From the
+broker, that instance looks the same as one that is simply given no messages. No message is stuck
+meanwhile. The stall is detected once the backlog stops moving.
+{verified: ReceiveLivenessWatchdogTests.ProbeAsync_AnotherInstanceKeepsASteadyBacklogMoving_DoesNotRecoverAsync}
+
+### Options {#receive-liveness-options}
+
+```csharp{title="Receive-Liveness Options" description="Watchdog configuration with defaults" category="Configuration" difficulty="INTERMEDIATE" tags=["Messaging", "Transports", "Liveness", "Recovery"] tests=["AzureServiceBusTransportUnitTests.EnableReceiveLivenessWatchdog_DefaultsToTrueAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessProbeInterval_DefaultsToSixtySecondsAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessSilenceThreshold_DefaultsToFiveMinutesAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessStallConfirmation_DefaultsToTheLongestHoldAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessBusyCheckInterval_DefaultsToFiveMinutesAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessMaxRecoveryDelay_DefaultsToOneHourAsync", "AzureServiceBusTransportUnitTests.ReceiveLivenessRecoverySpread_DefaultsToTwoMinutesAsync"]}
 services.AddWhizbangAzureServiceBusTransport(options => {
   // Default: enabled. Requires the admin client (management-plane access) — without it the
   // watchdog disables itself, because silence alone cannot distinguish a stalled receiver
@@ -1423,11 +1573,27 @@ services.AddWhizbangAzureServiceBusTransport(options => {
   // How often the watchdog sweeps tracked subscriptions.
   options.ReceiveLivenessProbeInterval = TimeSpan.FromSeconds(60);
 
-  // How long a subscription may be silent before the backlog probe decides
-  // stalled-vs-idle.
+  // How long a subscription may be silent before its backlog is checked.
   options.ReceiveLivenessSilenceThreshold = TimeSpan.FromMinutes(5);
+
+  // How often a subscription that keeps receiving is checked for a message that is stuck.
+  options.ReceiveLivenessBusyCheckInterval = TimeSpan.FromMinutes(5);
+
+  // How long the same message must stay the oldest one waiting before the subscription is
+  // recovered. Default: not set, which uses MaxAutoLockRenewalDuration + SubscriptionLockDuration.
+  options.ReceiveLivenessStallConfirmation = null;
+
+  // The longest wait before the subscription is recovered again over the same message.
+  options.ReceiveLivenessMaxRecoveryDelay = TimeSpan.FromHours(1);
+
+  // The time over which instances that share a subscription spread the recovery of one stall.
+  options.ReceiveLivenessRecoverySpread = TimeSpan.FromMinutes(2);
 });
 ```
+
+`ReceiveLivenessBusyCheckInterval` and `ReceiveLivenessMaxRecoveryDelay` must be more than zero, and
+`ReceiveLivenessRecoverySpread` must not be negative. Creating the transport fails otherwise, naming the option.
+{verified: ReceiveLivenessWatchdogTests.Constructor_BusyCheckIntervalNotPositive_ThrowsNamingTheOptionAsync, ReceiveLivenessWatchdogTests.Constructor_MaxRecoveryDelayNotPositive_ThrowsNamingTheOptionAsync, ReceiveLivenessWatchdogTests.Constructor_RecoverySpreadNegative_ThrowsNamingTheOptionAsync}
 
 Recovery re-establishes subscriptions through the same provisioning path as startup. Filter
 rules apply **idempotently** there: when a subscription's rules already match the desired
@@ -1589,6 +1755,22 @@ options.MaxConcurrentCalls = 20;  // Process 20 messages in parallel
 - **I/O-bound handlers**: Set to 2-4x CPU core count
 - **High throughput**: Increase to 50-100 (monitor memory)
 
+### Publish concurrency {#publish-concurrency}
+
+`PublishMaxConcurrency` (default 200) is how many streams the transport publishes at once. A bulk publish groups its
+messages by stream and sends each stream's messages in order, one batch after another. More streams at once drain a burst
+over many streams faster, up to what the namespace takes in. On the Standard tier the namespace is usually the limit, so
+lower the value (32 to 64) when the log shows many retries.
+{verified: AzureServiceBusTransportUnitTests.PublishMaxConcurrency_DefaultsTo200Async}
+
+### Prefetch {#prefetch}
+
+`PrefetchCount` (default 50) is how many messages each receiver buffers ahead of processing. `MaxConcurrentSessions` times
+`PrefetchCount` is the most messages an instance buffers. Raise it, to 100 to 200, for imports with many events per stream.
+Keep it bounded: when an instance dies, the messages in its buffer wait for their session lock to expire before they are
+delivered again.
+{verified: AzureServiceBusTransportUnitTests.PrefetchCount_DefaultsTo50Async}
+
 ### Batching
 
 The transport implements bulk publish (`TransportCapabilities.BulkPublish`): messages destined for the same topic are packed into `ServiceBusMessageBatch` chunks and sent with one network call per batch:
@@ -1657,7 +1839,7 @@ services.AddWhizbang()
 
 **Causes**:
 1. Correlation filter misconfiguration
-2. Subscription doesn't exist: the transport logs one Error, `Service Bus entity {TopicName}/{SubscriptionName} is unavailable (MessagingEntityNotFound)`, and retries it with backoff (see [Unavailable topics and subscriptions](#unavailable-entities))
+2. Subscription doesn't exist: the transport logs one Error, `Service Bus entity {TopicName}/{SubscriptionName} is unavailable (MessagingEntityNotFound)`, and retries it with backoff (see [Unavailable topics and subscriptions](#unavailable-entities)). The same line with `(Unauthorized)` means the host's identity lost its Listen right (Azure Service Bus Data Receiver)
 3. Destination property mismatch
 
 **Solution**:

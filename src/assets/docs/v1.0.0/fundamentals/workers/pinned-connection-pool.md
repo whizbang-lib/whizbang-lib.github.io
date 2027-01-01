@@ -24,6 +24,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PinnedConnectionPoolPrimitivesTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PinnedPoolRegistrationTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/PinnedConnectionPoolIntegrationTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/PinnedConnectionPoolCoverageTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoordinatorConnectionScopeLifetimeTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/WorkCoordinatorGatePinnedExemptionTests.cs
 ---
@@ -84,7 +85,6 @@ Eligibility is **tier-driven**, not per-worker config. The tiers reflect measure
 | Worker | Why it's tier 1 |
 |---|---|
 | `ClaimWorker` | Hot poll loop — calls `claim_work` + 3× `claim_orphaned_*` per wake; biggest single DB-time consumer |
-| `OutboxPublishWorker` | Drains outbox work (`fetch_outbox_batch`), publishes, flushes completions |
 | `HeartbeatWorker` | Upserts `wh_service_instances` on its cadence (30 s default, 60 s when the alive-lock is held); always-on |
 | `LeaseRenewalWorker` | Flushes batched `wh_active_streams.lease_expiry` renewals as requests arrive; always-on |
 
@@ -140,7 +140,25 @@ The options class is `WhizbangPinnedPoolOptions`. The registration helper takes 
 | `IncludeFlushWorkers` | bool | `true` | Whether tier-2 flush workers also pin. |
 | `ExcludeWorkers` | IList&lt;string&gt; | `[]` | CLR short names (no namespace) of workers to skip. Escape hatch. |
 | `ConnectionLifetimeSeconds` | int | `1800` | Auto-recycle a connection after this many seconds. |
-| `BorrowTimeoutMilliseconds` | int | `5000` | How long a worker waits to borrow before throwing. |
+| `BorrowTimeoutMilliseconds` | int | `5000` | How long a worker waits to borrow before throwing. Zero or less means [no deadline](#borrow-deadline). |
+
+### The borrow deadline {#borrow-deadline}
+
+A borrow does two things: it waits until the pool has room, and then, if no open connection is free, it opens one.
+`BorrowTimeoutMilliseconds` covers both. When it runs out, the borrow throws `TimeoutException` and is counted
+in `borrow.timeouts`. The message says which part ran out of time:
+
+- **The pool had no room.** Raise `Size`, or look for a worker that holds a connection too long.
+- **The pool had room, but the server did not open a connection in time.** Check that the server can be reached.
+
+**No deadline.** With `BorrowTimeoutMilliseconds` at zero or less, a borrow from a full pool waits until a connection is
+returned or the caller's token is canceled. It is never counted as a borrow timeout.
+{verified: PinnedConnectionPoolIntegrationTests.RealPool_NoBorrowTimeout_ExhaustedPool_WaitsOutsideTheConnectTimeoutUntilCanceledAsync}
+
+**The connect timeout bounds only opening a connection.** The connection string's own `Timeout` (15 seconds by default)
+does not end the wait for room in the pool, whatever the deadline is. So a deadline longer than 15 seconds is waited out
+in full, and even with no deadline a server that cannot be reached still fails the borrow, with Npgsql's own error.
+{verified: PinnedConnectionPoolCoverageTests.Borrow_ServerRefusesTheConnection_FailsEveryTimeInsteadOfWaitingAsync, PinnedConnectionPoolCoverageTests.Borrow_DeadlineWhileTheServerDoesNotAnswer_NamesTheServerNotThePoolSizeAsync}
 
 ### Connection-string source: name vs inline
 
@@ -280,7 +298,7 @@ Three metrics surface the pinned pool's behaviour (meter `Whizbang.Workers.Pinne
 | Metric | Type | Tags | What it shows |
 |---|---|---|---|
 | `whizbang.workers.pinned_pool.borrow.duration` | histogram (ms) | `worker` | Time from borrow request to connection handed out — should be near-zero in steady state. |
-| `whizbang.workers.pinned_pool.borrow.timeouts` | counter | `worker` | Borrow-timeout count — if non-zero, raise `Size` or investigate which worker is holding too long. |
+| `whizbang.workers.pinned_pool.borrow.timeouts` | counter | `worker` | Borrows that reached `BorrowTimeoutMilliseconds` without a connection. If non-zero, read the error: it says whether the pool was full or the server did not answer ([the borrow deadline](#borrow-deadline)). |
 | `whizbang.workers.pinned_pool.connection_recycles` | counter | — | Connection recycles driven by `ConnectionLifetimeSeconds`. |
 
 Pair these with `pg_stat_statements` to confirm the post-enable `DISCARD ALL` share has dropped.

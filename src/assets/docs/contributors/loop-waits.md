@@ -111,6 +111,13 @@ if (reserved.TryTake()) {
 }
 ```
 
+## Leaving a loop on cancellation {#leaving-a-loop}
+
+Leave a worker's loop with `catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)`. Without the
+filter, any cancellation inside a pass, such as a statement the server canceled, ends the worker for good. A source guard
+fails when a hosted worker has an unfiltered catch around more than a wait.
+{verified: CancellationFilterSourceGuardTests.NoHostedWorker_TakesEveryCancellationForItsStopAsync}
+
 ## The analyzer {#the-analyzer}
 
 [WHIZ612](../v1.0.0/operations/diagnostics/whiz612.md) reports any `Task.WhenAny` or `Task.WaitAny` in `src/` that

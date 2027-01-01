@@ -32,6 +32,12 @@ flowchart LR
     Store -->|None| Nulls["Return (null, null)"]
 ```
 
+## What decides an inversion
+
+The commit sequence decides whenever the cursor has one, because event ids created in the same millisecond do not say
+which event was stored first. The worker compares event ids only when neither the cursor nor any pending event has a
+commit sequence, which happens for rows written before commit sequences were recorded.
+
 ## Contract
 
 ```csharp{title="Resolve persisted or cached perspective cursor" description="Retrieves the last applied event identifier and commit sequence for inversion detection." framework="NET10" category="Perspectives" difficulty="INTERMEDIATE" tags=["perspectives", "cursor", "rewind"] tests=["PerspectiveCursorResolverTests.WarmCache_ResolverReturnsCachedValues_DoesNotCallCoordinatorAsync", "PerspectiveCursorResolverTests.ColdCache_NoPersistedCursor_ResolverReturnsNullsAsync"]}
@@ -40,8 +46,8 @@ var (lastEventId, lastCommitSequence) = await cursorResolver.GetAsync(
   perspectiveName,
   cancellationToken);
 
-if (lastEventId is not null && incomingEventId < lastEventId) {
-  // Out-of-order arrival: trigger perspective rewind from the earlier boundary
+if (lastCommitSequence is { } applied && incomingCommitSequence < applied) {
+  // Out-of-order arrival: the perspective rewinds and replays from the earlier event
 }
 ```
 

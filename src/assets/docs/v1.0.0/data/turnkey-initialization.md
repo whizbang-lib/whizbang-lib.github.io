@@ -43,6 +43,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StartupPreflightHostTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStartupAssessorTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Schema/StartupVerdictBindingTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/SchemaContextCommandTimeoutTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -279,6 +280,16 @@ This means even if two pods manage to overlap (e.g., the first pod crashes mid-i
 ### Cancellation Safety
 
 The advisory lock is transaction-scoped (`pg_try_advisory_xact_lock`), so it can never dangle — it dies with its transaction. The rollback path that releases the pinned connection during backoff always uses `CancellationToken.None`, so a cancelled pod still frees its pooled connection instead of leaving it stranded.
+
+### The context's command timeout is given back
+
+On the EF Core driver the schema pass raises the context's command timeout for its own statements, and gives the
+context its own timeout back when the pass ends, whatever its outcome (#3199). That reset is best effort: it runs from
+the pass's `finally` and never throws over the outcome the pass already has. If it fails, the context keeps the schema
+pass's budget as its timeout, and since #3220 the failure is logged as a Warning naming the schema, with the exception:
+`Failed to reset the context's command timeout after schema initialization for schema '<schema>'; it keeps the schema
+budget`. Before, it was swallowed without a trace.
+{verified: SchemaContextCommandTimeoutTests.Reset_ClearsTheContextsCommandTimeoutAsync, SchemaContextCommandTimeoutTests.Reset_ThatFails_IsLoggedWithWhatFailed_AndDoesNotThrowAsync, SchemaContextCommandTimeoutTests.Reset_ThatFails_WithNoLogger_DoesNotThrowAsync}
 
 ## Both drivers {#both-drivers}
 

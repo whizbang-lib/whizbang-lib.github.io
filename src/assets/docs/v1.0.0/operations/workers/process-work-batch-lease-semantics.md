@@ -169,7 +169,7 @@ A legacy `register_instance_heartbeat` function (migration 010) still exists wit
 
 ## Adaptive poll interval
 
-`ClaimWorker` is the only place that calls `IWorkCoordinator.ClaimWorkAsync`. Locally-produced work bypasses the poll timer altogether: `IWorkChannelWriter.OnNewWorkAvailable`, `IInboxChannelWriter.OnNewInboxWorkAvailable`, LISTEN/NOTIFY signals (`Outbox`, `Inbox`, `OrphanRedistribute`), and NOTIFY-gate availability transitions all raise `RequestImmediatePoll()`, releasing the internal wake semaphore so the next tick fires immediately.
+`ClaimWorker` is the only place that calls `IWorkCoordinator.ClaimWorkAsync`. Locally-produced work bypasses the poll timer altogether: `INewWorkSignal.OnNewWorkAvailable`, `IInboxChannelWriter.OnNewInboxWorkAvailable`, LISTEN/NOTIFY signals (`Outbox`, `Inbox`, `OrphanRedistribute`), and NOTIFY-gate availability transitions all raise `RequestImmediatePoll()`, releasing the internal wake semaphore so the next tick fires immediately.
 
 The periodic tick exists to cover:
 

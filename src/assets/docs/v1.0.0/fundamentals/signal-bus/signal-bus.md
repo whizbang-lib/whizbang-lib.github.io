@@ -38,6 +38,8 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CoordinationSignalsSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PostgresSignalTransportUnitTests.cs
   - tests/Whizbang.Core.Component.Tests/Startup/CoordinationSourceGuardTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerInFlightReofferTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/ClaimInFlightStreamsTests.cs
 ---
 
 # System Signal Bus
@@ -524,6 +526,21 @@ is always answerable.
 
 Together the layers answer both halves of the operational question: *does the route work at all*
 (probe, on a schedule) and *is it actually being used* (edge accounting, from live traffic).
+
+#### A stream offered again after its drain is not a missed doorbell {#reoffer-after-drain-is-not-a-missed-doorbell}
+{verified: ClaimWorkerInFlightReofferTests.AHeldStreamOfferedAgainAfterItsDrain_IsNotAMissedDoorbellAsync, ClaimWorkerInFlightReofferTests.AStreamNotInFlightOnTheEmptyClaim_FoundWithoutADoorbell_IsStillAMissedDoorbellAsync, ClaimInFlightStreamsTests.EveryStreamOfEveryQueueInFlight_OnlyReoffersAsync, ClaimInFlightStreamsTests.MessageLevelInboxWork_IsNotOnlyAReofferAsync, ClaimInFlightStreamsTests.APerspectiveStreamNotInFlight_IsNotOnlyAReofferAsync, ClaimInFlightStreamsTests.AStreamInFlightOnAnotherQueueOnly_IsNotOnlyAReofferAsync}
+
+A claim does not re-offer the streams whose drain is
+[in flight](../work-coordinator/per-stream-drain.md#in-flight-markers) on its instance. When every stream the instance
+holds is in flight, the claim comes back empty, and the claim after those drains end offers the same streams again.
+That return is no discovery, and no doorbell rings for it, so it is **not judged**: a claim that follows an empty claim
+and offers only streams that empty claim named as in flight (no outbox or inbox message work, and each stream among
+its own queue's in-flight streams) records neither a missed doorbell nor a doorbell wake. Without this exception, the
+monitor counted each such return as a miss and reported the `signal-bus` component `Degraded` while NOTIFY was
+healthy ([#3218](https://github.com/whizbang-lib/whizbang/issues/3218)).
+
+A claim that also finds a stream that was not in flight on the empty claim is judged as before, so a real missed
+doorbell is still counted.
 
 ## Transports & portability
 

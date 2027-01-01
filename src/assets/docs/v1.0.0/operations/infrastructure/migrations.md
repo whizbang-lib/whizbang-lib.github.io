@@ -72,6 +72,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/CatalogCheckedDdl.cs
   - src/Whizbang.Data.Postgres/MigrationDeadlockRetry.cs
   - src/Whizbang.Data.Postgres/ConcurrentIndexBuild.cs
+  - src/Whizbang.Data.Postgres/Migrations/1520_TheDoubledBucketWalkVisitsOnlyRolledOffBuckets.sql
   - src/Whizbang.Data.Postgres/Migrations/371_RepairAnswersAreCapped.sql
   - src/Whizbang.Data.EFCore.Postgres/FrameworkIndexBuildMaintenanceStep.cs
   - src/Whizbang.Data.Postgres/Migrations/334_PacedSubscriptionBackfill.sql
@@ -155,6 +156,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/MigrationAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSchemaAgainstRunningWorkersTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/ConcurrentIndexBuildTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/CutsCarryTheirDigestSqlTests.DoubledBucketWalk.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Locks/PgNamedLockCarrierIndexTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/PerspectiveLivesAgreementTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/GeneratedContextLivesAgreementTests.cs
@@ -1357,7 +1359,7 @@ really is gone.
 
 A migration cannot `VACUUM FULL` (both are forbidden inside its transaction), so a migration that leaves a table owing a rewrite — a `DROP COLUMN`, whose bytes Postgres keeps in every pre-existing row — **records** the request via `wh_request_table_rewrite`. The runtime bloat detector records through the same function when churn bloats a table past threshold.
 
-The recorded rewrites are performed by the startup pipeline's **`Rewrite` step**: post-ready (`Blocking = false`, because deliberately unbounded work never gates readiness), fleet-exclusive under the `maintainer` duty (one instance rewrites; non-holders skip, because nobody blocks on a `VACUUM FULL`). A request is cleared only after the bloat ratio is confirmed to have dropped; an ineffective rewrite stays queued for the next boot.
+The recorded rewrites are performed by the startup pipeline's **`Rewrite` step**: post-ready (`Blocking = false`, because deliberately unbounded work never gates readiness), fleet-exclusive under the `maintainer` duty (one instance rewrites; non-holders skip, because nobody blocks on a `VACUUM FULL`). A request ends once the rewrite ran and the table was measured again. A rewrite that brought no gain ends it too, and its [post-rewrite floor](./storage-maintenance#post-rewrite-floor) holds the table back until it regrows. A rewrite that failed, did not run, or [was held back by an older transaction](./storage-maintenance#rewrite-held-by-an-older-transaction) stays queued for the next boot.
 
 The step does not rewrite a table itself. It resolves `Whizbang:Workers:Maintenance:TableRewriteStrategy` (default `Auto`) against `AllowTableRewrite` (see [Storage maintenance: table rewrite strategy](./storage-maintenance#table-rewrite-strategy)), hands each owed table to the `ITableRewriter` of the strategy that resolves, and the rewriter returns the table's bloat ratio measured afterwards. The step runs one rewriter, `VacuumFull` (`VacuumFullTableRewriter`): a `VACUUM FULL` followed by `ANALYZE`, under an ACCESS EXCLUSIVE lock for the table's duration. It runs only when `MaintenanceWorkerOptions.AllowTableRewrite` is true, because the framework cannot know how large a consumer's table is, and taking that lock unattended must be opted into. `Auto` leaves the tables to the maintenance cycle's [online rewrite](./storage-maintenance#online-rewrite) when pg_squeeze, or pg_repack with its client in process, is Ready on that start, and takes none with `VACUUM FULL`; with neither, it resolves to `VACUUM FULL` when permitted and otherwise only detects and reports. Where a capability registry is registered (both Postgres drivers register one), the step runs after the `Capabilities` step, so it knows which tool is Ready. Before it reads the candidates, every start writes the detector's settings (`table_rewrite_bloat_threshold`, `table_rewrite_min_rows`, `table_rewrite_regrowth_factor`) to `wh_settings` from configuration ([rewrite thresholds](./storage-maintenance#rewrite-thresholds)).
 
@@ -1371,7 +1373,7 @@ The step does not rewrite a table itself. It resolves `Whizbang:Workers:Maintena
 | no table owing a rewrite | Skipped: `no rewrites owed` |
 | tables rewritten | Completed: `rewrote N table(s)`, plus how many were ineffective and left queued |
 
-{verified: TableRewriteStartupStepTests.ResolvesTheRewriterByStrategyNameAsync, TableRewriteStartupStepTests.PgSqueeze_IsLeftToTheMaintenanceCycle_NotRunAtBootAsync, TableRewriteStartupStepTests.AStrategyWithNoRegisteredRewriter_SaysSo_AndLeavesTheQueueAsync, TableRewriteStartupStepTests.WithoutOperatorPermission_SkipsWithTheStatedReasonAsync, TableRewriteStartupStepTests.WithPermission_RewritesAndClearsOnlyConfirmedRequestsAsync, TableRewriteStartupStepTests.IneffectiveRewrite_LeavesTheRequestQueuedForTheNextBootAsync, TableRewriteStartupStepTests.Auto_WithPgSqueezeUsable_NamesTheOptIn_AndStartsNoOnlineRewriteAsync, TableRewriteStartupStepTests.Auto_WithPgSqueezeReady_LeavesTheTablesToTheCycle_AndTakesNoneWithVacuumFullAsync, TableRewriteStartupStepTests.EveryStart_PublishesTheEffectiveSettings_BeforeReadingTheCandidatesAsync, VacuumFullTableRewriterTests.AddWhizbangWorkers_TheRewriteStepRunsTheVacuumFullStrategyAsync}
+{verified: TableRewriteStartupStepTests.ResolvesTheRewriterByStrategyNameAsync, TableRewriteStartupStepTests.PgSqueeze_IsLeftToTheMaintenanceCycle_NotRunAtBootAsync, TableRewriteStartupStepTests.AStrategyWithNoRegisteredRewriter_SaysSo_AndLeavesTheQueueAsync, TableRewriteStartupStepTests.WithoutOperatorPermission_SkipsWithTheStatedReasonAsync, TableRewriteStartupStepTests.WithPermission_RewritesAndClearsOnlyConfirmedRequestsAsync, TableRewriteStartupStepTests.RewriteWithoutGain_EndsTheRequest_AndRecordsTheRatioItReachedAsync, TableRewriteStartupStepTests.Auto_WithPgSqueezeUsable_NamesTheOptIn_AndStartsNoOnlineRewriteAsync, TableRewriteStartupStepTests.Auto_WithPgSqueezeReady_LeavesTheTablesToTheCycle_AndTakesNoneWithVacuumFullAsync, TableRewriteStartupStepTests.EveryStart_PublishesTheEffectiveSettings_BeforeReadingTheCandidatesAsync, VacuumFullTableRewriterTests.AddWhizbangWorkers_TheRewriteStepRunsTheVacuumFullStrategyAsync}
 
 The runtime maintenance cycle **never executes a blocking rewrite**: an ACCESS EXCLUSIVE lock mid-traffic was always the wrong window. It detects, reports the bloat gauge, and records; with `PgSqueeze`, `PgRepack` in process, `Online`, or `Auto` where an online tool is Ready, it also rewrites queued tables [online](./storage-maintenance#online-rewrite), within a per-cycle byte budget.
 
@@ -1439,6 +1441,9 @@ driver registers. Among them:
 | `idx_perspective_event_urgency_versioned` | `wh_perspective_events` | The claim's window of the most urgent work, covering each row's stream version so the window stays index-only; replaces `idx_perspective_event_urgency` |
 | `idx_inbox_lock_carriers` | `wh_inbox` | The named-lock reaper's [carried check](../../fundamentals/locks/named-locks#how-carrying-work-is-found), walking the inbox rows that arrived since a grant, by `arrival_position`. Partial: only rows whose metadata carries a named-lock grant are entries, so any other write evaluates the predicate and adds nothing (#3185) |
 | `idx_outbox_lock_carriers` | `wh_outbox` | The same check over the outbox rows written since a grant, by `emission_position`; partial in the same way (#3185) |
+| `idx_stream_digests_rolled_off` | `wh_stream_digests` | The walk that finds the [digest buckets a restore before migration 1255 counted twice](../../resilience/stream-integrity#a-bucket-an-older-restore-counted-twice), by `stream_id`. Partial: only buckets whose cut's carried detail rolled off (`carried_at` set, `carried_lo` null) are entries, and a doubled bucket is always one of them, so the walk visits only the streams that hold one (#3223, migration 1520) |
+| `idx_stream_digests_carried` | `wh_stream_digests` | The check of one group for a [removed count with no event behind it](../../resilience/stream-integrity#a-removed-count-with-no-event-behind-it), by `(origin_service_id, scope_tenant, event_type, stream_id)`. Partial: only buckets a cut ever carried into (`carried_at` set) are entries, so the check reads a group's carried buckets alone (#3312, migration 1662) |
+| `idx_stream_lifecycle_open_type` | `wh_stream_lifecycle` | The [streams an end-of-life policy picks](../../fundamentals/events/stream-end-of-life#what-a-pick-reads), by `(stream_type, first_appended_at)`. Partial: only open streams with no disposition scheduled (#3383) |
 
 Each index that replaces another is built first and the one it replaces is dropped only once it is valid, so the queue
 keeps its index count and a read always has an index to use. The perspective claim takes each stream's work in its
@@ -1455,6 +1460,16 @@ Until the two lock-carrier indexes are valid, the carried check reads the inbox 
 before, so nothing waits for the build; once they are, it finds a row by the position the database gave it, whatever
 clock its host kept.
 {verified: PgNamedLockCarrierIndexTests.TheCarrierIndexes_HoldOnlyRowsThatCarryAGrant_SoAnOrdinaryWriteAddsNoEntryAsync, PgNamedLockCarrierIndexTests.WithoutTheCarrierIndexes_OrForAHoldingGrantedBeforeThePositions_TheProbeKeepsItsTimeBoundAsync}
+
+Until `idx_stream_digests_rolled_off` is valid, the doubled-bucket walk reads every stream of the store in turn, as it
+did before migration 1520, 2,000 streams per maintenance pass, and its count of rolled-off buckets left to visit is
+unknown (no `unwalked` reading), since counting them would read the whole store. Once it is valid, a pass reads the
+next streams after its cursor that hold a rolled-off bucket, so a pass is set by how many buckets rolled off, not by
+the size of the store. A walk the upgrade started goes on from its cursor either way.
+{verified: CutsCarryTheirDigestSqlTests.TheDetection_VisitsOnlyRolledOffBuckets_SoADoubledBucketPastAnyNumberOfOrdinaryStreamsIsReachedAsync, CutsCarryTheirDigestSqlTests.TheDetection_BeforeTheIndexIsBuilt_WalksEveryStreamAsBeforeAsync, CutsCarryTheirDigestSqlTests.TheCounts_SayHowManyRolledOffBucketsTheWalkHasLeft_OnceTheIndexIsBuiltAsync, CutsCarryTheirDigestSqlTests.TheStep_BeforeTheIndexIsBuilt_SaysItReadsEveryStream_AndPublishesNoUnwalkedReadingAsync}
+
+Until `idx_stream_digests_carried` is valid, the check of a group answers the same and reads every digest bucket of the
+group, as it did before migration 1662.
 
 | What the step finds | What it does |
 | --- | --- |
@@ -1501,7 +1516,8 @@ WHERE c.relname IN ('idx_event_store_type_commit_sequence', 'idx_integrity_ledge
                     'idx_inbox_state_held_lanes_covering', 'idx_inbox_state_lease_order',
                     'idx_perspective_stream_order', 'idx_perspective_stream_probe',
                     'idx_perspective_event_urgency_versioned',
-                    'idx_inbox_lock_carriers', 'idx_outbox_lock_carriers');
+                    'idx_inbox_lock_carriers', 'idx_outbox_lock_carriers',
+                    'idx_stream_digests_rolled_off');
 ```
 
 ### The inbox held-lanes index covers the walk {#the-inbox-held-lanes-index-covers-the-walk}
@@ -2127,8 +2143,9 @@ Migration 1351 adds `wh_perspective_archived_lives`, the archive of
 ### The steps {#perspective-life-key-steps}
 
 1. **At startup** the schema pass adds the two columns to an earlier release's table
-   (`ADD COLUMN IF NOT EXISTS deleted_id ... DEFAULT` the all-zero id, and `deleted_at`). Every existing row is a live
-   record.
+   (`deleted_id ... DEFAULT` the all-zero id, and `deleted_at`). Every existing row is a live
+   record. PostgreSQL does not write that default into the older rows, so the same transaction
+   [makes the table safe to squeeze](./storage-maintenance#squeeze-guard).
 2. **The `perspective-life-keys` maintenance step**, each cycle, takes each table one stage further and records the
    stage it reached:
    - adds the two checks `NOT VALID`, so adding them scans nothing;

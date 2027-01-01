@@ -41,7 +41,7 @@ flowchart LR
 ## Observing Re-Emissions
 
 ```csharp{title="Observe re-emission diagnostics on a Dispatcher publish" description="Demonstrates publishing an event consumed in the same service where ReEmissionDiagnostic records metrics without failing dispatch." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["messaging", "diagnostics", "metrics"] tests=["ReEmissionDiagnosticTests.Dispatcher_Publish_OfConsumedType_FiresTheDiagnosticAsync"]}
-await dispatcher.PublishAsync(new OrderEnrichedEvent(orderId), cancellationToken);
+await dispatcher.PublishAsync(new OrderEnrichedEvent(orderId));
 // If this service also hosts a receptor for OrderEnrichedEvent,
 // whizbang.dispatcher.re_emissions increments and logs one Warning.
 ```

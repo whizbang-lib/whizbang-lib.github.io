@@ -33,6 +33,7 @@ An operating **mode** is a name for a set of **capability outcomes**. Operators 
 | `Normal` | Production, and any environment that owns its data | Everything allowed |
 | `Isolated` | DR drill, production data in another environment, a promoted copy before its old primary is fenced | Runs fully; nothing leaves |
 | `ReadOnly` | Maintenance | Reads serve; no new commands are accepted |
+| `Disconnected` | An instance that cannot reach its database | Entered by the instance itself and left by itself; cannot be selected. See [Disconnected](disconnected) |
 | `Standby` | Reserved for a warm-standby recovery region | Reserved: setting it today is refused at start |
 
 A missing or empty `Whizbang:OperatingMode` is `Normal` (see [Changing the mode](changing-the-mode#missing-means-normal)).
@@ -104,18 +105,19 @@ production data is still production data; writing message bodies into a new tabl
 
 ## The default matrix {#default-matrix}
 
-| Capability | `Normal` | `Isolated` | `ReadOnly` |
-|---|---|---|---|
-| `whizbang.messaging.relay` | Allow | Allow on a fenced broker; otherwise Hold | Hold |
-| `whizbang.messaging.consume` | Allow | Allow on a fenced broker; otherwise Hold | Allow |
-| `whizbang.provisioning` | Allow | Allow on a fenced broker; otherwise Hold | Deny |
-| `whizbang.provisioning.recreate` | Allow | Deny | Deny |
-| `whizbang.schedules` | Allow | Hold | Hold |
-| `whizbang.commands.accept` | Allow | Allow | Deny |
-| `whizbang.external` | Allow | Suppress | Allow |
-| application capabilities | the declared default, else Allow | the declared default, else `whizbang.external`'s (Suppress) | the declared default, else `whizbang.external`'s (Allow) |
+| Capability | `Normal` | `Isolated` | `ReadOnly` | `Disconnected` |
+|---|---|---|---|---|
+| `whizbang.messaging.relay` | Allow | Allow on a fenced broker; otherwise Hold | Hold | Hold |
+| `whizbang.messaging.consume` | Allow | Allow on a fenced broker; otherwise Hold | Allow | Hold |
+| `whizbang.provisioning` | Allow | Allow on a fenced broker; otherwise Hold | Deny | Hold |
+| `whizbang.provisioning.recreate` | Allow | Deny | Deny | Deny |
+| `whizbang.schedules` | Allow | Hold | Hold | Hold |
+| `whizbang.commands.accept` | Allow | Allow | Deny | Deny |
+| `whizbang.external` | Allow | Suppress | Allow | Allow |
+| application capabilities | the declared default, else Allow | the declared default, else `whizbang.external`'s (Suppress) | the declared default, else `whizbang.external`'s (Allow) | the declared default, else `whizbang.external`'s (Allow) |
 
-Two rules sit over the matrix, and no configuration loosens them: until the state is
+Three rules sit over the matrix, and no configuration loosens them: while the instance cannot reach its database it
+receives nothing, in every mode ([receiving stops first](disconnected#pulling-stops-first)); until the state is
 [resolved](operating-mode#where-the-state-comes-from) every messaging capability and schedules are held, and on a
 protected namespace the service has reached as a restored copy every messaging capability is held, in every mode.
 

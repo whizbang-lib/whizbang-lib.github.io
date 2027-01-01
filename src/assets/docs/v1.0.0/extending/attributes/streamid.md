@@ -72,7 +72,8 @@ public record CreateOrder : ICommand {
 
 - Properties on event types (implementing `IEvent`)
 - Properties on command types (implementing `ICommand`)
-- Properties on perspective model types (required for perspective runner generation)
+- Properties on perspective model types (required for perspective runner generation), declared on the model or inherited
+  from a base class
 - Record/constructor parameters (directly, or via the `[property: StreamId]` target)
 
 ## Purpose

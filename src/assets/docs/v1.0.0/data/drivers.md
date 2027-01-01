@@ -299,7 +299,7 @@ coordinator's schema, so the drivers cannot drift. On the Dapper driver that cov
 | Area | What runs on Dapper |
 |------|---------------------|
 | Retention and storage | The offload-claim ledger and its sweep, the settled apply-path fold, the [ancient ephemeral pointer prune](../fundamentals/events/ephemeral-events.md), ephemeral reclassification and per-type grace, the lifecycle-completion cleanup, the exhausted orphan reap, [row retention](../fundamentals/perspectives/row-retention.md#dapper-driver) and the [prefix truncate](../fundamentals/events/event-streams.md#prefix-truncate-on-every-data-layer) |
-| Table maintenance | The rewrite queue and its measurements, the bloat estimate and the approximate measurement, `VACUUM (FULL)`, external and pg_squeeze rewrites, the work-table vacuum, and the queue-index survey, drop and rebuild |
+| Table maintenance | The rewrite queue and its measurements, the bloat estimate and the approximate measurement, `VACUUM (FULL)`, external and pg_squeeze rewrites, the work-table vacuum, the queue-index survey, drop and rebuild, and the check and repair of [indexes a squeeze damaged](../operations/infrastructure/storage-maintenance.md#blank-index-entries) |
 | Recovery and fleet | The stuck-row sentinels and the drop of exhausted control-plane inbox rows (`DropExhaustedInboxRowsAsync`, [exhausted rows are concluded](../operations/observability/stuck-row-sentinel.md#exhausted-rows-are-concluded)), the release of unprocessed inbox rows and unstarted leases, the service backlog the housekeeping gate reads, the broker dead-letter import, and the standby and eviction handshake |
 | Type registry, lifecycle and cursors | The type-definition catalog, its lineage and its reconcile claim, the lifecycle completion marker and the startup orphan reconciliation, the cursor batch and rewind reads, the ephemeral snapshot targets, and the local service id |
 | Coalescing | The pending groups, a group's singles, the fold and the deadline release |
@@ -327,6 +327,36 @@ Before this release the Dapper coordinator left every one of these operations at
 as the pointer prune or the lifecycle-completion window was accepted and removed nothing, the maintenance cycle found
 nothing to rewrite or vacuum, a coalesced message was parked and never shipped, and the startup lifecycle reconciliation
 never replayed anything.
+:::
+
+### The messaging data plane on Dapper {#the-messaging-data-plane-on-dapper}
+
+{verified: DapperTemporalEngineRegistrationTests.AddWhizbangPostgres_Alone_RegistersTheTemporalEngineAsync, DapperTemporalEngineRegistrationTests.ADriverGivenItsStringInCode_KeepsEveryLaneOnItsOwnDatabaseAsync, DapperTemporalEngineRegistrationTests.TheNotificationConfiguration_StillWinsOverTheDriversStringAsync, DapperHostedScheduleOccurrenceTests.AScheduledPrefixTruncate_IsDeliveredByTheHostedPipeline_OnADriverOnlyHostAsync, DriverCoordinationParityTests.EveryPieceOfThePostgresNotifications_IsRegisteredByTheDapperDriverAsync, DapperClaimOutboxAndInboxTests.AClaim_ReturnsTheOutboxStreamItLeased_AndTheFetchReturnsItsRowsAsync, DapperClaimOutboxAndInboxTests.AClaim_ReturnsTheInboxStreamItLeased_FoldedForTheBatchHooks_AndSaysHowManyRowsAsync, DapperMessagingDataPlaneTests.AnOutboxMessage_IsClaimedFetchedPublishedAndCompletedAsync, DapperMessagingDataPlaneTests.AFailedPublish_IsHeldForItsBackoff_ThenRetriedAndCompletedAsync, DapperMessagingDataPlaneTests.AMessagePastItsAttemptCap_IsMovedToTheDeadLettersAsync, DapperMessagingDataPlaneTests.AnInboxMessage_IsClaimedFetchedAndCommittedAsync, DapperMessagingDataPlaneTests.ALease_IsRenewedByItsHolder_AndLostToASuccessorOnceItLapsesAsync, DapperMessagingDataPlaneTests.TwoInstancesClaimingTheSameStreams_EachLeaseDisjointStreamsAsync, DapperHostedMessagingDataPlaneTests.AMessageAPeerServicePublished_IsReceivedClaimedAndDispatchedToItsReceptorAsync, DapperHostedMessagingDataPlaneTests.TwoHostsOfOneServiceOnOneDatabase_PublishAnOccurrenceOnceAsync, DriverDataPlaneParityTests.BothDrivers_ObserveTheSame_ThroughTheScenarioAsync}
+
+A service registered with the Dapper driver runs the same messaging data plane and
+[temporal engine](../fundamentals/temporal/temporal-engine.md) as one registered with the EF Core driver.
+`AddWhizbangPostgres(...)` is all it takes: it registers the outbox and inbox stores, the work coordinator, the Postgres
+notifications and the temporal engine, so `IScheduleManager` resolves and the schedule worker is hosted.
+
+A schedule created on a Dapper host fires and its occurrence reaches its receptor. Messages sent through the outbox are
+claimed, published and completed; messages received from the transport are stored in the inbox, claimed and dispatched.
+A failed publish is retried after its backoff, and a message past its attempt cap is moved to the dead letters with the
+error its last failure recorded.
+
+Both drivers send the same claim statement and read its answer the same way: the claim lives once in the shared Postgres
+package, and each coordinator calls it with its own connection and schema. So stream leasing, ordering, lease renewal
+and fencing behave alike. Two instances of a service never lease the same stream, and an instance whose lease lapsed is
+told so on its next renewal. A test runs the same scenarios through both drivers and compares what each observes.
+
+The connection lanes use the connection string the driver was registered with before any other `ConnectionStrings`
+entry; `Whizbang:Database` still wins. Calling `AddWhizbangPostgresNotifications()` yourself is no longer needed and
+changes nothing.
+
+[Stream integrity](#what-dapper-refuses-at-startup) still runs on the EF Core driver only.
+
+:::updated
+Before this release the Dapper driver registered no temporal engine and its claim could not return outbox or inbox work.
+A schedule created on a Dapper host never fired, and nothing reported it.
 :::
 
 ### What the Dapper driver refuses at startup {#what-dapper-refuses-at-startup}
@@ -383,7 +413,7 @@ Existing SQLite databases keep their tables and data.
 :::
 
 `SqliteSchemaInitializer` applies the embedded schema: exactly the tables and indexes the stores read and write
-(`whizbang_event_store`, `whizbang_request_response` and `whizbang_sequences`). Every statement in it is idempotent, so
+(`wh_event_store`, `wh_request_response` and `wh_sequences`, the names every driver uses). Every statement in it is idempotent, so
 a host calls `InitializeSchemaAsync()` on every start, before the stores are used:
 
 ```csharp{title="Apply the SQLite schema, then use the stores" description="SqliteSchemaInitializer creates the tables the SQLite stores use; it is safe to run on every start" framework="NET10" category="Configuration" difficulty="BEGINNER" tags=["Data", "SQLite", "Dapper", "Schema"] tests=["SqliteSchemaInitializerTests.InitializeSchema_CreatesTheTablesTheStoresUse_AndOnlyThoseAsync", "SqliteSchemaInitializerTests.InitializeSchema_RunTwice_LeavesTheSchemaAsItWasAsync", "SqliteStoreTests.Events_AreAppended_AndReadBackBySequenceAndByEventIdAsync"]}

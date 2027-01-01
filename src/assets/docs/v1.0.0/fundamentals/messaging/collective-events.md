@@ -37,6 +37,10 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Collective/CollectiveDecisionSql.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveLosses.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.Redecision.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveReplayApplier.Reads.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveReplayEvents.cs
+  - src/Whizbang.Data.Postgres/Collective/CollectiveReplayKept.cs
+  - src/Whizbang.Core/Perspectives/CollectiveReplayBatch.cs
   - src/Whizbang.Data.Postgres/Collective/CollectiveStampingGateStep.cs
   - src/Whizbang.Data.Postgres/Perspectives/PerspectiveRowVersionCommands.cs
   - src/Whizbang.Data.Postgres/Migrations/1352_ACollectiveApplyStampsTheRecordsItReaches.sql
@@ -176,6 +180,9 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveApplyProgressTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Collective/CollectiveLossesSqlTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveStampedReplayTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayEventsTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveReplayAgreementTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveReplaysHeldTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveReplayLossesTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/CollectiveOptionsResolutionTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Convergence/CollectiveStampingConvergenceTests.cs
@@ -1103,15 +1110,80 @@ compiled.
 | One value of any other type keeps every row building its own spec: an `object`, a collection, an array, a record, a struct, or setters that are not a plain chain of `SetProperty` and `UpsertElement` calls (a helper, a conditional). | The decision reads only the static type of each value in the setters' expression tree, so it needs no reflection and holds under Native AOT; a type it cannot see into, such as a record, may hold something mutable, so it is treated as mutable. It is made once per collective, when the replay compiles it. | {verified: CollectiveReplaySpecCacheTests.ACollectiveMixingAnImmutableAndAMutableValue_StillGivesEachRowItsOwnCopyAsync, CollectiveReplaySpecCacheTests.EachRow_GetsItsOwnCopyOfTheEventsValues_NeverOneSharedThroughTheCacheAsync, CollectiveSetterValuesTests.AnyOtherType_KeepsEachRowItsOwnCopyAsync, CollectiveSetterValuesTests.SettersBuiltThroughAHelper_KeepEachRowItsOwnCopyAsync, CollectiveSetterValuesTests.ConditionalSetters_KeepEachRowItsOwnCopyAsync} |
 | Setters of another shape than the compiled ones are applied as the row's spec builds them. | Only a handler that is not pure builds two shapes for one event, and the row still folds what its spec says. A collective whose values are all immutable is built once, so its handler, which must be pure, is not asked again. | {verified: CollectiveReplaySpecCacheTests.AHandlerThatBuildsADifferentSpecForTheSameEvent_IsAppliedFromEachRowsOwnSpecAsync} |
 | The cache belongs to the scope's replay applier (one rebuild, or one drain group's rewinds), not to the process. | A compiled spec holds the handler instance its scope resolved, and must not outlive it. | {verified: CollectiveReplaySpecCacheTests.AReplay_CompilesEachCollectiveOnce_AndReusesIt_ForEveryRowAfterTheFirstAsync} |
-| It keeps at most `ReplaySpecCacheCapacity` collectives (`Whizbang:Collectives`, default 4096), least recently used out; `0` keeps none and compiles every fold. | A rebuild across many tenants could meet any number of collectives, so memory is bounded: a kept spec takes about 5.5 KB (4 KB interpreted), about 22 MB at the default. Rows of one tenant reuse that tenant's collectives, the most recently used ones. | {verified: CollectiveReplaySpecCacheTests.TheCache_KeepsTheMostRecentlyUsed_UpToItsCapacityAsync, CollectiveReplaySpecCacheTests.ACapacityOfZero_CompilesEveryFoldAsync, CollectiveReplaySpecCacheTests.TheDefaultCapacity_Is4096Async} |
+| It keeps at most `ReplaySpecCacheCapacity` collectives (`Whizbang:Collectives`, default 4096), least recently used out; `0` keeps none and compiles every fold. A rebuild raises its own to what the rows of its batch fold, up to `MaxReplayCollectivesKept` (default 25,000). | A rebuild across many tenants could meet any number of collectives, so memory is bounded: a kept spec takes about 5.5 KB (4 KB interpreted), about 22 MB at the default. Rows of one tenant reuse that tenant's collectives, the most recently used ones, and fold them in one order, so a rebuild's cache that held fewer than a row folds would compile every one again. | {verified: CollectiveReplayEventsTests.ABatchWhoseRowsFoldMoreCollectivesThanTheSpecCacheHolds_CompilesEachOnceAsync, CollectiveReplaySpecCacheTests.TheCache_KeepsTheMostRecentlyUsed_UpToItsCapacityAsync, CollectiveReplaySpecCacheTests.ACapacityOfZero_CompilesEveryFoldAsync, CollectiveReplaySpecCacheTests.TheDefaultCapacity_Is4096Async} |
 | An event the replay applier did not read itself is compiled as it is folded. | Its id is known only from the read, and an unknown event has nothing to be kept under. | {verified: CollectiveReplaySpecCacheTests.ACollectiveTheReplayDidNotRead_IsFoldedAndCompiledEachTimeAsync} |
 
-A row folds its tenant's collectives in the same order every time, so a tenant with more collectives for one model than
-the capacity evicts each one before its next use and gains nothing. `whizbang.perspective.collective_replay.specs`
+A row folds its tenant's collectives in the same order every time, so in a rewind a tenant with more collectives for one
+model than the capacity evicts each one before its next use and gains nothing; a rebuild raises its own capacity, up to
+`MaxReplayCollectivesKept`. `whizbang.perspective.collective_replay.specs`
 ([metrics](../../operations/observability/metrics#perspectives)) shows it: its `compiled` count keeps pace with
 `reused` and `shared`. Its `shared` count is the folds of collectives whose immutable values every row shares; its
 `reused` count is the folds that reused a compiled spec and, in the cohort, built the row's own values. Raise `ReplaySpecCacheCapacity` under `Whizbang:Collectives` for such a host
 ([configuration reference](../../operations/configuration/configuration-reference#collectives)).
+
+#### Replays hold one copy of each collective {#replays-hold-one-copy-of-each-collective}
+
+{verified: CollectiveReplayEventsTests.ReplaysHeldTogether_HoldOneCopyOfEachCollective_AndEnvelopesOfTheirOwnAsync, CollectiveReplaysHeldTests.ReplaysHeldAtOnce_ThroughTheDriversStore_HoldOneCopyOfEachCollectiveAsync, CollectiveReplayEventsTests.TheCopiesNoReplayHolds_AreLetGo_AndTheirEntriesSweptAsync, CollectiveDefaultsRegistrationTests.TheCopiesReplaysShare_AreTheProcesss_NotAScopesAsync}
+
+A rebuild or rewind folds each row's collectives back into it, so it reads them from the event store, and holds what it
+read until the row is written: a rebuild for the rows of one batch, the workers for each rewind they run at once. The
+replays of one process share what they hold. Each collective's payload and hops are held once per model, however many
+replays hold it, and are collected when the last replay lets them go. The order a replay folds in and its result do not
+depend on what is shared.
+
+**What a replay reads.** The positions of the tenant's collectives and the row's stamps are read first, and they say
+which payloads are needed:
+
+| Collective | Read by |
+|---|---|
+| [Stamped](#stamps) by every handler of the model | Only a replay whose row has a stamp that names it, since it folds only through a stamp |
+| Applied before stamping, by any handler of the model | Every replay, until the settling pass records its decisions |
+| On a stream archived whole, or whose first collectives are archived | Every replay |
+| Any, where an [upcaster](../events/event-upcasting) changes a stored type into one of the model's | Every replay: the stored type does not say which handlers it has |
+
+A stream is read whole, so a stream with one collective a replay needs is read with its others.
+{verified: CollectiveStampedReplayTests.AReplayOfAStampedTenant_ReadsOnlyTheCollectivesItsRowsStampsName_AndFoldsAsBeforeAsync, CollectiveStampedReplayTests.ACollectiveNotFullyStamped_IsReadAndFoldedByTheRuleBeforeStamping_BesideOnesThatAreAsync, CollectiveStampedReplayTests.AStreamWhoseFirstCollectiveIsArchived_IsReadThoughItsHotOnesAreStamped_AndItsArchivedOneIsAskedAboutAsync, CollectiveStampedReplayTests.WhereAnUpcasterChangesACollectiveIntoTheModels_EveryCollectiveIsReadAsync}
+
+**A rebuild reads them once for a batch.** The rows of one rebuild batch
+(`Whizbang:Perspectives:Rebuild:StreamReadBatchSize` streams) fold the collectives an earlier row of the batch read, as
+they fold [their own events from one read](../perspectives/rebuild#batched-reads). Each row still asks the store where the
+tenant's collectives stand, and a stream listed otherwise than when it was read is read again. A rebuild also keeps the
+compiled spec of every collective its rows fold, so each is compiled once.
+{verified: CollectiveReplayEventsTests.TheRowsOfOneBatch_ReadEachCollectiveStreamOnceAsync, CollectiveReplayEventsTests.ARowOfABatch_ReadsAStreamAgain_WhenItIsListedOtherwise_OrMayNotBeKeptAsync, CollectiveReplayEventsTests.AnArchivedStream_WhichNoPositionLists_IsReadForEveryRowOfABatchAsync, PerspectiveRebuilderBatchedWriteTests.EachBatchOfARebuild_IsOneCollectiveReplayBatchAsync}
+
+**What is not shared.** A payload whose handler sets a value a row could change in place (a list, a class, a record) is
+read for each replay, so no row holds another row's list. Its hops are still shared. The counter below shows it. When a
+tenant has many collectives, carry values of immutable types on them, or settle the ones applied before stamping.
+{verified: CollectiveReplayEventsTests.APayloadARowCouldChange_StaysEachReplaysOwn_AndItsHopsAreSharedAsync}
+
+| Setting (`Whizbang:Collectives:`) | Default | What it bounds |
+|---|---|---|
+| `MaxConcurrentReplayCollectiveReads` | `4` | How many replays of a process read collectives at a time. The rest wait for their turn, holding no read of their own. Zero or less: no bound. {verified: CollectiveReplayEventsTests.ReplaysStartedTogether_ReadCollectives_AtMostTheBoundAtATimeAsync, CollectiveReplayEventsTests.ABoundOfZero_LetsEveryReplayReadAtOnceAsync} |
+| `ReplayCollectiveReadBatchSize` | `1000` | How many collective streams one read takes. At least 1, checked at host start. {verified: CollectiveReplayEventsTests.AReplay_ReadsItsCollectiveStreams_ABatchAtATime_InTheSameOrderAsync} |
+| `MaxReplayCollectivesKept` | `25000` | How many collectives, and compiled specs, a rebuild keeps while it folds one batch of rows (about 2 KB and 5.5 KB each). Past it, each row reads and compiles the rest. Zero or less keeps none. {verified: CollectiveReplayEventsTests.TheDefaults_BoundTheReads_AndWhatABatchKeepsAsync} |
+
+```json{title="Bound what replays read and keep of collectives" description="The three bounds on the collectives a process's rebuilds and rewinds read and keep, shown with their defaults" category="Configuration" difficulty="ADVANCED" tags=["Collectives", "Rebuild", "Memory", "Configuration"] tests=["CollectiveReplayEventsTests.TheDefaults_BoundTheReads_AndWhatABatchKeepsAsync"]}
+{
+  "Whizbang": {
+    "Collectives": {
+      "MaxConcurrentReplayCollectiveReads": 4,
+      "ReplayCollectiveReadBatchSize": 1000,
+      "MaxReplayCollectivesKept": 25000
+    }
+  }
+}
+```
+
+`whizbang.perspective.collective_replay.events{result}` ([metrics](../../operations/observability/metrics#perspectives))
+counts the collectives read: `shared` took the payload another replay holds, `own` holds one of its own. `own` keeping
+pace with the replays means the model's collectives set values that cannot be shared.
+{verified: CollectiveReplayEventsTests.TheCounter_TellsCopiesReadFromCopiesSharedAsync, CollectiveReplayEventsTests.TheCounter_CountsWhatABatchFoldsFromItsOneRead_AsShared_ThoughItKeepsNoSpecsAsync}
+
+| Choice | Why | Verified |
+|---|---|---|
+| Copies are held only while a replay holds them. | It needs no capacity and no expiry, and keeps no erased or purged event. | {verified: CollectiveReplayEventsTests.TheCopiesNoReplayHolds_AreLetGo_AndTheirEntriesSweptAsync} |
+| Copies are kept per model. | A payload one model's setters may share, another's may not. | {verified: CollectiveReplayEventsTests.AnotherModelsReplays_KeepACopyOfTheirOwn_SinceItsSettersMayWriteWhatThisOnesDoNotAsync} |
+| Reads are bounded as well as shared. | A read makes its own copy before it can take a shared one, so replays starting together would each hold everything at once. | {verified: CollectiveReplayEventsTests.ReplaysStartedTogether_ReadCollectives_AtMostTheBoundAtATimeAsync} |
 
 Both drivers register this seam automatically:
 `AddCollectiveEventsEFCore` / `AddCollectiveEventsDapper` register the

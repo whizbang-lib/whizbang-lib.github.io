@@ -177,6 +177,17 @@ re-stamping on `CommitOrderStamperOptions.FencedRetryInterval` (default 250 ms) 
 sleeping on the wake sources. A full batch likewise triggers an immediate follow-up call until
 the pending set drains. Idle means **no pending work** — never merely "no recent doorbell."
 
+**A new tenure picks up where the last one stopped** ([#3314](https://github.com/whizbang-lib/whizbang/issues/3314)).
+A stamper that loses its role and takes it back on the same instance, or recovers from a failed pass, begins its
+tenure by probing for unstamped rows instead of waiting for a wake, and carries on a fenced drain the last tenure left
+unfinished. Before, only the first tenure had a wake waiting for it, so rows the last tenure found fenced stayed
+unstamped until the next commit or the poll. The probe costs one look at the unstamped partial index when nothing is
+pending.
+{verified: PgCommitOrderStamperWorkerIntegrationTests.Worker_ATenureThatBeginsWithFencedRowsPending_StampsThemWhenTheFenceClears_WithoutAWakeAsync}
+
+A fenced event can also be missed by a drain that was already running on its stream when the fence cleared; the claim
+loop answers that case ([a doorbell whose stream is in flight](claim-loop#a-doorbell-whose-stream-is-in-flight)).
+
 ## Batch size grows while draining, within a time budget, and backs off on a timeout {#batch-size}
 
 A call has a fixed cost of its own, so while calls keep filling their batch the leader doubles the
