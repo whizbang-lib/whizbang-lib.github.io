@@ -12,7 +12,9 @@ description: >-
 tags: 'events, event-sourcing, upcasting, versioning, schema-evolution, re-key, aot'
 codeReferences:
   - src/Whizbang.Core/Messaging/IEventUpcaster.cs
-  - src/Whizbang.Core/Messaging/EventUpcasterPipeline.cs
+  - src/Whizbang.Core/Messaging/ICommandUpcaster.cs
+  - src/Whizbang.Core/Messaging/ReplacedEventValidator.cs
+  - src/Whizbang.Core/Messaging/MessageUpcasterPipeline.cs
   - src/Whizbang.Core/Messaging/EventUpcasterServiceCollectionExtensions.cs
   - src/Whizbang.Core/Messaging/UpcastingEventStoreDecorator.cs
   - src/Whizbang.Core/ServiceCollectionExtensions.cs
@@ -21,8 +23,11 @@ codeReferences:
   - src/Whizbang.Core/Perspectives/PerspectiveSnapshotOptions.cs
   - src/Whizbang.Generators/MessageJsonContextGenerator.cs
 testReferences:
-  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/EventUpcasterPipelineTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageUpcasterPipelineTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/EventUpcasterRegistrationTests.cs
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ConvertedMessageHandlingTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerConvertedMessageTests.cs
+  - tests/Whizbang.Core.Component.Tests/Messaging/ReplacedEventValidatorTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/UpcastingEventStoreDecoratorTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/RekeyThroughRebuildTests.cs
   - tests/Whizbang.Core.Tests/Serialization/MemberInitializerReadTests.cs
@@ -60,6 +65,9 @@ projection rebuild:
   saga event off the saga stream onto its own per-item stream — see
   `src/Whizbang.Sagas/SagaItemStreams.cs`).
 
+To record that a message changed, and for changes that need no code at all, see
+[message contract versions](message-contract-versions).
+
 Do **not** use it for forward-only changes you can make in the producer, or for
 one-off data fixes (those belong in a migration). Upcasting is for the *read
 model of history*.
@@ -93,7 +101,7 @@ An upcaster is a cheap predicate plus a transform, with two optional
 type-declaration members used only for the type-change case (see
 [Type-change scoping](#type-change-scoping-foreign-inputs)).
 
-```csharp{title="The IEventUpcaster contract" description="A cheap CanUpcast predicate, an Upcast transform, and optional SourceTypes/TargetTypes that a type-change upcaster declares." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["event-upcasting", "ieventupcaster", "schema-evolution", "aot"] tests=["EventUpcasterPipelineTests.Apply_WithMatchingUpcaster_TransformsEventAsync", "EventUpcasterPipelineTests.Apply_WithNonMatchingUpcaster_LeavesEventUntouchedAsync", "EventUpcasterPipelineTests.HasTypeChanges_OnlyWhenAnUpcasterDeclaresSourceAndTargetAsync"]}
+```csharp{title="The IEventUpcaster contract" description="A cheap CanUpcast predicate, an Upcast transform, and optional SourceTypes/TargetTypes that a type-change upcaster declares." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["event-upcasting", "ieventupcaster", "schema-evolution", "aot"] tests=["MessageUpcasterPipelineTests.Apply_WithMatchingUpcaster_TransformsEventAsync", "MessageUpcasterPipelineTests.Apply_WithNonMatchingUpcaster_LeavesEventUntouchedAsync", "MessageUpcasterPipelineTests.HasTypeChanges_OnlyWhenAnUpcasterDeclaresSourceAndTargetAsync"]}
 public interface IEventUpcaster {
   // Cheap predicate — true only for events you transform. Called on every event
   // of every read, so keep it allocation-light and side-effect free.
@@ -107,13 +115,20 @@ public interface IEventUpcaster {
   // Default empty: re-key and backfill upcasters keep the same type.
   IReadOnlyList<Type> SourceTypes => Array.Empty<Type>();
   IReadOnlyList<Type> TargetTypes => Array.Empty<Type>();
+
+  // Optional — the predicate with the version the event was written as. Null means
+  // it isn't known, which is not the same as version 1.
+  bool CanUpcast(IEvent storedEvent, MessageContractStamp? contract) => CanUpcast(storedEvent);
+
+  // Optional — which receptors of the original still run. Default: none.
+  bool AlsoDeliverOriginalTo(Type receptorType) => false;
 }
 ```
 
 `Upcast` casts to the concrete type you own — that is how it stays
 reflection-free.
 
-```csharp{title="Backfill + type-change upcaster" description="Upcast OrderV1Event to OrderV2Event, backfilling a default Version by returning a new instance of the newer type." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["event-upcasting", "type-change", "backfill", "versioning"] tests=["EventUpcasterPipelineTests.Apply_WithMatchingUpcaster_TransformsEventAsync"]}
+```csharp{title="Backfill + type-change upcaster" description="Upcast OrderV1Event to OrderV2Event, backfilling a default Version by returning a new instance of the newer type." framework="NET10" category="Messaging" difficulty="INTERMEDIATE" tags=["event-upcasting", "type-change", "backfill", "versioning"] tests=["MessageUpcasterPipelineTests.Apply_WithMatchingUpcaster_TransformsEventAsync"]}
 // Backfill + type change: OrderV1 -> OrderV2 (adds a default Version).
 public sealed class V1ToV2Upcaster : IEventUpcaster {
   public bool CanUpcast(IEvent e) => e is OrderV1Event;
@@ -124,7 +139,7 @@ public sealed class V1ToV2Upcaster : IEventUpcaster {
 }
 ```
 
-```csharp{title="Re-key upcaster" description="Cast to the concrete type, set the [StreamId]-marked property to land the event on a different stream, and return the same mutated instance." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["event-upcasting", "re-key", "stream-id", "sagas"] tests=["EventUpcasterPipelineTests.Apply_RekeyUpcaster_MutatesStreamIdInPlaceAsync"]}
+```csharp{title="Re-key upcaster" description="Cast to the concrete type, set the [StreamId]-marked property to land the event on a different stream, and return the same mutated instance." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["event-upcasting", "re-key", "stream-id", "sagas"] tests=["MessageUpcasterPipelineTests.Apply_RekeyUpcaster_MutatesStreamIdInPlaceAsync"]}
 // Re-key: set the [StreamId]-marked property to land the event on a different
 // stream. Cast to the concrete type, mutate the key, return the SAME instance.
 // KeyFor here is illustrative — a real per-item saga key uses SagaItemStreams.Of.
@@ -152,14 +167,14 @@ Registration is explicit — no assembly scanning, so it is AOT-safe and the
 apply order is the call order. Register upcasters **oldest-shape → newest-shape**
 so a stale event walks the whole chain in one pass.
 
-```csharp{title="Register upcasters oldest-shape first" description="Chain AddEventUpcaster calls in ascending version order so a V1 event composes through V2 to V3 in a single forward pass." framework="NET10" category="Messaging" difficulty="BEGINNER" tags=["event-upcasting", "registration", "dependency-injection", "ordering"] tests=["EventUpcasterPipelineTests.Apply_ChainsUpcastersInRegistrationOrder_V1ToV3Async", "EventUpcasterPipelineTests.Apply_RegistrationOrderMatters_ReverseOrderStopsAtV2Async"]}
+```csharp{title="Register upcasters oldest-shape first" description="Chain AddEventUpcaster calls in ascending version order so a V1 event composes through V2 to V3 in a single forward pass." framework="NET10" category="Messaging" difficulty="BEGINNER" tags=["event-upcasting", "registration", "dependency-injection", "ordering"] tests=["MessageUpcasterPipelineTests.Apply_ChainsUpcastersInRegistrationOrder_V1ToV3Async", "MessageUpcasterPipelineTests.Apply_RegistrationOrderMatters_ReverseOrderStopsAtV2Async"]}
 services
   .AddEventUpcaster<OrderV1ToV2Upcaster>()   // applied first
   .AddEventUpcaster<OrderV2ToV3Upcaster>();  // then this — a V1 event reaches V3 in one pass
 ```
 
 `AddEventUpcaster<T>()` registers the upcaster as a **singleton** (upcasters are
-pure and stateless) and ensures the `EventUpcasterPipeline` is resolvable. It
+pure and stateless) and ensures the `MessageUpcasterPipeline` is resolvable. It
 uses `AddSingleton` (append, not `TryAdd`) so DI preserves call order in
 `IEnumerable<IEventUpcaster>` — and that order is the upcast-pass order.
 
@@ -170,7 +185,7 @@ output would re-match an earlier one. Register newest-first and a `V1` input
 stops at `V2` — so keep them oldest-first.
 
 When no upcasters are registered the read path is a passthrough: the decorator
-is not even wrapped (`EventUpcasterPipeline.HasAny` is `false`), so non-upcasting
+is not even wrapped (`MessageUpcasterPipeline.HasAny` is `false`), so non-upcasting
 consumers pay nothing.
 
 ## What runs where (the seam)
@@ -223,7 +238,7 @@ foreign input would be filtered out *before* the upcaster ever runs.
 To include it, a type-change upcaster declares its `SourceTypes` and
 `TargetTypes`:
 
-```csharp{title="Type-change upcaster for a foreign input" description="Declaring SourceTypes/TargetTypes opts a type-change upcaster into read-widening so a stored type the perspective does not subscribe to can still reach it." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["event-upcasting", "type-change", "read-seam", "perspective-rebuild"] tests=["UpcastingEventStoreDecoratorTests.ReadPolymorphicAsync_DeclaringTypeChange_WidensReadAndYieldsTargetAsync", "EventUpcasterPipelineTests.ExtraInputTypesFor_TargetRequested_ReturnsSourceTypeAsync"]}
+```csharp{title="Type-change upcaster for a foreign input" description="Declaring SourceTypes/TargetTypes opts a type-change upcaster into read-widening so a stored type the perspective does not subscribe to can still reach it." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["event-upcasting", "type-change", "read-seam", "perspective-rebuild"] tests=["UpcastingEventStoreDecoratorTests.ReadPolymorphicAsync_DeclaringTypeChange_WidensReadAndYieldsTargetAsync", "UpcastingEventStoreDecoratorTests.TheDrainsRead_AndTheOneBetweenCheckpoints_WidenLikeAReplayAsync", "MessageUpcasterPipelineTests.ExtraInputTypesFor_TargetRequested_ReturnsSourceTypeAsync"]}
 public sealed class ForeignToNewUpcaster : IEventUpcaster {
   public IReadOnlyList<Type> SourceTypes => [typeof(ForeignEvent)];
   public IReadOnlyList<Type> TargetTypes => [typeof(NewEvent)];
@@ -235,14 +250,11 @@ public sealed class ForeignToNewUpcaster : IEventUpcaster {
 Two cooperating widenings make that foreign input reachable, each keyed to the
 piece it must match:
 
-- **The read seam** (`ReadPolymorphicAsync`, the replay/rebuild path) widens the
-  inner read with the declared source types via `ExtraInputTypesFor(...)`
-  (Type-based), runs the upcaster, and **filters the results back** to the
-  originally-requested set — dropping any upcast output whose target the caller
-  did not ask for, so there is no cross-projection contamination. The other two
-  polymorphic paths (`GetEventsBetweenPolymorphicAsync` and
-  `DeserializeStreamEvents`) apply the same pipeline but do **not** widen or
-  filter — they already receive the requested type set.
+- **The read seam** widens the inner read with the declared source types
+  (`ExtraInputTypesFor(...)`), runs the upcaster, and **filters the results back**
+  to the originally requested set, so there is no cross-projection contamination.
+  All three polymorphic paths do this, so a live read model and a replayed one
+  read the same events.
 - **The rebuild stream-enumeration** widens which physical streams it visits via
   the name-based twin `ExtraInputTypeNamesFor(...)`, matched against the event
   store's `EventType` string column, so a stream that carries only the legacy
@@ -251,6 +263,42 @@ piece it must match:
 The pipeline exposes whether any of this applies via `HasTypeChanges`. Re-key
 and backfill upcasters declare nothing, so both widenings are a no-op for them —
 the common case.
+
+## Received messages {#received-messages}
+{verified: ConvertedMessageHandlingTests.AReceivedMessage_IsHandledAsWhatItBecameAsync, ConvertedMessageHandlingTests.AReceivedCommand_IsConvertedToTheOneHandledHereAsync, ReplacedEventValidatorTests.APerspectiveOfOnlyTheReplacedType_IsRefused_NamingItAndWhatToApplyAsync}
+
+An upcaster that declares its types works on messages as they arrive too, not only on stored events. The service subscribes
+to what the upcaster reads, and a received message is converted before any handler runs:
+
+- **Receptors** of the new type run, and receptors of the original don't. Name the ones that still should in
+  `AlsoDeliverOriginalTo`.
+- **Perspectives** only ever see the final event, so nothing is counted twice. The database queues the original for every
+  perspective that applies what it becomes, so a live read model and a rebuilt one are the same.
+- **The sender's message is what is stored**, under its own name and version.
+- **A message sent in memory is never converted.** It already has the type its sender chose.
+
+```csharp{title="Keep one handler of the original" description="SendWelcome still receives CartCreated. No other receptor of it runs." framework="NET10" category="Messaging" difficulty="ADVANCED" tags=["event-upcasting", "versioning", "receptors"] tests=["ConvertedMessageHandlingTests.TheOriginalsHandlersTheConverterKeeps_RunOnceEach_WithTheOriginalAsync", "InboxDispatchWorkerConvertedMessageTests.AReceivedMessage_RunsTheNewTypesHandlers_AndTheOriginalsItsConverterKeepsAsync"]}
+public sealed class CartCreatedToV7 : IEventUpcaster {
+  public IReadOnlyList<Type> SourceTypes => [typeof(CartCreated)];
+  public IReadOnlyList<Type> TargetTypes => [typeof(CartCreatedV7)];
+
+  public bool CanUpcast(IEvent e) => e is CartCreated;
+  public IEvent Upcast(IEvent e) {
+    var cart = (CartCreated)e;
+    return new CartCreatedV7 { CartId = cart.CartId, Buyers = [new Buyer(cart.BuyerName)] };
+  }
+
+  public bool AlsoDeliverOriginalTo(Type receptorType) => receptorType == typeof(SendWelcome);
+}
+```
+
+A perspective that applies only the original would receive nothing, so the service refuses to start and names it. Apply the
+new type. It may apply both: an event the upcaster declines stays what it was.
+
+### Commands {#commands}
+
+`ICommandUpcaster` does the same for commands, registered with `services.AddCommandUpcaster<T>()`. `SourceTypes` and
+`TargetTypes` are required. The service also listens on the inbox of the earlier command's namespace.
 
 ## Re-key re-routes on rebuild, not on live drain
 
@@ -318,7 +366,7 @@ analogue of event upcasting.
 
 - Pipeline composition, ordering, passthrough, null-guarding, and type-change
   scoping (`HasTypeChanges` / `ExtraInputTypesFor` / `ExtraInputTypeNamesFor`):
-  `tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/EventUpcasterPipelineTests.cs`
+  `tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/MessageUpcasterPipelineTests.cs`
 - Registration & DI order (singleton, call-order = apply-order):
   `tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/EventUpcasterRegistrationTests.cs`
 - Seam contract (pipeline applied on every polymorphic entrypoint; type-change
