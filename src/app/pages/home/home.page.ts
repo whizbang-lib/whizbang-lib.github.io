@@ -11,17 +11,20 @@ import { RouterModule } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { ThemeService } from '../../services/theme.service';
 import { EnhancedCodeBlockV2Component } from '../../components/enhanced-code-block-v2.component';
+import { WbVideoComponent } from '../../components/wb-video.component';
+import { WHIZBANG_FEATURED_VIDEOS } from '../../data/learning-tech-tree.data';
 import { RocketField, createStarLayers } from '../../shared/rocket-field';
 
 @Component({
   standalone: true,
   selector: 'wb-home-page',
-  imports: [RouterModule, ButtonModule, EnhancedCodeBlockV2Component],
+  imports: [RouterModule, ButtonModule, EnhancedCodeBlockV2Component, WbVideoComponent],
   templateUrl: './home.page.html',
   styleUrls: ['./home.page.scss'],
 })
 export class HomePage implements OnInit, OnDestroy, AfterViewInit {
   private themeService = inject(ThemeService);
+  readonly trailerVideo = WHIZBANG_FEATURED_VIDEOS.trailer;
 
   @ViewChild('progressBar') progressBar!: ElementRef<HTMLElement>;
   @ViewChild('heroWrapper') heroWrapper!: ElementRef<HTMLElement>;

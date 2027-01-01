@@ -334,21 +334,36 @@
 .hero-content {
     position: relative;
     z-index: 2;
-    text-align: center;
-    padding: 0 2rem;
+    width: min(1240px, 100%);
+    display: grid;
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+    gap: 2.5rem;
+    align-items: center;
+    text-align: left;
+    padding: 0 2.5rem 2.25rem;
     will-change: transform, opacity;
 }
 
+.hero-copy {
+    min-width: 0;
+}
+
+.hero-media {
+    min-width: 0;
+    width: 100%;
+    position: relative;
+}
+
 .hero-wordmark {
-    font-size: 5.5rem;
+    font-size: clamp(2.65rem, 4.3vw, 4.25rem);
     font-weight: 800;
-    line-height: 1.1;
-    margin-bottom: 1.5rem;
+    line-height: 1.08;
+    margin: 0 0 1rem;
     color: var(--text-primary);
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.4em;
+    justify-content: flex-start;
+    gap: 0.35em;
     flex-wrap: wrap;
 }
 
@@ -356,33 +371,44 @@
     height: 1em;
     display: inline-block;
     vertical-align: baseline;
-    margin-top: 0.25em;
+    margin-top: 0.2em;
 }
 
 .hero-tagline {
-    font-size: 2.25rem;
+    font-size: clamp(1.15rem, 1.72vw, 1.65rem);
     font-weight: 300;
     color: var(--text-primary);
-    margin-bottom: 1rem;
+    margin: 0 0 0.75rem;
     letter-spacing: -0.01em;
-    line-height: 1.3;
+    line-height: 1.28;
+    white-space: nowrap;
 }
 
 .hero-subtitle {
-    font-size: 1.25rem;
+    font-size: 1.08rem;
     color: var(--text-muted);
-    margin-bottom: 2.5rem;
-    max-width: 600px;
-    margin-left: auto;
-    margin-right: auto;
+    margin: 0 0 1.75rem;
+    max-width: 520px;
     line-height: 1.5;
 }
 
 .hero-cta {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
-    gap: 1rem;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 0.65rem;
+
+    .btn-gradient,
+    .btn-outlined-brand {
+        padding: 0.62rem 1.25rem !important;
+        font-size: 0.92rem !important;
+    }
+
+    .btn-text-brand {
+        padding: 0.62rem 0.9rem !important;
+        font-size: 0.92rem !important;
+    }
 }
 
 .scroll-indicator-fixed {
@@ -1095,6 +1121,11 @@
     --glass-bg: rgba(255, 255, 255, 0.75);
     --glass-border: rgba(0, 0, 0, 0.08);
 
+    .hero-wordmark,
+    .hero-tagline {
+        color: #1a1a2e;
+    }
+
     .btn-outlined-brand {
         border-color: rgba(0, 0, 0, 0.15) !important;
         color: var(--text-primary) !important;
@@ -1178,12 +1209,33 @@
 // ============================================================
 
 @media (max-width: 1024px) {
+    .hero-content {
+        grid-template-columns: 1fr;
+        gap: 1.15rem;
+        text-align: center;
+        padding: 0 1.5rem 3.5rem;
+    }
+
     .hero-wordmark {
-        font-size: 4rem;
+        font-size: 3.1rem;
+        justify-content: center;
     }
 
     .hero-tagline {
-        font-size: 1.75rem;
+        font-size: 1.5rem;
+    }
+
+    .hero-subtitle {
+        margin: 0 auto 1.25rem;
+    }
+
+    .hero-cta {
+        justify-content: center;
+    }
+
+    .hero-media {
+        max-width: 540px;
+        margin: 0 auto;
     }
 
     .diff-headline {
@@ -1207,20 +1259,40 @@
     }
 
     .hero-wordmark {
-        font-size: 3rem;
+        font-size: 2.25rem;
+        margin-bottom: 0.5rem;
     }
 
     .hero-tagline {
-        font-size: 1.5rem;
+        font-size: 1.18rem;
+        margin-bottom: 0.45rem;
     }
 
     .hero-subtitle {
-        font-size: 1.1rem;
+        font-size: 0.96rem;
+        margin-bottom: 0.85rem;
+    }
+
+    .hero-media {
+        max-width: 420px;
     }
 
     .hero-cta {
-        flex-direction: column;
-        align-items: center;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.45rem;
+
+        .btn-gradient,
+        .btn-outlined-brand {
+            padding: 0.48rem 0.9rem !important;
+            font-size: 0.84rem !important;
+        }
+
+        .btn-text-brand {
+            padding: 0.48rem 0.75rem !important;
+            font-size: 0.84rem !important;
+        }
     }
 
     .diff-headline {
@@ -1281,11 +1353,16 @@
     }
 
     .hero-wordmark {
-        font-size: 2.25rem;
+        font-size: 1.85rem;
     }
 
     .hero-tagline {
-        font-size: 1.25rem;
+        font-size: 1.05rem;
+        white-space: normal;
+    }
+
+    .hero-media {
+        max-width: 320px;
     }
 
     .diff-headline {
