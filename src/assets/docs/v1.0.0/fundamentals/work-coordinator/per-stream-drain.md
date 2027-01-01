@@ -204,7 +204,7 @@ off; a missing transport does not.
 instance has one, those rows wait in the outbox, unleased and with no attempt counted, and are never failed or
 dead-lettered. The query under [an instance with no transport](claim-loop.md#an-instance-with-no-transport) on the
 claim loop page lists them.
-=======
+
 ## An inbox stream is dispatched only as a prefix {#an-inbox-stream-is-dispatched-only-as-a-prefix}
 {verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_ARowInTheMiddleFails_WhatStandsBeforeItStillGoesOutAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync, InboxDrainPrefixSqlTests.Fetch_AFirstRowThisInstanceDoesNotHold_HoldsBackTheRowsBehindItAsync, InboxDrainPrefixSqlTests.Fetch_OtherStreams_AndRowsWithNoStream_AreUnaffected_AndAStreamNamedTwiceIsReturnedOnceAsync, DapperInboxDrainPrefixTests.TheHeadOfALeasedRunFails_TheRowsBehindItWaitForItsRetry_ThenGoOutInOrderAsync}
 
