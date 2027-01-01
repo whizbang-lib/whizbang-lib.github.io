@@ -1,9 +1,12 @@
 {
-  "fetchedAt": "2026-12-19T16:31:33.087Z",
+  "fetchedAt": "2027-01-01T15:14:14.866Z",
   "source": "api.osv.dev",
   "packages": [
     "SoftwareExtravaganza.Whizbang.Archive.AzureBlob",
     "SoftwareExtravaganza.Whizbang.CLI",
+    "SoftwareExtravaganza.Whizbang.Central",
+    "SoftwareExtravaganza.Whizbang.Central.AzureKeyVault",
+    "SoftwareExtravaganza.Whizbang.Central.Client",
     "SoftwareExtravaganza.Whizbang.Core",
     "SoftwareExtravaganza.Whizbang.Data.Dapper.Custom",
     "SoftwareExtravaganza.Whizbang.Data.Dapper.Postgres",
@@ -27,6 +30,7 @@
     "SoftwareExtravaganza.Whizbang.Sagas.Contracts",
     "SoftwareExtravaganza.Whizbang.Sagas.Generators",
     "SoftwareExtravaganza.Whizbang.SignalR",
+    "SoftwareExtravaganza.Whizbang.Storage.AzureBlob",
     "SoftwareExtravaganza.Whizbang.Transports.AzureServiceBus",
     "SoftwareExtravaganza.Whizbang.Transports.FastEndpoints",
     "SoftwareExtravaganza.Whizbang.Transports.FastEndpoints.Generators",
