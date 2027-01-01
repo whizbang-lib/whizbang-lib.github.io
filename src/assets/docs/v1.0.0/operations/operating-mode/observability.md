@@ -56,10 +56,13 @@ The meter is `Whizbang.OperatingMode` (`OperatingStateEngine.METER_NAME`):
 |---|---|---|---|
 | `whizbang.operating_mode.held` | ObservableUpDownCounter | `capability` | 1 for each capability held right now, 0 for the others: whether a capability is held, not how many items wait |
 | `whizbang.operating_mode.denied` | Counter | `capability` | Effects refused with `CapabilityDeniedException`: new commands refused while `whizbang.commands.accept` is denied, and effects the external-effect gate refused under `Deny` |
-| `whizbang.operating_mode.transitions` | Counter | `from`, `to`, `source` | Effective-mode transitions; `source` is `Configuration`, `Runtime`, `Fence` or `Fleet` |
+| `whizbang.operating_mode.transitions` | Counter | `from`, `to`, `source` | Effective-mode transitions; `source` is `Configuration`, `Runtime`, `Fence`, `Fleet` or `Datastore` |
 | `whizbang.operating_mode.restricted` | ObservableGauge | `mode` | 1 while the effective mode is not `Normal` |
 | `whizbang.operating_mode.suppressed` | Counter | `capability` | External effects the [gate](app-hooks#external-effect-gate) suppressed, an allowlist refusal included; each also writes a [dry-run ledger](modes-and-capabilities#dry-run-ledger) entry |
 | `whizbang.operating_mode.substituted` | Counter | `capability` | External effects a registered substitute ran in place of: every substitute, the gate's and a `[RequiresCapability]` receptor's |
+| `whizbang.operating_mode.disconnected` | ObservableGauge | `reason` | 1 while the instance is [disconnected](disconnected) from its database |
+| `whizbang.operating_mode.disconnections` | Counter | `direction`, `reason` | Times the instance disconnected and returned |
+| `whizbang.operating_mode.disconnection.duration` | Histogram (`s`) | `reason` | How long each disconnection lasted |
 | `whizbang.locks.waiters` | ObservableGauge | none | Messages [parked](app-hooks#parked-messages) on an operating-mode hold, waiting to return to the inbox |
 | `whizbang.locks.waiters.oldest_age` | ObservableGauge (`s`) | none | How long the oldest parked message has waited, in seconds; 0 when none is parked |
 
@@ -85,6 +88,10 @@ With a Postgres driver, the `locks` component reports parked messages the same w
 messages are [parked](app-hooks#parked-messages) on operating-mode locks and how long the oldest has waited, and
 Operational when none is.
 {verified: OperatingModeLocksTests.Health_ReportsParkedMessagesAsPausedByDesign_AndTheGaugesCountThemAsync}
+
+`Disconnected` is the exception: `operating-mode` reports Degraded while the database is unreachable and Faulted once the
+instance is disconnected, so it leaves the load balancer. Liveness stays healthy.
+{verified: OperatingStateDatastoreTests.Health_IsDegradedWhileLost_AndOutOfTrafficButAliveWhileDisconnectedAsync}
 
 **Why degraded, not unhealthy.** An isolated drill that its orchestrator restarts in a loop because readiness fails is a
 drill that cannot run. The state is intended, so it is reported, not punished.
@@ -147,6 +154,7 @@ the id finds every occurrence.
 | WHIZ709 | Warning | A request tried to loosen past a source it does not own | Release the restriction through the source that imposed it |
 | WHIZ710 | Warning | `RebindEnvironment` is still set after it was used | Remove the setting |
 | WHIZ712 | Warning | A copy restored between two [`AutoRebindFrom`](environment-fence#auto-rebind) environments was not rebound, because it runs on its source's broker or the broker's marker cannot be read; it stays isolated | Give the copy its own broker namespace (or the right to read the marker), or rebind it with `RebindEnvironment` |
+| WHIZ714 | Error | The instance cannot reach its database and is [disconnected](disconnected); it refuses new work | Read the [reason](disconnected#reasons) and restore the database. The instance returns by itself |
 
 Two build-time diagnostics keep the application hooks from being skipped silently:
 [WHIZ181](../diagnostics/whiz181) (a `[RequiresCapability]` receptor generated code cannot name) and

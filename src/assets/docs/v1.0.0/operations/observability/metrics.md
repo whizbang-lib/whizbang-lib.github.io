@@ -914,8 +914,11 @@ The application's operating state: which mode is in force, which capabilities it
 
 | Metric Name | Type | Description |
 |-------------|------|-------------|
-| `whizbang.operating_mode.transitions` | Counter\<long\> | Effective-mode transitions; tags `from`, `to` and `source` (`Configuration`, `Runtime`, `Fence`, `Fleet`) |
+| `whizbang.operating_mode.transitions` | Counter\<long\> | Effective-mode transitions; tags `from`, `to` and `source` (`Configuration`, `Runtime`, `Fence`, `Fleet`, `Datastore`) |
 | `whizbang.operating_mode.restricted` | ObservableGauge\<int\> | 1 while the effective mode is not `Normal`; tag `mode` |
+| `whizbang.operating_mode.disconnected` | ObservableGauge\<int\> | 1 while the instance is [disconnected](../operating-mode/disconnected) from its database; tag `reason` |
+| `whizbang.operating_mode.disconnections` | Counter\<long\> | Times the instance disconnected and returned; tags `direction` and `reason` |
+| `whizbang.operating_mode.disconnection.duration` | Histogram\<double\> (`s`) | How long each disconnection lasted; tag `reason` |
 | `whizbang.operating_mode.held` | ObservableUpDownCounter\<int\> | 1 for each capability held right now, 0 for the others; tag `capability`. Whether a capability is held, not how many items wait |
 | `whizbang.operating_mode.denied` | Counter\<long\> | Effects refused with `CapabilityDeniedException` (new commands while `whizbang.commands.accept` is denied, and the external-effect gate under `Deny`); tag `capability` |
 | `whizbang.operating_mode.suppressed` | Counter\<long\> | External effects the operating state suppressed, an allowlist refusal included, through any [application hook](/v1.0.0/operations/operating-mode/app-hooks); each also writes a [dry-run ledger](/v1.0.0/operations/operating-mode/modes-and-capabilities#dry-run-ledger) entry; tag `capability` |
