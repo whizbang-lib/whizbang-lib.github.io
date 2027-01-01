@@ -1530,3 +1530,41 @@ SELECT wh_append_event(
   and [the report](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 
 {verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}
+
+### A returned message names the message that produced it as its cause {#returned-message-causation}
+
+*[#3501](https://github.com/whizbang-lib/whizbang/issues/3501)*
+
+- **What changed:** the stored copy of a message a receptor returns carries the handled message's id as its causation
+  id, and the flow's correlation id at every level of an in-process chain. Before, it carried the handled message's own
+  causation id (its grandparent), and a message returned one level down an in-process chain carried a new correlation
+  id. A constituent a service expands from its own composite at publish names the composite as its cause, as every
+  receiver's copy already did. Message ids, stream order and deduplication are unchanged.
+- **Who is affected:** anything that reads causation or correlation ids from stored messages: causal chain lookups,
+  audit records and tracing tools. Messages stored before the upgrade keep the values they were written with, so a
+  reader that follows stored chains sees both forms.
+- **What to do:** nothing to deploy in order: services on the earlier and the later version exchange messages as
+  before. A tool that compensated for the skipped level (reading a returned message's cause as a sibling) should stop
+  doing so for messages written after the upgrade. See
+  [returned message lineage](../fundamentals/messages/cascade-context.md#returned-message-lineage).
+
+{verified: DispatcherCascadeCausationTests.LocalInvoke_ReturnedEvent_OutboxCopyIsCausedByTheHandledMessageAsync, DispatcherCascadeCausationTests.LocalChain_ThreeLevels_CorrelationIsTheRoots_AndEachCausationIsTheDirectParentAsync, DispatcherCompositePublishFanoutTests.OwnedComposite_StoredConstituents_AreCausedByTheComposite_AsEveryReceiversAreAsync}
+
+### Three instruments that were never recorded are removed {#unrecorded-instruments-removed}
+
+*[#3500](https://github.com/whizbang-lib/whizbang/issues/3500)*
+
+- **What changed:** `whizbang.workers.pinned_pool.connection_recycles`, `whizbang.maintenance.task.duration` and
+  `whizbang.maintenance.task.rows_affected` are removed, with `PinnedPoolMetrics.ConnectionRecycles`,
+  `WorkCoordinatorMetrics.MaintenanceTaskDuration` and `WorkCoordinatorMetrics.MaintenanceTaskRowsAffected`. Nothing
+  recorded them: the connection pool recycles a connection inside the database driver, where the library has no
+  event to count, and maintenance task cost is recorded on the `Whizbang.Maintenance` meter.
+  `whizbang.lifecycle_coordinator.stage_transitions`, which was also never recorded, now counts each lifecycle stage a
+  tracked event enters.
+- **Who is affected:** dashboards or alerts on one of the three removed series, and code that names one of the three
+  properties.
+- **What to do:** delete the panels: the series were always zero. For maintenance task cost use
+  `whizbang.maintenance.task_duration` and `whizbang.maintenance.rows_affected`. See
+  [every instrument is recorded](../operations/observability/metrics.md#every-instrument-is-recorded).
+
+{verified: MetricsRecordingSiteGuardTests.EveryDeclaredInstrument_IsUsedSomewhere_OrIsAKnownGapAsync, LifecycleCoordinatorMetricsTests.AdvancingATrackedEvent_CountsEachStageItEnters_OnceAsync}

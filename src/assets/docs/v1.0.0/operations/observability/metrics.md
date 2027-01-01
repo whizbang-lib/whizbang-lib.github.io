@@ -80,6 +80,7 @@ testReferences:
   - tests/Whizbang.Core.Tests/Observability/DispatcherMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/LifecycleMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/LifecycleCoordinatorMetricsTests.cs
+  - tests/Whizbang.Core.Component.Tests/Observability/MetricsRecordingSiteGuardTests.cs
   - tests/Whizbang.Core.Tests/Observability/TransportMetricsTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Routing/BrokerFilteringTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerRecoveryStormTests.cs
@@ -277,6 +278,23 @@ public sealed class ImportMetrics {
 
 `CreatePassiveUpDownCounter<T>` is the up-down form. For test authors: a `MeterListener` only sees a passive counter when it calls `RecordObservableInstruments()`. The measurement callback fires at collection, not on `Add`, so a listener that waits for a pushed measurement never sees one.
 
+## Every instrument is recorded {#every-instrument-is-recorded}
+
+**Design choice.** An instrument a metrics class declares is recorded by the code path its description names, or it is neither declared nor listed here. An instrument nobody records still publishes a series, and a permanent zero on a dashboard reads as "none happened", not "not measured".
+
+A test enforces it: `MetricsRecordingSiteGuardTests.EveryDeclaredInstrument_IsUsedSomewhere_OrIsAKnownGapAsync` reads the library's source and fails when an instrument property has no use outside its own declaration, so a new instrument cannot ship without a recording site. Its list of known gaps only shrinks: `MetricsRecordingSiteGuardTests.EveryKnownGap_IsStillAGapAsync` fails when a listed instrument gains a recording site or is removed, until its entry is deleted.
+
+:::warning[Instruments that are declared but not yet recorded]
+These publish a series that stays at zero (a counter) or has no measurements (a histogram) until their recording is added. Do not alert on them yet.
+
+- `Whizbang.Dispatcher` ([#3500](https://github.com/whizbang-lib/whizbang/issues/3500)): every row of [Sub-Operation Histograms](#dispatcher), `whizbang.dispatcher.messages_serialized`, `whizbang.dispatcher.duplicates_detected`, `whizbang.dispatcher.perspective_sync_timeouts` and `whizbang.dispatcher.cascade.event_count`.
+- `Whizbang.Lifecycle` ([#3500](https://github.com/whizbang-lib/whizbang/issues/3500)): the tag hook instruments, `whizbang.lifecycle.tag_hook.duration`, `whizbang.lifecycle.tag_processing.duration`, `whizbang.lifecycle.tag_hook.invocations` and `whizbang.lifecycle.tag_hook.errors`.
+- `Whizbang.Sagas` ([#3500](https://github.com/whizbang-lib/whizbang/issues/3500)): every saga instrument except `whizbang.sagas.items_after_final` and `whizbang.sagas.runs_abandoned`.
+- `Whizbang.Transport` ([#3465](https://github.com/whizbang-lib/whizbang/issues/3465)): the transport instruments that issue lists.
+:::
+
+{verified: MetricsRecordingSiteGuardTests.EveryDeclaredInstrument_IsUsedSomewhere_OrIsAKnownGapAsync, MetricsRecordingSiteGuardTests.EveryKnownGap_IsStillAGapAsync}
+
 ## Whizbang.Dispatcher {#dispatcher}
 
 Meter name: `Whizbang.Dispatcher`
@@ -403,7 +421,7 @@ Instruments for the coordinator that tracks active events through the lifecycle,
 | `whizbang.lifecycle_coordinator.post_all_perspectives_fired` | Counter\<long\> | PostAllPerspectives stage executions |
 | `whizbang.lifecycle_coordinator.post_lifecycle_fired` | Counter\<long\> | PostLifecycle stage executions |
 | `whizbang.lifecycle_coordinator.post_lifecycle_errors` | Counter\<long\> | PostLifecycle stage failures |
-| `whizbang.lifecycle_coordinator.stage_transitions` | Counter\<long\> | Stage transitions (tag: stage) |
+| `whizbang.lifecycle_coordinator.stage_transitions` | Counter\<long\> | Lifecycle stages tracked events entered, one per event per stage; tagged by `stage` (the `LifecycleStage` name). A stage an event already entered is not counted again |
 
 ### Cleanup Counters
 
@@ -776,13 +794,6 @@ Both `failed_messages` counters report a zero point for each `outcome` from star
 `not_recorded` has a series to watch before the first failure. The outbox and inbox batch stores also record
 `whizbang.gate.hold_duration_ms` under the callers `OutboxBatchFlush` and `InboxBatchFlush`.
 
-### Maintenance
-
-| Metric Name | Unit / Type | Description |
-|-------------|-------------|-------------|
-| `whizbang.maintenance.task.duration` | ms | Duration per maintenance task |
-| `whizbang.maintenance.task.rows_affected` | Histogram\<long\> | Rows cleaned per task |
-
 ### Gate & Inbox Dispatch
 
 Both instruments live on the `Whizbang.WorkCoordinator` meter (`InboxMetrics` deliberately reuses it):
@@ -1027,7 +1038,7 @@ transaction stayed open, and nothing said so.
 
 {verified: QueueIndexReindexStepTests.Run_ARebuildThatGaveUp_WarnsNamingTheBlockers_CountsIt_AndDropsItsCopyAsync, QueueIndexReindexSqlTests.TheStep_BehindAnIdleTransaction_GivesUp_NamesTheBlocker_CountsIt_AndLeavesNoLeftoverAsync}
 
-`Whizbang.WorkCoordinator` also carries the `whizbang.maintenance.task.duration` and `whizbang.maintenance.task.rows_affected` histograms listed under its [Maintenance](#work-coordinator) heading; the per-task counter and the retention adoption signal live here.
+Maintenance task cost is measured here and nowhere else: the `whizbang.maintenance.task.duration` and `whizbang.maintenance.task.rows_affected` histograms `Whizbang.WorkCoordinator` once declared were never recorded and are removed; use `whizbang.maintenance.task_duration` and `whizbang.maintenance.rows_affected` above.
 
 ### Damaged indexes {#damaged-indexes}
 
@@ -1150,7 +1161,6 @@ Meter name: `Whizbang.Workers.PinnedPool` (`PinnedPoolMetrics`)
 |-------------|-------------|-------------|
 | `whizbang.workers.pinned_pool.borrow.duration` | ms | Time from borrow request to connection handed back by the pinned pool |
 | `whizbang.workers.pinned_pool.borrow.timeouts` | Counter\<long\> | Borrow attempts that reached `BorrowTimeoutMilliseconds` without a connection |
-| `whizbang.workers.pinned_pool.connection_recycles` | Counter\<long\> | Pinned-connection recycles (Npgsql ConnectionLifetime) |
 
 ## Whizbang.TableStatistics {#table-statistics}
 
