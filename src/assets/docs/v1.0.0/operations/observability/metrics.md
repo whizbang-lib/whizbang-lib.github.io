@@ -1106,12 +1106,15 @@ rising across runs.
 
 Meter name: `Whizbang.EventCategories` (`EventCategoryMetrics`)
 
+These instruments cover the dispatch of collective events, and their `category` tag is always `collective`. Composite
+events are counted by [`whizbang.composites.*`](#composites-and-collectives).
+
 | Metric Name | Unit / Type | Description |
 |-------------|-------------|-------------|
-| `whizbang.event_category.dispatch.duration` | ms | Dispatch / expansion duration at the category seam (collective dispatcher or composite expander) |
-| `whizbang.event_category.fanout` | Histogram\<int\> | Fan-out factor — affected rows for collective, inner-event count for composite |
-| `whizbang.event_category.dispatched` | Counter\<long\> | Dispatches per category |
-| `whizbang.event_category.errors` | Counter\<long\> | Dispatch failures per category |
+| `whizbang.event_category.dispatch.duration` | ms | Duration of a collective event's dispatch |
+| `whizbang.event_category.fanout` | Histogram\<int\> | Rows a collective event's dispatch affected |
+| `whizbang.event_category.dispatched` | Counter\<long\> | Collective event dispatches |
+| `whizbang.event_category.errors` | Counter\<long\> | Collective event dispatch failures, by `error_class` |
 
 ## Whizbang.Workers.PinnedPool {#pinned-pool}
 

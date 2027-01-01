@@ -82,7 +82,7 @@ services.AddWhizbangAzureBlobStorage(storage => {
 
 services.Configure<MessageBodyOffloadOptions>(opts => {
   opts.SizeThresholdBytes = 64 * 1024;   // 25% of ASB Standard 256 KB
-  opts.ActiveCleanup      = false;       // default — rely on the provider's TTL rule
+  opts.ActiveCleanup      = false;       // default: the passive sweep deletes old bodies
 });
 ```
 
@@ -125,11 +125,11 @@ When the offload hook substitutes the body, it stamps three headers on the desti
 
 | Header | Value | Purpose |
 |---|---|---|
-| `whizbang.is-claim` | `true` | Receiver-side switch: deserialize as `MessageEnvelope<BodyClaimEnvelopePayload>` instead of the type the `ENVELOPE_TYPE_HEADER` claims. |
+| `whizbang.is-claim` | `true` | Receiver-side switch: deserialize as `MessageEnvelope<BodyClaimEnvelopePayload>` when it is set. |
 | `whizbang.body-store` | provider name | Receiver looks up the matching `IMessageBodyStore` via `GetKeyedService<IMessageBodyStore>(name)`. |
 | `whizbang.original-type` | assembly-qualified envelope type | What to deserialize the downloaded bytes as after rehydrate. |
 
-`ENVELOPE_TYPE_HEADER` (RabbitMQ) / `EnvelopeType` (ASB ApplicationProperties) stays set to the **original** type so SqlFilters and routing-key matchers continue to work — the wire bytes are different, but the routing-visible properties are unchanged.
+The `EnvelopeType` header (RabbitMQ) or application property (Azure Service Bus) names the type that is on the wire, which for an offloaded message is the **claim envelope**, `MessageEnvelope<BodyClaimEnvelopePayload>`. The original type is in `whizbang.original-type`. A broker rule of your own that matches the original type on `EnvelopeType` does not match an offloaded message; match `whizbang.original-type` as well.
 
 ## Receive-side rehydrate
 
@@ -145,7 +145,7 @@ When the offload hook substitutes the body, it stamps three headers on the desti
 
 The Azure Blob provider stops reading at the size the claim declares, so a stored body larger than its claim is refused before it is held in memory in full; the claim's size is also what `MaxDownloadBytes` is compared with. {verified: AzureBlobStoreDownloadDeleteTests.DownloadAsync_BlobLargerThanItsClaim_StopsReadingAtTheClaimedSizeAsync, AzureBlobStoreDownloadDeleteTests.DownloadAsync_BlobOfExactlyItsClaimedSize_ReturnsEveryByteAsync}
 
-Terminal rehydrate failures (steps 2, 4, 5, 6) are logged with their `MessageFailureReason` and the message is **discarded**: the worker ACKs it without inserting an inbox row, so at this commit it is not redelivered and not written to `wh_dead_letters`.
+Terminal rehydrate failures (steps 2, 4, 5, 6) are logged with their `MessageFailureReason` and the message is **dead-lettered**: the worker writes it to `wh_dead_letters` with the downloaded body, or with the claim when nothing was downloaded, and does not insert an inbox row. The transport message is acknowledged once that record is stored; if it cannot be stored, the batch fails and the message is delivered again.
 
 ## Sealing bodies before they reach the store {#sealing-bodies}
 {verified: BodyOffloadCipherTests.Hook_WithACipher_UploadsSealedBytes_NeverThePlaintextAsync, BodyOffloadCipherTests.Rehydrate_SealedBody_VerifiesTheHashThenOpens_AndReturnsTheOriginalAsync}
@@ -340,11 +340,28 @@ tags: ["body-offload", "encryption", "configuration", "key-rotation", "operation
 
 What is tested and working: the built-in AES-256-GCM cipher (seal, open, tamper detection, wrong key, wrong key id, wrong cipher name, wrong algorithm, a data key of the wrong length), both descriptor formats in a mixed fleet, the local key wrapper, the keyring with any number of retired keys, re-wrap, the wrap budget, registration by name from code and from settings, every startup validation above, and the end-to-end path through the offload hook and the rehydrator. What is not in the library: a vault-backed key wrapper; the example above is illustrative, and a host that needs the key encryption key to stay in a vault writes that wrapper against `IMessageBodyKeyWrapper`.
 
-## Active cleanup
+## Passive cleanup {#passive-cleanup}
 
-By default (`ActiveCleanup = false`), Whizbang relies on the provider's storage-level TTL (e.g., Azure blob lifecycle rules) to remove offloaded bodies. Simplest, safest in fan-out subscriber topologies.
+By default, Whizbang removes offloaded bodies itself. Each upload is recorded in the `wh_offload_claims` ledger, and the maintenance worker deletes every body older than `PassiveExpiry` (30 days), then its ledger row. Nothing depends on a subscriber having finished, so this is safe with any number of subscribers.
 
-When `ActiveCleanup = true`, the consumer worker fires `IMessageBodyStore.DeleteAsync(claim)` **after the inbox row commits**, in a fresh DI scope, in the background: the receive path does not wait for it, but the worker's stop does, so a delete still running at shutdown finishes before the host disposes the service provider ([#1721](https://github.com/whizbang-lib/whizbang/issues/1721)). A failed inbox INSERT never deletes a body that's still needed for redelivery. The provider's `MessageBodyDeleteOptions.IgnoreMissing` (default `true`) absorbs fan-out double-delete races; provider TTL is the backstop on transient delete failures.
+| Setting (`Whizbang:BodyOffload`) | Default | What it does |
+|---|---|---|
+| `PassiveExpiry` | 30 days | Age at which a body is deleted. Read at each sweep, so a change also applies to bodies already stored. `null` turns the sweep off. |
+| `PassiveSweepClaimWindow` | 1 hour | Least time between two sweeps of the service. One instance sweeps per window. |
+| `PassiveSweepBatchSize` | 500 | Ledger rows read per batch. |
+| `PassiveSweepMaxBatchesPerCycle` | 10 | Most batches in one maintenance cycle. A larger backlog carries on in later cycles. |
+
+`PassiveExpiry` must be longer than the transport's dead-letter retention plus the time you need to recover a message. A message replayed after its body is gone cannot be read.
+
+A lifecycle rule on the storage account is a backstop for a body the ledger does not know, such as one uploaded just before a crash. Set it longer than `PassiveExpiry`. With `PassiveExpiry` set to `null` it is the only cleanup.
+
+## Active cleanup {#active-cleanup}
+
+:::warning
+Use active cleanup only when each message has **one** subscriber. The first subscriber to store the message deletes the body. Another that has not downloaded it yet can no longer read it: its download fails, the transport redelivers the message, and it ends in the broker's dead-letter queue.
+:::
+
+When `ActiveCleanup = true`, the consumer worker fires `IMessageBodyStore.DeleteAsync(claim)` **after the inbox row commits**, in a fresh DI scope, in the background: the receive path does not wait for it, but the worker's stop does, so a delete still running at shutdown finishes before the host disposes the service provider ([#1721](https://github.com/whizbang-lib/whizbang/issues/1721)). The message has not been processed yet at that point, and no lifecycle hook is involved. A failed inbox INSERT never deletes a body that's still needed for redelivery. Deleting a body that is already gone is not an error (`MessageBodyDeleteOptions.IgnoreMissing`, default `true`), and the passive sweep removes a body whose delete failed.
 {verified: TransportConsumerWorkerBodyOffloadTests.BatchHandler_ActiveCleanupInFlight_WorkerStopWaitsForItBeforeTheContainerIsDisposedAsync}
 
 ## Built-in providers
@@ -359,13 +376,13 @@ Custom providers implement `IMessageBodyStore` and register via `AddWhizbangMess
 | Failure mode | Reason code | Behavior |
 |---|---|---|
 | Body exceeds transport ceiling AND no offload hook configured | `MessageFailureReason.MessageBodyTooLarge` | `TransportPublishStrategy` returns `Success=false` pre-flight; outbox row stays put. |
-| Receiver doesn't have the sender's `whizbang.body-store` provider registered | `MessageFailureReason.BodyClaimProviderUnknown` | Terminal — logged (with remediation pointer at `AddWhizbang*Offload(name)`) and discarded. |
+| Receiver doesn't have the sender's `whizbang.body-store` provider registered | `MessageFailureReason.BodyClaimProviderUnknown` | Terminal — logged (with remediation pointer at `AddWhizbang*Offload(name)`) and dead-lettered. |
 | Body download fails transiently or exceeds `DownloadTimeout` | — (`BodyClaimDownloadException`) | **Retryable** — transport redelivery, not immediate dead-letter; DLQ only after the transport's max-delivery count is exhausted. |
-| Downloaded body's SHA-256 doesn't match `claim.ContentHash` | `MessageFailureReason.BodyClaimIntegrityFailure` | Terminal — refuses to process potentially-tampered payload; logged and discarded. |
+| Downloaded body's SHA-256 doesn't match `claim.ContentHash` | `MessageFailureReason.BodyClaimIntegrityFailure` | Terminal — refuses to process potentially-tampered payload; logged and dead-lettered. |
 | Sender names a `MessageBodyOffloadOptions.CipherName` with no cipher registered under it | (`InvalidOperationException` from the offload hook) | Publish-side: fails loudly before any upload, so nothing reaches the store in the clear. {verified: BodyOffloadCipherTests.Hook_CipherNamedButNotRegistered_FailsLoudlyBeforeUploadingAsync} |
-| Receiver doesn't have the claim's cipher name registered | `MessageFailureReason.BodyClaimCipherUnknown` | Terminal, logged (with remediation pointer at `AddWhizbangMessageBodyCipher` / `AddWhizbangAesGcmBodyCipher`) and discarded. {verified: BodyOffloadCipherTests.Rehydrate_CipherNotRegisteredOnTheReceiver_DeadLettersAsCipherUnknownAsync} |
-| Sealed body doesn't authenticate under the descriptor's key (wrong or rotated key encryption key, altered descriptor) | `MessageFailureReason.BodyClaimIntegrityFailure` | Terminal; the description names the cipher and key id and states that the storage matched the hash; logged and discarded. {verified: BodyOffloadCipherTests.Rehydrate_WrongKeyOnTheReceiver_DeadLettersAsIntegrityFailure_NamingTheKeyAsync} |
-| No `JsonTypeInfo` registered for `claim.OriginalTypeName` | `MessageFailureReason.SerializationError` | Terminal — logged and discarded; consumer needs the type registered in a `JsonSerializerContext`. |
+| Receiver doesn't have the claim's cipher name registered | `MessageFailureReason.BodyClaimCipherUnknown` | Terminal, logged (with remediation pointer at `AddWhizbangMessageBodyCipher` / `AddWhizbangAesGcmBodyCipher`) and dead-lettered. {verified: BodyOffloadCipherTests.Rehydrate_CipherNotRegisteredOnTheReceiver_DeadLettersAsCipherUnknownAsync} |
+| Sealed body doesn't authenticate under the descriptor's key (wrong or rotated key encryption key, altered descriptor) | `MessageFailureReason.BodyClaimIntegrityFailure` | Terminal; the description names the cipher and key id and states that the storage matched the hash; logged and dead-lettered. {verified: BodyOffloadCipherTests.Rehydrate_WrongKeyOnTheReceiver_DeadLettersAsIntegrityFailure_NamingTheKeyAsync} |
+| No `JsonTypeInfo` registered for `claim.OriginalTypeName` | `MessageFailureReason.SerializationError` | Terminal — logged and dead-lettered; consumer needs the type registered in a `JsonSerializerContext`. |
 
 ## Composite events + body offload
 

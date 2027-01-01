@@ -932,7 +932,7 @@ Every key binds whenever body offload is registered: `AddWhizbangBodyOffload()`,
 |-----|------|---------|----------------------|---------|
 | `ProviderName` | `string?` | `null` (offload disabled) | `Whizbang__BodyOffload__ProviderName` | Must match a registered provider name; `Whizbang:Storage:AzureBlob:Offloads`, when set, chooses instead (with a startup warning if this is set too) |
 | `SizeThresholdBytes` | `long` | `65536` (64 KB) | `Whizbang__BodyOffload__SizeThresholdBytes` | Body size at/above which offload kicks in |
-| `ActiveCleanup` | `bool` | `false` | `Whizbang__BodyOffload__ActiveCleanup` | Delete the body explicitly after the inbox row is acked |
+| `ActiveCleanup` | `bool` | `false` | `Whizbang__BodyOffload__ActiveCleanup` | Delete the body in the background as soon as the inbox insert commits, before the message is processed. Only for messages with one subscriber ([active cleanup](../../fundamentals/offloads/message-body-store#active-cleanup)) |
 | `CipherName` | `string?` | `null` (bodies stored as serialized) | `Whizbang__BodyOffload__CipherName` | Names the cipher every offloaded body is sealed with; the cipher itself is registered from the `Cipher` subsection below |
 | `RequireSealedBodies` | `bool` | `false` | `Whizbang__BodyOffload__RequireSealedBodies` | A receiver refuses a claim with no cipher descriptor (`BodyClaimUnsealed`) without fetching the body. See [Requiring sealed bodies](../../fundamentals/offloads/message-body-store#require-sealed) |
 | `PassiveExpiry` | `TimeSpan?` | `30.00:00:00` (30 days) | `Whizbang__BodyOffload__PassiveExpiry` | Age past which the passive sweep deletes blob + ledger row; must exceed DLQ retention |

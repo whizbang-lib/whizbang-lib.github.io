@@ -21,9 +21,7 @@ Two operations, deliberately orthogonal:
 
 Unlike ephemeral self-destruct, the data is **preserved, not destroyed** (≠ E1/E2) and **readable** (≠ G1 crypto-shred). Every accounting, ledger, inventory, and subscription-billing domain needs period close, which makes this arguably the most broadly useful retention strategy in the framework.
 
-:::planned
-A1 is a proposed capability (unreleased, not yet started). It **generalizes the E2 destruction-hook framework to Sourced streams**: a close is a destruction at `DestructionGranularity.Stream` with a new `PeriodClose` reason, so the same `PreDestruction` / `PostDestruction` receptors, the `Archive` disposition, and the consumption gate all carry over. It is scheduled by the [Temporal Engine](temporal-engine) (F2 — "close the month" is just a recurring schedule) and reuses E1's body-offload / partition infrastructure for cold storage. The **ephemeral** designated-model fold (`Compacted<T>` as authoritative snapshot) is a *different* mechanism — that is [Carry-forward / Tier-2](ephemeral-events) (E3).
-:::
+The design **generalizes the E2 destruction-hook framework to Sourced streams**: a close is a destruction at `DestructionGranularity.Stream` with a new `PeriodClose` reason, so the same `PreDestruction` / `PostDestruction` receptors, the `Archive` disposition, and the consumption gate all carry over. It is scheduled by the [Temporal Engine](temporal-engine) (F2 — "close the month" is just a recurring schedule) and reuses E1's body-offload / partition infrastructure for cold storage. The **ephemeral** designated-model fold (`Compacted<T>` as authoritative snapshot) is a *different* mechanism — that is [Carry-forward / Tier-2](ephemeral-events) (E3).
 
 ## The correction that shapes everything: a stream has no model
 

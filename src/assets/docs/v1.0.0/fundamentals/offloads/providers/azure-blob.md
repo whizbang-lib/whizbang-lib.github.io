@@ -191,7 +191,7 @@ Behavior is identical against either backend — same upload/download/delete sem
 
 - **Upload**: lazily creates the container; computes SHA-256 of the body; uploads via `BlobClient.UploadAsync` with `ContentType` set; stores `whizbang_content_hash` in blob metadata for forensic recovery. Returns a `MessageBodyClaim` (provider name, storage key, size, content hash) with `StorageKey = "yyyy/MM/dd/<guid>.bin"`.
 - **Download**: pulls the blob via `BlobClient.DownloadContentAsync`. 404 → `InvalidOperationException` with a TTL-removal hint. Honors `MessageBodyDownloadOptions.MaxBytes` (per-call, takes precedence) and the provider's own `MaxDownloadBytes` cap; a claim reporting a larger body is refused before download.
-- **Delete**: `BlobClient.DeleteIfExistsAsync` with snapshot inclusion. Default `IgnoreMissing = true` makes double-deletes silent (fan-out safe); strict mode throws on missing blobs.
+- **Delete**: `BlobClient.DeleteIfExistsAsync` with snapshot inclusion. Default `IgnoreMissing = true` makes double-deletes silent; strict mode throws on missing blobs.
 
 > At the rehydrator level (shared by every provider), a download failure — a transient store/network error, this store's 404 `InvalidOperationException`, or a breach of the receive-side `DownloadTimeout` — is wrapped in `BodyClaimDownloadException` and **retried via transport redelivery**, not dead-lettered. Only after the transport's max-delivery count is exhausted does the message hit the DLQ. Terminal failures (content-hash mismatch, unknown provider, deserialization error) dead-letter immediately. See [Body Offload (Claim-Check Pattern)](/v1.0.0/fundamentals/offloads/message-body-store) for the full failure-semantics table.
 
@@ -201,7 +201,7 @@ Behavior is identical against either backend — same upload/download/delete sem
 
 **Storage lifecycle rule (backstop)**: a blob lifecycle rule on the storage account catches a blob the ledger does not know, such as one uploaded just before a crash. Set it **longer** than both `PassiveExpiry` and the transport's dead-letter retention, for example 45 days with the default expiry. A shorter rule deletes bodies that messages still need, and their replay fails.
 
-**Active**: set `MessageBodyOffloadOptions.ActiveCleanup = true`. The consumer worker fires `IMessageBodyStore.DeleteAsync(claim)` after the inbox row commits, in a fresh DI scope, fire-and-forget. A failed inbox INSERT never deletes a body still needed for redelivery. The provider's `IgnoreMissing` absorbs fan-out double-delete races. The passive sweep still removes a body whose delete failed.
+**Active**: set `MessageBodyOffloadOptions.ActiveCleanup = true`. The consumer worker fires `IMessageBodyStore.DeleteAsync(claim)` after the inbox row commits, in a fresh DI scope, fire-and-forget. A failed inbox INSERT never deletes a body still needed for redelivery. Use it only when each message has one subscriber: the first to store the message deletes the body, and another that has not downloaded it yet loses it ([active cleanup](../message-body-store#active-cleanup)). The passive sweep still removes a body whose delete failed.
 
 ## Production deployment recipe
 

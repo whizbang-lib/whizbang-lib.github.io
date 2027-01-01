@@ -1275,8 +1275,8 @@ buckets from the store and alarms on drift between the digest table and reality.
 
 **Message economics (chatter scales with divergence, not data).** Per (consumer, origin) pair per
 audit cycle, the healthy path is **two messages**: one manifest request, one sparse top-level
-response (per-(tenant, type) digests, ~60 bytes per non-empty bucket; claim-check offload past the
-size threshold). The consumer diffs locally against its own digest table — a match ends the cycle.
+response (per-(tenant, type) digests, ~60 bytes per non-empty bucket; an answer over the transport's
+limit is [split to fit](#integrity-messages-fit-the-transport)). The consumer diffs locally against its own digest table — a match ends the cycle.
 Origins serve manifests from the maintained digest table (a rollup `SELECT`, never a store scan)
 and may cache the answer per cycle for multi-consumer fan-in (not yet implemented). Drill-down is
 **one batched round-trip per level, never per bucket**: all mismatched (tenant, type) buckets in
