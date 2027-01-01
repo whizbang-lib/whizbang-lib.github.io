@@ -776,13 +776,6 @@ Both `failed_messages` counters report a zero point for each `outcome` from star
 `not_recorded` has a series to watch before the first failure. The outbox and inbox batch stores also record
 `whizbang.gate.hold_duration_ms` under the callers `OutboxBatchFlush` and `InboxBatchFlush`.
 
-### Publisher Worker
-
-| Metric Name | Type | Description |
-|-------------|------|-------------|
-| `whizbang.publisher.lease_renewals` | Counter\<long\> | Lease renewals due to transport not ready |
-| `whizbang.publisher.buffered_messages` | Counter\<long\> | Total messages buffered for publish |
-
 ### Maintenance
 
 | Metric Name | Unit / Type | Description |
@@ -1557,7 +1550,7 @@ To find the code that mints non-v7 ids in an existing application, set `Whizbang
 
 | Meter | Metric Name | Type | Description |
 |-------|-------------|------|-------------|
-| `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate (`inbox` \| `outbox`). The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
+| `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate, tagged `gate` (`receive` \| `inbox`). The outbox gate is removed with the channel-based outbox publisher, the only caller it had ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)); its series never counted. The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.orphan_sweep.refused` | Counter\<long\> | Orphan sweeps that deleted nothing because the container could not be proven this database's; tagged by reason (foreign_marker/marker_unclaimable/unknown_location). See [one database per container](../deployment/restoring-an-environment-with-an-archive#one-database-per-container) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.location.copies_reset` | Counter\<long\> | Object copies marked unverified because their location's container lost its owner marker while the database recorded them, as a restore that empties a container does; the repair step copies them back. Tagged by container and endpoint. See [an emptied location is refilled](../deployment/restoring-an-environment-with-an-archive#an-emptied-location-is-refilled) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.position_index.unreadable` | Counter\<long\> | Archived objects the event-position read-back could not read or check, each logged, left unindexed and read again on a later pass; untagged. See [events archived to an object store keep their position](../../resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position) |

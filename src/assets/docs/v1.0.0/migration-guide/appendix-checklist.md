@@ -144,7 +144,7 @@ For each projection:
 - [ ] Remove `UseDurableOutbox()` configuration
 - [ ] Remove `UseDurableInbox()` configuration
 - [ ] Configure `WorkCoordinatorOptions` (strategy: Immediate, Scoped, Interval, Batch)
-- [ ] Verify background workers start (registered automatically by `AddWhizbang()` — `OutboxPublishWorker`, `InboxDispatchWorker`, drain workers; no hosted services to add yourself)
+- [ ] Verify background workers start (registered automatically by `AddWhizbang()` — `ClaimWorker`, `OutboxDrainWorker`, `InboxDispatchWorker`; no hosted services to add yourself)
 - [ ] Update retry policies
 
 ---

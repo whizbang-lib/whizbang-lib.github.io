@@ -75,12 +75,10 @@ The coordinator only tracks events that are **live**: actively being processed i
 
 Between entry and exit, the worker advances the event through stages using `AdvanceToAsync()`.
 
-Every path ends the entry it began on every outcome, in `finally`: the local dispatch, both transport consumers and
-the outbox publish worker end it when a stage or the publish throws or is canceled, as well as on success. The outbox
-worker ends it before the failure is routed, and in bulk mode it ends every item's entry, and disposes its scope, even
-when the batch publish itself throws.
+Every path ends the entry it began on every outcome, in `finally`: the local dispatch and both transport consumers end
+it when a stage throws or is canceled, as well as on success.
 
-{verified: LifecycleTrackingEndsOnFailureTests.TransportConsumer_PostLifecycleStageThrows_EndsItsTrackingAsync, LifecycleTrackingEndsOnFailureTests.TransportConsumer_PostLifecycleCanceled_EndsItsTrackingAsync, LifecycleTrackingEndsOnFailureTests.ServiceBusConsumer_PostLifecycleStageThrows_EndsItsTrackingAsync, DispatcherPostLifecycleCoverageTests.LocalInvokeAsync_WithCoordinator_PostLifecycleStageThrows_EndsItsTrackingAsync, OutboxPublishWorkerTrackingEndsTests.SingularPublishThrows_EndsTheMessagesTracking_BeforeRoutingTheFailureAsync, OutboxPublishWorkerTrackingEndsTests.BulkPublishThrows_EndsEveryMessagesTracking_BeforeRoutingTheFailuresAsync}
+{verified: LifecycleTrackingEndsOnFailureTests.TransportConsumer_PostLifecycleStageThrows_EndsItsTrackingAsync, LifecycleTrackingEndsOnFailureTests.TransportConsumer_PostLifecycleCanceled_EndsItsTrackingAsync, LifecycleTrackingEndsOnFailureTests.ServiceBusConsumer_PostLifecycleStageThrows_EndsItsTrackingAsync, DispatcherPostLifecycleCoverageTests.LocalInvokeAsync_WithCoordinator_PostLifecycleStageThrows_EndsItsTrackingAsync}
 
 :::updated
 These paths used to end their entry only after the last stage succeeded, so a stage that threw left the message's
@@ -89,13 +87,13 @@ envelope and payload in the coordinator until the stale sweep.
 
 #### One entry per path {#tracking-paths}
 
-An event can be live on more than one path in the same process at once: a service can dispatch an event locally while its perspective worker projects the same event and its outbox publishes it. The coordinator keys each entry by the path that tracks the event together with the event id, so each path has an entry of its own, with its own stage guard and its own end.
+An event can be live on more than one path in the same process at once: a service can dispatch an event locally while its perspective worker projects the same event. The coordinator keys each entry by the path that tracks the event together with the event id, so each path has an entry of its own, with its own stage guard and its own end.
 
 | `LifecycleTrackingPath` | Who tracks the event on it |
 |-------------------------|----------------------------|
 | `LocalDispatch` | The dispatcher's in-process run of a message, through its PostLifecycle after the local receptor |
 | `Perspective` | The perspective worker's projection of a stored event, through PostAllPerspectives and PostLifecycle |
-| `Outbox` | The outbox publish worker's publication of a message to the transport |
+| `Outbox` | No worker in this release. The outbox drain worker runs its PreOutbox and PostOutbox stages through the receptor invoker, without an entry in the coordinator |
 | `Inbox` | A transport consumer's receipt of a message from the transport |
 
 - **Each path's entry is separate**: `BeginTracking` on two paths for the same event returns two handles, and the same path asking again for the same event gets the handle it already has.
@@ -562,7 +560,7 @@ The coordinator supports two execution modes, matching the natural patterns of e
 
 | Mode | Workers | Behavior |
 |------|---------|----------|
-| **Game Loop** | PerspectiveWorker, TransportConsumer, OutboxWorker | All events in a batch advance through stages together. Enables batch optimization. |
+| **Game Loop** | PerspectiveWorker, TransportConsumer | All events in a batch advance through stages together. Enables batch optimization. |
 | **Independent** | Dispatcher | Each event has its own lifecycle. Processes immediately, no batching. |
 
 ---

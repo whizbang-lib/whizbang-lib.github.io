@@ -379,6 +379,58 @@ await coordinator.ReportFailuresAsync(
 - Attempts 1 through `MaxInboxAttempts` (default 10): row re-claimed and retried (with `scheduled_for` backoff for scheduled retries)
 - Beyond `MaxInboxAttempts`: `InboxDispatchWorker` dead-letters the message
 
+### When a receptor throws {#when-a-receptor-throws}
+
+A received message's inbox row is completed after its inline receptors have run, and only when none of them failed.
+One attempt runs in this order:
+
+| Step | What runs | If a receptor throws |
+|---|---|---|
+| 1 | Receptors at `PreInboxInline` | The attempt ends here, before the handler. The row is not completed |
+| 2 | Receptors at `PostInboxInline`, then the receptors with no `[FireAt]` | The row is not completed |
+| 3 | The row's completion is queued; a received event is stored and its perspectives run | |
+| 4 | Receptors attributed `[FireAt(LifecycleStage.PostInboxDetached)]`, and `ImmediateDetached` | Logged. Detached stages never decide a completion and are not retried |
+| 5 | `PostAllPerspectives` and `PostLifecycle`, on the attempt that succeeds | Logged. They fire after the completion and are not retried when they fail |
+
+**A receptor with no `[FireAt]` runs inline for a received message.** It is registered at `LocalImmediateInline` and
+`PostInboxDetached`, and for a message another service sent it runs with the inline PostInbox stage in step 2, not at
+the detached stage. It runs once per successful delivery, never at both positions. So the default guarantee for a
+received message is at least once: a failure retries the message, where it was once only logged.
+
+**What a failure does.** The row stays uncompleted. It is released, offered again after its backoff, and dead-lettered
+once it is past `MaxInboxAttempts`, exactly as below. One receptor's failure does not stop the message's other
+receptors at that stage from running in the same attempt.
+
+**What the retry runs.** Stages are deduplicated per message inside a process, and a stage that threw has not fired:
+
+- A stage whose receptor threw is run again, whole. Its receptors that succeeded on the failed attempt can run again
+  beside the one that threw.
+- A stage that succeeded is not fired again by the same process. A failed `PostInboxInline` retried on the same
+  instance does not run the `PreInboxInline` receptors that already succeeded. On another instance, or after a
+  restart, every stage runs.
+- A stage that is still running is not started a second time.
+- A [composite](../fundamentals/messaging/composite-events#pre-fanout-hook) is the exception: a failed attempt at one
+  committed nothing, so the stages before its fan-out are all run again and the retry fans out again.
+
+Write receptors at `PreInboxInline`, `PostInboxInline` and the default stages so they are safe to run again for the
+same message. A receptor that must not delay or fail its message is attributed
+`[FireAt(LifecycleStage.PostInboxDetached)]`, which keeps it detached and unretried.
+
+**The row stays leased while the inline receptors run.** A receptor that needs longer than the default renewal cap
+declares it with [`[LongRunning]`](../fundamentals/receptors/long-running-receptors).
+
+A [refused command](../fundamentals/receptors/command-refusal) is not a failure: refusal is the message's outcome, and
+the row completes.
+
+{verified: HostedFailedReceptorRetryTests.AReceivedMessageWhosePostInboxInlineReceptorThrowsOnce_IsRetried_RunsItsReceptorTwice_AndIsCommittedOnceAsync, HostedFailedReceptorRetryTests.AReceivedMessageWhoseReceptorHasNoFireAt_AndThrowsOnce_IsRetried_RunsItsReceptorTwice_AndIsCommittedOnceAsync, ReceptorInvokerStageRetryTests.AStageWhoseReceptorThrew_RunsAgainWhenTheMessageIsRetriedAsync, ReceptorInvokerStageRetryTests.AStageThatSucceeded_DoesNotFireAgainForTheSameMessage_EvenAfterAFailedStageWasRetriedAsync, ReceptorInvokerStageRetryTests.WhileAStageIsRunning_AnotherInvocationOfTheSameMessageIsSkipped_AndItsFailureLetsTheNextOneRunAsync, ReceptorInvokerInboxHandlingTests.TheInlineStage_RunsItsOwnReceptorsFirst_ThenTheDefaultOnes_EachOnceAsync, ReceptorInvokerInboxHandlingTests.TheDetachedStage_RunsOnlyTheReceptorsAttributedToIt_NeverADefaultOneAsync, ReceptorInvokerInboxHandlingTests.ADefaultReceptorThatThrows_FailsTheInlineStage_AndRunsAgainWhenTheMessageIsRetriedAsync}
+
+:::updated
+Before this release the inbox queued a row's completion whatever its `PreInboxInline` receptor did and before its
+`PostInboxInline` receptor ran, so a failure at either was reported while the row was being deleted. A receptor with
+no `[FireAt]` ran detached after the completion, and its failure was recorded and never retried. A stage that threw
+was still counted as fired, so a retry skipped it and completed the message.
+:::
+
 ### Dead Letter Queue
 
 When `attempts` exceeds `InboxDispatchWorkerOptions.MaxInboxAttempts` (default 10), the row moves to the internal `wh_dead_letters` table with a forensic snapshot, and the SQL function deletes it from `wh_inbox` in the same transaction:

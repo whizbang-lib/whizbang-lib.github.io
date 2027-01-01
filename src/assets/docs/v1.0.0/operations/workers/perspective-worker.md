@@ -283,19 +283,6 @@ stream, which means the claim already leased rows here, starts any work.
 **Why startup repair stays skipped.** Orphaned lifecycles and interrupted rewinds belong to perspectives, and this
 host has none. The drain needs neither to conclude a row nothing here applies.
 
-### Immediate Poll {#immediate-poll}
-
-External callers can wake the worker without waiting for a signal or timeout:
-
-```csharp{title="Immediate Poll" description="RequestImmediatePoll wakes the worker without waiting for the polling interval" category="Implementation" difficulty="BEGINNER" tags=["Operations", "Workers", "Immediate", "Poll"]}
-/// Signals the worker to wake immediately and poll for new perspective events,
-/// instead of waiting for the next scheduled polling interval.
-/// Safe to call from any thread; redundant calls are harmless.
-public void RequestImmediatePoll();
-```
-
-The worker also subscribes to `IWorkChannelWriter.OnNewPerspectiveWorkAvailable`, which calls `RequestImmediatePoll` whenever new perspective work is enqueued.
-
 ---
 
 ## Security Context {#security-context}
@@ -1019,7 +1006,6 @@ The worker exposes first-class events for production monitoring and deterministi
 | `OnStreamAffinityGateReleased` | When an affinity gate is released, with an `AffinityGateRelease(StreamId, PerspectiveName, Abandoned)`; `Abandoned` is true when the apply had been [abandoned](#abandoned-applies) by its consumer. Releases of one gate are raised in the order they happen, before the next applier takes it, so keep handlers short |
 | `ConsecutiveEmptyPolls` (property) | Count of consecutive empty polls; resets when work is found |
 | `IsIdle` (property) | Whether the worker is currently idle |
-| `RequestImmediatePoll()` | Wakes the worker immediately (see [Immediate Poll](#immediate-poll)) |
 
 **Example Usage**:
 ```csharp{title="Processing Hooks" description="Example Usage:" category="Implementation" difficulty="BEGINNER" tags=["Operations", "Workers", "Events"]}
