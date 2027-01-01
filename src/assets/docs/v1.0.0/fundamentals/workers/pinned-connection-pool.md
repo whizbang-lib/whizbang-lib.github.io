@@ -145,7 +145,7 @@ The options class is `WhizbangPinnedPoolOptions`. The registration helper takes 
 ### The borrow deadline {#borrow-deadline}
 
 A borrow does two things: it waits until the pool has room, and then, if no open connection is free, it opens one.
-`BorrowTimeoutMilliseconds` covers both. When it runs out, the borrow throws `OperationCanceledException` and is counted
+`BorrowTimeoutMilliseconds` covers both. When it runs out, the borrow throws `TimeoutException` and is counted
 in `borrow.timeouts`. The message says which part ran out of time:
 
 - **The pool had no room.** Raise `Size`, or look for a worker that holds a connection too long.

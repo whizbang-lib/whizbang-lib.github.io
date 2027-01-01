@@ -451,6 +451,20 @@ The cap counts the instances of one service schema, not every service on the dat
 | `PermitPollInterval` | `TimeSpan` | `00:00:01` | `Whizbang__Database__StartupWork__PermitPollInterval` | How often a waiting start asks for a permit again. Must be positive |
 | `PermitWaitLimit` | `TimeSpan` | `00:05:00` | `Whizbang__Database__StartupWork__PermitWaitLimit` | How long a start waits for a permit before it runs its heavy work without one, at Warning, so stuck permit holders never keep an instance from starting. Must be positive |
 
+### Whizbang:DatastoreConnection → DatastoreConnectionOptions {#datastore-connection-options}
+
+How each instance watches its database and disconnects when it is lost. **Details:** [Disconnected](../operating-mode/disconnected#settings). {verified: DatastoreConnectionOptionsTests.Defaults_AreTheDocumentedOnesAsync, DatastoreConnectionOptionsTests.EverySetting_BindsFromItsKeyAsync}
+
+| Key | Type | Default | Environment variable | Purpose |
+|---|---|---|---|---|
+| `Enabled` | `bool` | `true` | `Whizbang__DatastoreConnection__Enabled` | Watch the database |
+| `ProbeInterval` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__ProbeInterval` | Time between probes while the database answers |
+| `RetryInterval` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__RetryInterval` | Time between probes while it does not |
+| `ProbeTimeout` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__ProbeTimeout` | How long one probe may take |
+| `MinProbeSpacing` | `TimeSpan` | `00:00:01` | `Whizbang__DatastoreConnection__MinProbeSpacing` | Shortest time between two probes |
+| `UnansweredProbes` | `int` | `3` | `Whizbang__DatastoreConnection__UnansweredProbes` | Unanswered probes in a row before the database counts as unreachable |
+| `FaultWindow` | `TimeSpan?` | `null` | `Whizbang__DatastoreConnection__FaultWindow` | How long it must stay unreachable before the instance is `Disconnected`; unset uses `Whizbang:Health:FaultAfter` |
+
 ### Whizbang:Capabilities → CapabilityOptions {#capabilities-options}
 
 Bound when any capability provider registers (both Postgres drivers do), so the library probes the external capabilities it can use at startup and provisions the ones a feature in force requires. **Details:** [Capabilities](../infrastructure/capabilities.md#configuration). {verified: CapabilityServiceCollectionExtensionsTests.ProbeOnStartup_DefaultsToTrue_WithoutConfigurationAsync, CapabilityServiceCollectionExtensionsTests.ProbeOnStartup_BindsFromConfigurationAsync, CapabilityServiceCollectionExtensionsTests.AutoProvision_DefaultsToTrue_AndBindsFromConfigurationAsync, CapabilityAutoProvisionTests.Capability_OverridesProviderAndGlobalAsync}
