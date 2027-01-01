@@ -94,6 +94,10 @@ Each instance enumerates its **keep set**: exactly what its receive gate keeps.
 - runtime-registered receptors and runtime event subscriptions;
 - absorbed namespaces, kept as namespaces: a namespace entry makes the service a recipient of every type on it.
 
+A service that is not deployed yet since a message was [renamed](../fundamentals/events/message-contract-versions#a-renamed-message)
+lists the name it had. The publisher knows its message's earlier names, so that service is a recipient of the new name too
+{verified: ConsumerDirectoryTests.AServiceThatListsAFormerName_IsARecipientOfTheRenamedMessage_AndMayBeBehindAsync}.
+
 One function produces it from the same decision the gate makes, so the directory and the gate cannot disagree:
 every catalog type is in the set exactly when the gate keeps it
 {verified: KeepSetTests.KeepSet_EveryCatalogType_AdvertisedIffTheGateKeepsItAsync}. Two differences only ever

@@ -156,6 +156,10 @@ state must never restart the pod. A genuine `Faulted` (transport dropped while `
 unreachable) still fails readiness once it has lasted the fault window: the policy never masks a real fault, it only
 refuses to call a brief one an outage.
 
+`WaitingForAVersionHealthSource` is the `message-versions` component: how many messages wait for a version this service doesn't
+have, and since when. It is Degraded once the oldest has waited a day. See
+[what waits](../operations/dead-letter-queue/recovery#see-what-waits).
+
 ## Probes during a migration {#probes-during-a-migration}
 {verified: StartupHealthWhileMigratingTests.HeldInMigrate_LivenessIsHealthy_AndReadinessSaysNotReadyWithTheStageAsync}
 

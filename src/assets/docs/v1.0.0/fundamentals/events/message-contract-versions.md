@@ -102,6 +102,17 @@ Keep the property, and say which version was the last to use it. That makes the 
 public decimal Total { get; init; }
 ```
 
+{verified: MessageContractFieldVersionTests.ARequiredMember_CanBeRetiredAsync}
+
+If the member was `required`, take that off, because later messages are read without it. Give it a default rather than making
+it nullable: a service that isn't deployed yet still requires it, and gets the default. The lock of the earlier version stays
+as it was.
+
+```csharp{title="A required member, retired" description="Services on version 1 still find a value." framework="NET10" category="Messaging" difficulty="BEGINNER" tags=["versioning", "message-contracts"] tests=["MessageContractFieldVersionTests.ARequiredMember_CanBeRetiredAsync"]}
+[InVersions(Through = 1, Reason = "Nobody looks orders up by code")]
+public string LegacyCode { get; init; } = "none";
+```
+
 ## Rename a member {#rename}
 
 ```csharp{title="A member renamed after version 3" description="Versions 1 to 3 call it CustomerName." framework="NET10" category="Messaging" difficulty="BEGINNER" tags=["versioning", "message-contracts", "rename"] tests=["FormerMemberNameReadTests.APositionalRecord_IsReadUnderEveryNameItsMembersHadAsync", "FormerMemberNameWriteTests.AMessage_IsWrittenUnderEveryNameItsMembersHad_WithOneValueAsync", "FormerMemberNameWriteTests.WithNoReaderThatNeedsThem_OnlyItsOwnNamesAreWrittenAsync", "FormerMemberNameWriteTests.AMessageWrittenForAClient_HasItsOwnNamesOnlyAsync"]}
@@ -168,7 +179,14 @@ Each handler receives exactly the type it asks for: a receptor of `CartCreated` 
 ## Rename or move the class {#rename-class}
 
 The message hasn't changed, so this is no new version. Keep its `[PinnedId]` and record the earlier name in the
-[pinned type ledger](../identity/pinned-type-ledger). The lock's key stays the same.
+[pinned type ledger](../identity/pinned-type-ledger). The lock's key stays the same, and the message carries it from then on:
+it is how a service that isn't deployed yet recognizes the message under its new name. So lock the message before you rename
+it. Without a lock the key is the class's new name, which that service has never heard of.
+
+Moving an **event to another namespace** has one more effect: events are published to a topic named after their namespace, and a
+service that isn't deployed yet doesn't subscribe to the new one. It doesn't see the event until it is deployed, and then asks
+for what it missed. If it can't wait, subscribe it to the new namespace before you move the event. Renaming the class within
+its namespace has no such gap.
 
 ## Delete an event {#delete}
 
@@ -198,7 +216,8 @@ Nothing is dropped, and nobody has to step in.
 
 An event is stored as it was received, and only its handling waits. A command waits whole. The message is held as a dead
 letter of its own kind, `WrittenByALaterVersion`, and the first start of a build that has the version releases it, however
-many deploys come between. Until then a read model of that service is missing what the message says. See
+many deploys come between. Until then a read model of that service is missing what the message says, and after a day the
+service's health says so. See
 [dead-letter recovery](../../operations/dead-letter-queue/recovery#a-later-version-waits-for-the-build-that-has-it).
 
 ### A name it doesn't know {#a-renamed-message}
@@ -206,7 +225,18 @@ many deploys come between. Until then a read model of that service is missing wh
 {verified: LearnedMessageNamesTests.ANameNothingHereKnows_IsReadAsTheTypeOfItsKeyAsync, LearnedMessageNamesTests.AKnownNameWithAnothersKey_IsToldApartAsync}
 
 A message under a name the service has never seen says which message it is by its key. The service remembers the name, and
-from then on it is one more former name of its type. What is stored is the name the sender used.
+from then on it is one more former name of its type: its receptors and perspectives get the message as they always have.
+What is stored is the name the sender used. The name itself is stored too, before the first message under it, so every
+instance has it after a restart.
+
+With [addressed delivery](../../messaging/addressed-delivery), a service that still lists the earlier name is sent the message
+under the new one.
+
+A service that only [represents the message with a type of its own](reading-a-message-as-your-own-type) recognizes it too, as
+long as the message's key is the name the type declares. A message that was given [a key of its own](#key) isn't recognized
+under a new name until the type names it.
+
+{verified: LearnedMessageNamesTests.ARenamedMessageThatIsOnlyRepresented_IsReadAsTheTypesThatRepresentItAsync}
 
 Two cases are held instead, for the next deploy:
 

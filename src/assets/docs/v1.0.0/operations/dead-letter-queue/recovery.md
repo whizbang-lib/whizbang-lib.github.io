@@ -541,6 +541,17 @@ failure, and waits:
 
 Until the release, a read model of that service is missing what the message says.
 
+#### See what waits {#see-what-waits}
+{verified: WaitingForAVersionHealthSourceTests.AWait_IsSaid_AndIsAWarningOnceItIsLongAsync, DeadLetterRecoveryWorkerBranchCoverageTests.AScan_SaysWhatWaitsForAVersion_AndWhenNothingDoesAsync, LaterVersionReleaseSqlTests.WhatWaits_IsCounted_WithTheOldestAndItsMessageAsync}
+
+The `message-versions` component of the service's [health](../../resilience/managed-resource-health) says how many messages
+wait, since when, and the type of the oldest. Each recovery scan updates it.
+
+A short wait is normal for a service that is deployed after its senders, so the component stays Operational at first. Once
+the oldest message has waited `WaitingForAVersionWarningMinutes` (default 1440, a day) it is Degraded, because a deploy was
+probably forgotten. It is never Faulted: the service goes on serving. Set the option to 0 to never be warned. Messages an
+operator holds aren't counted.
+
 ## Adaptive scan batch
 
 The settled-path scan batch is sized by an AIMD controller — the same
@@ -656,6 +667,7 @@ is made of rows that appeared after the previous scan began.
 | `LoopBreakerFreshFraction` | `0.5` | Share of a batch postdating the last scan that counts as self-inflicted |
 | `LoopBreakerConsecutiveCycles` | `3` | Consecutive such cycles before suspending |
 | `LoopBreakerCooldownMinutes` | `60` | How long it stays suspended; `0` keeps it open until restart |
+| `WaitingForAVersionWarningMinutes` | `1440` | How long a message can [wait for a version](#see-what-waits) before the health is Degraded; `0` never warns |
 
 It never trips on the first scan of a process, which has no baseline to compare
 against and is exactly when a real backlog most needs draining. A quiet cycle

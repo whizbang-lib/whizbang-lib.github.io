@@ -102,7 +102,7 @@ Two rules anchor everything below:
 | A ledger with no version table, or no version recorded | `Migrate` | The same: nothing newer is recorded |
 | Nothing newer online, nothing applied since my version, and the schema is [already current](#current) | `Current` | Skips the bootstrap, the election, the stored-form rewrite and the migration pass, so it takes **no schema lock**; Converge and Coordinate still run |
 | Nothing newer online, nothing applied since my version, and the schema could not be shown current | `Serve` | Runs startup as it always has: the election, the pass under the schema lock (which finds nothing to do when every hash matches), Converge and Coordinate. A ledger that records a newer version which applied nothing since mine is here too: a rollback with nothing migrated since serves |
-| A strictly **newer** application or library version is [online](#cluster-wide-stand-down) (a live, serving instance) | `StandDown` | [Applies nothing and holds the data plane](#standing-down), while it stays alive and visible; it resumes once nothing newer is serving |
+| A strictly **newer** application or library version is [online](#cluster-wide-stand-down) (a live, serving instance), unless it is only a newer application with [the same message contracts](#the-same-message-contracts) | `StandDown` | [Applies nothing and holds the data plane](#standing-down), while it stays alive and visible; it resumes once nothing newer is serving |
 | Schema changes were [applied after my version](#the-rollback-gate) by a newer version, nothing newer is online, and [every one can be reversed](#rolling-back) | `Migrate`, with a rollback owed | The instance doing the schema work runs the reverse scripts the newer version stored, then migrates as usual. A change whose reversal discards data counts only when `Whizbang:Startup:AllowLossyRollback` is `true` |
 | A schema change was [applied after my version](#the-rollback-gate) by a newer version, and one of them cannot be reversed (or would discard data, and the operator has not allowed it) | `StandDown`, or `Current` when [the override](#the-incompatibility-override) is on | Stands down with an error naming each change that blocks the rollback and who applied it; with the override, serves the schema as it is |
 | A ledger that exists and cannot be read | none | A temporary failure is retried within Preflight; any other [fails the attempt](#unreadable-version-record) |
@@ -336,6 +336,23 @@ did not create is the [rollback gate's](#the-rollback-gate) question, not this o
 | A newer instance never finds an older one newer; equal versions find nothing. | One-way only: a stand-down for a version that is not strictly newer would be a stand-down for nothing. | {verified: UpgradeOrderTests.ANewerInstance_NeverFindsAnOlderOne_AndEqualVersionsFindNothingAsync, UpgradeOrderTests.OlderThan_IsTheSameRuleAskedFromTheNewerSideAsync, UpgradeOrderTests.TheInstancesOwnRow_IsNeverASightingAsync} |
 | Of several findings, the reason names the application one, the newest, an online instance over the ledger, then the lowest instance id. | The reason does not depend on the order things were read in, so two instances report the same cause. | {verified: UpgradeOrderTests.OfSeveralFindings_TheApplicationOne_TheNewest_AndAnOnlineInstanceOverTheLedger_IsReportedAsync, UpgradeOrderTests.OfTwoInstancesOnlineAtTheSameNewerVersion_TheLowerIdIsReported_WhicheverIsSeenFirstAsync, UpgradeOrderTests.TheReason_NamesTheVersionsAndWhereTheNewerOneWasSeenAsync} |
 | No version is compared outside `UpgradeOrder`. | A second comparison is a second rule, and two rules are how one instance read as newer to one reader and older to another. A source guard fails the build's tests on any comparison elsewhere ([gravity](../../../contributors/gravity.md#version-rule-guard)). | {verified: CoordinationSourceGuardTests.VersionOrdering_AppearsOnlyInTheOneRuleAsync, CoordinationSourceGuardTests.TheVersionScan_SeesWhatItGuardsAsync} |
+
+### The same message contracts {#the-same-message-contracts}
+{verified: UpgradeStandDownE2ETests.ANewerApplicationWithTheSameMessageContracts_IsServedBesideAsync, UpgradeOrderTests.ANewerApplicationWithTheSameMessageContracts_IsNoReasonToStandDownAsync}
+
+Most deploys change no message, and the older and newer instances could serve side by side until the older one is replaced. So
+an older instance doesn't stand down for a newer **application** version when all of this is true:
+
+- Both run the same library version.
+- Both have exactly the same [message contracts](../../fundamentals/events/message-contract-versions). Each instance records
+  them at its start, as one hash of its [contract locks](../../fundamentals/events/message-contract-locking).
+- The newer version applied nothing to the schema that this one doesn't define, and there is nothing for this one to apply. An
+  older instance never changes the schema beside a newer one.
+
+Otherwise the version decides, as above. It also decides when the contracts aren't known: an assembly with messages has no
+locks, or one of the two is of a release before this rule. Locking your messages is what turns this on.
+
+{verified: MessageContractsTests.TheFingerprint_CoversEveryAssemblyWithMessages_OrIsNotKnownAsync, MessageContractsStartupStepTests.AStart_RecordsItsContractsAsync}
 
 ### The rollback gate {#the-rollback-gate}
 

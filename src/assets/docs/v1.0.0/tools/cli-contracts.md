@@ -72,6 +72,15 @@ back and takes the record away. With `--version` it writes an earlier version, `
 
 A restored class reads and writes exactly the JSON that was locked. Methods and comments aren't in a lock.
 
+A contracts library brings its locks with it, a deleted event's included. To read such events that you have stored, write the
+class into your own project with `--from`, and the folder of the library:
+
+{verified: ContractRestoreCommandTests.ALibrarysEvent_ComesBackInThisProjectAsync}
+
+```bash{title="Restore an event a library deleted" description="The library's files stay as they are." category="Tools" difficulty="INTERMEDIATE" tags=["cli", "message-contracts", "events"]}
+whizbang contracts restore GiftSent --from ~/.nuget/packages/sales.contracts/4.0.0
+```
+
 ## Options {#options}
 
 | Option | For | Meaning |
@@ -85,6 +94,7 @@ A restored class reads and writes exactly the JSON that was locked. Methods and 
 | `--reason <text>` | `remove` | Why the event is gone |
 | `--version <n>` | `restore` | The version to write. Default: the latest |
 | `--output <file>` | `restore` | Where to write it. Default: the class's name |
+| `--from <folder>` | `restore` | A library's folder, as a project or an unpacked package, or its contracts folder |
 
 ## Exit codes {#exit-codes}
 
