@@ -190,9 +190,14 @@ public enum TransportCapabilities {
   Ordered = 1 << 4,            // FIFO ordering within a stream/partition
   ExactlyOnce = 1 << 5,        // Exactly-once semantics (requires Inbox/Outbox dedup)
   BulkPublish = 1 << 6,        // Multiple messages in a single transport operation
-  All = RequestResponse | PublishSubscribe | Streaming | Reliable | Ordered | ExactlyOnce | BulkPublish
+  MultiStreamBatch = 1 << 7,   // One bulk publish may carry several streams, sent in the order given
+  All = RequestResponse | PublishSubscribe | Streaming | Reliable | Ordered | ExactlyOnce | BulkPublish | MultiStreamBatch
 }
 ```
+
+Declare `MultiStreamBatch` only when a batch is sent in the order it is given, so each stream keeps its order. It is worth
+declaring when a call ends with a round trip to the broker: the outbox then makes one call per address instead of one per
+stream.
 
 **Example Capability Declarations**:
 
@@ -202,7 +207,7 @@ public enum TransportCapabilities {
 | **gRPC** (custom) | `RequestResponse \| Streaming` |
 | **Kafka** (custom) | `PublishSubscribe \| Reliable \| Ordered` |
 | **In-Process** (built-in) | `RequestResponse \| PublishSubscribe \| Ordered \| Reliable` |
-| **RabbitMQ** (built-in) | `PublishSubscribe \| Reliable \| BulkPublish` (+ `Ordered` when single-active-consumer is enabled) |
+| **RabbitMQ** (built-in) | `PublishSubscribe \| Reliable \| BulkPublish \| MultiStreamBatch` (+ `Ordered` when single-active-consumer is enabled) |
 | **Azure Service Bus** (built-in) | `PublishSubscribe \| Reliable \| BulkPublish` (+ `Ordered` when sessions are enabled) |
 
 ---

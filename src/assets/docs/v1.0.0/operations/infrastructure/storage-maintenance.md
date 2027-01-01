@@ -210,7 +210,7 @@ log):
 
 | Column | While the table grows | After one retention pass | Range query in the framework | Decision |
 |---|---|---|---|---|
-| `wh_event_store.created_at` | 0.98 | (no retention) | the startup orphaned-lifecycle window, last 30 minutes | **BRIN index** |
+| `wh_event_store.created_at` | 0.98 | (no retention) | the startup lifecycle replay, one hour at a time | **BRIN index** |
 | `wh_event_store.commit_sequence` | 0.98 | (no retention) | cursor reads, in `commit_sequence` order | B-tree kept, no BRIN |
 | `wh_log.logged_at` | 1.00 | 0.60 (14-day retention) | retention delete of the oldest rows | B-tree kept, no BRIN |
 | `wh_lifecycle_completions.completed_at` | 1.00 | 0.27 (7-day retention) | retention delete of the oldest rows | B-tree kept, no BRIN |
@@ -232,7 +232,8 @@ near the tail, and the pages vacuum frees are refilled with rows only minutes yo
 the emit chain and stamped after each batch with vacuum between batches, measures 0.98.
 
 On every start the perspective worker looks for events whose perspectives all finished but whose lifecycle never
-completed, within the last 30 minutes (`created_at >= window start`, `OrphanedLifecycleEventsSql`). No other index on
+completed. The [replay](../workers/perspective-worker#lifecycle-replay) looks back 24 hours by default and reads the window one
+hour at a time (`OrphanedLifecycleEventsSql`), so no statement reads more than an hour of events. No other index on
 `wh_event_store` leads with `created_at` for every event (`idx_event_store_ephemeral_reap` covers ephemeral events
 only), so that query read the whole store on every start. With the BRIN index the planner reads the store's tail
 through a bitmap scan; the test EXPLAINs the coordinator's own query text and asserts it, and a control on the same
@@ -269,10 +270,9 @@ order and its covered columns, and the retention tables' B-trees stay for the re
 ### How the index is built {#brin-pages-per-range}
 
 `pages_per_range` is the default 128, written out in the migration so the choice is visible: one range is 1 MB of
-heap, so the index stays a few pages per gigabyte of store and a 30-minute window reads a few ranges more than it
-needs. `autosummarize` stays off: the window is the store's newest pages, which are the unsummarized ones and which a
-BRIN scan always reads, and vacuum (kept running on this table by the stamper's updates) summarizes the ranges behind
-them. From PostgreSQL 16 a BRIN index does not prevent a heap-only update.
+heap, so the index stays a few pages per gigabyte of store and a one-hour slice reads a few ranges more than it
+needs. `autosummarize` stays off: a BRIN scan always reads the unsummarized ranges, which are the store's newest pages, and
+vacuum (kept running on this table by the stamper's updates) summarizes the ranges behind them. From PostgreSQL 16 a BRIN index does not prevent a heap-only update.
 
 The index is built inside the migration's transaction, as other event-store indexes are. A BRIN build is one
 sequential read of the table with no sort, the cheapest index build there is, and the first start of the release that

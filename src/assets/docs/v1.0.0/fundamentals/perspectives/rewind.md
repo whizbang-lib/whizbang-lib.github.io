@@ -392,6 +392,7 @@ rewind runs (EventId 93, Information):
 | The rewind | Its rows |
 | --- | --- |
 | Completes | Completed, and the cursor's completion reported, which clears the flag |
+| Finds no event to apply | Completed together with clearing the flag. See [A replay with nothing to apply](#a-replay-with-nothing-to-apply) |
 | Throws | Failed (EventId 58), so the bounded retry and the dead-letter bound apply |
 | Does not complete (a stream lock held elsewhere) | Left for the next lease |
 
@@ -399,6 +400,35 @@ Only a flagged cursor takes this path, so a batch in which every row's perspecti
 row and nothing else. An unflagged row of a type the perspective does not read is left as before: a newer instance may
 read it during a rolling deploy. A perspective with no runner here is left to
 [the cleanup step](#perspectives-no-longer-registered).
+
+### A replay with nothing to apply {#a-replay-with-nothing-to-apply}
+{verified: ReapedBodyBatchIsolationTests.AFlaggedStreamAPerspectiveReadsNothingOf_IsReplayedAtMostOnce_AndIsFinishedAsync, ReapedBodyBatchIsolationTests.AnUpgrade_FinishesTheRewindsWithNothingToReplay_ThatTheEarlierRepairDidNotSeeAsync, EmptyRewindSettleSqlTests.Settle_ARewindWithNothingToApply_ClearsTheFlag_CompletesItsRow_AndMovesNothingElseAsync, EmptyRewindSettleSqlTests.Settle_AfterANewerFlag_ChangesNothingAsync, EmptyRewindSettleSqlTests.Settle_WhenTheStoreHoldsAnEventThePerspectiveReadsAfterTheTrigger_ChangesNothingAsync, EmptyRewindSettleSqlTests.Repair_ClearsTheCursorsWithNothingToReplay_LeavesTheRest_AndRunsOnceAsync}
+
+A flagged stream may hold no event its perspective reads. This happens when a perspective once read the stream's event
+types and was later changed to read others: its cursor and its row remain, and nothing on the stream applies any more.
+A rewind of such a stream reads to the end and applies nothing.
+
+That rewind is finished, once. The store clears the flag and completes the rows the rewind ran for in one transaction
+(`wh_settle_empty_rewind`, migration 1881), and the worker logs EventId 104. The read model's row and the cursor's
+position stay as they are: no event says they should change.
+
+The flag and the rows finish together because a newer flag from the same trigger queues no row of its own. Completing
+the row alone would lose that rewind. So nothing is written (EventId 105), and the rows wait for the next lease, when:
+
+- the cursor was flagged again while the replay ran (its [generation](#cursor-generation) moved on); or
+- the store holds an event at or after the trigger, or a queued row's event, that the perspective's association rows
+  name and that has a body. It was stored while the replay ran, or, during a rolling deploy, a newer instance reads it
+  and the instance that replayed does not.
+
+The next lease asks the store again and does not replay a stream that has not changed.
+
+Such a rewind used to be reported as neither completed nor failed. The flag and the rows stayed, and the stream was
+replayed on every lease without end, with no failure for the dead-letter bound to count
+([#3464](https://github.com/whizbang-lib/whizbang/issues/3464)). An upgrade settles the cursors already in that state
+once per database (migration 1882).
+
+A custom `IWorkCoordinator` implements `SettleEmptyRewindAsync` to finish these rewinds. Its default settles nothing and
+leaves the rows for the next lease.
 
 ### A flag with no queued work {#a-flag-with-no-queued-work}
 {verified: FlaggedRewindCarrySqlTests.Carry_AFlaggedCursorWithNoQueuedWork_QueuesItsTrigger_ClearsItsFrontier_AndDropsTheSnapshotsFromTheTriggerAsync, FlaggedRewindCarrySqlTests.Carry_LeavesACursorWithQueuedWork_AnUnflaggedOne_TheCollectiveSinks_AndOneWhoseTriggerTheStoreDoesNotHoldAsync, FlaggedRewindCarrySqlTests.Carry_AFlagWithNothingReplayable_IsCleared_AndATriggerWithoutABody_IsMovedToItsFloorAsync, FlaggedRewindCarrySqlTests.Carry_TakesAtMostItsBound_TheNextPassTakesTheRest_AndACarriedFlagWaitsForItsRetryAsync, FlaggedRewindCarrySqlTests.Carry_SkipsACursorAnotherTransactionHolds_AndABoundOfZeroCarriesNothingAsync, FlaggedRewindCarryStepTests.Carry_AsksTheCoordinatorWithTheConfiguredBoundAndRetry_AndCountsAndLogsWhatItCarriedAsync, FlaggedRewindCarryStepTests.Carry_AFlagItCleared_IsLoggedAtWarning_AndCountedAsync, FlaggedRewindCarryStepTests.Carry_IsSkipped_WhenRewindsAreOff_TheBoundIsZero_OrThereIsNoCoordinatorAsync}
@@ -705,8 +735,10 @@ so a fold below that slot is still the replay's fold, as a
 
 - removes the stream's snapshots at the first moved version or above, each a fold in the old order, and any snapshot
   that records no version; the snapshots below it are kept;
-- flags every cursor on the stream (the collective sink's excepted) with the event now at the first moved slot as the
-  trigger, its replay frontier cleared, and queues that trigger at its new version. A cursor already flagged from a
+- flags each perspective that reads the event now at the first moved slot, or a later one (the collective sink's cursor
+  excepted). The trigger is the first such event the perspective reads, its replay frontier is cleared, and the trigger
+  is queued at its new version. A perspective that reads none of them is not rewound and keeps its snapshots
+  ([#3464](https://github.com/whizbang-lib/whizbang/issues/3464), migration 1880). A cursor already flagged from a
   lower version keeps its trigger, since its rewind replays the moved slots too;
 - removes nothing and rewinds nothing for a plan that moves no event.
 
@@ -767,6 +799,8 @@ stream and the trigger.
 - **Same input, not same output.** Comparing the result would mean running the replay to find out it was pointless.
   The input (trigger and last version) is known before it runs, and a deterministic replay of the same input cannot
   differ.
+- **An empty replay counts too.** A rewind that [found nothing to apply](#a-replay-with-nothing-to-apply) is remembered,
+  and answers a later request only when that request's rows also hold nothing the perspective applies.
 - **Only when the version is known.** A stream whose last version the store cannot give is always replayed, and so is
   any rewind that did not complete: nothing proves those inputs unchanged.
 - **Bounded memory.** At most 10,000 streams are remembered per worker; past that the memory is cleared, which costs at
@@ -1296,6 +1330,8 @@ Rewind logs are split across **two logger categories** so their levels can be tu
 | Warning | 58 | `Perspective rewind failed for {PerspectiveName} stream {StreamId}, trigger event {TriggerEventId}. Its rows are failed and retried with backoff, and dead-lettered once their failures pass MaxPerspectiveEventAttempts.` See [Error Handling](#error-handling). |
 | Warning | 43 | `Failed to acquire stream lock for rewind on {PerspectiveName} stream {StreamId}, deferring` |
 | Information | 93 | `Cursor for stream {StreamId} / perspective {PerspectiveName} is flagged for a rewind (trigger {TriggerEventId}) and its {RowCount} queued row(s) hold no event it applies: rewinding from the stored trigger`. See [A flagged rewind with nothing to apply](#a-flagged-rewind-with-nothing-to-apply) |
+| Information | 104 | `Rewind of {PerspectiveName} on stream {StreamId} (trigger {TriggerEventId}) found no event to apply: its flag is cleared and its {RowCount} queued row(s) completed; the row and the cursor's position are left as they are`. See [A replay with nothing to apply](#a-replay-with-nothing-to-apply) |
+| Debug | 105 | The same rewind when the store holds a newer flag or an event the perspective reads: its rows are left for the next lease |
 | Warning | (none) | `Cursor for stream {StreamId} / perspective {PerspectiveName} is flagged for a rewind (trigger {TriggerEventId}); triggering rewind instead of applying its {PendingCount} pending event(s) live`: a writer flagged the cursor, so nothing was compared |
 | Warning | (none) | `Inversion diagnostics: stream={StreamId} perspective={PerspectiveName} anchor={AnchorEventId} cursorEventId={CachedCursor} pendingSeq={PendingSeq} cursorSeq={CursorSeq} ...`: written for a detected inversion only |
 | Warning | 94 | A queued row leased `LeasedWithoutFailureWarningAttempts` times with no failure. See [rows leased without a failure](../../operations/workers/perspective-worker#rows-leased-without-a-failure) |

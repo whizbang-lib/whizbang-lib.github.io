@@ -430,7 +430,7 @@ unstored and undispatched, with the attempt its claim charged given back. That *
 
 ## Immediate wake on new work {#immediate-poll}
 
-When a flush strategy writes new outbox or perspective rows, `IWorkChannelWriter.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
+When a flush strategy writes new outbox or perspective rows, `INewWorkSignal.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
 
 ## Log events {#log-events}
 

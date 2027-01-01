@@ -269,10 +269,10 @@ The whole sequence, and how long it can take, is in [Detached Work When the Host
 
 ### Processing hooks {#processing-hooks}
 
-`OutboxPublishWorker` exposes two synchronization events used in integration tests and worker coordination:
+`OutboxDrainWorker` exposes two synchronization events used in integration tests and worker coordination:
 
 - `OnOutboxMessagePublished` (`OutboxMessagePublishedHandler`, receiving `OutboxMessagePublishedEvent` with `MessageId` and optional `Destination`) fires after a message is published to the transport.
-- `OnWorkProcessingIdle` (`WorkProcessingIdleHandler`) fires after a publish loop batch completes with no remaining pending work in the channel.
+- `OnWorkProcessingIdle` (`WorkProcessingIdleHandler`) fires when a batch finishes and no more streams are waiting in the drain channel.
 
 ### The Bounded Buffer {#bounded-buffer}
 

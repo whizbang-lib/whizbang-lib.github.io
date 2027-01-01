@@ -146,7 +146,7 @@ await Task.WhenAny(workWait, drainWait, idleTimeout, perspectiveSignal);
 
 ### The Worker's Clock {#worker-clock}
 
-{verified: PerspectiveWorkerInjectedClockTests.IdlePoll_WaitsOnTheInjectedClock_PollsAgainOnlyWhenThePollIntervalElapsesAsync, PerspectiveWorkerInjectedClockTests.BlockingRewindScan_RepollsOnTheInjectedClock_AndReportsTheWaitItMeasuredAsync, PerspectiveWorkerInjectedClockTests.LockKeepalive_WaitsOnTheInjectedClock_RenewsOnlyWhenTheIntervalElapsesAsync, PerspectiveWorkerInjectedClockTests.AffinityGateSweep_AgesGatesOnTheInjectedClockAsync, PerspectiveWorkerInjectedClockTests.CompletionBookkeeping_StampsSentAndStaleChecksWithTheInjectedClockAsync}
+{verified: PerspectiveWorkerInjectedClockTests.IdlePoll_WaitsOnTheInjectedClock_PollsAgainOnlyWhenThePollIntervalElapsesAsync, PerspectiveWorkerInjectedClockTests.BlockingRewindScan_RereadsOnTheInjectedClock_AndReportsTheWaitItMeasuredAsync, PerspectiveWorkerInjectedClockTests.LockKeepalive_WaitsOnTheInjectedClock_RenewsOnlyWhenTheIntervalElapsesAsync, PerspectiveWorkerInjectedClockTests.AffinityGateSweep_AgesGatesOnTheInjectedClockAsync, PerspectiveWorkerInjectedClockTests.CompletionBookkeeping_StampsSentAndStaleChecksWithTheInjectedClockAsync}
 
 The worker takes a `TimeProvider` and runs its waits and timestamps on it, not on the machine's clock:
 
@@ -204,7 +204,7 @@ At the top of `ExecuteAsync` the worker:
 
 1. **Subscribes** to the perspective NOTIFY signal (if a listener is wired)
 2. **Initializes the perspective registry** — builds the event-type → perspective-names map from `IPerspectiveRunnerRegistry` (used to register complete WhenAll expectations so `PostAllPerspectives` fires once after ALL perspectives complete)
-3. **Reconciles orphaned lifecycles** — finds events where all perspectives completed but `PostLifecycle` never fired (process crash) and replays the lifecycle stages
+3. **Starts the [lifecycle replay](#lifecycle-replay)** beside the steps below, which do not wait for it
 4. **Scans and repairs interrupted rewinds**
 5. **Spawns** `MaxConcurrentDrainConsumers` (default 4) parallel channel-consumer loops
 
@@ -215,6 +215,34 @@ The channel dependencies (`IPerspectiveChannelWriter`, `IPerspectiveCompletionCh
 
 Database readiness is handled by registration: the perspective worker, `ClaimWorker` and the flush workers are [registered with their start point](../startup/startup-status#add-whizbang-worker), Accept commands, so the host starts none of them before the instance's row says it is eligible for work, and perspective work only starts flowing after migrations complete.
 
+### Lifecycle Replay {#lifecycle-replay}
+
+When an instance stops before an event's `PostAllPerspectives` and `PostLifecycle` stages finish, the event has no
+[completion marker](../../fundamentals/lifecycle/lifecycle-coordinator#lifecycle-reconciliation). The next start runs
+those stages, oldest event first, for every such event stored in the last 24 hours. There is no limit on how many.
+
+- **It runs beside normal work.** Read models and new events do not wait for it.
+- **One instance replays at a time**, through the
+  [`lifecycle-replay` duty](../startup/capabilities-and-duties#the-role-catalog). The others wait their turn and skip what
+  is finished by then. With no elector, or one that cannot reach the database, an instance replays without the duty.
+- **An event that is finished, or being handled by this instance, is skipped.**
+- **A stage that fails is logged**, and the event is tried again at each start while it is inside the window.
+- **Older unfinished events are not replayed.** They are counted, and a warning says how many there are.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `Whizbang:Workers:Perspective:LifecycleReplay:Lookback` | 24 hours | How far back an unfinished event is still replayed. Zero turns the replay off. |
+| `Whizbang:Workers:Perspective:LifecycleReplay:DutyRetryInterval` | 30 seconds | How long an instance waits before it asks for the duty again. |
+
+The look-back never goes further than completion markers are kept
+(`Whizbang:Workers:Maintenance:LifecycleCompletionRetentionDays`, 7 days). Past that, a finished event cannot be told
+from an unfinished one, and its stages would run again.
+
+**A new perspective can bring back old events.** An event type with no perspective in a service gets no completion
+marker there. If a release adds the first perspective for that type and it catches up on stored events, a later start can
+run the last stages of those events that are inside the window. Set the look-back to zero for that release if your
+`PostAllPerspectives` or `PostLifecycle` receptors must not run for them.
+
 ### A Service With No Perspectives {#no-perspective-registry}
 {verified: PerspectiveWorkerNoPerspectivesParkTests.NoRegistry_ParksCleanly_NoCoordinatorCalls_StartupScanCompletesAsync, PerspectiveWorkerCoverageTests.Worker_RegistryNotRegistered_ParksWithoutTakingWorkAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_HostWithNoPerspectiveRegistry_CompletesTheCollectiveRowsItsClaimLeases_WarnedAndCountedAsync}
 
@@ -222,7 +250,7 @@ The core worker pipeline hosts the perspective worker on every service, includin
 of its own. Such a service has no `IPerspectiveRunnerRegistry` (the generator emits none), and the worker **waits
 idle on its drain channel**:
 
-- **No startup repair.** Orphaned-lifecycle reconciliation and the rewind scan are skipped, and the
+- **No startup repair.** The lifecycle replay and the rewind scan are skipped, and the
   [read-model barrier](../startup/startup-status#add-whizbang-worker) is released at once: there are no read models
   to protect.
 - **Nothing while idle.** No drain loop, no poll cadence and no database connection until the claim hands it a

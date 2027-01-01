@@ -580,10 +580,12 @@ The coordinator is a **singleton** registered in DI. It uses `ConcurrentDictiona
 When a process crashes after perspectives advance past an event but before `PostLifecycle` fires, the event can stall without its post-lifecycle side effects. Whizbang records completion markers in `wh_lifecycle_completions` (`LifecycleCompletionsSchema`) and reconciles orphaned events through `IWorkCoordinator`:
 
 - `RecordLifecycleCompletionAsync`: idempotently persists the durable marker when `PostLifecycle` completes for an event.
-- `GetOrphanedLifecycleEventsAsync`: scans a bounded lookback window (capped by `maxOrphans`) for events whose registered perspectives have all advanced past the event without a completion marker, returning `OrphanedLifecycleEvent` envelopes for replay (falling back to `JsonElement` if typed envelope deserialization is unavailable).
+- `IsLifecycleCompletedAsync`: says whether an event has its marker.
+- `GetOrphanedLifecycleEventsAsync`: reads one page of a time window: the events whose registered perspectives have all advanced past the event without a completion marker, oldest first, with where the next page starts. The [lifecycle replay](../../operations/workers/perspective-worker#lifecycle-replay) reads every page at a start.
+- `CountOrphanedLifecycleEventsAsync`: counts such events in a time span; the replay reports the ones too old for its window.
 - `CleanupLifecycleCompletionsAsync`: prunes old completion markers past the retention period.
 
-{verified: EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_NoJsonElementTypeInfo_FallsBackToJsonDocumentParseAsync, EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_CompletionsTableMissing_LogsWarningAndReturnsEmptyAsync}
+{verified: EFCoreWorkCoordinatorEnvelopeFallbackTests.GetOrphanedLifecycleEventsAsync_NoJsonElementTypeInfo_FallsBackToJsonDocumentParseAsync, OrphanedLifecycleReplaySqlTests.Count_IsOfTheUnfinishedEventsInTheSpanAloneAsync}
 
 ---
 
