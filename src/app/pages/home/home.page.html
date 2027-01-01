@@ -28,16 +28,32 @@
             <div class="hero-orb hero-orb-3"></div>
         </div>
         <div class="hero-content">
-            <h1 class="hero-wordmark">
-                Meet <img [src]="getMeetWhizbangPath()" alt="Whizbang" class="wordmark-logo">
-            </h1>
-            <p class="hero-tagline">One Runtime. Any Store. Every Message.</p>
-            <p class="hero-subtitle">The unified event-sourced data &amp; messaging runtime for .NET</p>
-            <div class="hero-cta">
-                <a pButton pRipple class="btn-gradient" routerLink="/docs/getting-started">Get Started</a>
-                <a pButton pRipple routerLink="/examples" class="p-button-outlined btn-outlined-brand">View Examples</a>
-                <a pButton pRipple href="https://github.com/whizbang-lib/whizbang" target="_blank" class="p-button-text btn-text-brand">GitHub &rarr;</a>
+            <div class="hero-copy">
+                <h1 class="hero-wordmark">
+                    Meet <img [src]="getMeetWhizbangPath()" alt="Whizbang" class="wordmark-logo">
+                </h1>
+                <p class="hero-tagline">One Runtime. Any Store. Every Message.</p>
+                <p class="hero-subtitle">The unified event-sourced data &amp; messaging runtime for .NET</p>
+                <div class="hero-cta">
+                    <a pButton pRipple class="btn-gradient" routerLink="/docs/getting-started">Get Started</a>
+                    <a pButton pRipple routerLink="/learning-tree" class="p-button-outlined btn-outlined-brand">Learning Tree</a>
+                    <a pButton pRipple routerLink="/examples" class="p-button-outlined btn-outlined-brand">View Examples</a>
+                    <a pButton pRipple href="https://github.com/whizbang-lib/whizbang" target="_blank" class="p-button-text btn-text-brand">GitHub &rarr;</a>
+                </div>
             </div>
+
+            @if (trailerVideo; as tv) {
+            <div class="hero-media">
+                <wb-video
+                    [id]="tv.videoId"
+                    [title]="tv.title"
+                    [track]="tv.episode"
+                    [playlistId]="tv.playlistId"
+                    [startSeconds]="tv.startSeconds"
+                    variant="hero"
+                />
+            </div>
+            }
         </div>
     </section>
 </div>

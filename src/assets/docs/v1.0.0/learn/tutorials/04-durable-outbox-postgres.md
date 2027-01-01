@@ -1,5 +1,5 @@
 ---
-title: "Tutorial 4: Durable Events & Outbox with PostgreSQL"
+title: "Tutorial 4: Durable Events & Outbox"
 pageType: tutorial
 version: 1.0.0
 category: Getting Started Tutorials
@@ -18,18 +18,23 @@ nextTitle: "Tutorial 5: Splitting Services & Cross-Service Messaging"
 codeReferences:
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
+  - src/Whizbang.Data.EFCore.Custom/WhizbangDbContextAttribute.cs
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
+  - samples/GettingStarted/Series02.ScaledMonolith/04.DurableOutbox/Final/Storefront.Api/Program.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerTests.cs
+  - samples/GettingStarted/Series02.ScaledMonolith/04.DurableOutbox/Final/Storefront.Api.Tests/OrderOutboxTests.cs
 ---
 
-# Tutorial 4: Durable Events & Outbox with PostgreSQL
+# Tutorial 4: Durable Events & Outbox
 
-<wb-video id="planned:tutorial-04" track="Getting Started" duration="~12 min" title="Stop Losing Events on Crash: The Transactional Outbox Explained"></wb-video>
+<wb-video id="tutorial-04" track="Series 2 · Tutorial 04" duration="8:06" title="Stop Losing Events on Crash: The Transactional Outbox Explained"></wb-video>
 
-In-process memory disappears the moment a process restarts or crashes. Even worse, writing to your database *and then* publishing to a broker in two separate operations creates a classic **Dual-Write Bug**: if the network blips or the pod restarts between the two calls, your database changes are committed while the rest of the system never hears about them.
+In-process memory disappears the moment a process restarts or crashes. Writing state changes to a database *and then* calling a message broker in two separate operations creates a classic **Dual-Write Bug**: if the network blips or the host restarts between those two calls, your database changes commit while downstream services never hear about them.
 
-Whizbang solves this automatically with the **Transactional Outbox** (`wh_outbox`) and **Event Store** (`wh_event_store`).
+Whizbang solves this automatically with the **Transactional Outbox** (`wh_outbox`) and **Event Store** (`wh_event_store`) committed inside the same PostgreSQL transaction.
+
+> **Runnable Sample**: This tutorial maps directly to the Series 2 E-Commerce Storefront solution in [`samples/GettingStarted/Series02.ScaledMonolith/04.DurableOutbox`](https://github.com/whizbang-lib/whizbang/tree/main/samples/GettingStarted/Series02.ScaledMonolith/04.DurableOutbox) (`Begin/` to code along, `Final/` for the finished `Storefront.Api` + `Storefront.Api.Tests`).
 
 <wb-animated-diagram preset="durable-outbox"></wb-animated-diagram>
 
@@ -53,28 +58,70 @@ sequenceDiagram
     end
 ```
 
-## Step 1: Turn On Postgres Persistence and Outbox Workers
+## Step 1: Return Events to the Durable Outbox Default
 
-With EF Core + PostgreSQL configured, switching an event from local-only in-memory dispatch to durable outbox delivery only requires registering Postgres storage and workers (removing `[DefaultRouting(DispatchModes.Local)]` returns routing to the durable default):
+In Tutorial 3, we decorated `OrderPlacedEvent` and `OrderShippedEvent` with `[DefaultRouting(DispatchModes.Local)]` to keep traffic in memory. Removing `[DefaultRouting(DispatchModes.Local)]` returns both events to Whizbang's durable default (`DispatchModes.Outbox`) {verified: OrderOutboxTests.OrderEvents_WithoutLocalRoutingAttribute_DefaultToDurableOutboxAsync}:
 
-```csharp{title="Configure Whizbang with EF Core PostgreSQL and Outbox Workers" description="Registers PostgreSQL event store, outbox coordinator, and background drain workers alongside EF Core." framework="NET10" category="Getting Started" difficulty="INTERMEDIATE" tags=["postgres", "outbox", "workers"] unverified="application Program.cs composition root wiring verified by integration hosts"}
-builder.Services.AddDbContext<OrdersDbContext>(options =>
-  options.UseNpgsql(builder.Configuration.GetConnectionString("OrdersDb")));
+```csharp{title="Remove DispatchModes.Local to use durable outbox routing" description="Events keeping [PinnedId] and [StreamId] without [DefaultRouting(DispatchModes.Local)] automatically persist to wh_outbox." framework="NET11" category="Getting Started" difficulty="BEGINNER" tags=["events", "outbox", "routing"] tests=["OrderOutboxTests.OrderEvents_WithoutLocalRoutingAttribute_DefaultToDurableOutboxAsync"]}
+using Whizbang.Core;
+using Whizbang.Core.Attributes;
 
-builder.Services
-  .AddWhizbang(options => {
-    options.ServiceName = "Orders";
-  })
-  .WithEFCore<OrdersDbContext>()
-  .WithDriver.Postgres
-  .AddWhizbangWorkers();
+namespace Storefront.Api.Contracts;
+
+[PinnedId("7f1e3c4a-9b28-4d6e-8c12-1a4b5d6e7f01")]
+public sealed record OrderPlacedEvent(
+    [property: StreamId] Guid OrderId,
+    string Customer,
+    decimal Total) : IEvent;
+
+[PinnedId("9b2d4e6f-1a38-4c7d-9e23-2b5c6e7f8a02")]
+public sealed record OrderShippedEvent(
+    [property: StreamId] Guid OrderId,
+    DateTimeOffset ShippedAt) : IEvent;
 ```
 
-## Step 2: How Failure & Crash Recovery Work Automatically
+## Step 2: Point `[WhizbangDbContext]` at PostgreSQL
 
-1. **Before commit crashes**: If PostgreSQL rolls back, neither your table update nor the `wh_outbox` row exists. Nothing leaks.
-2. **After commit crashes**: When the pod restarts (or a sibling pod takes over stale leases), `ClaimWorker` picks up the uncommitted outbox stream and `OutboxDrainWorker` publishes it cleanly in per-stream FIFO order {verified: OutboxDrainWorkerTests.OutboxDrainWorker_OnStreamId_FetchesBatch_PublishesEach_EnqueuesCompletionAsync}.
-3. **Broker outage**: If the downstream broker throws during publish, `OutboxDrainWorker` routes the row to `IFailureChannel`, where it schedules exponential retry and dead-letters to `wh_dead_letters` only after `MaxOutboxAttempts` {verified: OutboxDrainWorkerTests.OutboxDrainWorker_PublishThrows_RoutesToFailureChannelAsync}.
+Add `ConnectionStringName = "StorefrontDb"` on `StorefrontDbContext` so Whizbang's source generator resolves the matching entry in `appsettings.json` and generates the `wh_event_store`, `wh_outbox`, `wh_dead_letters`, and perspective tables under the `storefront` schema:
+
+```csharp{title="Configure StorefrontDbContext for PostgreSQL" description="Declares the PostgreSQL schema and connection string name via [WhizbangDbContext]." framework="NET11" category="Getting Started" difficulty="BEGINNER" tags=["postgres", "ef-core", "dbcontext"] tests=["OrderOutboxTests.PostgresTurnkeyWiring_ResolvesWorkCoordinatorWorkersAndRetryCapAsync"]}
+using Microsoft.EntityFrameworkCore;
+using Whizbang.Data.EFCore.Custom;
+
+namespace Storefront.Api.Data;
+
+[WhizbangDbContext(Schema = "storefront", ConnectionStringName = "StorefrontDb")]
+public partial class StorefrontDbContext(DbContextOptions<StorefrontDbContext> options) : DbContext(options);
+```
+
+## Step 3: Switch Turnkey Wiring to PostgreSQL
+
+In `Program.cs`, swap `.WithDriver.InMemory` for `.WithDriver.Postgres`. Calling `AddWhizbang()` automatically registers `ClaimWorker`, `OutboxDrainWorker`, and `FailureFlushWorker`, while `.WithEFCore<StorefrontDbContext>().WithDriver.Postgres` registers `NpgsqlDataSource`, `StorefrontDbContext`, `IEventStore`, and `EFCoreWorkCoordinator<StorefrontDbContext>` {verified: OrderOutboxTests.PostgresTurnkeyWiring_ResolvesWorkCoordinatorWorkersAndRetryCapAsync}:
+
+```csharp{title="Turnkey PostgreSQL and Outbox setup in Program.cs" description="Wires PostgreSQL storage, NpgsqlDataSource, and durable background workers with AddWhizbang().WithEFCore<StorefrontDbContext>().WithDriver.Postgres." framework="NET11" category="Getting Started" difficulty="INTERMEDIATE" tags=["postgres", "outbox", "workers"] tests=["OrderOutboxTests.PostgresTurnkeyWiring_ResolvesWorkCoordinatorWorkersAndRetryCapAsync"]}
+using Storefront.Api.Data;
+using Whizbang.Core;
+using Whizbang.Core.Workers;
+using Whizbang.Data.EFCore.Postgres;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.Configure<OutboxDrainWorkerOptions>(options => options.MaxOutboxAttempts = 5);
+
+_ = builder.Services
+  .AddWhizbang()
+  .WithEFCore<StorefrontDbContext>()
+  .WithDriver.Postgres;
+```
+
+Set `"Whizbang:ServiceName"` and `"ConnectionStrings:StorefrontDb"` in `appsettings.json` so worker leases and `NpgsqlDataSource` resolve your service name and database automatically.
+
+## Step 4: How Crash Recovery & Dead-Letter Protection Work Automatically
+
+1. **Before commit crashes**: If PostgreSQL rolls back, neither your event store append nor the `wh_outbox` row exists. Nothing leaks.
+2. **After commit crashes**: When the host restarts or another instance claims stale leases, `ClaimWorker` picks up uncommitted streams and `OutboxDrainWorker` publishes them in strict per-stream FIFO order before notifying `IOutboxCompletionChannel` {verified: OutboxDrainWorkerTests.OutboxDrainWorker_OnStreamId_FetchesBatch_PublishesEach_EnqueuesCompletionAsync, OrderOutboxTests.OutboxDrainWorker_DrainsStreamInFifoOrderAndMarksCompleteAsync}.
+3. **Broker outage**: If publishing throws, `OutboxDrainWorker` leaves the completion unmarked and routes the failure to `IFailureChannel` so retry backoff preserves the message {verified: OutboxDrainWorkerTests.OutboxDrainWorker_PublishThrows_RoutesToFailureChannelAsync, OrderOutboxTests.OutboxDrainWorker_WhenPublishThrows_RoutesToFailureChannelInsteadOfCompletingAsync}.
+4. **Poison messages**: Once `Attempts` exceeds `MaxOutboxAttempts` (default `10`, configured to `5` here), `OutboxDrainWorker` atomically moves the row into `wh_dead_letters` so failing rows do not stall active streams {verified: OrderOutboxTests.OutboxDrainWorker_WhenAttemptsExceedMax_MovesPoisonRowToDeadLettersAsync}.
 
 See [The Outbox Pattern](../../messaging/outbox-pattern.md) and [Per-Stream Drain](../../fundamentals/work-coordinator/per-stream-drain.md) for deep tuning and lease recovery details.
 

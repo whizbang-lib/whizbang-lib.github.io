@@ -14,7 +14,7 @@ totalSteps: 8
 prevTutorial: learn/tutorials/02-validation-and-pipeline
 prevTitle: "Tutorial 2: Validation & Receptor Pipelines"
 nextTutorial: learn/tutorials/04-durable-outbox-postgres
-nextTitle: "Tutorial 4: Durable Events & Outbox with PostgreSQL"
+nextTitle: "Tutorial 4: Durable Events & Outbox"
 codeReferences:
   - src/Whizbang.Core/Perspectives/IPerspectiveFor.cs
   - src/Whizbang.Core/Perspectives/MustExistAttribute.cs
@@ -27,11 +27,11 @@ testReferences:
 
 # Tutorial 3: Domain Events & Perspectives
 
-<wb-video id="planned:tutorial-03" track="Getting Started" duration="~8 min" title="Separating Writes from Reads: Events & Perspectives in One App"></wb-video>
+<wb-video id="tutorial-03" track="Series 1 · Tutorial 03" duration="9:00" title="Separating Writes from Reads: Events & Perspectives in One App"></wb-video>
 
 You do not need separate microservices to apply **CQRS** cleanly. Inside a single storefront modular monolith, write handlers only decide what happened and emit immutable facts (`IEvent`), while **Perspectives** fold those events into dedicated query-ready read models (`ILensQuery<TModel>`).
 
-> **Runnable Sample**: This tutorial maps directly to the runnable E-Commerce Storefront solution in [`samples/GettingStarted/Tutorial03.EventsAndPerspectives`](https://github.com/whizbang-lib/whizbang/tree/main/samples/GettingStarted/Tutorial03.EventsAndPerspectives) (`Storefront.Api` + `Storefront.Api.Tests`).
+> **Runnable Sample**: This tutorial maps directly to the Series 1 E-Commerce Storefront solution in [`samples/GettingStarted/Series01.CoreFoundations/03.EventsAndPerspectives`](https://github.com/whizbang-lib/whizbang/tree/main/samples/GettingStarted/Series01.CoreFoundations/03.EventsAndPerspectives) (`Begin/` to code along, `Final/` for the finished `Storefront.Api` + `Storefront.Api.Tests`).
 
 ```mermaid{caption="Events fold cleanly into an isolated read model view through generated IPerspectiveFor runners without coupling reads to write receptors." tests=["ExplicitApplyRunnerTests.APerspectiveThatImplementsApplyOnlyExplicitly_IsRunThroughItsInterfacesAsync", "OrderPerspectiveTests.OrderPerspective_Update_WithOrderCreatedEvent_SavesOrderModelAsync"]}
 flowchart LR

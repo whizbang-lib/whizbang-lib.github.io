@@ -1034,6 +1034,12 @@ export class HamburgerMenuComponent implements OnInit, OnDestroy {
         styleClass: this.isActiveRoute('/videos') ? 'active-menu-item' : ''
       },
       {
+        label: 'Learning Tree',
+        icon: 'pi pi-sitemap',
+        command: () => this.router.navigate(['/learning-tree']),
+        styleClass: this.isActiveRoute('/learning-tree') ? 'active-menu-item' : ''
+      },
+      {
         label: 'Roadmap',
         icon: 'pi pi-map',
         command: () => this.router.navigate(['/roadmap']),
@@ -1080,6 +1086,13 @@ export class HamburgerMenuComponent implements OnInit, OnDestroy {
         icon: 'pi pi-video',
         command: () => this.router.navigate(['/videos']),
         styleClass: this.isActiveRoute('/videos') ? 'active-menu-item' : '',
+        lightMode: this.themeService.isLightTheme(),
+      },
+      {
+        label: 'Learning Tree',
+        icon: 'pi pi-sitemap',
+        command: () => this.router.navigate(['/learning-tree']),
+        styleClass: this.isActiveRoute('/learning-tree') ? 'active-menu-item' : '',
         lightMode: this.themeService.isLightTheme(),
       },
       {

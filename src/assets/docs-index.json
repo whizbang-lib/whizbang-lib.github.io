@@ -3704,7 +3704,7 @@
     "pageType": "tutorial",
     "readingTime": 3,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/01-in-process-mediator.md",
-    "wordCount": 526
+    "wordCount": 552
   },
   {
     "slug": "v1.0.0/learn/tutorials/02-validation-and-pipeline",
@@ -3715,9 +3715,9 @@
     "tags": "tutorial, validation, command-refusal, cascade, tuples, events, getting-started",
     "version": "v1.0.0",
     "pageType": "tutorial",
-    "readingTime": 3,
+    "readingTime": 4,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/02-validation-and-pipeline.md",
-    "wordCount": 562
+    "wordCount": 709
   },
   {
     "slug": "v1.0.0/learn/tutorials/03-events-and-perspectives",
@@ -3728,22 +3728,22 @@
     "tags": "tutorial, perspectives, events, cqrs, read-models, must-exist, lenses, getting-started",
     "version": "v1.0.0",
     "pageType": "tutorial",
-    "readingTime": 3,
+    "readingTime": 4,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/03-events-and-perspectives.md",
-    "wordCount": 585
+    "wordCount": 744
   },
   {
     "slug": "v1.0.0/learn/tutorials/04-durable-outbox-postgres",
-    "title": "Tutorial 4: Durable Events & Outbox with PostgreSQL",
+    "title": "Tutorial 4: Durable Events & Outbox",
     "category": "Getting Started Tutorials",
     "order": 4,
     "description": "Eliminate dual-write bugs by persisting state and outbound events in a single PostgreSQL transaction using wh_event_store and wh_outbox, drained in order by background workers.",
     "tags": "tutorial, outbox, postgres, durability, dual-writes, workers, getting-started",
     "version": "v1.0.0",
     "pageType": "tutorial",
-    "readingTime": 3,
+    "readingTime": 5,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/04-durable-outbox-postgres.md",
-    "wordCount": 585
+    "wordCount": 824
   },
   {
     "slug": "v1.0.0/learn/tutorials/05-cross-service-messaging",
@@ -3756,7 +3756,7 @@
     "pageType": "tutorial",
     "readingTime": 2,
     "editUrl": "https://github.com/whizbang-lib/whizbang-lib.github.io/edit/develop/src/assets/docs/v1.0.0/learn/tutorials/05-cross-service-messaging.md",
-    "wordCount": 387
+    "wordCount": 385
   },
   {
     "slug": "v1.0.0/learn/tutorials/06-work-queues-and-streams",

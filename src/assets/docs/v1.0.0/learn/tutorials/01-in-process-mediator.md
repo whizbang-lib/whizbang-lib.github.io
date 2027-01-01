@@ -17,24 +17,24 @@ codeReferences:
   - src/Whizbang.Core/IDispatcher.cs
   - src/Whizbang.Core/Dispatcher.cs
   - src/Whizbang.Core/IReceptor.cs
-  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api/Program.cs
-  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api/Contracts/DiscountMessages.cs
-  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api/Discounts/ApplyDiscountReceptor.cs
+  - samples/GettingStarted/Series01.CoreFoundations/01.InProcessMediator/Final/Storefront.Api/Program.cs
+  - samples/GettingStarted/Series01.CoreFoundations/01.InProcessMediator/Final/Storefront.Api/Contracts/DiscountMessages.cs
+  - samples/GettingStarted/Series01.CoreFoundations/01.InProcessMediator/Final/Storefront.Api/Discounts/ApplyDiscountReceptor.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Examples/GettingStartedTutorialTests.cs
-  - samples/GettingStarted/Tutorial01.InProcessMediator/Storefront.Api.Tests/DiscountTests.cs
+  - samples/GettingStarted/Series01.CoreFoundations/01.InProcessMediator/Final/Storefront.Api.Tests/DiscountTests.cs
 ---
 
 # Tutorial 1: The In-Process Mediator
 
-<wb-video id="planned:tutorial-01" track="Getting Started" duration="~8 min" title="Clean Handlers Without Microservices: The Mediator Pattern in .NET"></wb-video>
+<wb-video id="tutorial-01" track="Series 1 · Tutorial 01" duration="7:32" title="Clean Handlers Without Microservices: The Mediator Pattern in .NET"></wb-video>
 
 You do not need microservices, Docker containers, PostgreSQL, or a message broker to start using Whizbang. Every multi-service system begins cleanly inside **one process** with well-separated requests and handlers.
 
 In this first tutorial, you will decouple an e-commerce storefront promo endpoint (`Storefront.Api`) from discount business logic using the **Mediator pattern** via `IDispatcher` and `IReceptor<TMessage, TResult>`.
 
 > [!NOTE]
-> You can run the complete working E-Commerce sample solution (`Storefront.Api` + TUnit suite `Storefront.Api.Tests`) from `samples/GettingStarted/Tutorial01.InProcessMediator/` in the Whizbang repository with turnkey `AddWhizbang()`.
+> You can open the Series 1 sample under `samples/GettingStarted/Series01.CoreFoundations/01.InProcessMediator/` in the Whizbang repository—start in `Begin/` to code along step by step, or explore `Final/` (`Storefront.Api` + `Storefront.Api.Tests`) with turnkey `AddWhizbang()`.
 
 ## How the Request Flows
 

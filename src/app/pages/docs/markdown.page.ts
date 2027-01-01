@@ -1,9 +1,23 @@
-import { Component, inject, signal, OnInit, ViewChild, ViewContainerRef, EnvironmentInjector, ComponentRef, AfterViewInit, effect, OnDestroy, createComponent } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { Component, inject, signal, computed, OnInit, ViewChild, ViewContainerRef, EnvironmentInjector, ComponentRef, AfterViewInit, effect, OnDestroy, createComponent } from '@angular/core';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { FragmentLanding, landOnFragment } from '../../shared/scroll-to-fragment';
 import { MarkdownModule } from 'ngx-markdown';
 import { HttpClient } from '@angular/common/http';
-import { WbVideoComponent } from '../../components/wb-video.component';
+import { VideoProgressUpdate, WbVideoComponent } from '../../components/wb-video.component';
+import { WbTopicDetailsDrawerComponent } from '../../components/wb-topic-details-drawer.component';
+import { LearningPathService } from '../../services/learning-path.service';
+import {
+  DocTopicVideoMatch,
+  TECH_TREE_NODES,
+  TechTreeNode,
+  TechTreeVideoRef,
+  findTopicNodeForDocUrl,
+  findTopicVideosForDocUrl,
+  isVideoDisabled,
+  isVideoPlayable,
+  resolveVideoEntry,
+} from '../../data/learning-tech-tree.data';
 import { WbAnimatedDiagramComponent } from '../../components/wb-animated-diagram.component';
 import { WbTutorialNavComponent } from '../../components/wb-tutorial-nav.component';
 import { WbExampleComponent } from '../../components/wb-example.component';
@@ -29,7 +43,7 @@ import { VerifiedModalComponent } from '../../components/verified-modal.componen
 
 @Component({
   standalone: true,
-  imports: [MarkdownModule, WbVideoComponent, WbTutorialNavComponent, WbExampleComponent, CommonModule, BreadcrumbComponent, ToastModule, VerifiedSummaryComponent, VerifiedModalComponent],
+  imports: [MarkdownModule, WbVideoComponent, WbTopicDetailsDrawerComponent, WbTutorialNavComponent, WbExampleComponent, CommonModule, RouterModule, BreadcrumbComponent, ToastModule, VerifiedSummaryComponent, VerifiedModalComponent],
   providers: [MessageService],
   template: `
     <div>
@@ -47,6 +61,100 @@ import { VerifiedModalComponent } from '../../components/verified-modal.componen
 
         <!-- Prominent, collapsible per-method "Verified by tests" summary -->
         <wb-verified-summary [testReferences]="testReferences()"></wb-verified-summary>
+
+        <!-- Topic Companion Video (centered at top when page pertains to an available video and has no inline video) -->
+        @if (!hasInlineVideo() && topicVideoMatch(); as topicMatch) {
+          @if (activeTopicVideo(); as docVid) {
+            <section class="doc-topic-video-card" aria-label="Related video lesson">
+              <div class="doc-topic-video-bar">
+                <div class="doc-topic-video-info">
+                  <span class="doc-topic-pill">
+                    <i class="pi pi-video"></i> Related Lesson
+                  </span>
+                  @if (topicMatch.nodeCode) {
+                    <span class="doc-topic-code">{{ topicMatch.nodeCode }} · {{ topicMatch.nodeTitle }}</span>
+                  } @else {
+                    <span class="doc-topic-code">{{ topicMatch.nodeTitle }}</span>
+                  }
+                </div>
+                <div class="doc-topic-video-controls">
+                  @if (topicMatch.videos.length > 1) {
+                    <div class="doc-ep-tabs">
+                      @for (v of topicMatch.videos; track v.videoId; let idx = $index) {
+                        <button
+                          type="button"
+                          class="doc-ep-tab"
+                          [class.active]="activeTopicVideoIndex() === idx"
+                          (click)="activeTopicVideoIndex.set(idx)"
+                        >
+                          {{ v.episode }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  @if (docTopicNode(); as dNode) {
+                    <button
+                      type="button"
+                      class="doc-ep-tab doc-show-details-btn"
+                      (click)="openDocTopicDetails(dNode.id)"
+                      title="Open interactive topic details, progress, notes, and Q&amp;A"
+                    >
+                      <i class="pi pi-info-circle"></i> Show Details
+                    </button>
+                  }
+                  <a [routerLink]="['/learning-tree']" class="doc-tree-link">
+                    <i class="pi pi-sitemap"></i> Learning Tree
+                  </a>
+                  <button
+                    type="button"
+                    class="doc-ep-tab"
+                    (click)="topicVideoCollapsed.set(!topicVideoCollapsed())"
+                  >
+                    {{ topicVideoCollapsed() ? 'Show Video' : 'Hide' }}
+                  </button>
+                </div>
+              </div>
+
+              @if (!topicVideoCollapsed()) {
+                <wb-video
+                  [id]="docVid.videoId"
+                  [title]="docVid.title"
+                  [track]="docVid.episode"
+                  [playlistId]="docVid.playlistId ?? ''"
+                  variant="compact"
+                  [completed]="isTopicVideoCompleted(docVid.videoId, topicMatch.nodeId)"
+                  [progressPct]="learningPathService.getVideoProgressPct(docVid.videoId)"
+                  [allowManualToggle]="true"
+                  [showWatchHint]="true"
+                  (progressChanged)="onDocVideoProgress($event, topicMatch.nodeId)"
+                  (completedChanged)="onDocVideoCompleted(docVid.videoId, $event, topicMatch.nodeId)"
+                />
+              }
+            </section>
+          }
+        } @else if (docTopicNode(); as dNode) {
+          <!-- Slim centered strip for tutorials (which already embed the centered video) or planned topics without live video -->
+          <div class="doc-topic-strip">
+            <div class="doc-topic-video-info">
+              <span class="doc-topic-pill">
+                <i class="pi pi-sitemap"></i> Learning Path
+              </span>
+              <span class="doc-topic-code">{{ dNode.code }} · {{ dNode.shortTitle }}</span>
+            </div>
+            <div class="doc-topic-video-controls">
+              <button
+                type="button"
+                class="doc-ep-tab doc-show-details-btn"
+                (click)="openDocTopicDetails(dNode.id)"
+              >
+                <i class="pi pi-info-circle"></i> Show Details
+              </button>
+              <a [routerLink]="['/learning-tree']" class="doc-tree-link">
+                Learning Tree
+              </a>
+            </div>
+          </div>
+        }
 
         <markdown [data]="processedContent()"></markdown>
         
@@ -74,6 +182,18 @@ import { VerifiedModalComponent } from '../../components/verified-modal.componen
       
       <!-- Focused modal opened by inline verified-by-tests badges -->
       <wb-verified-modal></wb-verified-modal>
+
+      <!-- Reusable Learning Tree Topic Details Side Drawer -->
+      <wb-topic-details-drawer
+        [node]="activeDrawerNode()"
+        [open]="detailsDrawerOpen()"
+        (openChange)="detailsDrawerOpen.set($event)"
+        [pinned]="detailsDrawerPinned()"
+        (pinnedChange)="detailsDrawerPinned.set($event)"
+        [showVideoSection]="false"
+        [showLearningTreeLink]="true"
+        (selectNode)="onSelectDrawerNode($event)"
+      />
 
       <!-- Toast notifications -->
       <p-toast></p-toast>
@@ -277,6 +397,106 @@ import { VerifiedModalComponent } from '../../components/verified-modal.componen
       padding: 0.05rem 0.3rem;
       border-radius: 0.25rem;
     }
+
+    .doc-topic-video-card {
+      margin: 1.25rem auto 1.75rem;
+      max-width: 780px;
+      border: 1px solid var(--surface-border, rgba(148, 163, 184, 0.25));
+      border-radius: 14px;
+      background: var(--surface-card, rgba(15, 23, 42, 0.04));
+      padding: 0.75rem;
+    }
+    .doc-topic-strip {
+      margin: 0.9rem auto 1.25rem;
+      max-width: 780px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem 0.75rem;
+      border: 1px solid var(--surface-border, rgba(148, 163, 184, 0.25));
+      border-radius: 12px;
+      background: var(--surface-card, rgba(15, 23, 42, 0.04));
+      padding: 0.55rem 0.85rem;
+    }
+    :host ::ng-deep markdown wb-video {
+      display: block;
+      max-width: 780px;
+      margin: 1.25rem auto 1.75rem;
+    }
+    .doc-show-details-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .doc-topic-video-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem 0.75rem;
+      margin-bottom: 0.65rem;
+    }
+    .doc-topic-video-info {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .doc-topic-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.16);
+      color: var(--primary-color, #6366f1);
+    }
+    .doc-topic-code {
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+    .doc-topic-video-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+    .doc-ep-tabs {
+      display: inline-flex;
+      gap: 0.3rem;
+      flex-wrap: wrap;
+    }
+    .doc-ep-tab {
+      padding: 0.22rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid var(--surface-border, rgba(148, 163, 184, 0.3));
+      background: transparent;
+      color: inherit;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .doc-ep-tab.active {
+      border-color: var(--primary-color, #6366f1);
+      background: rgba(99, 102, 241, 0.16);
+      color: var(--primary-color, #6366f1);
+    }
+    .doc-tree-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--primary-color, #6366f1);
+      text-decoration: none;
+      margin: 0 0.25rem;
+    }
+    .doc-tree-link:hover { text-decoration: underline; }
   `],
   animations: [
     trigger('fadeIn', [
@@ -303,6 +523,7 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
   private verifiedMarkerProcessor = inject(VerifiedMarkerProcessor);
   private versionService = inject(VersionService);
   private messageService = inject(MessageService);
+  readonly learningPathService = inject(LearningPathService);
 
   @ViewChild('codeBlockContainer', { read: ViewContainerRef }) codeBlockContainer!: ViewContainerRef;
 
@@ -315,12 +536,31 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
   headers = signal<HeaderInfo[]>([]);
   callouts = signal<CalloutInfo[]>([]);
   isContentReady = signal(false);
+  topicVideoMatch = signal<DocTopicVideoMatch | null>(null);
+  docTopicNode = signal<TechTreeNode | null>(null);
+  activeTopicVideoIndex = signal<number>(0);
+  hasInlineVideo = signal<boolean>(false);
+  topicVideoCollapsed = signal<boolean>(false);
+  detailsDrawerOpen = signal<boolean>(false);
+  detailsDrawerPinned = signal<boolean>(false);
+  private readonly drawerNodeIdOverride = signal<string | null>(null);
+  private readonly nodeById = new Map(TECH_TREE_NODES.map(n => [n.id, n]));
+  readonly activeDrawerNode = computed<TechTreeNode | null>(() => {
+    const id = this.drawerNodeIdOverride() ?? this.docTopicNode()?.id ?? null;
+    return id ? (this.nodeById.get(id) ?? this.docTopicNode()) : null;
+  });
+  readonly activeTopicVideo = computed<TechTreeVideoRef | null>(() => {
+    const m = this.topicVideoMatch();
+    if (!m || m.videos.length === 0) return null;
+    return m.videos[this.activeTopicVideoIndex()] ?? m.videos[0];
+  });
 
   private allCodeBlocks: any[] = [];
   private codeComponentRefs: ComponentRef<EnhancedCodeBlockV2Component>[] = [];
   private verifiedMarkers: VerifiedMarker[] = [];
   private verifiedComponentRefs: ComponentRef<VerifiedBadgeComponent>[] = [];
   private inlineWidgetRefs: ComponentRef<any>[] = [];
+  private inlineWidgetSubs: Subscription[] = [];
   private videoBlocks: {placeholder: string, id: string, title: string, duration: string, track: string}[] = [];
   private animatedDiagramBlocks: {placeholder: string, preset: string}[] = [];
   private intersectionObserver?: IntersectionObserver;
@@ -350,6 +590,14 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
       // Reset content ready state when navigating to new page
       this.isContentReady.set(false);
       const fullPath = segments.map(segment => segment.path).join('/');
+      this.topicVideoCollapsed.set(false);
+      this.activeTopicVideoIndex.set(0);
+      this.drawerNodeIdOverride.set(null);
+      if (!this.detailsDrawerPinned()) {
+        this.detailsDrawerOpen.set(false);
+      }
+      this.topicVideoMatch.set(findTopicVideosForDocUrl(fullPath));
+      this.docTopicNode.set(findTopicNodeForDocUrl(fullPath));
       
       // Generate breadcrumbs for the current path (add 'docs/' prefix since we're in the docs route)
       const breadcrumbPath = fullPath ? `docs/${fullPath}` : 'docs';
@@ -529,6 +777,8 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     this.codeComponentRefs = [];
     this.verifiedComponentRefs.forEach(ref => ref.destroy());
     this.verifiedComponentRefs = [];
+    this.inlineWidgetSubs.forEach(s => s.unsubscribe());
+    this.inlineWidgetSubs = [];
     this.inlineWidgetRefs.forEach(ref => ref.destroy());
     this.inlineWidgetRefs = [];
 
@@ -893,9 +1143,12 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     // Extract inline <wb-video ...></wb-video> tags preserving exact document position
     this.videoBlocks = [];
     const videoRegex = /<wb-video([^>]*)><\/wb-video>/g;
-    processedContent = processedContent.replace(videoRegex, (_m, attrs, idx) => {
+    processedContent = processedContent.replace(videoRegex, (_m, attrs) => {
       const getAttr = (name: string) => attrs.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? '';
       const id = getAttr('id');
+      if (isVideoDisabled(id)) {
+        return '';
+      }
       const title = getAttr('title');
       const duration = getAttr('duration');
       const track = getAttr('track');
@@ -929,6 +1182,7 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     }
 
     // Clear fallback bottom list since videos mount inline
+    this.hasInlineVideo.set(this.videoBlocks.length > 0);
     videos.length = 0;
 
     // Remove remaining <wb-example> tags from content
@@ -954,6 +1208,7 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
       }
     };
 
+    const topicMatch = this.topicVideoMatch();
     for (const v of this.videoBlocks) {
       mountByComment(v.placeholder, () => {
         const ref = createComponent(WbVideoComponent, { environmentInjector: this.injector });
@@ -961,6 +1216,24 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
         ref.instance.title = v.title;
         ref.instance.duration = v.duration;
         ref.instance.track = v.track;
+        ref.instance.variant = 'compact';
+        const resolved = resolveVideoEntry(v.id);
+        if (isVideoPlayable(resolved)) {
+          const matchingNodeId = topicMatch?.nodeId ?? undefined;
+          ref.instance.allowManualToggle = true;
+          ref.instance.showWatchHint = true;
+          ref.instance.completed = this.isTopicVideoCompleted(resolved.videoId, topicMatch?.nodeId ?? null);
+          ref.instance.progressPct = this.learningPathService.getVideoProgressPct(resolved.videoId);
+          this.inlineWidgetSubs.push(
+            ref.instance.progressChanged.subscribe(u =>
+              this.learningPathService.recordVideoProgress(u.videoId, u.progressPct, u.completed, matchingNodeId)
+            ),
+            ref.instance.completedChanged.subscribe(done => {
+              this.learningPathService.setVideoWatched(resolved.videoId, done, matchingNodeId);
+              ref.instance.completed = done;
+            })
+          );
+        }
         return ref;
       });
     }
@@ -1301,6 +1574,29 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     window.history.replaceState(null, '', currentUrl.toString());
   }
 
+  openDocTopicDetails(nodeId: string): void {
+    this.drawerNodeIdOverride.set(nodeId);
+    this.detailsDrawerOpen.set(true);
+  }
+
+  onSelectDrawerNode(nodeId: string): void {
+    this.drawerNodeIdOverride.set(nodeId);
+    this.detailsDrawerOpen.set(true);
+  }
+
+  isTopicVideoCompleted(videoId: string, nodeId: string | null): boolean {
+    if (this.learningPathService.isVideoWatched(videoId)) return true;
+    return nodeId ? this.learningPathService.getNodeStatus(nodeId) === 'learned' : false;
+  }
+
+  onDocVideoProgress(update: VideoProgressUpdate, nodeId: string | null): void {
+    this.learningPathService.recordVideoProgress(update.videoId, update.progressPct, update.completed, nodeId ?? undefined);
+  }
+
+  onDocVideoCompleted(videoId: string, completed: boolean, nodeId: string | null): void {
+    this.learningPathService.setVideoWatched(videoId, completed, nodeId ?? undefined);
+  }
+
   ngOnDestroy() {
     this.fragmentLanding?.dispose();
 
@@ -1314,6 +1610,10 @@ export class MarkdownPage implements OnInit, AfterViewInit, OnDestroy {
     this.codeComponentRefs = [];
     this.verifiedComponentRefs.forEach(ref => ref.destroy());
     this.verifiedComponentRefs = [];
+    this.inlineWidgetSubs.forEach(s => s.unsubscribe());
+    this.inlineWidgetSubs = [];
+    this.inlineWidgetSubs.forEach(s => s.unsubscribe());
+    this.inlineWidgetSubs = [];
     this.inlineWidgetRefs.forEach(ref => ref.destroy());
     this.inlineWidgetRefs = [];
 

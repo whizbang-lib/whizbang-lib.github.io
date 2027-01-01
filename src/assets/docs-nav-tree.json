@@ -79,7 +79,7 @@
             },
             {
               "slug": "v1.0.0/learn/tutorials/04-durable-outbox-postgres",
-              "title": "Tutorial 4: Durable Events & Outbox with PostgreSQL",
+              "title": "Tutorial 4: Durable Events & Outbox",
               "order": 4
             },
             {

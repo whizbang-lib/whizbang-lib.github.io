@@ -12,7 +12,7 @@ tutorialTrack: Progressive Getting Started
 tutorialStep: 5
 totalSteps: 8
 prevTutorial: learn/tutorials/04-durable-outbox-postgres
-prevTitle: "Tutorial 4: Durable Events & Outbox with PostgreSQL"
+prevTitle: "Tutorial 4: Durable Events & Outbox"
 nextTutorial: learn/tutorials/06-work-queues-and-streams
 nextTitle: "Tutorial 6: Work Queues, Ordering & Dead-Lettering"
 codeReferences:

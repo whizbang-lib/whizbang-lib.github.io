@@ -19,19 +19,24 @@ codeReferences:
   - src/Whizbang.Core/Dispatcher.cs
   - src/Whizbang.Core/IReceptor.cs
   - src/Whizbang.Core/Messaging/ReceptorPriorityAttribute.cs
+  - samples/GettingStarted/Series01.CoreFoundations/02.ValidationAndCascades/Final/Storefront.Api/Program.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Examples/GettingStartedTutorialTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherCommandRefusalTests.cs
+  - samples/GettingStarted/Series01.CoreFoundations/02.ValidationAndCascades/Final/Storefront.Api.Tests/CheckoutTests.cs
 ---
 
 # Tutorial 2: Validation & Receptor Pipelines
 
-<wb-video id="planned:tutorial-02" track="Getting Started" duration="~9 min" title="Zero-Boilerplate Validation, Command Refusal & Event Cascades"></wb-video>
+<wb-video id="tutorial-02" track="Series 1 · Tutorial 02" duration="8:02" title="Zero-Boilerplate Validation, Command Refusal & Event Cascades"></wb-video>
 
 Now that commands flow through `IDispatcher`, two requirements appear quickly in any growing codebase:
 
 1. **Reject invalid commands before side effects happen** ([Command Refusal](../../fundamentals/receptors/command-refusal.md)).
 2. **Notify other modules when an action succeeds** without coupling the command handler directly to email senders, analytics loggers, or billing helpers.
+
+> [!NOTE]
+> Code along from `samples/GettingStarted/Series01.CoreFoundations/02.ValidationAndCascades/Begin/` or inspect the completed solution and tests in `Final/`.
 
 ## Priority Guards and Auto-Cascading Results
 
