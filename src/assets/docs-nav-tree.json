@@ -583,6 +583,11 @@
               "order": 3
             },
             {
+              "slug": "v1.0.0/fundamentals/receptors/long-running-receptors",
+              "title": "Long-Running Receptors",
+              "order": 4
+            },
+            {
               "slug": "v1.0.0/fundamentals/receptors/raw-receptors",
               "title": "Raw Receptors",
               "order": 5
@@ -1505,7 +1510,7 @@
         },
         {
           "slug": "v1.0.0/data/efcore-json-configuration",
-          "title": "EF Core 10 JSON Configuration",
+          "title": "EF Core JSON Configuration",
           "order": 10
         }
       ],
@@ -1563,6 +1568,11 @@
             {
               "slug": "v1.0.0/apis/graphql/filtering",
               "title": "GraphQL Filtering",
+              "order": 4
+            },
+            {
+              "slug": "v1.0.0/apis/graphql/query-engines",
+              "title": "GraphQL Query Engines",
               "order": 4
             },
             {
@@ -1816,6 +1826,11 @@
             {
               "slug": "v1.0.0/operations/infrastructure/purging-streams",
               "title": "Purging Streams",
+              "order": 9
+            },
+            {
+              "slug": "v1.0.0/operations/infrastructure/run-on-demand",
+              "title": "Run Scheduled Work on Demand",
               "order": 9
             },
             {
@@ -2419,6 +2434,16 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz065",
+              "title": "WHIZ065: GraphQL Lens Default Filter Needs Filtering",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz066",
+              "title": "WHIZ066: GraphQL Lens with a Custom Query Runs Through Entity Framework Core",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz070",
               "title": "WHIZ070: Missing Pgvector.EntityFrameworkCore Package",
               "order": 999
@@ -2859,6 +2884,11 @@
               "order": 999
             },
             {
+              "slug": "v1.0.0/operations/diagnostics/whiz206",
+              "title": "WHIZ206: A collection in a perspective model has no setter a native AOT build can use",
+              "order": 999
+            },
+            {
               "slug": "v1.0.0/operations/diagnostics/whiz300",
               "title": "WHIZ300: Inconsistent Perspective Model Types",
               "order": 999
@@ -2971,6 +3001,16 @@
             {
               "slug": "v1.0.0/operations/diagnostics/whiz614",
               "title": "WHIZ614: Dapper Is Handed an NpgsqlConnection, So Its Commands Skip the Framework's Command",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz615",
+              "title": "WHIZ615: Testcontainers Resource Built Outside ReaperFreeContainers",
+              "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz616",
+              "title": "WHIZ616: Test That Waits On a Container Start Has No ContainerStartTimeout",
               "order": 999
             },
             {
@@ -3112,6 +3152,11 @@
               "slug": "v1.0.0/operations/diagnostics/whiz903",
               "title": "WHIZ903: [AwaitPerspectiveSync] on a command receptor",
               "order": 999
+            },
+            {
+              "slug": "v1.0.0/operations/diagnostics/whiz904",
+              "title": "WHIZ904: A receptor's long-running declaration is invalid",
+              "order": 999
             }
           ],
           "children": []
@@ -3130,6 +3175,11 @@
               "slug": "v1.0.0/operations/deployment/native-aot",
               "title": "Native AOT",
               "order": 3
+            },
+            {
+              "slug": "v1.0.0/operations/deployment/native-aot-models-and-queries",
+              "title": "Native AOT: models and queries",
+              "order": 4
             },
             {
               "slug": "v1.0.0/operations/deployment/security",
@@ -3160,6 +3210,11 @@
               "slug": "v1.0.0/operations/deployment/troubleshooting",
               "title": "Troubleshooting Guide",
               "order": 9
+            },
+            {
+              "slug": "v1.0.0/operations/deployment/dotnet-11-quick-jit",
+              "title": "The .NET 11 Quick JIT Fault",
+              "order": 10
             }
           ],
           "children": []
@@ -3259,6 +3314,11 @@
               "slug": "v1.0.0/operations/operating-mode/app-hooks",
               "title": "Application Hooks",
               "order": 8
+            },
+            {
+              "slug": "v1.0.0/operations/operating-mode/disconnected",
+              "title": "Disconnected",
+              "order": 9
             }
           ],
           "children": [
@@ -4093,6 +4153,11 @@
           "slug": "proposals/addressed-delivery",
           "title": "Addressed Delivery",
           "order": 40
+        },
+        {
+          "slug": "proposals/distributed-cancellation",
+          "title": "Distributed Cancellation",
+          "order": 41
         },
         {
           "slug": "proposals/system-management-surface",
