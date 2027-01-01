@@ -29,3 +29,4 @@ Whizbang:Workers:Maintenance:SqueezeLockTimeout                       # temporar
 Whizbang:DatastoreConnection                                                     # temporary: read by the round 29 bundle (whizbang#2988); drop once it merges
 Whizbang:Workers:Perspective:UnregisteredPerspectiveCleanup:BatchRows            # temporary: read by the round 29 bundle (whizbang#3478); drop once it merges
 Whizbang:Workers:Perspective:UnregisteredPerspectiveCleanup:UnreadRowMinAge      # temporary: read by the round 29 bundle (whizbang#3478); drop once it merges
+Whizbang:DeadLetterRecovery:WaitingForAVersionWarningMinutes  # temporary: read by whizbang#3502 (#3375); drop once it merges
