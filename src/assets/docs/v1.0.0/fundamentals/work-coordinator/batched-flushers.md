@@ -19,7 +19,6 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/531_ACursorIsNotHeldByTheRowsOfItsOwnRun.sql
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
   - src/Whizbang.Core/Messaging/WorkCategory.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Core/Workers/InboxHandlerWorker.cs
@@ -36,7 +35,6 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Cursors/PerspectiveCursorAdvanceSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Cursors/PerspectiveRewindFlagSettleSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/HeldLeaseRenewalSqlTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerHoldRenewalTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerTransportReadinessTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxDispatchWorkerHeldLeaseTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/BatchFlusherIdleSignalTests.cs
@@ -282,11 +280,10 @@ Every caller stops holding what the call returns:
 | Caller | What it does with a row it was not renewed for |
 |---|---|
 | Inbox lease keeper (`InboxDispatchWorker`) | Stops holding the row: a queued copy is not dispatched and a running handler's deadline is not extended. Logged at Warning, the first five individually, then a count. See [inbox dispatch](inbox-dispatch.md#renewal-not-covered). |
-| Outbox publisher, transport-not-ready hold (`OutboxPublishWorker`) | Stops re-buffering the row and tracking it in flight, so this instance does not publish it. Logged at Warning. |
 | Outbox drain, transport-not-ready hold (`OutboxDrainWorker`) | Stops reporting the row as held in its held-publish signal. |
 | `LeaseRenewalWorker` | Logs each row at Warning. A handler still running on the row keeps running. |
 
-{verified: InboxDispatchWorkerHeldLeaseTests.Keeper_ARowItsRenewalDidNotCover_StopsBeingHeld_AndIsNotDispatchedAsync, OutboxPublishWorkerHoldRenewalTests.Bulk_ARowItsRenewalDidNotCover_IsNoLongerHeldOrPublishedAsync, OutboxDrainWorkerTransportReadinessTests.NotReady_ARowItsRenewalDidNotCover_IsNotReportedHeldAsync, LeaseRenewalWorkerCoverageTests.FlushBatchAsync_RowsTheRenewalDidNotCover_AreLoggedAsync}
+{verified: InboxDispatchWorkerHeldLeaseTests.Keeper_ARowItsRenewalDidNotCover_StopsBeingHeld_AndIsNotDispatchedAsync, OutboxDrainWorkerTransportReadinessTests.NotReady_ARowItsRenewalDidNotCover_IsNotReportedHeldAsync, LeaseRenewalWorkerCoverageTests.FlushBatchAsync_RowsTheRenewalDidNotCover_AreLoggedAsync}
 
 `renew_leases`, the function renewal used before migration 255, is left in the schema unchanged and
 unused by this release. During a rolling deployment, instances still on the previous release keep

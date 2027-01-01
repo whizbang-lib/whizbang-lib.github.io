@@ -85,7 +85,6 @@ Eligibility is **tier-driven**, not per-worker config. The tiers reflect measure
 | Worker | Why it's tier 1 |
 |---|---|
 | `ClaimWorker` | Hot poll loop — calls `claim_work` + 3× `claim_orphaned_*` per wake; biggest single DB-time consumer |
-| `OutboxPublishWorker` | Drains outbox work (`fetch_outbox_batch`), publishes, flushes completions |
 | `HeartbeatWorker` | Upserts `wh_service_instances` on its cadence (30 s default, 60 s when the alive-lock is held); always-on |
 | `LeaseRenewalWorker` | Flushes batched `wh_active_streams.lease_expiry` renewals as requests arrive; always-on |
 
@@ -146,7 +145,7 @@ The options class is `WhizbangPinnedPoolOptions`. The registration helper takes 
 ### The borrow deadline {#borrow-deadline}
 
 A borrow does two things: it waits until the pool has room, and then, if no open connection is free, it opens one.
-`BorrowTimeoutMilliseconds` covers both. When it runs out, the borrow throws `OperationCanceledException` and is counted
+`BorrowTimeoutMilliseconds` covers both. When it runs out, the borrow throws `TimeoutException` and is counted
 in `borrow.timeouts`. The message says which part ran out of time:
 
 - **The pool had no room.** Raise `Size`, or look for a worker that holds a connection too long.

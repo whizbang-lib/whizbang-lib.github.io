@@ -14,7 +14,6 @@ tags: >-
   distributed-systems
 codeReferences:
   - src/Whizbang.Core/Messaging/IWorkCoordinator.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Workers/BatchStrategyShutdownFlush.cs
   - src/Whizbang.Core/Workers/BatchBuffer.cs
@@ -28,7 +27,6 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/FetchOutboxBatchSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/CompleteOutboxPublishedSqlTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/BatchStrategyShutdownFlushTests.cs
   - tests/Whizbang.Core.Component.Tests/Shutdown/DispatchWorkerShutdownTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/BatchBufferTests.cs
@@ -223,9 +221,40 @@ sequenceDiagram
 
 **Workflow**:
 1. **Claim work**: `ClaimWorker` polls `claim_work` (adaptive cadence: 250 ms base, 10 s backoff cap, 5 s relaxed when LISTEN/NOTIFY is healthy) — a NOTIFY from the storing transaction wakes it immediately
-2. **Drain**: `OutboxDrainWorker` fetches leased bodies per stream and publishes in stream-FIFO order via `IMessagePublishStrategy`; `OutboxPublishWorker` fires Pre/Post Outbox lifecycle stages
+2. **Drain**: `OutboxDrainWorker` fetches leased bodies per stream and publishes in stream-FIFO order via `IMessagePublishStrategy`, firing the Pre/Post Outbox lifecycle stages around each publish
 3. **Report**: completions batch through `OutboxCompletionFlushWorker` → `complete_outbox_published`; failures batch through `FailureFlushWorker` → `report_failures`
 4. **Retry**: failed messages stay in the outbox (lease released, attempts incremented) until they succeed or exceed `MaxOutboxAttempts` (default 10, then dead-lettered to `wh_dead_letters`)
+
+`OutboxDrainWorker` is the only outbox publish path. The claim returns outbox **stream ids**, never rows, and the drain
+turns each stream id into that stream's leased rows ([per-stream drain](../fundamentals/work-coordinator/per-stream-drain.md)).
+
+**What wakes the claim.** Besides the database NOTIFY, a flush that stored rows in this process raises the new-work
+signal (`INewWorkSignal.SignalNewWorkAvailable`), and the claim worker, subscribed to `OnNewWorkAvailable`, polls at
+once instead of waiting out its interval. The signal carries no work: it is a wake, and the rows are found by the
+claim. See [the adaptive poll interval](../operations/workers/process-work-batch-lease-semantics.md#adaptive-poll-interval).
+
+**An instance with no transport** claims and delivers only the outbox rows that have no destination, and leaves the
+rest unleased for an instance that has one. See
+[an instance with no transport](../fundamentals/work-coordinator/per-stream-drain.md#an-instance-with-no-transport).
+
+**Hooks on `OutboxDrainWorker`.** Monitoring code and test fixtures observe the pipeline through the worker's own
+members:
+
+| Member | When |
+|---|---|
+| `OnOutboxMessagePublished` | Once per successful transport publish, after the publish strategy reports success and before the completion is enqueued. Carries an `OutboxMessagePublishedEvent` with the `MessageId` and the `Destination` |
+| `OnWorkProcessingStarted` | On the idle to active transition: a non-empty batch starts processing |
+| `OnWorkProcessingIdle` | On the active to idle transition: a batch finished and no more stream ids are pending in the drain channel. A fixture waits on this to know the publish path has quiesced |
+| `IsIdle` | True while the worker is between batches with no pending stream ids |
+| `OnOutboxPublishHeld` | After each pass held because the transport reported not ready: nothing was published, the held rows kept their leases, and no attempt was charged |
+
+:::updated
+Before this release a second worker, the channel-based `OutboxPublishWorker`, stayed registered and off by default as
+a rollback path. It is removed ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)): nothing fed it, since
+a claim returns stream ids and never rows. Code that resolved it for `IsIdle`, `OnWorkProcessingIdle` or
+`OnOutboxMessagePublished` uses the members of the same names on `OutboxDrainWorker`. Its settings are
+[removed keys](../operations/configuration/configuration-reference.md#removed-keys).
+:::
 
 ### When the Host Stops {#host-stop}
 
@@ -240,10 +269,10 @@ The whole sequence, and how long it can take, is in [Detached Work When the Host
 
 ### Processing hooks {#processing-hooks}
 
-`OutboxPublishWorker` exposes two synchronization events used in integration tests and worker coordination:
+`OutboxDrainWorker` exposes two synchronization events used in integration tests and worker coordination:
 
 - `OnOutboxMessagePublished` (`OutboxMessagePublishedHandler`, receiving `OutboxMessagePublishedEvent` with `MessageId` and optional `Destination`) fires after a message is published to the transport.
-- `OnWorkProcessingIdle` (`WorkProcessingIdleHandler`) fires after a publish loop batch completes with no remaining pending work in the channel.
+- `OnWorkProcessingIdle` (`WorkProcessingIdleHandler`) fires when a batch finishes and no more streams are waiting in the drain channel.
 
 ### The Bounded Buffer {#bounded-buffer}
 
@@ -368,8 +397,8 @@ await coordinator.ReportFailuresAsync(
 ```
 
 **Retry Logic**:
-- Attempts 1 through `MaxOutboxAttempts` (default 10): retry (lease released, row re-claimable; transport-not-ready failures re-buffer with a lease renewal instead of counting as attempts)
-- Beyond `MaxOutboxAttempts`: `OutboxPublishWorker`/`OutboxDrainWorker` promote the row to `wh_dead_letters`
+- Attempts 1 through `MaxOutboxAttempts` (default 10): retry (lease released, row re-claimable; while the transport reports not ready, the rows are held with their leases renewed instead of being failed)
+- Beyond `MaxOutboxAttempts`: `OutboxDrainWorker` promotes the row to `wh_dead_letters`
 
 **Monitoring**:
 ```sql{title="Retry Strategy (2)" description="Monitoring:" category="Architecture" difficulty="BEGINNER" tags=["Messaging", "Sql", "Retry", "Strategy"]}

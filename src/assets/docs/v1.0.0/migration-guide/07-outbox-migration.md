@@ -43,7 +43,7 @@ This guarantees **at-least-once delivery** even if the message broker is tempora
 | Configuration | `UseDurableOutbox()` | Built-in, always enabled |
 | Outbox table | `wolverine_outgoing_envelopes` | `wh_outbox` |
 | Inbox table | `wolverine_incoming_envelopes` | `wh_inbox` |
-| Background workers | Wolverine daemon | Registered automatically by `AddWhizbang()` (`OutboxPublishWorker`, `InboxDispatchWorker`, drain workers, etc.) |
+| Background workers | Wolverine daemon | Registered automatically by `AddWhizbang()` (`ClaimWorker`, `OutboxDrainWorker`, `InboxDispatchWorker`, etc.) |
 | Batching/flush policy | Configurable | Configurable via `WorkCoordinatorOptions` (Immediate, Scoped, Interval, Batch strategies) |
 
 ## Wolverine Outbox Configuration

@@ -56,7 +56,8 @@ public class CreateTenantHandler : IReceptor<CreateTenantCommand, TenantCreatedE
   public ValueTask<TenantCreatedEvent> HandleAsync(CreateTenantCommand cmd, CancellationToken ct) {
     // Business logic fires at:
     // - LocalImmediateInline (messages dispatched by this service; the caller waits)
-    // - PostInboxDetached (messages arriving from other services via transport)
+    // - with PostInboxInline (messages arriving from other services via transport),
+    //   before the inbox row is completed
     return ValueTask.FromResult(new TenantCreatedEvent(TrackedGuid.New()));
   }
 }
@@ -75,7 +76,7 @@ public class ProductMetricsReceptor : IReceptor<ProductCreatedEvent> {
 **Key Design**:
 - Reuse existing `IReceptor<TMessage>` interface
 - `[FireAt]` attribute controls when receptor executes
-- Receptors without `[FireAt]` fire at **default stages** (LocalImmediateInline, PostInboxDetached)
+- Receptors without `[FireAt]` are registered at the **default stages** (LocalImmediateInline, PostInboxDetached); for a received message they run inline, before the inbox row is completed, and are retried when they throw
 - Adding `[FireAt]` **replaces** defaults - receptor fires ONLY at specified stages
 - Can apply multiple `[FireAt]` attributes to fire at multiple stages
 - Optional `ILifecycleContext` injection for metadata access
@@ -214,7 +215,7 @@ public class OutboxMonitoringReceptor : IReceptor<IEvent> {
 ### Default Behavior (No Attribute)
 
 :::updated
-Shipped behavior: receptors without `[FireAt]` are registered at `LocalImmediateInline` and `PostInboxDetached` by the receptor discovery generator (before 1.0 the local stage was `LocalImmediateDetached`, though the caller always waited for it, #1392). Source-service filtering prevents double-fire: `LocalImmediateInline` only fires for messages originating from this service, `PostInboxDetached` only for messages arriving from other services via transport.
+Shipped behavior: receptors without `[FireAt]` are registered at `LocalImmediateInline` and `PostInboxDetached` by the receptor discovery generator (before 1.0 the local stage was `LocalImmediateDetached`, though the caller always waited for it, #1392). Source-service filtering prevents double-fire: `LocalImmediateInline` only fires for messages originating from this service, and the inbox handles only messages arriving from other services via transport. For a received message the default receptor now runs with the inline PostInbox stage, before the row is completed, and is retried when it throws ([#3427](https://github.com/whizbang-lib/whizbang/issues/3427)); before, it ran at the detached stage after the completion, and a failure was only logged. It is also handed a schedule occurrence this service fired ([#3398](https://github.com/whizbang-lib/whizbang/issues/3398)).
 :::
 
 Receptors **without `[FireAt]` fire at default stages** based on where the message came from:
@@ -222,7 +223,23 @@ Receptors **without `[FireAt]` fire at default stages** based on where the messa
 | Path | Default Stage | When |
 |------|--------------|------|
 | **Local** | `LocalImmediateInline` | Message dispatched by this service; the caller waits for it |
-| **Distributed (Receiver)** | `PostInboxDetached` | Message received from another service via transport |
+| **Distributed (Receiver)** | Registered at `PostInboxDetached`; run inline, with the `PostInboxInline` stage | Message received from another service via transport. The receptor runs after the `PostInboxInline` receptors and before the inbox row is completed, so a failure retries the message |
+| **Scheduled** | Run with the occurrence's delivery at `PreOutboxInline` | A [schedule occurrence](../temporal/temporal-engine#how-an-occurrence-reaches-its-receptor) this service fired |
+
+**What counts as a default receptor.** The framework recognizes the default registration by what it is: a receptor
+registered at both default stages, `LocalImmediateInline` and `PostInboxDetached`. That is what a receptor with no
+attribute gets. A receptor attributed with only one of them is not a default receptor:
+`[FireAt(LifecycleStage.PostInboxDetached)]` alone stays detached for a received message, and is not handed a schedule
+occurrence.
+
+**A default receptor is delivered at least once.** For a received message it is the handler: it runs once per
+successful delivery, never at both the inline and the detached position, and when it throws the row is left
+uncompleted and the message is retried and eventually dead-lettered. It can therefore run more than once for one
+message, so it must be idempotent. A receptor that must not delay or fail its message is attributed
+`[FireAt(LifecycleStage.PostInboxDetached)]`. See
+[when a receptor throws](../../messaging/inbox-pattern#when-a-receptor-throws).
+
+{verified: ReceptorInvokerInboxHandlingTests.TheInlineStage_RunsItsOwnReceptorsFirst_ThenTheDefaultOnes_EachOnceAsync, ReceptorInvokerInboxHandlingTests.AReceptorAtOneDefaultStageOnly_IsNotADefaultReceptorAsync, ReceptorInvokerInboxHandlingTests.TheGeneratorsOwnRegistrations_AreSplitTheSameWay_AttributeFreeInline_AttributedDetachedStaysDetachedAsync, ReceptorInvokerInboxHandlingTests.AnAttributeFreeReceptor_ReachedByAnOccurrenceDeliveryAndByInboxHandling_RunsOncePerDelivery_OnEachPathAsync}
 
 ```csharp{title="Default Behavior (No Attribute)" description="Default Behavior (No Attribute)" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Receptors", "Default", "Behavior"] tests=["ReceptorDiscoveryGeneratorTests.Generator_ReceptorWithoutFireAt_RegisteredAtDefaultStagesAsync"]}
 // No [FireAt] attribute = fires at default stages
@@ -233,7 +250,8 @@ public class CreateProductReceptor : IReceptor<CreateProductCommand, ProductCrea
 
     // This executes at:
     // - LocalImmediateInline (command dispatched by this service; the caller waits)
-    // - PostInboxDetached (command arriving from another service via transport)
+    // - with PostInboxInline (command arriving from another service via transport),
+    //   before the inbox row is completed
     var product = new Product(cmd.Name, cmd.Price);
     await _dbContext.Products.AddAsync(product, ct);
 
@@ -1296,7 +1314,23 @@ A detached receptor still running when the host stops also delays the stop: the 
 
 ### Exception Handling
 
-**Lifecycle receptor errors are logged but don't fail message processing**:
+What a receptor's exception does depends on the stage it ran at:
+
+| Stage | A receptor that throws |
+|---|---|
+| `LocalImmediateInline` | The caller sees the exception |
+| `PreInboxInline`, `PostInboxInline`, and a receptor with no `[FireAt]` handling a received message | The inbox row is not completed. The message is retried after its backoff and dead-lettered past `MaxInboxAttempts`. See [when a receptor throws](../../messaging/inbox-pattern#when-a-receptor-throws) |
+| `PreOutboxInline`, for a message that is also sent | The failure is recorded and the message is still published |
+| `PreOutboxInline` or the default stages, for a [schedule occurrence](../temporal/temporal-engine#when-a-receptor-fails) | The occurrence is retried under an at-least-once schedule, and parked under an at-most-once one |
+| A Distribute stage (receptors run in isolation) | The failure is reported, and the stage gives its claim back, so an invocation of the stage for the same message runs it again |
+| `PostAllPerspectives`, `PostLifecycle` | Logged. They fire after the completion and are not retried |
+| Any Detached stage | Logged. Never retried, and never fails the message |
+
+A retried stage runs again as a whole; a stage that already succeeded is not fired again in the same process
+([a stage that failed has not fired](exactly-once-firing#a-stage-that-failed-has-not-fired)). A receptor that runs long
+enough to outlast its row's lease declares it: see [long-running receptors](long-running-receptors).
+
+**Detached-stage errors are logged and don't fail message processing**:
 
 ```csharp{title="Exception Handling" description="Lifecycle receptor errors are logged but don't fail message processing:" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Receptors", "Exception", "Handling"] unverified="consumer receptor illustration of swallowing errors at detached stages, no core API to assert"}
 [FireAt(LifecycleStage.PostPerspectiveDetached)]
@@ -1496,7 +1530,7 @@ See [Automatic Message Cascade](../dispatcher/message-cascade.md#automatic-messa
 - **Reuse `IReceptor<TMessage>` interface** - No new interfaces to learn
 - **`[FireAt]` controls timing** - Declarative lifecycle stage selection
 - **Multiple attributes supported** - Fire at multiple stages
-- **Default stages**: `LocalImmediateInline`, `PostInboxDetached` (source-service filtering prevents double-fire)
+- **Default stages**: `LocalImmediateInline`, `PostInboxDetached` (source-service filtering prevents double-fire); for a received message the default receptor runs inline, before the row is completed, and is retried when it throws
 - **Adding `[FireAt]` replaces defaults** - Receptor fires ONLY at specified stages
 - **Two paths, one dispatch can take both**: local and distributed; see the [dispatch policy](../dispatcher/dispatch-policy.md)
 - **Optional `ILifecycleContext` injection** - Access metadata when needed

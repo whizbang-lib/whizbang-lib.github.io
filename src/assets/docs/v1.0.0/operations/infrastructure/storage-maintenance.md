@@ -10,7 +10,8 @@ description: >-
   the online rewrite through pg_squeeze or pg_repack that the maintenance cycle drives within a per-cycle byte budget,
   how bloat is measured across the heap and its TOAST relation, the configured rewrite thresholds and the
   post-rewrite floor that stops a freshly rewritten table being rewritten again, and the concurrent rebuild
-  of bloated indexes on the queue tables that churn to empty
+  of bloated indexes on the queue tables that churn to empty, and how the indexes a pg_squeeze rewrite left with blank
+  entries are prevented, found and repaired
 tags: >-
   operations, storage, autovacuum, fillfactor, hot, vacuum, bloat, toast, postgres, maintenance, table rewrite,
   pg_squeeze, pg_repack, pgstattuple, brin, index, correlation, reindex, index bloat
@@ -48,6 +49,12 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1331_ASmallTableHoldingLargeSpaceIsMeasuredForRewrite.sql
   - src/Whizbang.Data.Postgres/Migrations/1820_AHeapWithoutColumnStatisticsIsNotMeasured.sql
   - src/Whizbang.Data.Postgres/TableMaintenanceSql.cs
+  - src/Whizbang.Data.Postgres/UnwrittenDefaultIndexes.cs
+  - src/Whizbang.Data.Postgres/UnwrittenDefaultIndexes.Repair.cs
+  - src/Whizbang.Core/Workers/DamagedIndexRepairStep.cs
+  - src/Whizbang.Core/Messaging/DamagedIndex.cs
+  - src/Whizbang.Core/Health/DamagedIndexHealthSource.cs
+  - src/Whizbang.Data.Postgres/Migrations/1950_ASqueezedTablesIndexesAreChecked.sql
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/FrameworkTableAutovacuumTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Migrations/PerspectiveCursorFillFactorTests.cs
@@ -74,6 +81,12 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/RewriteRegrowthFloorSqlTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TableRewriteSettingsTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/TableRewriteDetectionSqlTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DamagedIndexRepairStepTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Squeeze/PgSqueezeUnwrittenDefaultTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Squeeze/UnwrittenDefaultIndexTests.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperUnwrittenDefaultIndexTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/Perspectives/BlueGreenRebuildIntegrationTests.IndexRepair.cs
 ---
 
 # Storage Maintenance
@@ -210,7 +223,7 @@ log):
 
 | Column | While the table grows | After one retention pass | Range query in the framework | Decision |
 |---|---|---|---|---|
-| `wh_event_store.created_at` | 0.98 | (no retention) | the startup orphaned-lifecycle window, last 30 minutes | **BRIN index** |
+| `wh_event_store.created_at` | 0.98 | (no retention) | the startup lifecycle replay, one hour at a time | **BRIN index** |
 | `wh_event_store.commit_sequence` | 0.98 | (no retention) | cursor reads, in `commit_sequence` order | B-tree kept, no BRIN |
 | `wh_log.logged_at` | 1.00 | 0.60 (14-day retention) | retention delete of the oldest rows | B-tree kept, no BRIN |
 | `wh_lifecycle_completions.completed_at` | 1.00 | 0.27 (7-day retention) | retention delete of the oldest rows | B-tree kept, no BRIN |
@@ -232,7 +245,8 @@ near the tail, and the pages vacuum frees are refilled with rows only minutes yo
 the emit chain and stamped after each batch with vacuum between batches, measures 0.98.
 
 On every start the perspective worker looks for events whose perspectives all finished but whose lifecycle never
-completed, within the last 30 minutes (`created_at >= window start`, `OrphanedLifecycleEventsSql`). No other index on
+completed. The [replay](../workers/perspective-worker#lifecycle-replay) looks back 24 hours by default and reads the window one
+hour at a time (`OrphanedLifecycleEventsSql`), so no statement reads more than an hour of events. No other index on
 `wh_event_store` leads with `created_at` for every event (`idx_event_store_ephemeral_reap` covers ephemeral events
 only), so that query read the whole store on every start. With the BRIN index the planner reads the store's tail
 through a bitmap scan; the test EXPLAINs the coordinator's own query text and asserts it, and a control on the same
@@ -269,10 +283,9 @@ order and its covered columns, and the retention tables' B-trees stay for the re
 ### How the index is built {#brin-pages-per-range}
 
 `pages_per_range` is the default 128, written out in the migration so the choice is visible: one range is 1 MB of
-heap, so the index stays a few pages per gigabyte of store and a 30-minute window reads a few ranges more than it
-needs. `autosummarize` stays off: the window is the store's newest pages, which are the unsummarized ones and which a
-BRIN scan always reads, and vacuum (kept running on this table by the stamper's updates) summarizes the ranges behind
-them. From PostgreSQL 16 a BRIN index does not prevent a heap-only update.
+heap, so the index stays a few pages per gigabyte of store and a one-hour slice reads a few ranges more than it
+needs. `autosummarize` stays off: a BRIN scan always reads the unsummarized ranges, which are the store's newest pages, and
+vacuum (kept running on this table by the stamper's updates) summarizes the ranges behind them. From PostgreSQL 16 a BRIN index does not prevent a heap-only update.
 
 The index is built inside the migration's transaction, as other event-store indexes are. A BRIN build is one
 sequential read of the table with no sort, the cheapest index build there is, and the first start of the release that
@@ -900,7 +913,8 @@ Each cycle:
    (`pg_table_size`, which an online rewrite copies) fit what is left of `OnlineRewriteMaxBytesPerCycle`; one that does not fit is deferred to a later cycle, and the next smaller table that
    fits is taken. A table larger than the whole budget gets [a cycle of its own](#online-rewrite-over-budget).
 4. **Rewrites each table and re-measures.** For pg_squeeze it checks the
-   [prerequisites](#online-rewrite-prerequisites) for the table, then calls pg_squeeze. For pg_repack it starts the
+   [prerequisites](#online-rewrite-prerequisites) for the table, [makes the table safe](#blank-index-entries) if it has to,
+   calls pg_squeeze, and then checks the table's indexes. For pg_repack it starts the
    client with the connection in its environment, as [pg_repack](#pg-repack) describes. Either way it then runs
    `ANALYZE` and re-measures, with `pgstattuple_approx` while pgstattuple is `Ready`
    ([how bloat is measured](#how-bloat-is-measured)).
@@ -1000,9 +1014,39 @@ when one is configured, otherwise the application's):
 | The role may call it | `USAGE` on schema `squeeze`, `EXECUTE` on the function | grant both |
 | `wal_level = logical` (below Postgres 19) | `wal_level`, `server_version_num` | set `wal_level = logical`, then restart the server |
 | A free replication slot | `pg_replication_slots` against `max_replication_slots` | raise `max_replication_slots` (a restart), or drop an unused slot |
+| pg_squeeze is an allowed output plugin | `output_plugin_libraries`, on servers that have it | [add it to the list](#output-plugin-libraries), then reload the configuration |
 | A primary key or replica identity index | `pg_index` | every framework table has a primary key; this guards a table that lost it |
 | The role may create a replication slot | `rolsuper` or `rolreplication` | `ALTER ROLE <role> WITH REPLICATION` |
 | The role owns the table | `pg_has_role(..., 'MEMBER')` on the owner | configure the schema-initialization connection, whose role owns the tables |
+
+### Allow pg_squeeze as an output plugin {#output-plugin-libraries}
+{verified: PgSqueezePrerequisitesTests.AServerThatDoesNotAllowThePlugin_IsUnmet_AndSaysWhatToSetAsync, PgSqueezePrerequisitesTests.AServerThatAllowsThePlugin_OrHasNoSuchSetting_IsMetAsync, PgSqueezePrerequisitesTests.ARoleThatMayNotReadTheSetting_IsToldWhatToSetAllTheSameAsync, PgSqueezePrerequisitesTests.TheServersRefusalOfThePlugin_IsRecognizedAsync, UnwrittenDefaultIndexTests.AServerThatRefusesThePlugin_IsReportedWithWhatToSetAsync}
+
+Recent PostgreSQL releases, minor ones included, let logical decoding use only the plugins that
+`output_plugin_libraries` lists. pg_squeeze is such a plugin, and it is listed only when an operator adds it. So a minor
+upgrade of the server can stop online rewrites that worked before. Whizbang then reports each table with what to set,
+and keeps the queue.
+
+Read the current value first, as a superuser or a role with `pg_read_all_settings`. No row means that the server has no
+such setting, and there is nothing to do:
+
+```sql{title="Read which output plugins the server allows" description="Shows output_plugin_libraries; no row means the server has no such setting." category="Operations" difficulty="BEGINNER" tags=["pg_squeeze", "table-rewrite", "postgres", "configuration"] tests=["PgSqueezePrerequisitesTests.AServerThatAllowsThePlugin_OrHasNoSuchSetting_IsMetAsync"]}
+SELECT setting FROM pg_settings WHERE name = 'output_plugin_libraries';
+```
+
+Then add pg_squeeze and **keep everything already listed**: `ALTER SYSTEM SET` replaces the whole list, and a plugin you
+leave out stops working for whoever uses it. With `pgoutput` and `test_decoding` listed before:
+
+```sql{title="Add pg_squeeze to the allowed output plugins" description="Sets the whole list, the plugins already allowed included, and reloads the configuration; no restart is needed." category="Operations" difficulty="INTERMEDIATE" tags=["pg_squeeze", "table-rewrite", "postgres", "configuration"] tests=["PgSqueezeUnwrittenDefaultTests.TheFrameworksSqueeze_LeavesATableWithAnUnwrittenDefaultSoundAsync"]}
+ALTER SYSTEM SET output_plugin_libraries = 'pgoutput', 'test_decoding', 'pg_squeeze';
+SELECT pg_reload_conf();
+```
+
+On a managed server, set the same list through the platform's server parameters.
+
+A role without `pg_read_all_settings` cannot see the setting, so the check before the call passes. Such a service learns
+it only when the server refuses the squeeze, and then logs the same advice:
+`Table <name> was not rewritten: the server refused pg_squeeze as an output plugin, and the server lets pg_squeeze decode changes only when it lists pg_squeeze; ...`.
 
 ### Privileges on a managed server {#online-rewrite-privileges}
 
@@ -1029,6 +1073,155 @@ than SQL. This was worked out from the extension's source and the platform's gen
 managed service: check the role with `SELECT rolreplication FROM pg_roles WHERE rolname = current_user` before
 choosing `PgSqueeze`. Where the role cannot be given `REPLICATION`, the prerequisite check says so for each table and
 the queue is kept; `VacuumFull` in a maintenance window remains the alternative.
+
+## Blank index entries after a squeeze {#blank-index-entries}
+{verified: PgSqueezeUnwrittenDefaultTests.AddingAndDroppingAnEmptyColumnOnce_ProtectsTheTable_AcrossEveryLaterSqueezeAsync, PgSqueezeUnwrittenDefaultTests.TheFrameworksSqueeze_LeavesATableWithAnUnwrittenDefaultSoundAsync, UnwrittenDefaultIndexTests.ATableWithAnUnwrittenDefault_StaysSoundThroughEverySqueezeAsync, DapperUnwrittenDefaultIndexTests.ATableWithAnUnwrittenDefault_StaysSoundThroughEverySqueezeAsync}
+
+When a column is added with a constant default (`ADD COLUMN ... DEFAULT 0`), PostgreSQL does not write the value into the
+rows already there. It keeps the default in its catalog and fills it in when a row is read. pg_squeeze copied such a row
+as it was, and built the new table's indexes without the default. The index then held an empty value where the row reads
+the default. Two things went wrong:
+
+- A lookup by the full key did not find the row.
+- An upsert did not find it either, and stored a **second row** beside the first.
+
+Whizbang now keeps a squeeze from doing this, and finds and repairs the indexes an earlier squeeze damaged. Both
+PostgreSQL drivers do the same. Nothing needs to be configured.
+
+### Each table is made safe before its first squeeze {#squeeze-guard}
+{verified: UnwrittenDefaultIndexTests.TheGuard_AddsOneColumnOnce_HoweverOftenTheTableIsSqueezedAsync, UnwrittenDefaultIndexTests.ATableWithEveryValueWritten_IsSqueezedAsItIsAsync, UnwrittenDefaultIndexTests.ATableWhoseLockIsNotHad_IsLeftForALaterCycleAsync, PgSqueezeUnwrittenDefaultTests.AColumnAddedByDefaultAfterTheGuard_IsProtectedToo_EvenAfterAVacuumFullAsync, PerspectiveLifeKeyMigrationTests.AddingTheKeyColumn_LeavesTheTableSafeToSqueeze_AndNoLaterCycleAddsAColumnAsync, PerspectiveLifeKeyMigrationTests.TheSchemaPass_LeavesAnEarlierReleasesTableSafeToSqueeze_AndNoLaterStartAddsAColumnAsync, DapperMixedCaseColumnsTests.TheSchema_LeavesAnEarlierReleasesTableSafeToSqueeze_AndApplyingItAgainAddsNoColumnAsync}
+
+pg_squeeze writes every column of every row when the table has a dropped column. So Whizbang adds one empty column and
+drops it again, in one transaction, before it squeezes a table that has such a default.
+
+- **Once per table.** A dropped column stays in PostgreSQL's catalog for good, so it also covers every later squeeze and
+  every default added later. It counts toward the 1,600 columns a table may have, so no later start and no later
+  squeeze adds another. A table that already has a dropped column, or has no such default, is left as it is.
+- **With a short lock.** Adding the column needs the table's exclusive lock for a moment. Whizbang waits for it at most
+  `SqueezeLockTimeout` (2 seconds), because every statement on the table queues behind that wait. Without the lock
+  nothing is squeezed, and the table stays queued for a later cycle.
+- **At the upgrade, for perspective tables.** A perspective table from an earlier release gets its key column
+  `deleted_id` [with a default](./migrations#perspective-record-lives). It is made safe in the same transaction.
+
+### The indexes are checked after every squeeze {#squeeze-check}
+{verified: UnwrittenDefaultIndexTests.ASqueezeThatStillDamagesAnIndex_IsRepaired_AndNotRepeatedAsync, UnwrittenDefaultIndexTests.ASqueezeThatDamagesAnIndex_WithARowStoredTwice_LeavesTheRepairToTheCycleAsync, UnwrittenDefaultIndexTests.ASqueezeThatDidNotRun_KeepsTheRequest_AndVouchesForNoIndexAsync}
+
+After each squeeze Whizbang reads the indexes that use such a column. Normally they are sound. If one holds blank entries
+all the same, the index is rebuilt at once (or left to the [repair](#damaged-index-repair) when two rows already hold one
+key), a Warning names it, and the table is recorded in `wh_squeeze_stops`. Whizbang does not squeeze that table again until
+[an operator allows it](#squeeze-stops).
+
+pg_squeeze runs one squeeze at a time in a database. When another one is running, its function returns as if it had
+worked, without rewriting anything. Whizbang sees that the table was not rewritten, says so, and keeps the table queued
+for a later cycle.
+
+### Damaged indexes are repaired {#damaged-index-repair}
+{verified: DamagedIndexRepairStepTests.ADamagedIndexWithOneRowPerKey_IsRebuilt_WarnsAndCountsItAsync, DamagedIndexRepairStepTests.RowsUnderOneKeyOfAPerspective_AreResolvedFromTheEvents_ThenTheIndexIsRebuiltAsync, BlueGreenRebuildIntegrationTests.ADamagedPerspectiveTable_IsRepairedFromItsEvents_AndAStreamWithoutEventsKeepsBothRowsAsync, UnwrittenDefaultIndexTests.DamagedIndexes_AreFound_AndASoundOneIsReadOnceAsync, DapperUnwrittenDefaultIndexTests.ADamagedIndex_IsRebuilt_AndIsNoLongerReportedAsync}
+
+The [maintenance step](../../fundamentals/workers/maintenance-steps#damaged-index-repair) `damaged-index-repair` runs in
+each cycle on the holder of the maintainer duty, ahead of the online rewrite, whatever the
+[table rewrite strategy](#table-rewrite-strategy) is. On a healthy database it costs one catalog read: an index is read
+once after each rewrite, and only when it uses a column whose default was never written into the older rows.
+
+```mermaid{caption="What the repair does with one index: an index with one row per key is rebuilt; two rows under one key are resolved only where the events can say which row is right." tests=["DamagedIndexRepairStepTests.ADamagedIndexWithOneRowPerKey_IsRebuilt_WarnsAndCountsItAsync","DamagedIndexRepairStepTests.RowsUnderOneKeyOfAPerspective_AreResolvedFromTheEvents_ThenTheIndexIsRebuiltAsync","DamagedIndexRepairStepTests.AStreamThatCannotBeReplayed_KeepsBothRowsAsync","DamagedIndexRepairStepTests.RowsUnderOneKeyThatNoEventsCanResolve_AreReportedAndLeftAsync"]}
+flowchart TD
+  I[A damaged index] --> D{Two rows under one key?}
+  D -->|no| R[Rebuild the index<br/>with REINDEX CONCURRENTLY]
+  D -->|yes| P{A table one perspective writes?}
+  P -->|no| X[Report it; change nothing]
+  P -->|yes| S[Rebuild the stream from its events]
+  S --> O{Replayed in full?}
+  O -->|no| K[Keep both rows; report it]
+  O -->|yes| L[Leave the row written last]
+  L --> R
+```
+
+| Found | What happens |
+|---|---|
+| Blank entries, one row per key | The index is rebuilt with `REINDEX CONCURRENTLY`, and a Warning says so |
+| An index that reading cannot judge (it uses the column in an expression or a predicate, or the column may be empty) | It is rebuilt once as a precaution, and an Information line says so |
+| Two rows under one key, in a table one perspective writes | Each such stream is rebuilt from its events and the row written last is kept. The stream is then rebuilt once more, so that row is what the events give. The index is rebuilt once no key has two rows |
+| A stream whose events cannot be replayed in full (archived or ephemeral, for example), or whose rebuild fails partway | **Reported only. Both rows are kept**, and the other streams go on |
+| Two rows under one key anywhere else: a framework table, a table several perspectives write, or an index whose key does not hold the stream | **Reported only.** Nothing says which row is right |
+| A table the service's role does not own | **Reported only.** Configure the [schema-initialization connection](./migrations#database-roles) |
+
+{verified: DamagedIndexRepairStepTests.AStreamThatCannotBeReplayed_KeepsBothRowsAsync, DamagedIndexRepairStepTests.ARebuildThatThrowsPartway_RemovesNothing_AndTheOtherStreamsStillRunAsync, DamagedIndexRepairStepTests.RowsUnderOneKeyThatNoEventsCanResolve_AreReportedAndLeftAsync, UnwrittenDefaultIndexTests.RowsUnderOneKey_AreListed_AndTheRowWrittenLastIsLeftAsync, UnwrittenDefaultIndexTests.RowsOfDifferentRecordsUnderOneKey_AreNeverRemovedAsync, UnwrittenDefaultIndexTests.AnIndexThePlannerPassesOver_IsNotTakenAsSoundAsync, UnwrittenDefaultIndexTests.ATableTheRoleDoesNotOwn_IsReportedAndLeftAsync}
+
+One cycle rebuilds at most `DamagedIndexStreamsPerCycle` streams (100), and the next cycle goes on after them. Streams
+that cannot be rebuilt do not hold back the rest. Each lock a rebuild of the index waits for is bounded by
+[`ReindexLockTimeout`](#a-rebuild-never-waits-for-hours); past it the rebuild gives up, names what it waited on, and is
+tried again on a later cycle.
+{verified: DamagedIndexRepairStepTests.StreamsBeyondTheCyclesLimit_AreTakenOnLaterCycles_AndThoseThatCannotBeRebuiltDoNotHoldThemBackAsync, DamagedIndexRepairStepTests.ARebuildThatGaveUpOrFailed_IsReported_AndTheRestStillRunAsync, UnwrittenDefaultIndexTests.ARebuildBehindAnOpenTransaction_GivesUp_AndTheNextOneCleansUpAsync}
+
+**What is still damaged is visible** until it is repaired: a Warning in each cycle, the
+[damaged-index metrics](../observability/metrics#damaged-indexes), and the
+[`index-integrity` health component](../../resilience/managed-resource-health.md#index-integrity), which reads `Degraded`.
+
+### Resolve two rows by hand {#damaged-index-by-hand}
+{verified: UnwrittenDefaultIndexTests.RowsUnderOneKey_AreReadFromTheTable_WhateverPlanTheSessionPrefersAsync}
+
+For a table that is only reported, decide which row is right and delete the other. Find the rows with the indexes turned
+off, because a damaged index can hide one of them. For a perspective table, whose key is the stream and `deleted_id`:
+
+```sql{title="Find the rows that share a key" description="Reads the table itself, never an index, and lists each key that two or more rows hold." category="Operations" difficulty="INTERMEDIATE" tags=["pg_squeeze", "index", "repair", "postgres"] tests=["UnwrittenDefaultIndexTests.RowsUnderOneKey_AreReadFromTheTable_WhateverPlanTheSessionPrefersAsync"]}
+BEGIN;
+SET LOCAL enable_indexscan = off;
+SET LOCAL enable_indexonlyscan = off;
+SET LOCAL enable_bitmapscan = off;
+SELECT id, deleted_id, count(*), array_agg(ctid) AS rows
+FROM wh_per_orders GROUP BY id, deleted_id HAVING count(*) > 1;
+COMMIT;
+```
+
+Delete the wrong row by its `ctid` in a transaction with the same settings, after reading both rows. The next
+maintenance cycle rebuilds the index.
+
+### Allow a stopped table again {#squeeze-stops}
+{verified: UnwrittenDefaultIndexTests.ASqueezeThatStillDamagesAnIndex_IsRepaired_AndNotRepeatedAsync}
+
+A table in `wh_squeeze_stops` was damaged although it had been made safe first, which should not happen. Each rewrite
+cycle says `Table <name> was not rewritten: an earlier squeeze left blank entries in its index <index> ...`, and the table
+stays queued. Read the record, find out why (for example a pg_squeeze version that copies rows differently), and delete
+the row to allow the table again:
+
+```sql{title="Read and clear a stopped table" description="Lists the tables Whizbang no longer squeezes, then allows one of them again." category="Operations" difficulty="INTERMEDIATE" tags=["pg_squeeze", "table-rewrite", "repair", "postgres"] tests=["UnwrittenDefaultIndexTests.ASqueezeThatStillDamagesAnIndex_IsRepaired_AndNotRepeatedAsync"]}
+SELECT table_name, index_name, blank_entries, stopped_at FROM wh_squeeze_stops;
+
+DELETE FROM wh_squeeze_stops WHERE table_name = 'wh_per_orders';
+```
+
+No other strategy is stopped: [pg_repack](#pg-repack) and `VACUUM FULL` do not read this table.
+
+### Settings {#blank-index-entries-settings}
+
+| Key | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `Whizbang:Workers:Maintenance:SqueezeLockTimeout` | `Whizbang__Workers__Maintenance__SqueezeLockTimeout` | `00:00:02` | The longest a squeeze waits for the brief exclusive lock that makes a table safe. Must be positive. |
+| `Whizbang:Workers:Maintenance:DamagedIndexStreamsPerCycle` | `Whizbang__Workers__Maintenance__DamagedIndexStreamsPerCycle` | `100` | The most streams one cycle rebuilds from their events. `0` turns stream rebuilds off, so a table with two rows under one key is only reported. |
+
+```json{title="Repair damaged indexes more slowly, with a longer lock wait" description="Waits up to five seconds for the lock that makes a table safe to squeeze, and rebuilds at most 20 streams per maintenance cycle." category="Configuration" difficulty="INTERMEDIATE" tags=["storage", "pg_squeeze", "index", "maintenance", "configuration"] tests=["PgSqueezeTableRewriterTests.TheLockTimeout_DefaultsToTwoSeconds_AndBindsFromConfigurationAsync", "DamagedIndexRepairStepTests.TheStreamsPerCycle_DefaultTo100_BindFromConfiguration_AndAreValidatedAsync"]}
+{
+  "Whizbang": {
+    "Workers": {
+      "Maintenance": {
+        "SqueezeLockTimeout": "00:00:05",
+        "DamagedIndexStreamsPerCycle": 20
+      }
+    }
+  }
+}
+```
+
+**Why it works this way:**
+
+| Choice | Reason | Verified |
+|---|---|---|
+| One empty column, once per table | A dropped column never goes away and counts toward the 1,600 limit, so adding one at every squeeze would use the table up | {verified: UnwrittenDefaultIndexTests.TheGuard_AddsOneColumnOnce_HoweverOftenTheTableIsSqueezedAsync} |
+| A row is removed only after a full replay | The events are the only thing that says which row is right; the removed row is kept nowhere | {verified: DamagedIndexRepairStepTests.AStreamThatCannotBeReplayed_KeepsBothRowsAsync, DamagedIndexRepairStepTests.ARebuildThatThrowsPartway_RemovesNothing_AndTheOtherStreamsStillRunAsync} |
+| A table damaged in spite of the guard is stopped, not retried | Squeezing it again would damage it again; only a person can tell what changed | {verified: UnwrittenDefaultIndexTests.ASqueezeThatStillDamagesAnIndex_IsRepaired_AndNotRepeatedAsync} |
+
+A migration that adds a column does not rely on such a default any more:
+[a new column never relies on a default PostgreSQL does not write](../../../contributors/data-engines/writing-migrations.md#a-new-column-never-relies-on-an-unwritten-default).
 
 ## Blue-green rewrite of a perspective table {#blue-green-rewrite}
 

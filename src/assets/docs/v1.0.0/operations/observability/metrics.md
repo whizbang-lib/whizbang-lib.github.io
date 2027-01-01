@@ -776,13 +776,6 @@ Both `failed_messages` counters report a zero point for each `outcome` from star
 `not_recorded` has a series to watch before the first failure. The outbox and inbox batch stores also record
 `whizbang.gate.hold_duration_ms` under the callers `OutboxBatchFlush` and `InboxBatchFlush`.
 
-### Publisher Worker
-
-| Metric Name | Type | Description |
-|-------------|------|-------------|
-| `whizbang.publisher.lease_renewals` | Counter\<long\> | Lease renewals due to transport not ready |
-| `whizbang.publisher.buffered_messages` | Counter\<long\> | Total messages buffered for publish |
-
 ### Maintenance
 
 | Metric Name | Unit / Type | Description |
@@ -921,8 +914,11 @@ The application's operating state: which mode is in force, which capabilities it
 
 | Metric Name | Type | Description |
 |-------------|------|-------------|
-| `whizbang.operating_mode.transitions` | Counter\<long\> | Effective-mode transitions; tags `from`, `to` and `source` (`Configuration`, `Runtime`, `Fence`, `Fleet`) |
+| `whizbang.operating_mode.transitions` | Counter\<long\> | Effective-mode transitions; tags `from`, `to` and `source` (`Configuration`, `Runtime`, `Fence`, `Fleet`, `Datastore`) |
 | `whizbang.operating_mode.restricted` | ObservableGauge\<int\> | 1 while the effective mode is not `Normal`; tag `mode` |
+| `whizbang.operating_mode.disconnected` | ObservableGauge\<int\> | 1 while the instance is [disconnected](../operating-mode/disconnected) from its database; tag `reason` |
+| `whizbang.operating_mode.disconnections` | Counter\<long\> | Times the instance disconnected and returned; tags `direction` and `reason` |
+| `whizbang.operating_mode.disconnection.duration` | Histogram\<double\> (`s`) | How long each disconnection lasted; tag `reason` |
 | `whizbang.operating_mode.held` | ObservableUpDownCounter\<int\> | 1 for each capability held right now, 0 for the others; tag `capability`. Whether a capability is held, not how many items wait |
 | `whizbang.operating_mode.denied` | Counter\<long\> | Effects refused with `CapabilityDeniedException` (new commands while `whizbang.commands.accept` is denied, and the external-effect gate under `Deny`); tag `capability` |
 | `whizbang.operating_mode.suppressed` | Counter\<long\> | External effects the operating state suppressed, an allowlist refusal included, through any [application hook](/v1.0.0/operations/operating-mode/app-hooks); each also writes a [dry-run ledger](/v1.0.0/operations/operating-mode/modes-and-capabilities#dry-run-ledger) entry; tag `capability` |
@@ -1020,6 +1016,9 @@ Meter name: `Whizbang.Maintenance` (`MaintenanceMetrics`)
 | `whizbang.maintenance.retention_adopted` | Counter\<long\> | Rows past a declared retention window at the moment the maintenance cycle adopted it and opened the enrolled reap's gate; tagged by `perspective` (the model's CLR type name). A zero backlog still records, so the series marks the adoption. The value is the backlog the drain will remove, not a rate |
 | `whizbang.maintenance.passes` | Counter\<long\> | Maintenance passes this process ran; tagged by `trigger` (`FirstAfterStart`, `Interval`) and `admission` (`Settled`, `Unmeasured`, `ForcedAfterDeferrals`, `Ungated`). Every series exists at zero. A deferred tick, or one that was another instance's turn, is not a pass. A rising `ForcedAfterDeferrals` series means the service does not settle between passes, so cleanup and every [maintenance step](../../fundamentals/workers/maintenance-steps#observing-a-pass) run under load |
 | `whizbang.maintenance.queue_index_rebuild.gave_up` | Counter\<long\> | Concurrent rebuilds of a queue index that gave up because a lock wait passed `Whizbang:Workers:Maintenance:ReindexLockTimeout`; tagged by `index` and `table`. The rebuild is tried again on a later cycle, and its Warning names each session it waited on with how long its transaction has been open. Sustained non-zero means a transaction stays open across maintenance cycles ([a rebuild never waits for hours](../infrastructure/storage-maintenance#a-rebuild-never-waits-for-hours)) |
+| `whizbang.maintenance.damaged_index.blank_entries` | Gauge\<long\> | Blank entries in an index a table rewrite damaged and the last cycle could not repair; tagged by `index` and `table`. See [damaged indexes](#damaged-indexes) |
+| `whizbang.maintenance.damaged_index.duplicate_keys` | Gauge\<long\> | Keys of a damaged unique index that two or more rows hold, which keeps it from being rebuilt; tagged by `index` and `table` |
+| `whizbang.maintenance.damaged_index.repaired` | Counter\<long\> | Indexes a table rewrite had damaged, or may have, that the maintenance cycle rebuilt; tagged by `index` and `table` |
 | `whizbang.maintenance.task_failures` | Counter\<long\> | Maintenance tasks and registered steps that failed, one per failed cycle; tagged by `task` ([a task that keeps failing is reported](../infrastructure/maintenance#a-task-that-keeps-failing-is-reported)) |
 | `whizbang.maintenance.consecutive_failures` | Gauge\<long\> | The cycles in a row a task or step that is failing has failed; tagged by `task`. The name leaves the gauge once it runs again. At `Whizbang:Workers:Maintenance:FailedCyclesBeforeError` (default 3) the failure is logged once as an error. Alert on it |
 
@@ -1032,6 +1031,32 @@ transaction stayed open, and nothing said so.
 {verified: QueueIndexReindexStepTests.Run_ARebuildThatGaveUp_WarnsNamingTheBlockers_CountsIt_AndDropsItsCopyAsync, QueueIndexReindexSqlTests.TheStep_BehindAnIdleTransaction_GivesUp_NamesTheBlocker_CountsIt_AndLeavesNoLeftoverAsync}
 
 `Whizbang.WorkCoordinator` also carries the `whizbang.maintenance.task.duration` and `whizbang.maintenance.task.rows_affected` histograms listed under its [Maintenance](#work-coordinator) heading; the per-task counter and the retention adoption signal live here.
+
+### Damaged indexes {#damaged-indexes}
+
+{verified: DamagedIndexRepairStepTests.WhatIsLeft_IsMeasuredByIndexAndTable_UntilTheReadingIsWithdrawnAsync, DamagedIndexRepairStepTests.ADamagedIndexWithOneRowPerKey_IsRebuilt_WarnsAndCountsItAsync}
+
+An earlier pg_squeeze rewrite could leave [blank entries in an index](../infrastructure/storage-maintenance#blank-index-entries).
+The maintenance cycle finds and repairs them, and these instruments show what it did and what it could not do. All three
+carry the tags `index` and `table`.
+
+- **The two gauges are what is left** after the last cycle. Only the holder of the maintainer duty reports them, and it
+  stops when it loses the duty. An index that is sound or repaired has no series.
+- **Above zero means a repair is still owed.** Until then a lookup by the full key can miss rows. `blank_entries` alone
+  usually goes away on a later cycle, once the rebuild gets its locks. `duplicate_keys` that stays above zero needs a
+  person: see [resolve two rows by hand](../infrastructure/storage-maintenance#damaged-index-by-hand).
+- **`repaired` counts rebuilt indexes,** the ones rebuilt only as a precaution included.
+
+```promql{title="Damaged indexes that still owe a repair" description="PromQL: the indexes the maintenance cycle has not been able to repair, and the repairs of the last day." category="Observability" difficulty="BEGINNER" tags=["metrics", "index", "prometheus", "storage"] tests=["DamagedIndexRepairStepTests.WhatIsLeft_IsMeasuredByIndexAndTable_UntilTheReadingIsWithdrawnAsync"]}
+# Alert: two rows still hold one key
+max by (table, index) (whizbang_maintenance_damaged_index_duplicate_keys) > 0
+
+# Alert when it lasts: blank entries the cycle has not repaired
+max by (table, index) (whizbang_maintenance_damaged_index_blank_entries) > 0
+
+# Repairs in the last day
+sum by (table) (increase(whizbang_maintenance_damaged_index_repaired_total[1d]))
+```
 
 ### What cleanup has left to do {#pending-reclamation}
 
@@ -1557,7 +1582,7 @@ To find the code that mints non-v7 ids in an existing application, set `Whizbang
 
 | Meter | Metric Name | Type | Description |
 |-------|-------------|------|-------------|
-| `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate (`inbox` \| `outbox`). The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
+| `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate, tagged `gate` (`receive` \| `inbox`). The outbox gate is removed with the channel-based outbox publisher, the only caller it had ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)); its series never counted. The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.orphan_sweep.refused` | Counter\<long\> | Orphan sweeps that deleted nothing because the container could not be proven this database's; tagged by reason (foreign_marker/marker_unclaimable/unknown_location). See [one database per container](../deployment/restoring-an-environment-with-an-archive#one-database-per-container) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.location.copies_reset` | Counter\<long\> | Object copies marked unverified because their location's container lost its owner marker while the database recorded them, as a restore that empties a container does; the repair step copies them back. Tagged by container and endpoint. See [an emptied location is refilled](../deployment/restoring-an-environment-with-an-archive#an-emptied-location-is-refilled) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.position_index.unreadable` | Counter\<long\> | Archived objects the event-position read-back could not read or check, each logged, left unindexed and read again on a later pass; untagged. See [events archived to an object store keep their position](../../resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position) |

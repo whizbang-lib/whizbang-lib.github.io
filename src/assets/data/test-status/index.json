@@ -1,13 +1,13 @@
 {
   "run": {
-    "runId": "52895347269",
-    "sha": "6f49c957f1682b812c416137b4df9e3bb36535f4",
+    "runId": "53132272328",
+    "sha": "8a491a68e9489765fdc3b91a6a7bd46d937c03d4",
     "branch": "develop",
-    "libraryVersion": "0.4522.0-alpha.4377",
-    "completedAt": "2026-12-31T03:55:07.013Z"
+    "libraryVersion": "0.8902.0-alpha.62",
+    "completedAt": "2027-01-01T11:51:56.183Z"
   },
   "total": {
-    "passed": 58307,
+    "passed": 58444,
     "failed": 0,
     "skipped": 12
   },
@@ -18,7 +18,7 @@
       "skipped": 0
     },
     "component": {
-      "passed": 7331,
+      "passed": 7370,
       "failed": 0,
       "skipped": 0
     },
@@ -28,7 +28,7 @@
       "skipped": 0
     },
     "integration": {
-      "passed": 842,
+      "passed": 846,
       "failed": 0,
       "skipped": 3
     },
@@ -48,7 +48,7 @@
       "skipped": 0
     },
     "postgres-dapper": {
-      "passed": 2477,
+      "passed": 2479,
       "failed": 0,
       "skipped": 0
     },
@@ -58,7 +58,7 @@
       "skipped": 0
     },
     "postgres-efcore-": {
-      "passed": 34376,
+      "passed": 34460,
       "failed": 0,
       "skipped": 0
     },
@@ -68,7 +68,7 @@
       "skipped": 0
     },
     "rabbitmq": {
-      "passed": 166,
+      "passed": 167,
       "failed": 0,
       "skipped": 0
     },
@@ -83,7 +83,7 @@
       "skipped": 1
     },
     "unit": {
-      "passed": 29655,
+      "passed": 29704,
       "failed": 0,
       "skipped": 8
     }
@@ -127,7 +127,7 @@
     },
     "ECommerce.Integration.TestUtilities.Tests": {
       "file": "ECommerce.Integration.TestUtilities.Tests.json",
-      "passed": 22,
+      "passed": 17,
       "failed": 0,
       "skipped": 0
     },
@@ -223,7 +223,7 @@
     },
     "Whizbang.Core.Component.Tests": {
       "file": "Whizbang.Core.Component.Tests.json",
-      "passed": 5720,
+      "passed": 5739,
       "failed": 0,
       "skipped": 0
     },
@@ -253,37 +253,37 @@
     },
     "Whizbang.Core.Unit.Messaging.Tests": {
       "file": "Whizbang.Core.Unit.Messaging.Tests.json",
-      "passed": 4444,
+      "passed": 4445,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Perspectives.Tests": {
       "file": "Whizbang.Core.Unit.Perspectives.Tests.json",
-      "passed": 2848,
+      "passed": 2852,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Core.Unit.Workers.Tests": {
       "file": "Whizbang.Core.Unit.Workers.Tests.json",
-      "passed": 4230,
+      "passed": 4235,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.Dapper.Postgres.Tests": {
       "file": "Whizbang.Data.Dapper.Postgres.Tests.json",
-      "passed": 2477,
+      "passed": 2479,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.CompiledModel.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.CompiledModel.Tests.json",
-      "passed": 29,
+      "passed": 30,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Data.EFCore.Postgres.Tests": {
       "file": "Whizbang.Data.EFCore.Postgres.Tests.json",
-      "passed": 17174,
+      "passed": 17216,
       "failed": 0,
       "skipped": 0
     },
@@ -337,7 +337,7 @@
     },
     "Whizbang.Generators.Tests": {
       "file": "Whizbang.Generators.Tests.json",
-      "passed": 5036,
+      "passed": 5042,
       "failed": 0,
       "skipped": 0
     },
@@ -463,7 +463,7 @@
     },
     "Whizbang.Sagas.Tests": {
       "file": "Whizbang.Sagas.Tests.json",
-      "passed": 674,
+      "passed": 681,
       "failed": 0,
       "skipped": 0
     },
@@ -505,13 +505,13 @@
     },
     "Whizbang.Testing.Integration.Tests": {
       "file": "Whizbang.Testing.Integration.Tests.json",
-      "passed": 72,
+      "passed": 76,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Testing.Tests": {
       "file": "Whizbang.Testing.Tests.json",
-      "passed": 337,
+      "passed": 367,
       "failed": 0,
       "skipped": 0
     },
@@ -589,13 +589,13 @@
     },
     "Whizbang.Transports.RabbitMQ.Component.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Component.Tests.json",
-      "passed": 259,
+      "passed": 278,
       "failed": 0,
       "skipped": 0
     },
     "Whizbang.Transports.RabbitMQ.Integration.Tests": {
       "file": "Whizbang.Transports.RabbitMQ.Integration.Tests.json",
-      "passed": 103,
+      "passed": 104,
       "failed": 0,
       "skipped": 0
     },
@@ -607,7 +607,7 @@
     },
     "Whizbang.Transports.Tests": {
       "file": "Whizbang.Transports.Tests.json",
-      "passed": 155,
+      "passed": 156,
       "failed": 0,
       "skipped": 0
     }

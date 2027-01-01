@@ -151,7 +151,7 @@ case is a lost index, never a wrong answer.
 
 ## List membership {#list-membership}
 
-{verified: ListMembershipContainmentIntegrationTests.AListMembershipFilter_IsAnsweredByTheDocumentIndexAsync, ListMembershipContainmentIntegrationTests.ANumberListAndANestedList_AreAnsweredByTheDocumentIndexAsync, ListMembershipContainmentIntegrationTests.AValueEveryListHolds_MatchesTheProvidersRowsAsync, ListMembershipContainmentIntegrationTests.ANullValue_IsAnsweredAsTheProvidersFormIsAsync, ListMembershipContainmentIntegrationTests.ANegatedFilter_MatchesTheProvidersRowsAsync}
+{verified: ListMembershipContainmentIntegrationTests.AListMembershipFilter_IsAnsweredByTheDocumentIndexAsync, ListMembershipContainmentIntegrationTests.ANumberListAndANestedList_AreAnsweredByTheDocumentIndexAsync, ListMembershipContainmentIntegrationTests.AValueEveryListHolds_MatchesTheProvidersRowsAsync, ListMembershipContainmentIntegrationTests.ANullValue_ReturnsTheRowsWhoseListHoldsANullAsync, ListMembershipContainmentIntegrationTests.ANegatedFilter_MatchesTheProvidersRowsAsync}
 
 A filter that asks whether a list member of the document holds a value, `r.Data.Tags.Contains(tag)`, used to compile to
 the provider's test of the extracted list, which no index on the column can answer, so the database read every row:
@@ -174,15 +174,28 @@ before, including for a list that holds a null, a document without the list, and
 |---|---|
 | `r.Data.Tags.Contains(tag)`, a parameter or a literal, alone or beside other filters | Root-document containment |
 | The same under `!` | The provider's form, as before |
-| A `null` value | The provider's form, which the database refuses as before |
+| A `null` value, as a literal or a null variable | Root-document containment of a list holding a JSON null, see [a null value](#list-membership-null) |
 | A value read from the row itself | The provider's form |
 | A list inside an element of a collection | The provider's form |
 | A membership test in a projection | The provider's form |
 | The containment rewrite turned [off](#turning-it-off), or a model that has not opted in | The provider's form |
 
-{verified: ListMembershipContainmentSqlTests.AListMember_ContainingAParameter_IsRootContainmentAsync, ListMembershipContainmentSqlTests.AListMember_ContainingALiteral_IsRootContainmentAsync, ListMembershipContainmentSqlTests.ListsOfNumbersAndIdentifiers_AreRootContainmentAsync, ListMembershipContainmentSqlTests.AListInANestedObject_IsRootContainmentAsync, ListMembershipContainmentSqlTests.AListMember_BesideAnotherFilter_IsRootContainmentAsync, ListMembershipContainmentSqlTests.ANullValue_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.ANegatedMembership_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AValueFromTheRow_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AListInsideACollectionElement_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AMembershipInAProjection_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.WithTheRewriteOff_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AModelNotOptedIn_KeepsTheProvidersFormAsync}
+{verified: ListMembershipContainmentSqlTests.AListMember_ContainingAParameter_IsRootContainmentAsync, ListMembershipContainmentSqlTests.AListMember_ContainingALiteral_IsRootContainmentAsync, ListMembershipContainmentSqlTests.ListsOfNumbersAndIdentifiers_AreRootContainmentAsync, ListMembershipContainmentSqlTests.AListInANestedObject_IsRootContainmentAsync, ListMembershipContainmentSqlTests.AListMember_BesideAnotherFilter_IsRootContainmentAsync, ListMembershipContainmentSqlTests.ANullValue_IsRootContainmentOfAJsonNullAsync, ListMembershipContainmentSqlTests.ANegatedMembership_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AValueFromTheRow_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AListInsideACollectionElement_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AMembershipInAProjection_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.WithTheRewriteOff_KeepsTheProvidersFormAsync, ListMembershipContainmentSqlTests.AModelNotOptedIn_KeepsTheProvidersFormAsync}
 
 Nothing changes in the query you write.
+
+### A null value {#list-membership-null}
+
+`r.Data.Tags.Contains(null)` returns the rows whose list holds a null, whether the null is written in the query or arrives
+in a variable. Before, the provider compiled it to `to_jsonb(NULL)`, which has no type, and the database refused the query
+(SQLSTATE 42804).
+
+- **In a filter** it is answered by the GIN index, like any other value.
+- **Negated, projected, or asked of a list inside a collection element**, it is answered through the provider's form.
+- **A row without the list, or whose list is itself null, does not match.**
+- **A value read from another column of the row** still matches nothing when that column is null.
+
+{verified: ListMembershipContainmentIntegrationTests.ANullValue_ReturnsTheRowsWhoseListHoldsANullAsync, ListMembershipContainmentIntegrationTests.ANullNumber_ReturnsTheRowsWhoseListHoldsANullAsync, ListMembershipContainmentIntegrationTests.ANullValue_NegatedOrProjected_IsAnsweredAsync, ListMembershipContainmentSqlTests.ANullValue_IsRootContainmentOfAJsonNullAsync, ListMembershipContainmentSqlTests.ANullValue_WhereTheTestIsNotReshaped_IsAskedForInsideTheListAsync}
 
 ## Dictionary keys {#dictionary-keys}
 

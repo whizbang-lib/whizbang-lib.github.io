@@ -213,6 +213,10 @@ Removed keys the library declares:
 | `Whizbang:Transports:<transport>:MessageProcessing:InboxBatchSize` | `Whizbang:Workers:InboxBatch:MaxSize`. See [sliding window options](#sliding-window-options) |
 | `Whizbang:Transports:<transport>:MessageProcessing:InboxBatchSlideMs` | `Whizbang:Workers:InboxBatch:SlidingWindow` |
 | `Whizbang:Transports:<transport>:MessageProcessing:InboxBatchMaxWaitMs` | `Whizbang:Workers:InboxBatch:MaxWait` |
+| `Whizbang:Workers:OutboxPublish:Enabled` | Nothing. The channel-based outbox publisher is removed ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)). It was off by default and published nothing when on, so the per-stream drain's switch is deliberately not named as a replacement: carrying `false` over would turn off the only outbox publish path. See [OutboxDrainWorkerOptions](#outboxdrainworkeroptions) |
+| `Whizbang:Workers:OutboxPublish:MaxBulkPublishBatchSize` | `Whizbang:Workers:OutboxDrain:MaxPublishBatchSize` |
+| `Whizbang:Workers:OutboxPublish:MaxOutboxAttempts` | `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts`, the dead-letter threshold of the outbox |
+| `Whizbang:Workers:OutboxPublish:TransportNotReadyRetryDelayMilliseconds` | Nothing. The drain holds a pass until the transport reports ready instead of retrying on a delay |
 | `Whizbang:Database:RoleAssignment:Enabled` | Nothing. Every duty is a role assignment and there is no other way to hold one (#2044). See [every duty is a role assignment](../startup/capabilities-and-duties#role-assignment-the-default) |
 | `Whizbang:Database:RoleAssignment:HoldLegacySessionLock` | Nothing. The legacy-lock bridge is gone; an older release's duty is seen through the holding it records. See [a rolling deploy from a release that held duties by session lock](../startup/capabilities-and-duties#legacy-holder) |
 | `Whizbang:Database:Stamper:AdvisoryLockKey` | Nothing. The commit-order stamper takes no lock of its own; it leads through the `commit-stamper` role. See [Commit sequence](../../fundamentals/work-coordinator/commit-sequence#leadership) |
@@ -283,7 +287,7 @@ DbContext), the latest registration is used and startup logs a warning naming th
 | `Whizbang:PerspectiveRowRetention` | `PerspectiveRowRetentionOptions` | Automatic |
 | `Whizbang:Temporal` | `TemporalOptions` | Automatic |
 | `Whizbang:Tags` | `TagOptions` | Automatic |
-| `Whizbang:Workers:*` (Claim, Heartbeat, LeaseHandle, LeaseRenewal, BackupTick, Maintenance, OutboxDrain, OutboxPublish, OutboxBatch, OutboxCompletionFlush, InboxDrain, InboxDispatch, InboxHandler, InboxBatch, InboxDeserializeCache, FailureFlush, Perspective, PerspectiveCompletionFlush, RecentlyProcessedEventCache, TransportDeadLetterDrain) | the matching `*WorkerOptions` | Automatic (worker pipeline) |
+| `Whizbang:Workers:*` (Claim, Heartbeat, LeaseHandle, LeaseRenewal, BackupTick, Maintenance, OutboxDrain, OutboxBatch, OutboxCompletionFlush, InboxDrain, InboxDispatch, InboxHandler, InboxBatch, InboxDeserializeCache, FailureFlush, Perspective, PerspectiveCompletionFlush, RecentlyProcessedEventCache, TransportDeadLetterDrain) | the matching `*WorkerOptions` | Automatic (worker pipeline) |
 | `Whizbang:Transports:AzureServiceBus` | `AzureServiceBusOptions` | Automatic (ASB transport) |
 | `Whizbang:Transports:RabbitMQ` | `RabbitMQOptions` | Automatic (RabbitMQ transport) |
 | `Whizbang:Transports:<transport>:MessageProcessing`, `:Batch`, `:SubscriptionResilience`, `:BrokerFiltering`, `:Consumer` | `MessageProcessingOptions`, `TransportBatchOptions`, `SubscriptionResilienceOptions`, `BrokerFilteringOptions`, `TransportConsumerOptions` | Automatic (transport consumer, for each registered transport); see [Transport Sections](#transport-sections) |
@@ -446,6 +450,20 @@ The cap counts the instances of one service schema, not every service on the dat
 | `MaxConcurrentHeavyStarts` | `int` | `2` | `Whizbang__Database__StartupWork__MaxConcurrentHeavyStarts` | How many instances of the schema may run heavy startup work in Converge at once. A start past it waits for a permit. Must be at least 1; raise it when a large fleet should start faster |
 | `PermitPollInterval` | `TimeSpan` | `00:00:01` | `Whizbang__Database__StartupWork__PermitPollInterval` | How often a waiting start asks for a permit again. Must be positive |
 | `PermitWaitLimit` | `TimeSpan` | `00:05:00` | `Whizbang__Database__StartupWork__PermitWaitLimit` | How long a start waits for a permit before it runs its heavy work without one, at Warning, so stuck permit holders never keep an instance from starting. Must be positive |
+
+### Whizbang:DatastoreConnection → DatastoreConnectionOptions {#datastore-connection-options}
+
+How each instance watches its database and disconnects when it is lost. **Details:** [Disconnected](../operating-mode/disconnected#settings). {verified: DatastoreConnectionOptionsTests.Defaults_AreTheDocumentedOnesAsync, DatastoreConnectionOptionsTests.EverySetting_BindsFromItsKeyAsync}
+
+| Key | Type | Default | Environment variable | Purpose |
+|---|---|---|---|---|
+| `Enabled` | `bool` | `true` | `Whizbang__DatastoreConnection__Enabled` | Watch the database |
+| `ProbeInterval` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__ProbeInterval` | Time between probes while the database answers |
+| `RetryInterval` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__RetryInterval` | Time between probes while it does not |
+| `ProbeTimeout` | `TimeSpan` | `00:00:05` | `Whizbang__DatastoreConnection__ProbeTimeout` | How long one probe may take |
+| `MinProbeSpacing` | `TimeSpan` | `00:00:01` | `Whizbang__DatastoreConnection__MinProbeSpacing` | Shortest time between two probes |
+| `UnansweredProbes` | `int` | `3` | `Whizbang__DatastoreConnection__UnansweredProbes` | Unanswered probes in a row before the database counts as unreachable |
+| `FaultWindow` | `TimeSpan?` | `null` | `Whizbang__DatastoreConnection__FaultWindow` | How long it must stay unreachable before the instance is `Disconnected`; unset uses `Whizbang:Health:FaultAfter` |
 
 ### Whizbang:Capabilities → CapabilityOptions {#capabilities-options}
 
@@ -1339,7 +1357,7 @@ The claim loop that distributes outbox/inbox/perspective work. **Configure:** bo
 | `AdaptiveOutstandingBudget` | `bool` | `true` | `Whizbang__Workers__Claim__AdaptiveOutstandingBudget` | Bounds total claimed-but-unprocessed inbox rows. On by default now that it is per work category (reads inbox rows only) and row-bound (its headroom is passed to the store as `MaxAcquireRows`); set `false` to fall back to the churn-based claim window alone (see [Claim backpressure](../workers/claim-backpressure)) |
 | `MaxPerspectiveDrainBacklog` | `int` | `2000` | `Whizbang__Workers__Claim__MaxPerspectiveDrainBacklog` | Perspective drain channel backlog (stream ids queued and not yet drained) above which the claim loop stops leasing new perspective work; re-emission of held work continues. `0` disables the cap |
 | `FreshWorkShare` | `double` | `0.5` | `Whizbang__Workers__Claim__FreshWorkShare` | Share of each inbox batch reserved for fresh-head streams (head row never attempted). Weighted-fair and work-conserving: an empty class hands its share to the other. Raise toward `1.0` where interactive latency outranks backlog drain — strict oldest-first let a 28k-row retry backlog starve every new arrival |
-| `PerspectiveOnly` | `bool` | `false` | `Whizbang__Workers__Claim__PerspectiveOnly` | Distribute only perspective work (set when the legacy publisher worker is registered) |
+| `PerspectiveOnly` | `bool` | `false` | `Whizbang__Workers__Claim__PerspectiveOnly` | The claim loop claims nothing and idles until shutdown, leaving claiming to another poller. Added for a publisher worker that has since been removed |
 | `PartitionCount` | `int` | `10000` | `Whizbang__Workers__Claim__PartitionCount` | Modulo partition count |
 | `LeaseSeconds` | `int` | `300` | `Whizbang__Workers__Claim__LeaseSeconds` | Lease duration applied to claimed work |
 | `InFlightDrainMaxAgeSeconds` | `int` | `120` | `Whizbang__Workers__Claim__InFlightDrainMaxAgeSeconds` | How long a stream whose drain marked it in flight stays out of the claim's re-offer while the drain neither refreshes nor clears its marker; a hung drain holds its stream at most this long (#3218, was a fixed 600). At least 1; below 1 fails host start (see [in-flight markers](../../fundamentals/work-coordinator/per-stream-drain#in-flight-markers)) |
@@ -1375,6 +1393,12 @@ The claim loop that distributes outbox/inbox/perspective work. **Configure:** bo
 |----------|------|---------|--------------------|---------|
 | `LeaseGraceSeconds` | `int` | `30` | `Whizbang__Workers__LeaseHandle__LeaseGraceSeconds` | Seconds before SQL `lease_expiry` at which the in-process token cancels |
 | `MaxRenewalsPerWork` | `int` | `6` | `Whizbang__Workers__LeaseHandle__MaxRenewalsPerWork` | Cap on successful deadline extensions per work item |
+
+A receptor that needs longer than this cap allows states its own maximum with `[LongRunning]`, and the framework's own
+long-running receptors take theirs from `BuiltInReceptorOptions` (`OffloadedBodyKeyRewrapMaxDuration`,
+`ScheduledIntegritySweepMaxDuration`, `ScheduledPrefixTruncateMaxDuration`, `PerspectiveRebuildMaxDuration`) and, for
+the saga reclaim router, from `SagaOptions.ClosedRunReclaimMaxDuration`. Each must be positive. See
+[Long-Running Receptors](../../fundamentals/receptors/long-running-receptors#the-frameworks-own-receptors).
 
 ### LeaseRenewalWorkerOptions
 
@@ -1468,11 +1492,11 @@ at least 1 long.` Both wrong names both keys.
 
 ### OutboxDrainWorkerOptions
 
-The active outbox publish path. **Configure:** bound automatically from `Whizbang:Workers:OutboxDrain` — no registration call needed. `services.Configure<OutboxDrainWorkerOptions>(…)` still applies and runs before configuration, so a configuration key overrides it. **Details:** [Internal DLQ defaults](../dead-letter-queue/internal-dlq#defaults).
+The outbox publish path, and the only one. **Configure:** bound automatically from `Whizbang:Workers:OutboxDrain` — no registration call needed. `services.Configure<OutboxDrainWorkerOptions>(…)` still applies and runs before configuration, so a configuration key overrides it. **Details:** [Internal DLQ defaults](../dead-letter-queue/internal-dlq#defaults).
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|--------------------|---------|
-| `Enabled` | `bool` | `true` | `Whizbang__Workers__OutboxDrain__Enabled` | Killswitch; never enable together with `OutboxPublishWorkerOptions.Enabled` (double publish) |
+| `Enabled` | `bool` | `true` | `Whizbang__Workers__OutboxDrain__Enabled` | Killswitch. This is the only outbox publish path: with it off, the host stores outbox rows and publishes none of them |
 | `MaxPerStream` | `int` | `100` | `Whizbang__Workers__OutboxDrain__MaxPerStream` | Cap on leased outbox rows drained per stream per iteration |
 | `MaxBytesPerStream` | `long?` | `4194304` (4 MB) | `Whizbang__Workers__OutboxDrain__MaxBytesPerStream` | Cap on payload bytes fetched per stream per iteration |
 | `MaxOutboxAttempts` | `int?` | `10` | `Whizbang__Workers__OutboxDrain__MaxOutboxAttempts` | Publish attempts before the row moves to `wh_dead_letters` |
@@ -1484,16 +1508,9 @@ The active outbox publish path. **Configure:** bound automatically from `Whizban
 | `ContinueStreamRuns` | `bool` | `true` | `Whizbang__Workers__OutboxDrain__ContinueStreamRuns` | After a stream's rows publish, continue it from the lease it already holds instead of waiting for the next claim cycle. A stream with a failed publish is never continued |
 | `MaxContinuationRounds` | `int` | `10` | `Whizbang__Workers__OutboxDrain__MaxContinuationRounds` | Continuation rounds one drain cycle may run before handing back to the claim cycle, so a few long streams cannot hold the drain while others wait |
 
-### OutboxPublishWorkerOptions
-
-Legacy publish path (rollback escape hatch). **Configure:** bound automatically from `Whizbang:Workers:OutboxPublish` — no registration call needed. `services.Configure<OutboxPublishWorkerOptions>(…)` still applies and runs before configuration, so a configuration key overrides it. **Details:** [Internal DLQ defaults](../dead-letter-queue/internal-dlq#defaults).
-
-| Property | Type | Default | Environment variable | Purpose |
-|----------|------|---------|--------------------|---------|
-| `Enabled` | `bool` | `false` | `Whizbang__Workers__OutboxPublish__Enabled` | Off by default — `OutboxDrainWorker` is the active path |
-| `MaxBulkPublishBatchSize` | `int` | `100` | `Whizbang__Workers__OutboxPublish__MaxBulkPublishBatchSize` | Max batch size per bulk-publish call |
-| `TransportNotReadyRetryDelayMilliseconds` | `int` | `100` | `Whizbang__Workers__OutboxPublish__TransportNotReadyRetryDelayMilliseconds` | Wait after a transport not-ready re-buffer |
-| `MaxOutboxAttempts` | `int?` | `10` | `Whizbang__Workers__OutboxPublish__MaxOutboxAttempts` | Dead-letter threshold; `null` restores retry-forever |
+:::updated
+`OutboxPublishWorkerOptions` and the `Whizbang:Workers:OutboxPublish` section (`Enabled`, `MaxBulkPublishBatchSize`, `MaxOutboxAttempts`, `TransportNotReadyRetryDelayMilliseconds`) are removed, with the channel-based outbox publisher they configured ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)). That worker was documented as a rollback path for `OutboxDrainWorker`, to be enabled in its place. It was not one: nothing fed it, because a claim returns outbox stream ids and never rows, so a host that enabled it published nothing through it. There is no switch to flip back to. Delete the settings; the outbox is tuned in the table above, whose `MaxOutboxAttempts` is the dead-letter threshold. The four settings are declared as [removed keys](#removed-keys), so a deployment that still sets one is told at startup, by name, what replaced it or that nothing did.
+:::
 
 ### InboxDrainWorkerOptions
 
@@ -1712,6 +1729,8 @@ Re-delivery (repair) pump bounds. **Configure:** bound automatically from `Whizb
 | `UnregisteredPerspectiveCleanup:Enabled` | `bool` | `true` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__Enabled` | Remove the cursors, queued rows and snapshots of a perspective no service runs. **Details:** [perspectives no longer registered](../../fundamentals/perspectives/rewind#perspectives-no-longer-registered) |
 | `UnregisteredPerspectiveCleanup:BatchCursors` | `int` | `1000` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__BatchCursors` | Cursors one cleanup batch removes |
 | `UnregisteredPerspectiveCleanup:MaxBatchesPerCycle` | `int` | `10` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__MaxBatchesPerCycle` | Cleanup batches one maintenance cycle runs |
+| `UnregisteredPerspectiveCleanup:BatchRows` | `int` | `1000` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__BatchRows` | Queued rows one cleanup batch removes of event types no longer read |
+| `UnregisteredPerspectiveCleanup:UnreadRowMinAge` | `TimeSpan` | `1.00:00:00` | `Whizbang__Workers__Perspective__UnregisteredPerspectiveCleanup__UnreadRowMinAge` | How old a queued row of an event type its perspective no longer reads must be before it is removed. **Details:** [event types no longer read](../../fundamentals/perspectives/rewind#event-types-no-longer-read) |
 | `LeaseSeconds` | `int` | `300` | `Whizbang__Workers__Perspective__LeaseSeconds` | Lease duration for claimed perspective cursors |
 | `AbandonStaleInstanceThresholdSeconds` | `int` | `30` | `Whizbang__Workers__Perspective__AbandonStaleInstanceThresholdSeconds` | Grace period before a non-heartbeating instance is abandoned |
 | `DebugMode` | `bool` | `false` | `Whizbang__Workers__Perspective__DebugMode` | Keep completed checkpoints for debugging |
@@ -1730,6 +1749,8 @@ Re-delivery (repair) pump bounds. **Configure:** bound automatically from `Whizb
 | `WriteBehind:MaxFlushIntervalMilliseconds` | `int` | `1000` | `Whizbang__Workers__Perspective__WriteBehind__MaxFlushIntervalMilliseconds` | Longest a model is held before it is flushed, from its first held batch; at most half of `LeaseSeconds` less the lease grace, or the worker does not start |
 | `WriteBehind:MaxBatchesPerModel` | `int` | `32` | `Whizbang__Workers__Perspective__WriteBehind__MaxBatchesPerModel` | Most batches one model holds before it is flushed |
 | `MaxConcurrentDrainConsumers` | `int` | `4` | `Whizbang__Workers__Perspective__MaxConcurrentDrainConsumers` | Parallel consumer loops on the channel reader; consumers × per-consumer width may use at most half of `WorkCoordinatorGateOptions.MaxConcurrent` (note below) |
+| `LifecycleReplay:Lookback` | `TimeSpan` | `1.00:00:00` | `Whizbang__Workers__Perspective__LifecycleReplay__Lookback` | How far back a start replays the last lifecycle stages of events left unfinished; zero turns it off. **Details:** [lifecycle replay](../workers/perspective-worker#lifecycle-replay) |
+| `LifecycleReplay:DutyRetryInterval` | `TimeSpan` | `00:00:30` | `Whizbang__Workers__Perspective__LifecycleReplay__DutyRetryInterval` | How long an instance waits before asking again for the duty that keeps the replay on one instance |
 | `MaxStreamsPerBatch` | `int` | `300` | `Whizbang__Workers__Perspective__MaxStreamsPerBatch` | Max streams returned per batch from the SQL function |
 | `DrainLoopMaxIterations` | `int` | `5` | `Whizbang__Workers__Perspective__DrainLoopMaxIterations` | Cap on per-stream drain-loop refetch iterations; 1 disables |
 | `DrainLoopRefetchMinBatch` | `int` | `2` | `Whizbang__Workers__Perspective__DrainLoopRefetchMinBatch` | Minimum events in an iteration to trigger a refetch |
@@ -1903,7 +1924,9 @@ Operator rung of the row-retention override ladder. **Configure:** bound automat
 | `KeptPerspectiveTableDropLockTimeout` | `TimeSpan` | `00:00:02` | `Whizbang__Workers__Maintenance__KeptPerspectiveTableDropLockTimeout` | The longest that drop waits for its lock before it is left to a later cycle; from 1 millisecond |
 | `OnlineRewriteMaxBytesPerCycle` | `long` | `1073741824` (1 GiB) | `Whizbang__Workers__Maintenance__OnlineRewriteMaxBytesPerCycle` | The most bytes (each table's heap plus its TOAST relation) one maintenance cycle rewrites online with `PgSqueeze`, `PgRepack` in process, `Online`, or `Auto` resolved to an online tool, largest bloat first; a table that does not fit waits for a later cycle, a table larger than the whole budget is rewritten alone by a cycle that reaches it before any other table (so that cycle needs disk and WAL headroom of about that table's size), and `0` rewrites nothing. [Online rewrite](../infrastructure/storage-maintenance#online-rewrite-over-budget) {verified: OnlineTableRewriteStepTests.TheBudget_DefaultsToOneGibibyte_AndBindsFromConfigurationAsync, OnlineTableRewriteStepTests.Budget_SkipsATableThatWouldOverrunIt_AndTakesASmallerOneThatFitsAsync, OnlineTableRewriteStepTests.Budget_ATableLargerThanTheWholeBudget_FirstInTheQueue_GetsTheCycleToItselfAsync} |
 | `ReindexBloatThreshold` | `double` | `3.0` | `Whizbang__Workers__Maintenance__ReindexBloatThreshold` | How many times its expected size an index on a queue table that churns to empty may grow before the maintenance cycle rebuilds it with `REINDEX INDEX CONCURRENTLY`: one index per cycle across the fleet, the one with the most bytes to give back, at least 1 MiB, invalid leftovers of an interrupted rebuild dropped first. `0` turns it off; any other value must be finite and greater than 1, and start fails otherwise. [Rebuilding queue-table indexes](../infrastructure/storage-maintenance#queue-index-rebuild) {verified: QueueIndexReindexStepTests.TheThreshold_DefaultsToThree_AndBindsFromConfigurationAsync, QueueIndexReindexStepTests.TheThreshold_IsValidatedAsync} |
-| `ReindexLockTimeout` | `TimeSpan` | `00:01:00` | `Whizbang__Workers__Maintenance__ReindexLockTimeout` | The longest the queue-index rebuild, or the drop of an invalid leftover, waits for any one lock (applied as `lock_timeout`; the build itself has no time limit). A concurrent rebuild waits for every older transaction while it holds a lock that blocks `ANALYZE`; past the bound it gives up, warns naming the sessions it waited on, drops the copy it left and is tried again on a later cycle. Must be positive; start fails otherwise. [A rebuild never waits for hours](../infrastructure/storage-maintenance#a-rebuild-never-waits-for-hours) {verified: QueueIndexReindexStepTests.TheLockTimeout_DefaultsToOneMinute_AndBindsFromConfigurationAsync, QueueIndexReindexStepTests.Validate_TheLockTimeoutMustBePositiveAsync} |
+| `ReindexLockTimeout` | `TimeSpan` | `00:01:00` | `Whizbang__Workers__Maintenance__ReindexLockTimeout` | The longest the queue-index rebuild, the rebuild of a [damaged index](../infrastructure/storage-maintenance#blank-index-entries), or the drop of an invalid leftover, waits for any one lock (applied as `lock_timeout`; the build itself has no time limit). A concurrent rebuild waits for every older transaction while it holds a lock that blocks `ANALYZE`; past the bound it gives up, warns naming the sessions it waited on, drops the copy it left and is tried again on a later cycle. Must be positive; start fails otherwise. [A rebuild never waits for hours](../infrastructure/storage-maintenance#a-rebuild-never-waits-for-hours) {verified: QueueIndexReindexStepTests.TheLockTimeout_DefaultsToOneMinute_AndBindsFromConfigurationAsync, QueueIndexReindexStepTests.Validate_TheLockTimeoutMustBePositiveAsync} |
+| `SqueezeLockTimeout` | `TimeSpan` | `00:00:02` | `Whizbang__Workers__Maintenance__SqueezeLockTimeout` | The longest a pg_squeeze rewrite waits for the brief exclusive lock that makes a table safe to squeeze (applied as `lock_timeout`). Needed once per table, and only by one with a column default PostgreSQL never wrote into its older rows. Statements on the table queue behind the wait, so keep it short; past it the table waits for a later cycle. Must be positive and at most 2147483647 milliseconds; start fails otherwise. [Blank index entries](../infrastructure/storage-maintenance#blank-index-entries) {verified: PgSqueezeTableRewriterTests.TheLockTimeout_DefaultsToTwoSeconds_AndBindsFromConfigurationAsync, PgSqueezeTableRewriterTests.TheLockTimeout_IsValidatedAsync} |
+| `DamagedIndexStreamsPerCycle` | `int` | `100` | `Whizbang__Workers__Maintenance__DamagedIndexStreamsPerCycle` | The most streams one maintenance cycle rebuilds from their events to repair a perspective table that holds two rows under one key; the rest follow on later cycles. `0` rebuilds none, so such a table is only reported; negative fails start. [Blank index entries](../infrastructure/storage-maintenance#blank-index-entries) {verified: DamagedIndexRepairStepTests.TheStreamsPerCycle_DefaultTo100_BindFromConfiguration_AndAreValidatedAsync} |
 | `TableRewriteBloatThreshold` | `double?` | unset: `2.0` when the start rewrites with an online tool (`PgSqueeze`, `PgRepack`, `Online`, or `Auto` resolved to one), `3.0` for `VACUUM FULL` or detection only | `Whizbang__Workers__Maintenance__TableRewriteBloatThreshold` | The bloat ratio at or above which a table is offered for a rewrite. When set, must be finite and greater than 1, and start fails otherwise. Written to `table_rewrite_bloat_threshold` on every start, so a hand edit in `wh_settings` is put back. [Rewrite thresholds](../infrastructure/storage-maintenance#rewrite-thresholds) {verified: TableRewriteSettingsTests.TheThreshold_DefaultsByHowTheStartRewritesAsync, TableRewriteSettingsTests.Validate_RejectsEachValueOutsideItsRangeByNameAsync} |
 | `TableRewriteMinRows` | `long?` | unset: `1000` | `Whizbang__Workers__Maintenance__TableRewriteMinRows` | The fewest rows a table must hold to be measured for a rewrite, and the fewest chunks its TOAST relation is measured against. When set, must be 0 or greater. Written to `table_rewrite_min_rows` on every start. [Rewrite thresholds](../infrastructure/storage-maintenance#rewrite-thresholds) {verified: TableRewriteSettingsTests.EveryStart_PublishesAllFourKeysAsync, TableRewriteSettingsTests.Validate_RejectsEachValueOutsideItsRangeByNameAsync} |
 | `TableRewriteMinBytes` | `long?` | unset: `67108864` (64 MiB) | `Whizbang__Workers__Maintenance__TableRewriteMinBytes` | The size, in bytes of heap, TOAST and indexes together, at which a table with fewer rows than `TableRewriteMinRows` is measured for a rewrite anyway, so a small table holding a large relation (a dead-letter store whose purged envelopes left their TOAST space) is a candidate. When set, must be 0 or greater. Written to `table_rewrite_min_bytes` on every start. [Rewrite thresholds](../infrastructure/storage-maintenance#rewrite-thresholds) |
@@ -2356,7 +2379,10 @@ Shared knobs every concrete transport inherits; settings are validated against d
 | `EnableReceiveLivenessWatchdog` | `bool` | `true` | `Whizbang__Transports__AzureServiceBus__EnableReceiveLivenessWatchdog` | Detect an "alive but deaf" receiver and replace its subscription |
 | `ReceiveLivenessProbeInterval` | `TimeSpan` | `00:01:00` | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessProbeInterval` | Watchdog sweep cadence |
 | `ReceiveLivenessSilenceThreshold` | `TimeSpan` | `00:05:00` | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessSilenceThreshold` | Message-less duration before the watchdog checks backlog |
-| `ReceiveLivenessStallConfirmation` | `TimeSpan?` | `null` (`MaxAutoLockRenewalDuration` + `SubscriptionLockDuration`, 10 minutes with their defaults) | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessStallConfirmation` | How long the same message must stay the oldest one waiting before the watchdog replaces the silent subscription. Keep it at or above your longest message handling time. While it is unset and lock renewal is unlimited, a stall is only logged ([receive liveness](../../messaging/transports/azure-service-bus#receive-liveness)) |
+| `ReceiveLivenessStallConfirmation` | `TimeSpan?` | `null` (`MaxAutoLockRenewalDuration` + `SubscriptionLockDuration`, 10 minutes with their defaults) | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessStallConfirmation` | How long the same message must stay the oldest one waiting before the watchdog replaces the subscription, counting only time in which this instance had [room to take it](../../messaging/transports/azure-service-bus#receive-liveness-slots). Keep it at or above your longest message handling time. While it is unset and lock renewal is unlimited, a stall is only logged ([receive liveness](../../messaging/transports/azure-service-bus#receive-liveness)) |
+| `ReceiveLivenessBusyCheckInterval` | `TimeSpan` | `00:05:00` | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessBusyCheckInterval` | How often the watchdog checks the oldest waiting message of a subscription that keeps receiving, so a message stuck among others is found too. One admin-plane count and one peek per check. Must be more than zero; creating the transport fails otherwise ([receive liveness](../../messaging/transports/azure-service-bus#receive-liveness)) {verified: AzureServiceBusTransportUnitTests.ReceiveLivenessBusyCheckInterval_DefaultsToFiveMinutesAsync, ReceiveLivenessWatchdogTests.ProbeAsync_BusyCheckIntervalSet_ChecksAReceivingSubscriptionThatOftenAsync} |
+| `ReceiveLivenessMaxRecoveryDelay` | `TimeSpan` | `01:00:00` | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessMaxRecoveryDelay` | The longest wait before a subscription is recovered again over the same message; the wait doubles after each recovery that did not help. A value below the confirmation time keeps the confirmation time. Must be more than zero ([when a recovery does not help](../../messaging/transports/azure-service-bus#receive-liveness-repeated)) {verified: AzureServiceBusTransportUnitTests.ReceiveLivenessMaxRecoveryDelay_DefaultsToOneHourAsync, ReceiveLivenessWatchdogTests.ProbeAsync_RecoveryDoesNotHelp_WaitsTwiceAsLongBeforeEachFurtherOneAsync} |
+| `ReceiveLivenessRecoverySpread` | `TimeSpan` | `00:02:00` | `Whizbang__Transports__AzureServiceBus__ReceiveLivenessRecoverySpread` | The time over which instances that share a subscription spread the recovery of the same stall; each waits its own share of it longer. `00:00:00` turns the spread off; must not be negative ([several instances](../../messaging/transports/azure-service-bus#receive-liveness-several-instances)) {verified: AzureServiceBusTransportUnitTests.ReceiveLivenessRecoverySpread_DefaultsToTwoMinutesAsync, ReceiveLivenessWatchdogTests.ProbeAsync_RecoverySpread_DelaysThisInstanceByItsShareAsync} |
 | `InitialRetryAttempts` | `int` | `5` | `Whizbang__Transports__AzureServiceBus__InitialRetryAttempts` | Connection retries before indefinite-retry mode |
 | `InitialRetryDelay` | `TimeSpan` | `00:00:01` | `Whizbang__Transports__AzureServiceBus__InitialRetryDelay` | Delay before the first connection retry |
 | `MaxRetryDelay` | `TimeSpan` | `00:02:00` | `Whizbang__Transports__AzureServiceBus__MaxRetryDelay` | Cap on exponential backoff |
@@ -2370,6 +2396,7 @@ Shared knobs every concrete transport inherits; settings are validated against d
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|----------------------|---------|
 | `MaxChannels` | `int` | `10` | `Whizbang__Transports__RabbitMQ__MaxChannels` | Max pooled channels (one per concurrent publish) |
+| `PublishConfirmTimeout` | `TimeSpan` | `00:00:30` | `Whizbang__Transports__RabbitMQ__PublishConfirmTimeout` | How long the broker may stay silent before a publish counts as failed and the outbox sends it again; zero waits without a limit ([publisher confirms](../../messaging/transports/rabbitmq#publisher-confirms)) |
 | `MaxDeliveryAttempts` | `int` | `10` | `Whizbang__Transports__RabbitMQ__MaxDeliveryAttempts` | Redeliveries (via `x-delivery-count`) before NACK to the dead-letter exchange |
 | `DefaultQueueName` | `string?` | `null` | `Whizbang__Transports__RabbitMQ__DefaultQueueName` | Fallback queue name |
 | `PrefetchCount` | `ushort` | `200` | `Whizbang__Transports__RabbitMQ__PrefetchCount` | Broker push-ahead buffer; match to `TransportBatchOptions.BatchSize` |
@@ -2690,6 +2717,10 @@ Settings for the GraphQL startup-status query field. **Configure:** `AddWhizbang
 | `Types:<SagaName>:ReclaimGrace` | `TimeSpan` | `ClosedRunReclaimGrace` | `Whizbang__Sagas__Types__<SagaName>__ReclaimGrace` | One saga's [reclaim grace](../../fundamentals/sagas/closing-the-books#reclaiming-progress); must not be negative, or the host fails at start naming the key |
 | `Types:<SagaName>:ProgressDisposition` | `SagaProgressDisposition` | the saga's `[Saga(Progress = ...)]`, else `Delete` | `Whizbang__Sagas__Types__<SagaName>__ProgressDisposition` | `Delete`, `Archive` or `Keep`: what happens to one saga's [closed runs' progress](../../fundamentals/sagas/closing-the-books#choosing-a-disposition); wins over the declaration |
 
+`SagaOptions.ClosedRunReclaimMaxDuration` (`TimeSpan`, default 4 hours, must be positive) is the longest one delivery
+of a closed run's reclaim trigger may run before it is canceled and retried. See
+[reclaiming progress](../../fundamentals/sagas/closing-the-books#what-reclaim-removes).
+
 ## Per-Call Options (Not Startup Configuration)
 
 These option types are parameters to individual API calls, not startup configuration — they never bind from `IConfiguration`:
@@ -2823,6 +2854,8 @@ These settings have no option yet and are set in SQL only:
 | `ledger_sweep_max_batches` | `20` | none, SQL only | The most batches each looping task of the ledger sweep (`reap_unbounded_ledgers`) deletes per call; a task that stops there with rows left reports `capped`. See [Ledger retention](../../fundamentals/workers/maintenance-steps#ledger-retention) |
 | `stream_lifecycle_ephemeral_release_version` | `0`, or `1` on a ledger with no rows | none, written by migration 443 | Gates the one-time release of ephemeral streams from the stream lifecycle ledger (`0` to do, `1` done). Set `0` to run it again. See [Ephemeral streams leave the ledger](../../fundamentals/events/stream-end-of-life#ephemeral-streams) |
 | `stream_lifecycle_ephemeral_release_cursor` | the empty uuid | none, written by migration 443 | The last stream id the release committed; the next batch starts after it. Not meant to be changed |
+| `intake_check_rows` | `5000` (used when the row is absent) | none, SQL only | How many rows of each work table (outbox, inbox, perspective work) each [safety sweep](../../fundamentals/work-coordinator/claim-loop#the-safety-sweep) checks for an intake owner that lost the row's partition, going on where the last sweep stopped. A higher value finds such a row sooner and reads more per sweep; below `1` counts as `1`. See [The intake owner](../../fundamentals/work-coordinator/partition-assignment#the-intake-owner) {verified: IntakeRestampSqlTests.TheCheck_GoesOnWhereItStopped_SoItReachesEveryRow_AndStartsAgainAtTheEndAsync} |
+| `intake_check_after_wh_outbox`, `intake_check_after_wh_inbox_state`, `intake_check_after_wh_perspective_events` | absent until a sweep stops partway | none, written by the safety sweep | The last row of each table that check read; the next sweep goes on after it. Not meant to be changed |
 | `perspective_storage_manual_tables` | empty | none, SQL only | Comma-separated perspective tables whose fillfactor and autovacuum settings are managed by hand: each start neither sets nor resets them, logs the list and warns of declared values it ignores. Read at every start. See [Manually managed tables](../../fundamentals/perspectives/physical-fields#manually-managed-tables) |
 
 ## Turnkey-bound options sections (complete sweep)
@@ -2834,7 +2867,7 @@ documented section that binds to nothing is treated as a defect. Newly bound sec
 `Whizbang:Temporal`, `Whizbang:SignalBus`, `Whizbang:OrderedStreamProcessor`, `Whizbang`
 (root, e.g. `ShowBanner`), `Whizbang:StreamIntegrity`, and under `Whizbang:Workers:` —
 `BackupTick`, `Heartbeat`, `OutboxCompletionFlush`, `PerspectiveCompletionFlush`,
-`FailureFlush`, `LeaseRenewal`, `InboxHandler`, `OutboxPublish`, `InboxDispatch`,
+`FailureFlush`, `LeaseRenewal`, `InboxHandler`, `InboxDispatch`,
 `Maintenance`, `OutboxDrain`, `InboxDrain`, `RecentlyProcessedEventCache`,
 `InboxDeserializeCache`, `LeaseHandle`, `OutboxBatch`, `InboxBatch`, `Perspective`,
 `PinnedPool`. Section shape mirrors each options class's properties; every binding is

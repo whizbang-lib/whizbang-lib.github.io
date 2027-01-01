@@ -22,7 +22,7 @@ codeReferences:
   - src/Whizbang.Core/Transports/BulkPublish.cs
   - src/Whizbang.Core/Workers/IMessagePublishStrategy.cs
   - src/Whizbang.Core/Workers/TransportPublishStrategy.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
+  - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
 testReferences:
   - tests/Whizbang.Transports.Component.Tests/ITransportTests.cs
   - tests/Whizbang.Transports.Tests/TransportCapabilitiesTests.cs
@@ -37,7 +37,7 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Workers/TransportBatchCollectorFailureTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/TransportPublishStrategyTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/MessagePublishStrategyTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/OutboxDrainWorkerTests.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -193,14 +193,15 @@ public enum TransportCapabilities {
     Ordered          = 1 << 4,  // Ordering within a stream/partition
     ExactlyOnce      = 1 << 5,  // Requires inbox/outbox dedup
     BulkPublish      = 1 << 6,  // Batch multiple messages per transport call
-    All = RequestResponse | PublishSubscribe | Streaming | Reliable | Ordered | ExactlyOnce | BulkPublish
+    MultiStreamBatch = 1 << 7,  // One batch may carry several streams, sent in the order given
+    All = RequestResponse | PublishSubscribe | Streaming | Reliable | Ordered | ExactlyOnce | BulkPublish | MultiStreamBatch
 }
 ```
 
 | Transport | Declared capabilities |
 |-----------|----------------------|
 | `InProcessTransport` | `RequestResponse \| PublishSubscribe \| Ordered \| Reliable` |
-| `RabbitMQTransport` | `PublishSubscribe \| Reliable \| BulkPublish` (+ `Ordered` when Single Active Consumer is enabled) |
+| `RabbitMQTransport` | `PublishSubscribe \| Reliable \| BulkPublish \| MultiStreamBatch` (+ `Ordered` when Single Active Consumer is enabled) |
 | `AzureServiceBusTransport` | `PublishSubscribe \| Reliable \| BulkPublish` (+ `Ordered` when sessions are enabled) |
 
 ## Transport Destinations
@@ -347,7 +348,7 @@ consumer disposes it, exactly once, and subscribes again. Azure Service Bus repo
 
 - Its processor hits an error it will not get past by retrying (see
   [Processors that stop for good](azure-service-bus.md#processor-stops)).
-- Its processor stops receiving without any error while messages wait, which the
+- It leaves a waiting message unreceived and reports no error, even while it receives others, which the
   [receive-liveness watchdog](azure-service-bus.md#receive-liveness) finds. `Exception` is `null` for this one.
 
 Failures the Azure SDK retries on its own are not disconnects.
@@ -381,8 +382,8 @@ When a transport supports `BulkPublish`, the outbox publish path drains multiple
 ### How It Works
 
 1. The publish strategy exposes `IMessagePublishStrategy.SupportsBulkPublish`, which `TransportPublishStrategy` derives from `ITransport.Capabilities.HasFlag(TransportCapabilities.BulkPublish)`
-2. The outbox worker drains a batch of pending messages (up to `MaxBulkPublishBatchSize` on the `OutboxPublishWorker` path; the per-stream `OutboxDrainWorker` batches a stream's newly-claimed rows)
-3. `TransportPublishStrategy.PublishBatchAsync` groups messages by **(destination address, stream id)** - messages with the same `StreamId` stay in one batch so session-based transports never mix streams
+2. `OutboxDrainWorker` gathers the newly claimed rows of the streams it is draining into one batch, ships it once it holds `MaxPublishBatchSize` rows (default 25), and ships what is left at the end of the drain cycle
+3. `TransportPublishStrategy.PublishBatchAsync` groups messages by **(destination address, stream id)** - messages with the same `StreamId` stay in one batch so session-based transports never mix streams. For a transport that declares `MultiStreamBatch` it groups by address alone, so everything for one address goes in one call, in order {verified: TransportPublishStrategyTests.PublishBatchAsync_TransportTakesSeveralStreams_SendsThemInOneBatchInOrderAsync}
 4. Each group is published via `ITransport.PublishBatchAsync()` in a single transport call, with per-item results for partial-failure handling
 5. Per-message lifecycle hooks (PreOutbox/PostOutbox) still fire individually
 
@@ -415,13 +416,13 @@ custom transport that fills in `Reason` gets the same retry.
 ### Configuration
 
 ```csharp{title="Bulk Publish Options" category="Configuration" difficulty="BEGINNER" tags=["Transports", "BulkPublish", "Options"] unverified="options configuration; no behavioral assertion"}
-services.Configure<OutboxPublishWorkerOptions>(options => {
-    options.MaxBulkPublishBatchSize = 50; // Default: 100
+services.Configure<OutboxDrainWorkerOptions>(options => {
+    options.MaxPublishBatchSize = 50; // Default: 25
 });
 ```
 
 :::updated
-The options class is `OutboxPublishWorkerOptions` (the legacy `WorkCoordinatorPublisherWorker` and its options class were removed) and the default batch size is **100**. Note that `OutboxPublishWorker` is disabled by default (`Enabled = false`) - the per-stream `OutboxDrainWorker` is the active outbox publish path, and it uses the same bulk-capable `TransportPublishStrategy`.
+The batch size is `OutboxDrainWorkerOptions.MaxPublishBatchSize`, default **25**; `0` publishes each stream's rows as a batch of their own. `OutboxPublishWorkerOptions.MaxBulkPublishBatchSize`, which this page named before, is removed with the worker it configured: see [OutboxDrainWorkerOptions](../../operations/configuration/configuration-reference#outboxdrainworkeroptions).
 :::
 
 ### Transport Support
