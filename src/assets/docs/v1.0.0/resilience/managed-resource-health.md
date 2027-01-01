@@ -311,6 +311,11 @@ dependency has had no success for `WhizbangHealthOptions.FaultAfter` (default 30
 is truly down, whether it refuses connections or never answers at all, still turns every instance not-ready once the
 window has passed: the window delays an outage report, it never hides one.
 
+With a Postgres driver, the EF Core store's `event-store` component reports what the
+[database watch](../operations/operating-mode/disconnected#probing) last found, so a full connection pool does not make an
+instance unready.
+{verified: DatastoreUnderPressureTests.APoolWithEveryConnectionInUse_ChangesNeitherPulling_NorTheMode_NorReadinessAsync}
+
 An observed dependency failure is any of:
 
 - a source that does not answer within `SourceTimeout`, throws, or is canceled (the aggregator decides this for every

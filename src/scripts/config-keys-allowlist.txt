@@ -26,3 +26,6 @@ Whizbang:Transports:AzureServiceBus:ReceiveLivenessMaxRecoveryDelay   # temporar
 Whizbang:Transports:AzureServiceBus:ReceiveLivenessRecoverySpread     # temporary: read by whizbang integrity round 23 (#3462); drop once it merges
 Whizbang:Workers:Maintenance:DamagedIndexStreamsPerCycle              # temporary: read by whizbang integrity round 23 (#3442); drop once it merges
 Whizbang:Workers:Maintenance:SqueezeLockTimeout                       # temporary: read by whizbang integrity round 23 (#3442); drop once it merges
+Whizbang:DatastoreConnection                                                     # temporary: read by the round 29 bundle (whizbang#2988); drop once it merges
+Whizbang:Workers:Perspective:UnregisteredPerspectiveCleanup:BatchRows            # temporary: read by the round 29 bundle (whizbang#3478); drop once it merges
+Whizbang:Workers:Perspective:UnregisteredPerspectiveCleanup:UnreadRowMinAge      # temporary: read by the round 29 bundle (whizbang#3478); drop once it merges
