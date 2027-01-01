@@ -403,7 +403,40 @@ When a rule has a C# side too, write it once there as well and hold the two to o
 generated inputs chosen where the two could plausibly differ (byte order against uuid order, flooring against
 truncating division): `CollectiveApplyReach.Passed` and `IntegrityEpochGrid.EpochOf` / `EpochStart` are the C# sides.
 
+## A new column never relies on a default PostgreSQL does not write {#a-new-column-never-relies-on-an-unwritten-default}
+{verified: MigrationAddedColumnGuardTests.NoNewMigration_AddsAColumnWithItsDefaultAsync, MigrationAddedColumnGuardTests.TheRule_ReadsWhichColumnsAreAddedWithADefaultAsync}
+
+`ADD COLUMN ... DEFAULT <constant>` is fast because PostgreSQL does not write the value into the rows already there. It
+keeps the default in its catalog (`pg_attribute.atthasmissing`) and fills it in on read. pg_squeeze
+[indexed such rows as empty](../../v1.0.0/operations/infrastructure/storage-maintenance.md#blank-index-entries), so lookups
+missed them and upserts stored them twice. This is rule 15 of `Migrations/README.md`. Add the column in these steps
+instead:
+
+1. **Add the column empty**, without a default.
+2. **Set the default for new rows** with `ALTER COLUMN ... SET DEFAULT`.
+3. **Fill the older rows in small batches**, each in its own transaction. Use a maintenance step when the table can be
+   large. Until this is done, code reads an empty value as the default.
+4. **Only then require a value**, in a later migration: validate a `CHECK (... IS NOT NULL)`, then `SET NOT NULL`. With
+   the validated check PostgreSQL does not scan the table under the exclusive lock.
+
+```sql{title="Add a column without an unwritten default" description="The column is added empty and gets its default for new rows only; a later migration requires it once the older rows are filled." category="Data" difficulty="INTERMEDIATE" tags=["migrations", "postgres", "sql", "columns"] tests=["MigrationAddedColumnGuardTests.TheRule_ReadsWhichColumnsAreAddedWithADefaultAsync"]}
+-- This migration: new rows get the default, older rows stay empty.
+ALTER TABLE __SCHEMA__.wh_example ADD COLUMN IF NOT EXISTS attempts INT;
+ALTER TABLE __SCHEMA__.wh_example ALTER COLUMN attempts SET DEFAULT 0;
+
+-- A later migration, once a maintenance step has filled the older rows.
+ALTER TABLE __SCHEMA__.wh_example ADD CONSTRAINT wh_example_attempts_set CHECK (attempts IS NOT NULL) NOT VALID;
+ALTER TABLE __SCHEMA__.wh_example VALIDATE CONSTRAINT wh_example_attempts_set;
+ALTER TABLE __SCHEMA__.wh_example ALTER COLUMN attempts SET NOT NULL;
+```
+
+A `CREATE TABLE` may declare a default as before, because a new table has no older rows.
+
 ## Enforcement
+
+- `MigrationAddedColumnGuardTests` fails the build's tests when a migration after 1836 adds a column together with a
+  default.
+  {verified: MigrationAddedColumnGuardTests.NoNewMigration_AddsAColumnWithItsDefaultAsync}
 
 - `MigrationSchemaQualificationTests` fails the build if a new migration calls `current_schema()` in code,
   compares `'__SCHEMA__'` as text, or looks up `information_schema` or `pg_indexes` without naming the schema, and

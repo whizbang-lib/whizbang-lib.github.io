@@ -28,6 +28,7 @@ codeReferences:
   - src/Whizbang.Core/Health/StartupPipelineHealthSource.cs
   - src/Whizbang.Core/Health/RoleAssignmentHealthSource.cs
   - src/Whizbang.Core/Health/InstanceAssignmentHealthSource.cs
+  - src/Whizbang.Core/Health/DamagedIndexHealthSource.cs
   - src/Whizbang.Core/Configuration/ProcessWideOptionsBinding.cs
 testReferences:
   - tests/Whizbang.Core.Component.Tests/Health/HealthProbeMustAlwaysAnswerTests.cs
@@ -49,6 +50,7 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Health/WhizbangHealthAggregatorCoverageTests.cs
   - tests/Whizbang.Hosting.AspNet.Component.Tests/SharedDependencySlowdownTests.cs
   - tests/Whizbang.Core.Tests/Configuration/ProcessWideOptionsBindingTests.cs
+  - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DamagedIndexRepairStepTests.cs
 verifiedAgainstCommit: 08f4f694a
 verifiedDate: 2026-12-09
 ---
@@ -257,6 +259,18 @@ interval (`Whizbang:Database:InstanceAssignment:ObserveInterval`, default 30 sec
 tombstones once instead of once per role (migration 1051), with the same answers.
 {verified: RoleAssignmentHealthProbeReadsTests.ThreeProbesInsideOneObserveInterval_ReadTheRoleStatusAtMostOnceAsync, RoleAssignmentHealthProbeReadsTests.AProbeAfterTheObserveInterval_ReadsAgain_AndReportsTheNewReadAsync, RoleAssignmentHealthProbeReadsTests.AFailedRead_IsNotKept_TheNextProbeReadsAgainAsync, RoleAssignmentHealthProbeReadsTests.TheDefaultInterval_IsTheAssignmentMonitorsObserveIntervalAsync, RoleAssignmentRegistrationTests.TheRegisteredRolesHealthComponent_KeepsARead_ForTheConfiguredObserveInterval_OnTheHostsClockAsync}
 
+## Index integrity {#index-integrity}
+
+The `index-integrity` component reads `Degraded` while an index that an earlier table rewrite damaged is not repaired:
+a lookup by its full key can miss rows. The detail names each index, its table, and what is wrong with it. It reads the
+last maintenance cycle's result, so only the holder of the maintainer duty reports it, and every other instance reads
+`Operational`. An index that is only suspected is not reported.
+
+It is never worse than `Degraded`. The service still serves, and taking the instance out of rotation would repair
+nothing. What is repaired, and what needs a person, is on
+[Storage maintenance: blank index entries](../operations/infrastructure/storage-maintenance.md#blank-index-entries).
+{verified: DamagedIndexRepairStepTests.WhatIsLeft_IsMeasuredByIndexAndTable_UntilTheReadingIsWithdrawnAsync}
+
 ## A slow or blocked source {#slow-sources}
 
 The probe always answers. Each source is asked on its own thread-pool thread and given
@@ -325,7 +339,7 @@ A source can declare the worst state it ever reports, `IWhizbangHealthSource.Wor
 aggregator never reports the component worse than that, a timeout included. `roles` and `assignment` declare
 `Degraded`: a role nobody holds and an instance without its partition share are made visible, never a reason to take
 the instance out of rotation, and a slow read of either must not become a second fault beside the database's own
-`event-store` component.
+`event-store` component. [`index-integrity`](#index-integrity) declares the same.
 
 {verified: WhizbangHealthAggregatorFaultWindowTests.ASourceThatDoesNotAnswer_IsDegraded_InsideTheFaultWindowAsync, WhizbangHealthAggregatorFaultWindowTests.ASourceThatHasNotAnsweredForTheFaultWindow_IsFaultedAsync, WhizbangHealthAggregatorFaultWindowTests.OneAnsweredProbe_ResetsTheWindowAsync, WhizbangHealthAggregatorFaultWindowTests.TheWindowIsTime_NotProbeCount_ManyEvaluationsDoNotAdvanceItAsync, WhizbangHealthAggregatorFaultWindowTests.ATimeoutAndAThrow_ShareOneWindowAsync, WhizbangHealthAggregatorFaultWindowTests.AnObservedConnectivityFailure_IsWindowedAsync, WhizbangHealthAggregatorFaultWindowTests.ALifecycleFault_IsFaultedAtOnceAsync, WhizbangHealthAggregatorFaultWindowTests.AFaultedAnswerThatIsNotAnObservation_IsFaultedAtOnceAsync, WhizbangHealthAggregatorFaultWindowTests.ASourcesOwnAnswer_IsHeldToItsCeilingAsync, WhizbangHealthAggregatorFaultWindowTests.FaultAfterZero_FaultsAtTheFirstObservedFailureAsync, WhizbangHealthAggregatorFaultWindowTests.ANegativeFaultAfter_IsRejectedAsync, SharedDependencySlowdownTests.ABriefSlowdown_LeavesEveryInstanceReady_AndRecoveryIsHealthyAsync, SharedDependencySlowdownTests.ADatabaseThatStaysDown_TurnsEveryInstanceNotReady_AfterTheWindowAsync}
 

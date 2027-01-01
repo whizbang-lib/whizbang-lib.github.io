@@ -1013,6 +1013,9 @@ Meter name: `Whizbang.Maintenance` (`MaintenanceMetrics`)
 | `whizbang.maintenance.retention_adopted` | Counter\<long\> | Rows past a declared retention window at the moment the maintenance cycle adopted it and opened the enrolled reap's gate; tagged by `perspective` (the model's CLR type name). A zero backlog still records, so the series marks the adoption. The value is the backlog the drain will remove, not a rate |
 | `whizbang.maintenance.passes` | Counter\<long\> | Maintenance passes this process ran; tagged by `trigger` (`FirstAfterStart`, `Interval`) and `admission` (`Settled`, `Unmeasured`, `ForcedAfterDeferrals`, `Ungated`). Every series exists at zero. A deferred tick, or one that was another instance's turn, is not a pass. A rising `ForcedAfterDeferrals` series means the service does not settle between passes, so cleanup and every [maintenance step](../../fundamentals/workers/maintenance-steps#observing-a-pass) run under load |
 | `whizbang.maintenance.queue_index_rebuild.gave_up` | Counter\<long\> | Concurrent rebuilds of a queue index that gave up because a lock wait passed `Whizbang:Workers:Maintenance:ReindexLockTimeout`; tagged by `index` and `table`. The rebuild is tried again on a later cycle, and its Warning names each session it waited on with how long its transaction has been open. Sustained non-zero means a transaction stays open across maintenance cycles ([a rebuild never waits for hours](../infrastructure/storage-maintenance#a-rebuild-never-waits-for-hours)) |
+| `whizbang.maintenance.damaged_index.blank_entries` | Gauge\<long\> | Blank entries in an index a table rewrite damaged and the last cycle could not repair; tagged by `index` and `table`. See [damaged indexes](#damaged-indexes) |
+| `whizbang.maintenance.damaged_index.duplicate_keys` | Gauge\<long\> | Keys of a damaged unique index that two or more rows hold, which keeps it from being rebuilt; tagged by `index` and `table` |
+| `whizbang.maintenance.damaged_index.repaired` | Counter\<long\> | Indexes a table rewrite had damaged, or may have, that the maintenance cycle rebuilt; tagged by `index` and `table` |
 | `whizbang.maintenance.task_failures` | Counter\<long\> | Maintenance tasks and registered steps that failed, one per failed cycle; tagged by `task` ([a task that keeps failing is reported](../infrastructure/maintenance#a-task-that-keeps-failing-is-reported)) |
 | `whizbang.maintenance.consecutive_failures` | Gauge\<long\> | The cycles in a row a task or step that is failing has failed; tagged by `task`. The name leaves the gauge once it runs again. At `Whizbang:Workers:Maintenance:FailedCyclesBeforeError` (default 3) the failure is logged once as an error. Alert on it |
 
@@ -1025,6 +1028,32 @@ transaction stayed open, and nothing said so.
 {verified: QueueIndexReindexStepTests.Run_ARebuildThatGaveUp_WarnsNamingTheBlockers_CountsIt_AndDropsItsCopyAsync, QueueIndexReindexSqlTests.TheStep_BehindAnIdleTransaction_GivesUp_NamesTheBlocker_CountsIt_AndLeavesNoLeftoverAsync}
 
 `Whizbang.WorkCoordinator` also carries the `whizbang.maintenance.task.duration` and `whizbang.maintenance.task.rows_affected` histograms listed under its [Maintenance](#work-coordinator) heading; the per-task counter and the retention adoption signal live here.
+
+### Damaged indexes {#damaged-indexes}
+
+{verified: DamagedIndexRepairStepTests.WhatIsLeft_IsMeasuredByIndexAndTable_UntilTheReadingIsWithdrawnAsync, DamagedIndexRepairStepTests.ADamagedIndexWithOneRowPerKey_IsRebuilt_WarnsAndCountsItAsync}
+
+An earlier pg_squeeze rewrite could leave [blank entries in an index](../infrastructure/storage-maintenance#blank-index-entries).
+The maintenance cycle finds and repairs them, and these instruments show what it did and what it could not do. All three
+carry the tags `index` and `table`.
+
+- **The two gauges are what is left** after the last cycle. Only the holder of the maintainer duty reports them, and it
+  stops when it loses the duty. An index that is sound or repaired has no series.
+- **Above zero means a repair is still owed.** Until then a lookup by the full key can miss rows. `blank_entries` alone
+  usually goes away on a later cycle, once the rebuild gets its locks. `duplicate_keys` that stays above zero needs a
+  person: see [resolve two rows by hand](../infrastructure/storage-maintenance#damaged-index-by-hand).
+- **`repaired` counts rebuilt indexes,** the ones rebuilt only as a precaution included.
+
+```promql{title="Damaged indexes that still owe a repair" description="PromQL: the indexes the maintenance cycle has not been able to repair, and the repairs of the last day." category="Observability" difficulty="BEGINNER" tags=["metrics", "index", "prometheus", "storage"] tests=["DamagedIndexRepairStepTests.WhatIsLeft_IsMeasuredByIndexAndTable_UntilTheReadingIsWithdrawnAsync"]}
+# Alert: two rows still hold one key
+max by (table, index) (whizbang_maintenance_damaged_index_duplicate_keys) > 0
+
+# Alert when it lasts: blank entries the cycle has not repaired
+max by (table, index) (whizbang_maintenance_damaged_index_blank_entries) > 0
+
+# Repairs in the last day
+sum by (table) (increase(whizbang_maintenance_damaged_index_repaired_total[1d]))
+```
 
 ### What cleanup has left to do {#pending-reclamation}
 
