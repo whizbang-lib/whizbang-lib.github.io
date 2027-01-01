@@ -71115,6 +71115,11 @@
         "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs",
         "testMethod": "Rebuild_AnObjectThatAlsoHoldsThisServicesOwnEvent_RebuildsOnlyTheQueuedGroupAsync",
         "linkSource": "XmlTag"
+      },
+      {
+        "testFile": "tests/Whizbang.Data.Dapper.Postgres.Tests/ObjectArchivedCarriedEventsTests.cs",
+        "testMethod": "AnEventPlacedByVerification_IsArchivedInItsEpoch_AndRestoredIntoItAsync",
+        "linkSource": "XmlTag"
       }
     ],
     "HasObjectsAwaitingPositionsAsync": [
@@ -436792,6 +436797,15 @@
       }
     ],
     "ObjectArchivedCarriedEventsTests.Rebuild_AnObjectThatAlsoHoldsThisServicesOwnEvent_RebuildsOnlyTheQueuedGroupAsync": [
+      {
+        "sourceFile": "src/Whizbang.Data.Postgres/PostgresObjectArchiveStore.cs",
+        "sourceLine": 857,
+        "sourceSymbol": "IndexArchivedPositionsAsync",
+        "sourceType": "Method",
+        "linkSource": "XmlTag"
+      }
+    ],
+    "ObjectArchivedCarriedEventsTests.AnEventPlacedByVerification_IsArchivedInItsEpoch_AndRestoredIntoItAsync": [
       {
         "sourceFile": "src/Whizbang.Data.Postgres/PostgresObjectArchiveStore.cs",
         "sourceLine": 857,
@@ -827974,12 +827988,12 @@
     }
   ],
   "metadata": {
-    "generated": "2027-01-01T02:34:03.021Z",
+    "generated": "2027-01-01T02:55:28.042Z",
     "sourceFiles": 3229,
-    "testFiles": 6080,
-    "totalLinks": 36546,
+    "testFiles": 6081,
+    "totalLinks": 36547,
     "codeSymbols": 5624,
-    "testMethods": 30922,
+    "testMethods": 30923,
     "linkHealthFindings": 210
   }
 }
