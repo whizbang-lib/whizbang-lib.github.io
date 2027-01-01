@@ -16,7 +16,6 @@ codeReferences:
   - src/Whizbang.Core/Workers/TransportDeadLetterDrainWorker.cs
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Workers/DeadLetterRecoveryWorker.cs
   - src/Whizbang.Core/Workers/HeartbeatWorker.cs
@@ -65,7 +64,6 @@ As of v0.681, zero D-class workers remain — every previously-polling worker ei
 | `PerspectiveWorker` | A | `WorkSignalCategory.Perspective` + `NotifyHealthyPollingIntervalMilliseconds` safety-net (default 1 s, equal to the poll interval; raise to relax) | v0.681 slice 7a wired the previously-unused signal |
 | `DeadLetterRecoveryWorker` | A | `WorkSignalCategory.DeadLetterReady` + `ScanIntervalMinutes` backstop (10 min) | v0.681 slice 7c added the AFTER INSERT trigger |
 | `TransportDeadLetterDrainWorker` | E (push planned) | Timer poll — `IntervalMinutes` (default 10 min) | v0.681 slice 7d added the `ITransport.SubscribeToDeadLetterAsync` push contract (default throws `NotSupportedException`), but neither this worker nor any shipped transport wires it yet — polling is the only active path today |
-| `OutboxPublishWorker` | B | `IWorkChannelWriter` | Drained when ClaimWorker dispatches |
 | `InboxHandlerWorker` | B | `BatchFlusher<HandlerCommitRequest>` | |
 | `InboxDispatchWorker` | B | `IInboxChannelWriter` | |
 | `InboxDrainWorker` | B | `IInboxDrainChannel` | |

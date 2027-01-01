@@ -14,7 +14,6 @@ codeReferences:
   - src/Whizbang.Core/Dispatcher.cs
   - src/Whizbang.Core/Workers/PerspectiveWorker.cs
   - src/Whizbang.Core/Workers/TransportConsumerWorker.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Workers/ClaimWorker.cs
   - src/Whizbang.Core/Workers/InboxDrainWorker.cs
   - src/Whizbang.Core/Workers/InboxDispatchWorker.cs
@@ -53,7 +52,6 @@ testReferences:
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/InboxFlushFailureRecorderTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/OutboxFlushFailureCallbackTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/InboxDispatchWorkerBranchCoverageTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PrePublishGateForensicPreservationTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDeadLetterFilterTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/TransportConsumerWorkerUnstorableMessageTests.cs
@@ -108,7 +106,7 @@ Silence noisy Whizbang components in development by adding overrides to your `ap
       "Whizbang.Core.Dispatcher": "None",
       "Whizbang.Core.Workers.PerspectiveWorker": "None",
       "Whizbang.Core.Workers.TransportConsumerWorker": "None",
-      "Whizbang.Core.Workers.OutboxPublishWorker": "Warning",
+      "Whizbang.Core.Workers.OutboxDrainWorker": "Warning",
       "Whizbang.Transports.RabbitMQ": "Warning"
     }
   }
@@ -148,7 +146,7 @@ To temporarily re-enable a category for debugging, set it to `"Debug"`:
 | Category | Description | Default Level |
 |----------|-------------|---------------|
 | `Whizbang.Core.Workers.PerspectiveWorker` | Perspective batch processing diagnostics — logs work item counts, stream/perspective grouping, and empty-batch warnings. | Debug |
-| `Whizbang.Core.Workers.OutboxPublishWorker` | Outbox publish worker: startup/shutdown summary at `Information`; publish failures below the attempt cap and missing-transport conditions at `Warning`; a message it dead-letters as the [dead-letter record](#dead-lettered-messages). | Information |
+| `Whizbang.Core.Workers.OutboxDrainWorker` | Outbox drain worker, which publishes the outbox: start and stop, and a hold while the transport is not ready, at `Information`; a failed publish attempt ([retried attempts](#retried-attempts)) and a missing publish strategy at `Warning`; a message it dead-letters as the [dead-letter record](#dead-lettered-messages). | Information |
 | `Whizbang.Core.Workers.ClaimWorker` | Work-claim poller: startup/shutdown and NOTIFY-gate reconnects at `Information`; tick failures and heartbeat problems at `Warning`; a [database that keeps failing](#database-failure-escalation) at `Error`, once. | Information |
 | `Whizbang.Core.Workers.TransportConsumerWorker` | Transport consumer startup and subscription management. Logs a one-line summary at `Information` on start; per-destination and per-subscription detail at `Debug`. | Information |
 | `Whizbang.Core.Workers.InboxDrainWorker` | Inbox drain: turns claimed stream ids into queued inbox rows. Working-set budget hand-backs at `Information`; transient database failures, hand-back failures, and rows whose envelope cannot be read, at `Warning`; such a row past `MaxInboxAttempts` as the [dead-letter record](#dead-lettered-messages); a drain batch lost to a defect, and a [database that keeps failing](#database-failure-escalation) (once), at `Error`. See [Inbox pipeline events](#inbox-pipeline-events). | Information |
@@ -324,7 +322,6 @@ fail: Whizbang.Core.Workers.InboxDispatchWorker[1901]
 | Inbox: an envelope the drain cannot read, attempts exhausted ([unreadable rows](../workers/inbox-dispatch-worker#unreadable-rows)) | `InboxDrainWorker` | `MaxAttemptsExceeded` | The read failure, with the attempts and the bound; the read's exception | {verified: InboxDrainWorkerGapTests.UnreadableRow_PastTheAttemptBound_IsDeadLetteredWithOneRecord_AndNotFailedAgainAsync, InboxDrainWorkerGapTests.UnreadableRow_PastTheAttemptBound_LogsTheRecordAtTheConfiguredLevelAsync} |
 | Inbox: a payload the serializer refuses | `InboxDispatchWorker` | `SerializationError` | The serializer's exception | {verified: InboxDispatchWorkerUndeserializablePayloadTests.Dispatch_PayloadRefused_DeadLetterRecordCarriesTheRefusalAtErrorAsync} |
 | Inbox: a composite over its own cap or the consumer's budget, or a failed fan-out | `InboxDispatchWorker` | `CompositeInnerEventLimitExceeded` or `CompositeExpansionFailure` | The refusal text | {verified: InboxDispatchWorkerBranchCoverageTests.CompositeOverOwnCap_MovedToTheDeadLetterStore_LogsTheDeadLetterRecordAtErrorAsync, InboxDispatchWorkerBranchCoverageTests.CompositeOverOwnCap_NoDeadLetterStore_LogsTheRecordForTheTerminalCompletionAsync, InboxDispatchWorkerBranchCoverageTests.CompositeOverConsumerBudget_NoDeadLetterStore_LogsTheRecordForTheTerminalCompletionAsync} |
-| Outbox publish worker: attempts at the cap | `OutboxPublishWorker` | `MaxAttemptsExceeded` | The publish exception when one was thrown, else the publish result's error | {verified: OutboxPublishWorkerDlqPromotionTests.SingularPublish_AttemptsAtCap_LogsTheDeadLetterRecordAtErrorWithTypeAndErrorAsync, OutboxPublishWorkerDlqPromotionTests.SingularPublish_ThrowsAtCap_RecordCarriesTheExceptionAsync} |
 | Outbox drain worker: the pre-publish gate | `OutboxDrainWorker` | `MaxAttemptsExceeded` | The row's recorded error | {verified: PrePublishGateForensicPreservationTests.PrePublishGate_Promotes_LogsTheDeadLetterRecordAtErrorAsync} |
 | Perspective worker: apply failures above the bound | `PerspectiveWorker` | `MaxAttemptsExceeded` | The failure and lease counts, perspective, stream and event | {verified: PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MovedToDeadLetters_LogsTheDeadLetterRecordAtErrorAsync} |
 | Transport consumer: a received message it cannot store ([custody](../dead-letter-queue/transport-recovery#custody-record)) | `TransportConsumerWorker` | The cause, such as `SerializationError`, or `InboxStoreFailed` for a message the inbox store refused ([a message the store refuses](../../messaging/transports/transport-consumer#a-message-the-store-refuses)) | The cause's exception and description, and the destination it came from | {verified: TransportConsumerWorkerUnstorableMessageTests.SerializationFails_LogsTheDeadLetterRecordAtErrorWithTypeAndCauseAsync} |
@@ -338,7 +335,7 @@ These are found by machine: every caller of the entry points that write `wh_dead
 of the same paths.
 
 **What gets no record.** A failure that will be retried is not a dead letter: every path logs it at Warning with
-the attempt's exception (the inbox dispatch worker and the outbox publish worker as EventId 4 in both categories; the
+the attempt's exception (the inbox dispatch worker as EventId 4; the
 rest are listed under [retried attempts](#retried-attempts)), and none logs the record until the attempts run out.
 Two bounded failures keep an Error line for the reasons under [failures that stay at Error](#kept-at-error).
 A row another path already moved gets none, because that path logged it; a drain that finds a message already in
@@ -349,7 +346,7 @@ message is retried, except where the inbox finishes the row for good anyway (att
 composite: above). Refusals the database makes inside the store
 functions on a write nobody awaits (a mixed-kind, sealed or archived stream) dead-letter rows with no process-side
 point to log from; a write that is awaited throws to its caller instead.
-{verified: InboxDispatchWorkerDeadLetterLogTests.Dispatch_ThatThrowsBelowTheBound_LogsWarningAndNoRecordAsync, OutboxPublishWorkerDlqPromotionTests.SingularPublish_ThrowsBelowCap_LogsTheAttemptAtWarningAndNoRecordAsync, OutboxDrainWorkerCoverageTests.PublishOneAsync_PublishThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, PerspectiveWorkerDeepPathChannelTests.Worker_RunnerThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_RowAlreadyGone_LogsNoRecordAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_ControlPlaneDrop_LogsTheDropAtWarningAndNoRecordAsync, PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MoveThrows_LogsNoRecordAsync, InboxFlushFailureRecorderTests.RecordAsync_DeadLetterWriteFails_LogsNoDeadLetterRecordAsync}
+{verified: InboxDispatchWorkerDeadLetterLogTests.Dispatch_ThatThrowsBelowTheBound_LogsWarningAndNoRecordAsync, OutboxDrainWorkerCoverageTests.PublishOneAsync_PublishThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, PerspectiveWorkerDeepPathChannelTests.Worker_RunnerThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_RowAlreadyGone_LogsNoRecordAsync, InboxDispatchWorkerDeadLetterLogTests.MaxAttempts_ControlPlaneDrop_LogsTheDropAtWarningAndNoRecordAsync, PerspectiveWorkerDeadLetterFilterTests.FailuresAboveMax_MoveThrows_LogsNoRecordAsync, InboxFlushFailureRecorderTests.RecordAsync_DeadLetterWriteFails_LogsNoDeadLetterRecordAsync}
 
 ### Why it is logged this way {#dead-letter-record-design}
 
@@ -369,7 +366,7 @@ point to log from; a write that is awaited throws to its caller instead.
   Error, the record, when it is dead-lettered. Error then means a message was dead-lettered, the host has a
   failure that retrying will not fix, or the database has kept failing past the
   [threshold](#database-failure-escalation), and an alert on Error does not fire for a message whose retry succeeds.
-  {verified: InboxDispatchWorkerDeadLetterLogTests.Dispatch_ThatThrowsBelowTheBound_LogsWarningAndNoRecordAsync, OutboxPublishWorkerDlqPromotionTests.SingularPublish_ThrowsBelowCap_LogsTheAttemptAtWarningAndNoRecordAsync, OutboxDrainWorkerCoverageTests.PublishOneAsync_PublishThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, PerspectiveWorkerDeepPathChannelTests.Worker_RunnerThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, AzureServiceBusTransportReceiveGuardTests.ProcessMessage_WhenThePolicyNamesAnUnrecognizedAction_LeavesTheMessageUnsettledAsync, RabbitMQTransportLoggingBranchTests.Receive_HandlerThrowsBelowMaxWithLogger_LogsTheAttemptAndRetryAtWarningAsync, TransportBatchGuardTests.AnOrdinaryFaultFailsTheBatchTooAsync}
+  {verified: InboxDispatchWorkerDeadLetterLogTests.Dispatch_ThatThrowsBelowTheBound_LogsWarningAndNoRecordAsync, OutboxDrainWorkerCoverageTests.PublishOneAsync_PublishThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, PerspectiveWorkerDeepPathChannelTests.Worker_RunnerThrows_LogsTheAttemptAtWarningWithItsExceptionAsync, AzureServiceBusTransportReceiveGuardTests.ProcessMessage_WhenThePolicyNamesAnUnrecognizedAction_LeavesTheMessageUnsettledAsync, RabbitMQTransportLoggingBranchTests.Receive_HandlerThrowsBelowMaxWithLogger_LogsTheAttemptAndRetryAtWarningAsync, TransportBatchGuardTests.AnOrdinaryFaultFailsTheBatchTooAsync}
 - **The level is an option, Warning or Error.** A service whose alerting should not fire on dead letters sets
   [`Whizbang:DeadLetterLogging:Level`](../configuration/configuration-reference#dead-letter-logging) to `Warning`.
   Every path, including the ones the transports build for themselves, reads the same bound value.
@@ -415,7 +412,6 @@ the retired lines reads EventId 1901 instead:
 | Before | Now |
 |---|---|
 | `InboxDispatchWorker` EventId 5, Warning (`dead-lettered message … attempts > max`) | The record |
-| `OutboxPublishWorker` EventId 6, Warning (`dead-lettered … moved to wh_dead_letters`) | The record |
 | `OutboxDrainWorker` EventId 10, Warning (`dead-lettered message … attempts > max`) | The record |
 | `PerspectiveWorker` dead-letter Warning (`dead-lettered perspective event …`, no EventId) | The record; the failure counts and identities are in `LastError` |
 | `TransportConsumerWorker` Error for a message it could not store (`could not be stored in the inbox and was dead-lettered with its body`) | The record, carrying the cause's exception. When custody fails too, the Critical line now names the cause's description |
@@ -596,7 +592,7 @@ A good starting point for local development that keeps the console readable:
       "Whizbang.Core.Dispatcher": "None",
       "Whizbang.Core.Workers.PerspectiveWorker": "None",
       "Whizbang.Core.Workers.TransportConsumerWorker": "None",
-      "Whizbang.Core.Workers.OutboxPublishWorker": "Warning",
+      "Whizbang.Core.Workers.OutboxDrainWorker": "Warning",
       "Whizbang.Core.Tags.MessageTagProcessor": "None",
       "Whizbang.Transports.RabbitMQ": "Warning"
     }

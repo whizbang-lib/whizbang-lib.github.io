@@ -764,6 +764,72 @@ These matter to services that run [stream integrity](../resilience/stream-integr
 
 ## Unreleased
 
+### A receptor with no `[FireAt]` is delivered at least once for a received message {#default-receptor-at-least-once}
+
+*[#3427](https://github.com/whizbang-lib/whizbang/issues/3427), [#3364](https://github.com/whizbang-lib/whizbang/issues/3364)*
+
+- **What changed:** for a message another service sent, a receptor with no `[FireAt]` now runs with the inline PostInbox
+  stage, before the inbox row is completed, where it ran detached after the completion. A receptor at `PreInboxInline`
+  or `PostInboxInline`, or with no `[FireAt]`, that throws leaves the row uncompleted: the message is retried after its
+  backoff and dead-lettered past `MaxInboxAttempts`. A stage that threw is run again on the retry, where it was once
+  skipped as already fired. A receptor with no `[FireAt]` also handles a received composite, before it is split.
+- **Who is affected:** every service that receives messages. The default guarantee for a received message changes from
+  at most once to at least once: such a receptor can run more than once for one message, it delays its row's
+  completion and holds the row's lease while it runs, and its exception retries the message where it was once only
+  logged.
+- **What to do:** make those receptors safe to run again for the same message. Attribute a receptor that must not
+  delay or fail its message `[FireAt(LifecycleStage.PostInboxDetached)]`, which keeps the earlier behavior. Declare a
+  receptor that runs longer than about 20 minutes with
+  [`[LongRunning]`](../fundamentals/receptors/long-running-receptors.md). See
+  [when a receptor throws](../messaging/inbox-pattern.md#when-a-receptor-throws).
+
+### The channel-based outbox publisher is removed; `IWorkChannelWriter` is `INewWorkSignal` {#outbox-publish-worker-removed}
+
+*[#3397](https://github.com/whizbang-lib/whizbang/issues/3397), [#3429](https://github.com/whizbang-lib/whizbang/issues/3429)*
+
+- **What changed:** `OutboxPublishWorker`, `OutboxPublishWorkerOptions` and `WorkBatch.OutboxWork` are removed; the
+  per-stream outbox drain was already the only path that published. `IWorkChannelWriter` and `WorkChannelWriter` are
+  renamed `INewWorkSignal` and `NewWorkSignal`, and keep one wake signal (`OnNewWorkAvailable` /
+  `SignalNewWorkAvailable`). Removed because nothing used them: the perspective new-work signal
+  (`OnNewPerspectiveWorkAvailable` / `SignalNewPerspectiveWorkAvailable`), `PerspectiveWorker.RequestImmediatePoll()`,
+  `IMessageDiscardPolicy.EvaluateOutbox` and `MessageDiscardGate.Outbox`, and the counters
+  `whizbang.publisher.lease_renewals` and `whizbang.publisher.buffered_messages`.
+- **Who is affected:** hosts that set a `Whizbang:Workers:OutboxPublish` key; code that names the renamed types, builds a
+  `PerspectiveWorker` or a `ClaimWorker` by hand, or implements `IWorkCoordinator`, `IWorkChannelWriter` or
+  `IMessageDiscardPolicy`; dashboards on either `whizbang.publisher.*` counter or on `gate="outbox"` of
+  `whizbang.message.skipped`.
+- **What to do:** delete the settings; each is reported at startup as a
+  [removed key](../operations/configuration/configuration-reference.md#removed-keys) with its replacement, where it has
+  one. Rename the types, and the named arguments `workChannelWriter:` and `ClaimWorker`'s `outboxChannel:` to
+  `newWorkSignal:`. Code that constructs a `ClaimWorker` by hand also passes the host's `IMessagePublishStrategy`, a
+  new required constructor parameter after the signal bus
+  ([#3426](https://github.com/whizbang-lib/whizbang/issues/3426)): the claim reads from it whether the instance has a
+  transport, and a null is refused. A host that registers its workers with `AddWhizbang` changes nothing, since the
+  defaults register a strategy on every host. Delete `OutboxWork = []` from a `WorkBatch` you build, the removed members from a custom
+  implementation, and any call to the removed methods: each woke nothing. Delete the dashboard panels: the series were
+  always zero.
+
+### Unfinished lifecycle stages are replayed for a day {#lifecycle-replay-window}
+
+*[#3335](https://github.com/whizbang-lib/whizbang/issues/3335)*
+
+- **What changed:** a start runs the `PostAllPerspectives` and `PostLifecycle` stages that an earlier stop left unfinished.
+  It looked back 30 minutes and at most 2,000 events. It now looks back 24 hours with no limit, beside normal work.
+  See the [lifecycle replay](../operations/workers/perspective-worker#lifecycle-replay).
+- **Who is affected:** a service with receptors or hooks at those stages, and code that implements
+  `IWorkCoordinator.GetOrphanedLifecycleEventsAsync`, which now takes a time window and a position and returns a page.
+- **What to do:** nothing in most services. Set `Whizbang:Workers:Perspective:LifecycleReplay:Lookback` lower to replay
+  less, or to zero to turn the replay off.
+
+### A saga model's `Id` is its stream id {#saga-model-stream-id}
+
+*[#2746](https://github.com/whizbang-lib/whizbang/issues/2746)*
+
+- **What changed:** `BaseSagaModel.Id` carries `[StreamId]`, and a perspective model may inherit its stream id.
+- **Who is affected:** a saga model that declares its own `[StreamId]` under another name. It keeps working and gets
+  warning [WHIZ006](../operations/diagnostics/whiz006), which stops a build that treats warnings as errors.
+- **What to do:** remove that property and use `Id`, or write `[StreamId(Override = true)]` on it.
+
 ### The .NET 11 build no longer uses runtime async {#runtime-async-off}
 
 *[#3384](https://github.com/whizbang-lib/whizbang/issues/3384)*

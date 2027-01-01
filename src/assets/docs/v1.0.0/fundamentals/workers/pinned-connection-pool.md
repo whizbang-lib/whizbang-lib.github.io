@@ -85,7 +85,6 @@ Eligibility is **tier-driven**, not per-worker config. The tiers reflect measure
 | Worker | Why it's tier 1 |
 |---|---|
 | `ClaimWorker` | Hot poll loop — calls `claim_work` + 3× `claim_orphaned_*` per wake; biggest single DB-time consumer |
-| `OutboxPublishWorker` | Drains outbox work (`fetch_outbox_batch`), publishes, flushes completions |
 | `HeartbeatWorker` | Upserts `wh_service_instances` on its cadence (30 s default, 60 s when the alive-lock is held); always-on |
 | `LeaseRenewalWorker` | Flushes batched `wh_active_streams.lease_expiry` renewals as requests arrive; always-on |
 

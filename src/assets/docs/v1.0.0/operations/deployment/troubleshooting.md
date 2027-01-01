@@ -96,7 +96,7 @@ The `whizbang.queue.estimated_depth{queue_name="outbox"}` gauge tracks the same 
 
 ### Solution 1: Whizbang Workers Not Wired {#workers-not-wired}
 
-**Problem**: The publishing pipeline (claim/drain/publish workers) isn't running. The workers are registered by `AddWhizbang()` (which calls `AddWhizbangWorkers()` internally) together with a storage driver.
+**Problem**: The publishing pipeline (the claim and drain workers) isn't running. The workers are registered by `AddWhizbang()` (which calls `AddWhizbangWorkers()` internally) together with a storage driver.
 
 Calling `AddWhizbangWorkers()` yourself as well, for example to make the work pump legible next to the thing it drains, is harmless: the method is idempotent, and a second call registers nothing. Earlier versions registered the three startup steps additively, so a second call produced duplicate step names, the startup pipeline refused them inside a background service, and the host stopped during startup with the cause buried behind the schema DDL that `Migrate` logs.
 

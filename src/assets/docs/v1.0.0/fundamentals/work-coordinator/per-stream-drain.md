@@ -34,7 +34,6 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
   - src/Whizbang.Data.Postgres/Migrations/1802_TheReOfferPassesOverAStreamThatWaitsForItsHead.sql
   - src/Whizbang.Data.Postgres/Migrations/930_AFailureFlushTakesItsRowsInOnePass.sql
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
   - src/Whizbang.Core/Messaging/InFlightDrainMarkers.cs
   - src/Whizbang.Core/Workers/ClaimWorkerOptionsValidator.cs
   - src/Whizbang.Core/Workers/WorkerPipelineExtensions.cs
@@ -60,10 +59,10 @@ testReferences:
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperClaimDrainStoresTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxStreamRunDeadlockSqlTests.OnePass.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PrePublishGateForensicPreservationTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxWaitingStreamsDoNotCrowdTheReOfferTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperInboxDrainPrefixTests.cs
-  - tests/Whizbang.Core.Component.Tests/Workers/OutboxPublishWorkerDlqPromotionTests.cs
 ---
 
 # Per-stream drain
@@ -132,17 +131,16 @@ A row that keeps failing holds the rest of its stream until it is published, or 
 [dead-lettered](../../operations/dead-letter-queue/internal-dlq). The usual cause is a message sent to a topic that does
 not exist. Its stream stops visibly rather than going out with a hole in it; every other stream goes on.
 
-With the defaults that lasts about 40 minutes:
+With the defaults that lasts a little over 40 minutes:
 
-- **Attempts.** `Whizbang:Workers:OutboxPublish:MaxOutboxAttempts` and `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts`
-  are both 10 by default. The publish worker dead-letters the row when its tenth attempt fails; the drain dead-letters a
-  row it is handed past its own cap.
+- **Attempts.** `Whizbang:Workers:OutboxDrain:MaxOutboxAttempts` is 10 by default. The row is tried ten times, and the
+  drain dead-letters it, before any publish, when it is claimed an eleventh time.
 - **Waits.** Each failure defers the retry by 30 seconds times 2 to the power of the row's attempts, at most five
   minutes. The first attempt is already counted when it fails, so the waits are 1, 2 and 4 minutes, then 5 minutes each:
-  37 minutes over the nine retries, plus the time the attempts take.
+  42 minutes over the ten waits, plus the time the attempts take.
 
-Once the row is dead-lettered, the rows behind it are claimed and published in order. With either setting `null`, that
-worker does not dead-letter; with both `null`, the row is retried, and holds its stream, for as long as it fails. A
+Once the row is dead-lettered, the rows behind it are claimed and published in order. With the setting `null`, the row
+is never dead-lettered: it is retried, and holds its stream, for as long as it fails. A
 transport that is not ready charges no attempt, so an outage does not run a row out of attempts.
 
 To see which rows are holding a stream now:
@@ -159,6 +157,53 @@ ORDER BY attempts DESC;
 Fix the cause (create the topic, or correct the routing) and the next retry publishes the row and frees its stream. To
 let a poisoned row go sooner, lower both settings: the stream is freed earlier, and a transient failure has fewer
 retries before its message is dead-lettered.
+
+## An instance with no transport {#an-instance-with-no-transport}
+{verified: OutboxDrainWorkerCoverageTests.WithNoTransport_ARowThatNeedsATransport_IsLeftExactlyAsItWas_HoweverOftenItIsOfferedAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_AnOccurrencePassesTheRowsOnItsStreamThatNeedATransport_AndTheyAreLeftAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowWithNoDestination_IsCompletedWithNothingSentAndNoReceptorRun_ExactlyAsOnAHostWithATransportAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_ARowAContinuationBrings_IsLeftToo_AndTheStreamIsContinuedPastItAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_EitherPublishPath_HandedARowThatNeedsATransport_LeavesIt_AndDeliversWhatFollowsItOnItsStreamAsync, OutboxDrainWorkerCoverageTests.WithNoTransport_StartupSaysWhatIsStillDelivered_AndOnlyEnabledFalseSaysDisabledAsync, TransportlessClaimSqlTests.Fetch_ForAnInstanceWithNoTransport_ARowThatNeedsOneHoldsBackNothing_AndForAnyOtherCallerItStillDoesAsync, TransportlessClaimSqlTests.Fetch_ForAnInstanceWithNoTransport_ARowWithNoDestinationItDoesNotHold_StillHoldsBackWhatFollowsAsync, TransportlessClaimSqlTests.Continue_ForAnInstanceWithNoTransport_SkipsTheRowsThatNeedOne_UnleasedAndUncharged_AndForAnyOtherCallerLeasesThemAsync, TransportlessClaimCoordinatorTests.TheDrainsFetchAndContinuation_ForAnInstanceWithNoTransport_PassTheRowsThatNeedOneAsync}
+
+The outbox drain runs on a host that registers no transport (the host's `IMessagePublishStrategy` reports
+`IsConfigured` false). What it does with a row depends on whether the row has a destination:
+
+| Outbox row | On an instance with no transport |
+|---|---|
+| A schedule occurrence with no destination | Delivered to the service's own receptors, its only delivery, with the same pre-fire hook, run-as principal, attempt limit and retry as anywhere else. See [a host with no transport](../temporal/temporal-engine#a-host-with-no-transport) |
+| Any other row with no destination: an event stored for the event store only, a locally routed message | Completed with nothing sent and no receptor run, exactly as a transport's publish strategy completes it, so the outbox does not grow without bound |
+| A row that has a destination | Left for an instance that has a transport |
+
+**A destination-bound row is never leased here.** The [claim](claim-loop.md#an-instance-with-no-transport) of an
+instance with no transport leaves it unleased with its attempts untouched, and the drain's two calls follow the same
+rule (migration 1840, [#3426](https://github.com/whizbang-lib/whizbang/issues/3426)):
+
+- **The fetch** does not treat such a row as the stream's first pending row. The
+  [prefix rule](#a-stream-is-published-only-as-a-prefix) still holds for every row this instance can deliver: a row
+  with no destination that it does not hold still holds back what follows.
+- **The continuation** skips such a row as the claim's walk does, so it leases and charges none, and the run goes on
+  behind it.
+
+So a destination-bound row holds nothing back on this instance: the rows behind it on its stream, an occurrence among
+them, are delivered past it. The absent transport is never asked whether it is ready, and no pass waits on it.
+
+**The drain's own check is a safety net.** A destination-bound row can still reach the drain: the instance leased it
+before it lost its transport, or the store is a custom coordinator that does not read the fact (`IWorkCoordinator`'s
+transport-aware overloads of `FetchOutboxBatchAsync` and `ContinueOutboxStreamsAsync` default to the existing calls).
+The drain then leaves the row exactly as it found it: not handed to the publish strategy, not completed, not reported
+as failed (a failure report would release the row and its next claim would charge an attempt), not dead-lettered, and
+its lease not renewed. The stream goes on past it.
+
+**What an operator sees.**
+
+| EventId | Level | When |
+|---|---|---|
+| 4 | Warning | Once at startup: no transport is registered. Says that a message with no destination is handled here (an occurrence delivered, any other completed with nothing sent) and that a message with a destination stays in the outbox, unpublished |
+| 63 | Debug | The safety net left a destination-bound row: names the message and the stream that goes on past it |
+
+Category `Whizbang.Core.Workers.OutboxDrainWorker`. `OutboxDrainWorkerOptions.Enabled = false` is what turns the worker
+off; a missing transport does not.
+
+**The accepted limit.** A destination-bound row is sent only by an instance that has a transport. In a fleet where no
+instance has one, those rows wait in the outbox, unleased and with no attempt counted, and are never failed or
+dead-lettered. The query under [an instance with no transport](claim-loop.md#an-instance-with-no-transport) on the
+claim loop page lists them.
 
 ## An inbox stream is dispatched only as a prefix {#an-inbox-stream-is-dispatched-only-as-a-prefix}
 {verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_ARowInTheMiddleFails_WhatStandsBeforeItStillGoesOutAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync, InboxDrainPrefixSqlTests.Fetch_AFirstRowThisInstanceDoesNotHold_HoldsBackTheRowsBehindItAsync, InboxDrainPrefixSqlTests.Fetch_OtherStreams_AndRowsWithNoStream_AreUnaffected_AndAStreamNamedTwiceIsReturnedOnceAsync, DapperInboxDrainPrefixTests.TheHeadOfALeasedRunFails_TheRowsBehindItWaitForItsRetry_ThenGoOutInOrderAsync}
@@ -385,7 +430,7 @@ unstored and undispatched, with the attempt its claim charged given back. That *
 
 ## Immediate wake on new work {#immediate-poll}
 
-When a flush strategy writes new outbox or perspective rows, `IWorkChannelWriter.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
+When a flush strategy writes new outbox or perspective rows, `INewWorkSignal.SignalNewWorkAvailable()` raises `OnNewWorkAvailable` so the drain and claim workers wake immediately instead of waiting for the next polling interval.
 
 ## Log events {#log-events}
 

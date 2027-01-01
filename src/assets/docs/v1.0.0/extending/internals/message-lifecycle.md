@@ -21,7 +21,7 @@ codeReferences:
   - src/Whizbang.Core/Messaging/LifecycleStage.cs
   - src/Whizbang.Core/Workers/ServiceBusConsumerWorker.cs
   - src/Whizbang.Core/Workers/ClaimWorker.cs
-  - src/Whizbang.Core/Workers/OutboxPublishWorker.cs
+  - src/Whizbang.Core/Workers/OutboxDrainWorker.cs
   - src/Whizbang.Core/Messaging/OrderedStreamProcessor.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperWorkCoordinator.cs
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs

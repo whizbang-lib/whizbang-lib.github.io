@@ -229,7 +229,9 @@ touched a row is on the stream, so the result is exactly what live application w
   of a keyed perspective runs in place too, and the log says so; its streams are never written through the set-based
   batch, which writes one row per stream.
 - **Rewind** for a late event replays the stream from its start. A keyed perspective keeps no snapshots, so there is no
-  later point to start from; the triggering event only says why.
+  later point to start from; the triggering event only says why. When the stream holds no event the perspective reads,
+  a rewind [has nothing to apply](rewind.md#a-replay-with-nothing-to-apply) and keeps the rows as they are. A rebuild
+  still replaces them, so it removes the rows of such a stream.
 - A stream archived through a prefix has no snapshot to start from, so a rebuild skips it unless it may read the
   archive, as it does for any perspective without a snapshot.
 

@@ -167,7 +167,7 @@ loop:
   await wake (semaphore released by NOTIFY signal | local channel produce | adaptive timeout)
   using hold = await RunPermit.EnterAsync(ct)   ← waits while the run permit is closed; a stop ends the loop
   workBatch = await coordinator.ClaimWorkAsync(req, ct)
-  if workBatch.OutboxWork ∪ InboxWork ∪ PerspectiveStreamIds is non-empty:
+  if workBatch.InboxWork ∪ OutboxStreamIds ∪ InboxStreamIds ∪ PerspectiveStreamIds is non-empty:
     consecutiveEmptyPolls = 0
     OnBatchClaimed(workBatch)         ← downstream wiring (channels)
   else:
@@ -429,11 +429,15 @@ The notice the loop does act on is `whizbang.outbox_acquisition_full=true`, rais
 
 ## Distribution to channels
 
-When `claim_work` returns work, the C# coordinator deserializes envelopes and produces an `OutboxWork`/`InboxWork`/`PerspectiveStreamIds` shape. `ClaimWorker.OnBatchClaimed` fires; downstream consumers (or DI-wired channel writers in production) route to:
+When `claim_work` returns work, the C# coordinator builds a `WorkBatch`: claimed stream ids for the outbox, the inbox and the perspectives, and no outbox rows. `ClaimWorker.OnBatchClaimed` fires; downstream consumers (or DI-wired channel writers in production) route to:
 
-- `OutboxWork` → `IWorkChannelWriter` → consumed by `OutboxPublishWorker`
+- `OutboxStreamIds` → `IOutboxDrainChannel` → consumed by `OutboxDrainWorker`, which fetches each stream's rows
+- `InboxStreamIds` → `IInboxDrainChannel` → consumed by `InboxDrainWorker`
 - `InboxWork` → `IInboxChannelWriter` → consumed by inbox dispatch path
-- `PerspectiveStreamIds` → `IPerspectiveChannelWriter` → consumed by `PerspectiveProcessWorker`
+- `PerspectiveStreamIds` → `IPerspectiveDrainChannel` → consumed by `PerspectiveWorker`
+
+`INewWorkSignal` carries no work. It holds one wake signal: `SignalNewWorkAvailable`, which a flush raises after it stores rows and which wakes this loop.
+{verified: ClaimWorkerTests.Distribute_OutboxStreamIds_RoutedToOutboxDrainChannelAsync, ClaimWorkerTests.Distribute_OutboxDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync, ClaimWorkerTests.Distribute_InboxDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync, ClaimWorkerTests.Distribute_PerspectiveDrainChannel_WritesStreamIds_EvenWhenIsInFlightTrueAsync}
 
 Stream order within a partition is preserved by the SQL function; the channel itself preserves FIFO.
 
@@ -1690,6 +1694,70 @@ Two invariants:
 
 - **The instance calls it on itself.** Nothing is ever taken from a heartbeating instance by anyone else; the function only touches rows whose `instance_id` is the caller's, so a sibling's leases are never affected.
 - **A store without the function is not an error.** The default `IWorkCoordinator` implementation throws `NotImplementedException`; the worker logs that the rows stay leased to this instance until they lapse (the previous behavior) and keeps claiming. Both shipped drivers, EF Core and Dapper, implement it; on a halt the [run-control path](#release-on-halt) logs the failure of a store without it and the halt goes on.
+
+## An instance with no transport {#an-instance-with-no-transport}
+{verified: TransportlessClaimSqlTests.Claim_AnInstanceWithNoTransport_LeasesOnlyTheRowsWithNoDestination_AndChargesNoOtherAsync, TransportlessClaimSqlTests.Claim_AnInstanceWithNoTransport_PassesTheRowsOfAStreamThatNeedATransport_InOrderAsync, TransportlessClaimSqlTests.Claim_AnInstanceWithNoTransport_IsNotHeldBehindARetryOrAVanishedPeersLeaseThatNeedsATransportAsync, TransportlessClaimSqlTests.Claim_AnInstanceWithATransport_ClaimsExactlyAsACallerThatSaysNothingAsync, TransportlessClaimSqlTests.ClaimWork_FromAnInstanceWithNoTransport_OffersOnlyTheStreamsItCanDeliver_AndChargesNoOtherRowAsync, TransportlessClaimSqlTests.TwoInstances_OneWithNoTransport_TheRowThatNeedsOneIsClaimedOnlyByTheOther_AndTheOccurrenceByEitherAsync, TransportlessClaimSqlTests.TwoInstances_ARowThatNeedsATransport_OnAPartitionTheInstanceWithNoneOwns_IsTakenByTheOtherOnceItOwnsThePartitionAsync, ClaimWorkerAcquisitionBoundsTests.Claim_SaysWhetherTheInstanceHasATransport_FromItsPublishStrategyAsync, ClaimWorkRequestTests.HasTransport_DefaultsToTrue_SoACallerThatSaysNothingClaimsEveryRowAsync}
+
+A service's instances are not always alike: a worker-only process, or a host that registers no transport package, runs
+beside instances that publish. An instance with no transport can deliver an outbox row that has no destination, and
+can never send one that has. Every claim therefore says whether its instance has a transport
+(`ClaimWorkRequest.HasTransport`, `p_has_transport` in SQL), and the claim of an instance with none takes only what
+that instance can deliver ([#3426](https://github.com/whizbang-lib/whizbang/issues/3426), migration 1840).
+
+The claim worker reads the fact once, when it is built, from the host's publish strategy
+(`IMessagePublishStrategy.IsConfigured`). The framework registers a strategy on every host; the one a host with no
+transport gets reports itself unconfigured. The strategy is a required constructor parameter of `ClaimWorker`, so a
+worker is never built without the fact: code that constructs one by hand passes the host's strategy, and a null is
+refused.
+
+| Work | Claimed by an instance with no transport? |
+|---|---|
+| An outbox row with no destination: a schedule occurrence, an event stored for the event store only, a locally routed message | Yes. The instance delivers it itself (see [per-stream drain](per-stream-drain.md#an-instance-with-no-transport)) |
+| An outbox row that has a destination | No. It is not read into the claim's window, is no row of a stream's walk, and is no retry or vanished peer's lease to wait behind. It stays unleased, and its attempts are untouched |
+| Inbox and perspective work | Yes, as on any instance. The fact is handed to the outbox acquisition only |
+
+Three things follow:
+
+- **Nothing is charged.** Before this, such an instance leased destination-bound rows it could not send. An instance
+  that could send them could not take them while the lease lived, and every claim counted an attempt against the
+  message, moving it toward its dead-letter threshold without one publish having been tried.
+- **The stream goes on.** The rows behind a destination-bound row on its stream are the stream's next rows for this
+  instance, so a schedule occurrence that follows one is still claimed and delivered. Order between the rows of one
+  stream that this instance delivers and the rows of that stream another instance sends is therefore not kept: the
+  first pass the second.
+- **Ownership does not change.** A destination-bound row on a partition, or on a stream, that an instance with no
+  transport owns is taken by an instance that has one once that instance comes to own it: the partition map moves, the
+  stream's lease lapses, or the owner stops. Until then the row waits, unleased and uncharged.
+
+**The accepted limit.** The claim decides who may lease a row, not who should own its partition. In a fleet where no
+instance has a transport, nothing ever takes a destination-bound row: it waits in the outbox, not failed and not
+dead-lettered, until an instance with a transport joins. The same is true, for as long as it lasts, of a row on a
+partition that only instances with no transport own.
+
+**Cost.** For an instance with a transport the claim is unchanged: no write, statement or round trip is added, only
+one bound parameter, and the plan is the one it had. For an instance with none, each window and each walk reads the
+destination of the rows it visits and passes over the ones that need a transport, so its poll is priced by how many
+such rows stand ahead of what it can take.
+
+**A custom coordinator.** `ClaimWorkRequest.HasTransport` defaults to `true`, which claims every row as every caller
+did before the fact existed. A coordinator that does not read it behaves as before, and the outbox drain's own check
+is then what leaves a destination-bound row alone.
+
+**What an operator sees.** At startup the outbox drain of such an instance logs one Warning (EventId 4, category
+`Whizbang.Core.Workers.OutboxDrainWorker`) saying that no transport is registered and what is still delivered. The
+destination-bound rows are visible in the outbox as pending rows that nobody holds:
+
+```sql{title="Outbox rows waiting for an instance with a transport" description="Lists pending outbox rows that have a destination and no lease, with their attempts, which an instance with no transport leaves untouched" category="Operations" difficulty="INTERMEDIATE" tags=["Outbox", "SQL", "Operations", "Transport"]}
+SELECT stream_id, message_id, destination, attempts, created_at
+FROM wh_outbox
+WHERE processed_at IS NULL
+  AND destination IS NOT NULL AND destination <> ''
+  AND (instance_id IS NULL OR lease_expiry < now())
+ORDER BY created_at;
+```
+
+Rows listed here on a healthy fleet are in transit to an instance that publishes. Rows that stay listed, with
+`attempts` not rising, mean no instance with a transport owns their partition.
 
 ## Recovery {#recovery}
 {verified: HolderReleaseSqlTests.EveryWholeHolderRelease_GoesThroughTheOneReleaseFunction_AndWritesNoLeaseOfItsOwnAsync, ClaimMapModeExpiredLeaseSqlTests.WhileTheSweepRuns_AnotherHoldersLapsedLease_IsLeftToIt_AndOpensNoGuardAsync, ClaimMapModeExpiredLeaseSqlTests.WhileTheSweepRuns_TheClaimersOwnLapsedLease_IsStillTaken_ChargedAndStampedAsync, ClaimMapModeExpiredLeaseSqlTests.WithoutAFreshSweep_AnotherHoldersLapsedLease_IsReclaimedPerPoll_AsBeforeAsync, ClaimMapModeExpiredLeaseSqlTests.InTheLegacyMode_AnotherHoldersLapsedLease_IsReclaimed_WhateverTheSweepAsync}

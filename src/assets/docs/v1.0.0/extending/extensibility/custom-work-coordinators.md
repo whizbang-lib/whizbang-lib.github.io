@@ -169,7 +169,6 @@ public class RedisWorkCoordinator : IWorkCoordinator {
     }
 
     return new WorkBatch {
-      OutboxWork = [],
       InboxWork = [],
       PerspectiveWork = [],
       OutboxStreamIds = claimedStreams  // drain worker fetches bodies per stream
