@@ -519,10 +519,27 @@ The re-probe is corroborated by a zero-cost empirical check on real traffic. The
 doorbell rings on every **empty→non-empty edge** (a stream's first pending row per category). When the
 claim loop discovers *fresh* work on that edge by a plain poll — no doorbell preceded it, while the
 notify gate believes NOTIFY is healthy — it records a **missed doorbell** on `SignalBusLivenessState`;
-a doorbell-preceded discovery resets the streak. After `SignalBusOptions.MissedDoorbellThreshold`
-consecutive misses (default 3) the `signal-bus` component degrades with the reason. Transports also
-stamp `LastWireSignalAt` on every received notification, so "when did a doorbell last actually arrive"
-is always answerable.
+a doorbell-preceded discovery resets the streak. Transports also stamp `LastWireSignalAt` on every received
+notification, so "when did a doorbell last actually arrive" is always answerable.
+
+#### Missed doorbells are a suspicion, the probe decides {#missed-doorbells-are-a-suspicion}
+{verified: SignalBusMissedDoorbellProbeTests.FindsWithNoDoorbell_OnARouteThatWorks_AreNeverReportedAsAnOutageAsync, SignalBusMissedDoorbellProbeTests.FindsWithNoDoorbell_OnARouteThatDied_AreReportedAtOnceAsync}
+
+Three missed doorbells in a row do not mean NOTIFY is down. Plenty of work rings nothing: a row that came due, a lease
+that ran out. A sender can die before it rings, which says nothing about this instance's connection. And a loop that
+[claims every second](../work-coordinator/claim-loop.md#one-second-between-claims) may simply be quicker than a doorbell
+on its way.
+
+So a run of them is a **reason to test the wire now**, not at the next scheduled re-probe. The bus sends itself the same
+loopback probe it uses at startup, and only the probe's verdict reports an outage:
+
+| The probe | The `signal-bus` component |
+|---|---|
+| passes | stays Operational, and the run of missed doorbells is over |
+| fails | reports Degraded within the probe's timeout (5 s), instead of up to 5 minutes later |
+
+On a host that runs no probe loop the count is all there is, and it degrades the component as before.
+{verified: SignalBusMissedDoorbellProbeTests.WithNothingToTestTheWire_TheCountStillDegradesAsync, SignalBusMissedDoorbellProbeTests.FewerFindsThanTheThreshold_TestNothingAsync}
 
 Together the layers answer both halves of the operational question: *does the route work at all*
 (probe, on a schedule) and *is it actually being used* (edge accounting, from live traffic).

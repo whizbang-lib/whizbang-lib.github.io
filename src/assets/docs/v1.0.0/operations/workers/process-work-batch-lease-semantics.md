@@ -202,8 +202,8 @@ Any non-empty batch resets `_consecutiveEmptyPolls` to zero, so the first wait a
 The `INotifySignalingGate` modulates the baseline:
 
 - **Gate unavailable** (LISTEN/NOTIFY broken): the loop pins to the tight `PollingIntervalMilliseconds` base — backoff is suspended so a listener outage never silently stretches claim latency.
-- **Gate healthy + `NotifyHealthyPollingIntervalMilliseconds` set** (default **5 000 ms**): the relaxed value replaces the tight base as the backoff's starting point (only when greater than the base). Set it to `null` to restore tight polling always.
-- **Gate healthy + `EnableSafetyNetPoll = false`**: pure NOTIFY-only mode — the loop sleeps indefinitely until an actual signal arrives. The safety net re-engages automatically the moment the gate flips unavailable.
+- **Gate healthy + `NotifyHealthyPollingIntervalMilliseconds` set** (default **1 000 ms**): the loop claims at least this often, and the interval does not grow while it finds nothing ([one second between claims](../../fundamentals/work-coordinator/claim-loop.md#one-second-between-claims)). Only failed claims back off. `null` sets no interval and restores the adaptive backoff.
+- **Gate healthy + `EnableSafetyNetPoll = false`**: pure NOTIFY-only mode, which gives up the one-second guarantee. Without the signal bus the loop sleeps indefinitely until an actual signal arrives. The safety net re-engages automatically the moment the gate flips unavailable.
 
 ### Wake-signal interruption
 
@@ -239,7 +239,7 @@ private void _wakeNow() {                // release the semaphore AND cancel a n
 |--------|---------|-------|
 | `PollingIntervalMilliseconds` | 250 | Tight base cadence (used when NOTIFY is unhealthy) |
 | `PollingMaxIntervalMilliseconds` | 10 000 | Backoff cap. Set ≤ the base interval to disable backoff entirely (kill-switch) |
-| `NotifyHealthyPollingIntervalMilliseconds` | 5 000 | Relaxed baseline while NOTIFY is healthy; `null` restores tight polling |
+| `NotifyHealthyPollingIntervalMilliseconds` | 1 000 | The longest pause between claims while nothing wakes the loop; `null` restores the adaptive backoff |
 | `EnableSafetyNetPoll` | `true` | `false` = pure NOTIFY-only when the gate is healthy |
 | `MaxStreamsPerBatch` | 1000 | Cap on rows per `claim_work` call; filling it triggers the drain-mode `whizbang.has_more` re-poll hint |
 | `LeaseSeconds` | 300 | Lease duration applied to claimed work |

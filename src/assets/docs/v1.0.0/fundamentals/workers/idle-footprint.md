@@ -18,7 +18,9 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Notifications/PgDurableSignalTailWorker.cs
   - src/Whizbang.Data.Postgres/Notifications/PgRoleElector.cs
   - src/Whizbang.Data.Postgres/Notifications/PgInstanceLifecycleMonitor.cs
+  - src/Whizbang.Core/Workers/ClaimWorker.cs
 testReferences:
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerCalmCadenceTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/AdaptiveIdleBackoffTests.cs
   - tests/Whizbang.Core.Tests/Observability/ProbeCadenceMetricsTests.cs
   - tests/Whizbang.Core.Tests/Observability/BacklogAgeCadenceTests.cs
@@ -92,6 +94,20 @@ With the default 30 s polling fallback, an idle durable signal tail runs 2, 4, 8
 
 The instance lifecycle monitor relaxes too, but under its own rule rather than this controller, because its cadence has to track how close any peer is to the liveness threshold: 5 s while any heartbeat row is past half the stale threshold, otherwise a sixth of the threshold clamped between 5 s and 30 s. See [Instance liveness](./instance-liveness.md#the-lifecycle-monitor-asks-the-two-signal-predicate). {verified: PgInstanceLifecycleMonitorUnitTests.ComputeTickInterval_FleetFresh_RelaxesToASixthOfTheThresholdAsync, PgInstanceLifecycleMonitorUnitTests.ComputeTickInterval_SomeoneHalfwayToTheThreshold_TicksFastAsync}
 
+## The claim loop does not back off {#the-claim-loop-does-not-back-off}
+{verified: ClaimWorkerCalmCadenceTests.Calm_ItClaimsEverySecond_AndNeverSlowsDownAsync, LostDoorbellIntegrationTests.AClaimThatFindsNothing_WritesNothing_AndLocksNoRowAsync}
+
+One loop keeps its cadence on purpose: an idle instance
+[claims once a second](../work-coordinator/claim-loop.md#one-second-between-claims). That claim is what notices a message
+whose doorbell was lost, and an idle service is where that message would wait longest. Delivery latency is never traded
+for a quieter database, so the backoff on this page is not used here.
+
+It is affordable because a claim with nothing to take ends at its short-circuit: one round trip, about a millisecond and
+60 buffers, no row written and no row locked. The
+[work-available pull sources](../work-coordinator/claim-loop.md#the-store-backed-pull-sources-back-off-too) do back off,
+because there are three of them, each with a query and a transaction of its own, and that number of queries was the cost.
+If the claim ever costs too much while idle, make it cheaper. Do not make it rarer.
+
 ## Duty election stays cheap while contended {#duty-election}
 
 Exclusive duties (`migrator`, `maintainer`, and the rest) are won through `IDutyElector`, and every duty is a [role assignment](/v1.0.0/operations/startup/capabilities-and-duties#role-assignment-the-default). Asking for a duty another instance holds costs one statement that reads the role row and writes nothing, so a contended attempt is cheap without any damping of its own.
@@ -122,7 +138,7 @@ Both meters use [passive counters](/v1.0.0/operations/observability/metrics#pass
 
 ## Expected idle statement rate
 
-Per instance, excluding the heartbeat itself and with default options: one durable signal tail scan per 30 s, one lifecycle scan per 25 s, one holder-loop vote per renew interval (5 s) covering every duty not held, a non-holder stamper's vote every `LeaderElectionRetry` (1.5 s), each a read while another instance holds the duty, and the backlog-age peek only on the admin plane. Under one statement per second.
+Per instance, excluding the heartbeat itself and with default options: [one claim a second](#the-claim-loop-does-not-back-off), one durable signal tail scan per 30 s, one lifecycle scan per 25 s, one holder-loop vote per renew interval (5 s) covering every duty not held, a non-holder stamper's vote every `LeaderElectionRetry` (1.5 s), each a read while another instance holds the duty, the three work-available pull sources at most once a minute each once idle, and the backlog-age peek only on the admin plane. About two statements per second, of which the claim is one.
 
 ## What stays as follow-up
 
