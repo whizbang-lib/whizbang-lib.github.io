@@ -470,5 +470,6 @@ The decorators are applied automatically by `DecorateEventStoreWithSyncTracking(
 - [Dispatcher](../dispatcher/dispatch-patterns.md#local-invoke-and-sync) - LocalInvokeAndSyncAsync for request-response patterns
 - [Perspectives](../perspectives/perspectives.md) - Read model projections
 - [Event Store Query](./event-store-query) - Querying events
-- [Superseding Events](./superseding-events.md) - Event types that keep only the newest event of each key
+- [Superseding Events](./superseding-events.md) - Event types whose newest event of each key replaces the older ones, by the type's layout
+- [Event Body Locator](./body-locator.md) - Where an event's content is stored, and how an event that gave up its body is read
 - [Message Security](../security/message-security.md) - Security context

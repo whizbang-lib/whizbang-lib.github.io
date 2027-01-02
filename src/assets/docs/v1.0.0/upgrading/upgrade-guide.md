@@ -28,12 +28,14 @@ codeReferences:
   - src/Whizbang.Transports.HotChocolate/buildTransitive/SoftwareExtravaganza.Whizbang.Transports.HotChocolate.targets
   - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
   - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
+  - src/Whizbang.Core/Lifecycle/SupersedeLayout.cs
 testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/Operations/StreamPurgeTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperStreamPurgeTests.cs
   - tests/Whizbang.Generators.Tests/GeneratedSqlUtf8LiteralTests.cs
   - tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/SupersedingEventReaperSqlTests.Layouts.cs
 lastMaintainedCommit: '078dc17d1'
 ---
 
@@ -763,6 +765,28 @@ These matter to services that run [stream integrity](../resilience/stream-integr
   local variable across an `await` in code compiled with runtime async. On .NET 10, nothing.
 
 ## Unreleased
+
+### A superseding type that names no layout keeps its older copies {#superseding-layouts}
+
+*[#2435](https://github.com/whizbang-lib/whizbang/issues/2435), migration 2020 (irreversible).*
+
+- **What changed:** what happens to the older copy of a `[Superseding]` event is now the type's layout. Before, every
+  superseding type removed its older copies, row and body, once they were consumed. Now a type that names no layout
+  keeps them whole, and saves no space. `EnvelopeOnly` keeps an older copy's envelope (its id, version, time,
+  metadata and position) and gives up its body; a read returns the newest value of the key at the older position,
+  with `MessageEnvelope<T>.BodyMarker` set. `RemoveOlder` is the previous behavior. `Archive`, `Layered` and
+  `ReplaceInPlace` are not in this release, and naming one stops the host.
+- **Who is affected:** every service that declares a `[Superseding]` event type. Its store stops shrinking for those
+  types until each is given a layout.
+- **What to do:** choose per type, on the attribute (`[Superseding(Layout = SupersedeLayout.EnvelopeOnly)]`) or in
+  configuration (`Whizbang:EventStore:Superseding:Types:<Type>:Layout`): `EnvelopeOnly` to save the body and keep every
+  position, or `RemoveOlder` for the previous behavior. Upgrade every instance before setting a type to
+  `EnvelopeOnly`: an instance of an earlier release reads a converted copy as an event with no body. Copies already
+  queued when you upgrade are treated by the layout you choose; the startup log names each type's layout. See
+  [layouts](../fundamentals/events/superseding-events.md#layouts) and the
+  [event body locator](../fundamentals/events/body-locator.md).
+
+{verified: SupersedingEventReaperSqlTests.Reap_ATypeWithNoLayout_KeepsTheOlderCopyWholeAndQueued_AndConvertsItOnceItsTypeHasOneAsync, SupersedingEventReaperSqlTests.Reap_EnvelopeOnly_KeepsTheEnvelopeWithItsVersionTimestampAndCausation_AndPointsAtTheNewerCopyAsync, SupersedingEventReaperSqlTests.Reap_RemoveOlder_DeletesTheOlderCopy_RowAndBodyAsync}
 
 ### A receptor with no `[FireAt]` is delivered at least once for a received message {#default-receptor-at-least-once}
 

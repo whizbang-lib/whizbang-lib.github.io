@@ -1183,7 +1183,53 @@ Superseding (latest-wins) event types. **Configure:** bound automatically from `
 
 | Property | Type | Default | Environment variable | Purpose |
 |----------|------|---------|--------------------|---------|
-| `ReconcileHistory` | `bool` | `true` | `Whizbang__Superseding__ReconcileHistory` | Maintenance stamps the flag and key on the events a superseding type stored before its declaration and queues the superseded ones for the reaper, which deletes them only past its gates. `false` keeps that history as stored {verified: ProcessWideOptionsBindingTests.Superseding_Unconfigured_ReconcilesHistory_AndTheKeyTurnsItOffAsync, SupersedingHistoryReconcileSqlTests.Step_WithTheSettingOff_TouchesNothingAsync} |
+| `ReconcileHistory` | `bool` | `true` | `Whizbang__Superseding__ReconcileHistory` | Maintenance stamps the flag and key on the events a superseding type stored before its declaration and queues the superseded ones for the reaper, which applies their type's layout only past its gates. `false` keeps that history as stored {verified: ProcessWideOptionsBindingTests.Superseding_Unconfigured_ReconcilesHistory_AndTheKeyTurnsItOffAsync, SupersedingHistoryReconcileSqlTests.Step_WithTheSettingOff_TouchesNothingAsync} |
+
+### SupersedingLayoutOptions {#superseding-layout-options}
+
+What happens to the older copy of a superseding event, per event type (#2435). **Configure:** bound automatically from
+`Whizbang:EventStore:Superseding`, with no registration call needed, and validated when the host starts: a layout this
+release does not build, or two entries that name one type, stops the host
+([a superseding layout that is not built](../diagnostics/error-reference#superseding-layout-not-built)). An entry wins
+over what the type's `[Superseding]` attribute declares, so a layout changes without a build. **Details:**
+[Layouts](../../fundamentals/events/superseding-events#layouts) and
+[marker replay](../../fundamentals/events/body-locator#marker-replay).
+
+`<Type>` is the event type's full name, with or without its assembly (`MyApp.Documents.DocumentEmbeddingUpdated`; a
+nested type as `MyApp.Outer+Nested`). An entry that names no superseding event type of the service does nothing there
+and is logged at Warning in the [startup report](../../fundamentals/events/superseding-events#startup-report).
+
+| Key | Type | Default | Environment variable | Purpose |
+|-----|------|---------|--------------------|---------|
+| `Whizbang:EventStore:Superseding:Types:<Type>:Layout` | `SupersedeLayout?` | unset (the attribute's layout, else `Default`) | `Whizbang__EventStore__Superseding__Types__<Type>__Layout` | The type's layout. `EnvelopeOnly`: an older copy keeps its envelope and gives up its body. `RemoveOlder`: an older copy is removed, row and body. `Default`: every copy is kept whole in this release, whatever the attribute says, and **no space is saved**. `Archive`, `Layered` and `ReplaceInPlace` are not in this release and stop the host. Reaches the reaper one maintenance cycle after the start {verified: ProcessWideOptionsBindingTests.SupersedingLayouts_BindPerType_AndALayoutThatIsNotBuiltStopsTheHostNamingTheSettingAsync, SupersedeLayoutsTests.Resolve_ConfigurationWinsOverTheAttribute_WhichWinsOverTheDefaultAsync} |
+| `Whizbang:EventStore:Superseding:Types:<Type>:MarkerReplay` | `MarkerReplay?` | unset (`Deliver`) | `Whizbang__EventStore__Superseding__Types__<Type>__MarkerReplay` | What a read does with a converted copy (a marker) stored as this type. `Deliver`: it is read as the newest copy of its key, at its own position, with `MessageEnvelope<T>.BodyMarker` set. `Skip`: every read passes over it, as if the copy had been removed {verified: SupersededMarkerReadTests.TheDrainFetch_ReadsAMarkerAsTheNewerBody_WithTheMarkerContext_AndPassesOverOneItsTypeSkipsAsync} |
+
+```json{
+title: "Superseding layouts per event type"
+description: "One type keeps the envelopes of its older copies and delivers them as markers; another keeps the behavior of earlier releases and removes its older copies."
+category: "Configuration"
+difficulty: "INTERMEDIATE"
+tags: ["superseding", "layouts", "configuration", "event-store"]
+tests: ["ProcessWideOptionsBindingTests.SupersedingLayouts_BindPerType_AndALayoutThatIsNotBuiltStopsTheHostNamingTheSettingAsync"]
+}
+{
+  "Whizbang": {
+    "EventStore": {
+      "Superseding": {
+        "Types": {
+          "MyApp.Documents.DocumentEmbeddingUpdated": {
+            "Layout": "EnvelopeOnly",
+            "MarkerReplay": "Deliver"
+          },
+          "MyApp.Security.PermissionSetReplaced": {
+            "Layout": "RemoveOlder"
+          }
+        }
+      }
+    }
+  }
+}
+```
 
 ### WhizbangLifecycleOptions
 

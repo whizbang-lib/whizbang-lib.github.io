@@ -848,7 +848,21 @@ cases it is, from the event's flags:
 | Ephemeral: its body was [reaped](../../fundamentals/events/ephemeral-events#reap-gates) past its retention | `BODY_REAPED` | **Dead-letters the row on first sight**, with `MessageFailureReason.EventBodyMissing` and an error naming the perspective, the stream, the event and its version; no retry is spent on a body that never comes back. One Warning, `PerspectiveWorker` EventId 84, and the dead-letter record (EventId 1901, at the level `DeadLetterLogging` configures, as for every dead letter). With no dead-letter store registered, or a move that fails, the row is failed for the bounded retry instead, with a Warning (EventId 86) that says why |
 | Not ephemeral: its body should never have been deleted | `BODY_MISSING` | **Fails the row for the bounded retry** through the failure channel, with `MessageFailureReason.EventBodyMissing` and the same error, so the database backs the retry off and the pre-apply dead-letter filter moves the row once its failures pass `MaxPerspectiveEventAttempts`. Logged at **Error** (EventId 85): nothing in the framework deletes a Sourced body, so something else is wrong |
 
-Either way, **every other row of the batch is applied,** of every stream, in the same pass.
+A third case is not a failure at all. A row whose event **gave up its body on purpose**, a
+[Superseded marker](../../fundamentals/events/body-locator#superseded), is normally read as the newest copy of its key
+and applied like any other event. When the read passes over it instead, the worker **completes the row without
+applying it**:
+
+| The marker | What the worker does |
+|---|---|
+| Its type is set to [`MarkerReplay: Skip`](../../fundamentals/events/body-locator#passing-over-markers) | Completes the row without applying. It is **not failed and not dead-lettered**: the perspective applies the key's value at the newest copy's own position. One Debug line, `PerspectiveWorker` EventId 106 |
+| None of its key's copies is stored whole any more | The same. The read also logs a Warning that names the event id |
+
+An instance of a release from before the body locator does not know a marker: it reads one as a Sourced event with no
+body, the `BODY_MISSING` case above. Upgrade every instance before setting a type to `EnvelopeOnly`
+([limits](../../fundamentals/events/body-locator#limits)).
+
+In every case, **every other row of the batch is applied,** of every stream, in the same pass.
 
 Before, the read cast the NULL body and threw `InvalidCastException`, so the worker lost the whole batch
 (EventId 68, [a failure that is not the database's](../../fundamentals/workers/transient-database-failures)), released it and leased it again with the same row in it. Nothing was recorded
@@ -867,6 +881,7 @@ event that an instance able to read it is about to apply. It stays leased as bef
 | The store skips a row it cannot read | That row is failed (`SerializationError`); EventId 78 at Warning | {verified: PerspectiveWorkerDeepPathDrainTests.DrainMode_StoreSkipsARowItCannotRead_FailsThatRowAsync} |
 | The row's event type is not registered here | Not failed; left for an instance that can read it | {verified: PerspectiveWorkerDeepPathDrainTests.DrainMode_RowOfATypeThisServiceDoesNotKnow_IsNotFailedAsync} |
 | The row's ephemeral event has no body (reaped), in a batch with healthy streams | The healthy streams are applied; that row is dead-lettered on first sight (`EventBodyMissing`), EventId 84 at Warning | {verified: PerspectiveWorkerUnreadableFetchedRowTests.AReapedRow_IsDeadLetteredOnFirstSight_AndTheRestKeepTheirOrderAsync, PerspectiveWorkerUnreadableFetchedRowTests.AReapedRowThatCannotBeDeadLettered_IsFailedForRetryInsteadAsync, ReapedBodyBatchIsolationTests.AReapedStreamSharingABatch_FailsOnlyItself_AndIsDeadLetteredOnFirstSightAsync, ReapedBodyBatchIsolationTests.AStreamMissingASourcedBody_FailsOnlyItself_IsRetriedBoundedly_AndIsDeadLetteredAtErrorAsync, ReapedBodyStreamReadTests.GetStreamEvents_OverABatchHoldingAStreamWhoseBodiesWereReaped_ReadsEveryRow_AndThrowsNothingAsync, DapperWorkCoordinatorWithDataTests.GetStreamEventsAsync_AnEventWhoseBodyWasReaped_IsReadAsUnreadable_NextToAReadableOneAsync} |
+| The row's event is a Superseded marker the read passes over | The row is completed without applying; not failed, not dead-lettered; EventId 106 at Debug | {verified: PerspectiveWorkerUnreadableFetchedRowTests.AMarkerTheReadPassesOver_IsCompletedWithoutApplying_AndNeitherFailedNorDeadLetteredAsync, SupersededMarkerReadTests.TheDrainFetch_ReadsAMarkerAsTheNewerBody_WithTheMarkerContext_AndPassesOverOneItsTypeSkipsAsync} |
 | The row's Sourced event has no body | That row is failed (`EventBodyMissing`), EventId 85 at Error, retried with backoff and dead-lettered past `MaxPerspectiveEventAttempts`; the rest of the batch is applied | {verified: ReapedBodyBatchIsolationTests.AStreamMissingASourcedBody_FailsOnlyItself_IsRetriedBoundedly_AndIsDeadLetteredAtErrorAsync, PerspectiveWorkerUnreadableFetchedRowTests.ASourcedRowWithoutItsBody_IsFailedForRetryAlone_ByName_AtError_AndTheRestKeepTheirOrderAsync} |
 
 Before, a read that threw dropped the whole fetch with an Error line (`Drain mode: DeserializeStreamEvents threw`),
