@@ -15,10 +15,10 @@ The first tag-bound policy is **coalescing** — a sliding-window batcher that f
 outbox singles into composite envelopes — and the framework's own audit stream becomes its
 first consumer.
 
-:::planned
-Unreleased design proposal, approved in principle. The audit building blocks (the `#507`
-unattributed-context fix, the `ScheduledFor` safety floor, the `AuditEventsComposite` carrier)
-land first; the generic tag-bound coalescer supersedes the audit-specific shipper before release.
+:::updated
+Tag-bound coalescing shipped in 1.0 and is documented in
+[Message Tags: Coalescing](../v1.0.0/fundamentals/messages/message-tags.md#coalescing). This proposal is kept for its
+history.
 :::
 
 ## Motivation

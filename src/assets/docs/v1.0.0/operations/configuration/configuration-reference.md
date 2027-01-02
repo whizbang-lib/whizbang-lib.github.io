@@ -946,7 +946,7 @@ Every key binds whenever body offload is registered: `AddWhizbangBodyOffload()`,
 |-----|------|---------|----------------------|---------|
 | `ProviderName` | `string?` | `null` (offload disabled) | `Whizbang__BodyOffload__ProviderName` | Must match a registered provider name; `Whizbang:Storage:AzureBlob:Offloads`, when set, chooses instead (with a startup warning if this is set too) |
 | `SizeThresholdBytes` | `long` | `65536` (64 KB) | `Whizbang__BodyOffload__SizeThresholdBytes` | Body size at/above which offload kicks in |
-| `ActiveCleanup` | `bool` | `false` | `Whizbang__BodyOffload__ActiveCleanup` | Delete the body explicitly after the inbox row is acked |
+| `ActiveCleanup` | `bool` | `false` | `Whizbang__BodyOffload__ActiveCleanup` | Delete the body in the background as soon as the inbox insert commits, before the message is processed. Only for messages with one subscriber ([active cleanup](../../fundamentals/offloads/message-body-store#active-cleanup)) |
 | `CipherName` | `string?` | `null` (bodies stored as serialized) | `Whizbang__BodyOffload__CipherName` | Names the cipher every offloaded body is sealed with; the cipher itself is registered from the `Cipher` subsection below |
 | `RequireSealedBodies` | `bool` | `false` | `Whizbang__BodyOffload__RequireSealedBodies` | A receiver refuses a claim with no cipher descriptor (`BodyClaimUnsealed`) without fetching the body. See [Requiring sealed bodies](../../fundamentals/offloads/message-body-store#require-sealed) |
 | `PassiveExpiry` | `TimeSpan?` | `30.00:00:00` (30 days) | `Whizbang__BodyOffload__PassiveExpiry` | Age past which the passive sweep deletes blob + ledger row; must exceed DLQ retention |
@@ -968,7 +968,7 @@ Read whenever `Whizbang:BodyOffload:CipherName` is set and body offload comes fr
 | `PreviousKeyEncryptionKey` | `string?` (base64, 32 bytes) | `null` | `Whizbang__BodyOffload__Cipher__PreviousKeyEncryptionKey` | During a rotation window, the key being retired; a secret |
 | `RetiredKeys:*:KeyId` | `string` | none | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyId` | A retired key's label; any number of retired keys, each with its key below, open what they sealed and never seal. See [The keyring](../../fundamentals/security/cryptography#keyring) |
 | `RetiredKeys:*:KeyEncryptionKey` | `string` (base64, 32 bytes) | none | `Whizbang__BodyOffload__Cipher__RetiredKeys__0__KeyEncryptionKey` | A retired key encryption key; a secret |
-| `SealFormatVersion` | `int?` | unset: format 2, sealed as format 1 in this release by a release-compatibility pin | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | Descriptor format new seals use: `1` opens on every release, `2` authenticates the algorithms and allows re-wrap. An explicit value is never pinned; set `2` once every receiver reads it. See [The descriptor format](../../fundamentals/security/cryptography#descriptor-format) |
+| `SealFormatVersion` | `int?` | unset: format 2 | `Whizbang__BodyOffload__Cipher__SealFormatVersion` | Descriptor format new seals use: `1` opens on every release, `2` authenticates the algorithms and allows re-wrap. Set `1` while any receiver runs a release before 0.8901.0, which cannot read `2`. See [The descriptor format](../../fundamentals/security/cryptography#descriptor-format) |
 
 ### Whizbang:Storage:AzureBlob:Archive → AzureBlobArchiveOptions {#azure-blob-archive}
 

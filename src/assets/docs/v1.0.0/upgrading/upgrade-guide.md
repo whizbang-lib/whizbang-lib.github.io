@@ -1531,6 +1531,20 @@ SELECT wh_append_event(
 
 {verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}
 
+### Sealed offloaded bodies use format 2 by default {#seal-format-2}
+
+*[#2804](https://github.com/whizbang-lib/whizbang/issues/2804)*
+
+- **What changed:** a service that seals offloaded bodies and sets no `SealFormatVersion` now seals format 2. Release
+  0.8901.0 was the first that reads format 2, and it still sealed format 1.
+- **Who is affected:** services that set `Whizbang:BodyOffload:CipherName`, when a service that receives their messages
+  runs a release before 0.8901.0. That receiver cannot open a format 2 body, and dead-letters the message.
+- **What to do:** upgrade every receiver to 0.8901.0 or later first. If you cannot, set
+  `Whizbang:BodyOffload:Cipher:SealFormatVersion` to `1` on the senders before upgrading them, and remove it once the
+  receivers are upgraded. See [the descriptor format](../fundamentals/security/cryptography.md#descriptor-format).
+
+{verified: BodyCipherDescriptorFormatTests.Seal_ByDefault_IsFormat2_WhichAuthenticatesTheAlgorithmsAsync, BodyCipherDescriptorFormatTests.MixedFleet_AReleaseBeforeFormat2CannotOpenAFormat2Seal_SoASenderCanStayOnFormat1Async}
+
 ### A returned message names the message that produced it as its cause {#returned-message-causation}
 
 *[#3501](https://github.com/whizbang-lib/whizbang/issues/3501)*

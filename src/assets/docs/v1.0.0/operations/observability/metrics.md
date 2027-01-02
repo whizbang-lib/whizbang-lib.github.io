@@ -1159,12 +1159,15 @@ rising across runs.
 
 Meter name: `Whizbang.EventCategories` (`EventCategoryMetrics`)
 
+These instruments cover the dispatch of collective events, and their `category` tag is always `collective`. Composite
+events are counted by [`whizbang.composites.*`](#composites-and-collectives).
+
 | Metric Name | Unit / Type | Description |
 |-------------|-------------|-------------|
-| `whizbang.event_category.dispatch.duration` | ms | Dispatch / expansion duration at the category seam (collective dispatcher or composite expander) |
-| `whizbang.event_category.fanout` | Histogram\<int\> | Fan-out factor — affected rows for collective, inner-event count for composite |
-| `whizbang.event_category.dispatched` | Counter\<long\> | Dispatches per category |
-| `whizbang.event_category.errors` | Counter\<long\> | Dispatch failures per category |
+| `whizbang.event_category.dispatch.duration` | ms | Duration of a collective event's dispatch |
+| `whizbang.event_category.fanout` | Histogram\<int\> | Rows a collective event's dispatch affected |
+| `whizbang.event_category.dispatched` | Counter\<long\> | Collective event dispatches |
+| `whizbang.event_category.errors` | Counter\<long\> | Collective event dispatch failures, by `error_class` |
 
 ## Whizbang.Workers.PinnedPool {#pinned-pool}
 
@@ -1602,7 +1605,7 @@ To find the code that mints non-v7 ids in an existing application, set `Whizbang
 
 | Meter | Metric Name | Type | Description |
 |-------|-------------|------|-------------|
-| `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate, tagged `gate` (`receive` \| `inbox`). The outbox gate is removed with the channel-based outbox publisher, the only caller it had ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)); its series never counted. The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
+| `Whizbang.Core.Routing.MessageDiscard` | `whizbang.message.skipped` | Counter\<long\> | Messages intentionally skipped at a discard gate, tagged `gate` (`receive` \| `inbox`), `reason` and `payload_type`. The id of a skipped message is in the log line, not on a tag ([#3446](https://github.com/whizbang-lib/whizbang/issues/3446)). The outbox gate is removed with the channel-based outbox publisher, the only caller it had ([#3397](https://github.com/whizbang-lib/whizbang/issues/3397)); its series never counted. The built-in transports no longer skip at receive: a message the consumer skips there is stored settled and counted by `whizbang.transport.inbox.messages_discarded` |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.orphan_sweep.refused` | Counter\<long\> | Orphan sweeps that deleted nothing because the container could not be proven this database's; tagged by reason (foreign_marker/marker_unclaimable/unknown_location). See [one database per container](../deployment/restoring-an-environment-with-an-archive#one-database-per-container) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.location.copies_reset` | Counter\<long\> | Object copies marked unverified because their location's container lost its owner marker while the database recorded them, as a restore that empties a container does; the repair step copies them back. Tagged by container and endpoint. See [an emptied location is refilled](../deployment/restoring-an-environment-with-an-archive#an-emptied-location-is-refilled) |
 | `Whizbang.Archive.AzureBlob` | `whizbang.archive.position_index.unreadable` | Counter\<long\> | Archived objects the event-position read-back could not read or check, each logged, left unindexed and read again on a later pass; untagged. See [events archived to an object store keep their position](../../resilience/stream-integrity#events-archived-to-an-object-store-keep-their-position) |

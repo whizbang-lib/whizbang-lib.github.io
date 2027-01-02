@@ -23,6 +23,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1400_LegacyCompositeChildrenAreIdentifiedAndTheirDuplicatesClearedNow.sql
   - src/Whizbang.Data.Postgres/Migrations/984_AnOriginPlacesAChildByItsLegacyId.sql
   - src/Whizbang.Data.Postgres/Migrations/1460_LegacyCompositeChildrenAreStatedInTheHealthReport.sql
+  - src/Whizbang.Data.Postgres/Migrations/1971_TheLegacyChildrenHealthStepReadsOneOriginAtATime.sql
   - src/Whizbang.Data.Postgres/Migrations/1550_ALegacyChildIsADuplicateByStructure.sql
   - src/Whizbang.Data.Postgres/Migrations/1551_TheLegacyChildrenReportSaysWhatAwaitsAnOperator.sql
   - src/Whizbang.Core/Messaging/LegacyCompositeChildIds.cs
@@ -405,7 +406,7 @@ await exclusions.UnexcludeAsync(new IntegrityUnexclusionRequest {
 
 Eligible duplicates need an operator, so the [integrity health report](stream-integrity#integrity-health-report) states
 them without being asked. The maintenance step `LegacyCompositeChildHealthStep` (`legacy-composite-child-health`),
-which both Postgres drivers register after the exclusion step, runs the identification once each cycle and records
+which both Postgres drivers register after the exclusion step, runs the identification for each origin in turn, each cycle, and records
 each origin's `EligibleDuplicate` count as the [health fact](stream-integrity#health-facts)
 `legacy_child_eligible_duplicates`. The report, the `health_facts` gauge and the log read that fact and count nothing of
 their own: there is one source, the identification, under its bound and through its own indexes, on the instance
@@ -428,6 +429,11 @@ step, a cleanup applied in a cycle is counted in the same cycle.
   the identification no longer names (its duplicates were cleared, or the rule excluded them) holds none and is recorded
   at zero, even when another origin's read stopped at its bound. An origin whose own read stopped there is recorded at
   the read's count, a floor its truncation fact states.
+- **One slow origin does not hold back the others**
+  ([#3388](https://github.com/whizbang-lib/whizbang/issues/3388)). Each origin is read by a statement of its own and
+  recorded at once. An origin that cannot be read, for example because its read timed out, keeps its earlier facts, and the
+  step still fails, so the cycle logs it. A cycle starts no new origin after 30 seconds; the next one goes on with the
+  origin that follows. {verified: LegacyCompositeChildrenApiTests.HealthStep_AReadThatTimesOutForOneOrigin_StillRecordsTheOthersAsync, LegacyCompositeChildrenApiTests.HealthStep_OutOfTime_GoesOnWithTheNextOriginInTheNextCycleAsync}
 - **Only audited origins appear per origin.** The report lists an origin pair only for an origin this service holds a
   seal for and knows a request address of, so the duplicates of an origin it does not audit are counted but not stated
   per origin; the identification still names them.

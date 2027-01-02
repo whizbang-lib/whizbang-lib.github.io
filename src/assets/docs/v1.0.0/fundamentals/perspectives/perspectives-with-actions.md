@@ -63,6 +63,7 @@ testReferences:
   - tests/Whizbang.Generators.Tests/PerspectiveDuplicateApplyTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PurgeMarkerBackfillStepTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PurgeMarkerBackfillSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/PurgeMarkerBackfillSqlTests.Pages.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/SoftDeleteRunnerTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/PerspectiveLivesTests.cs
   - tests/Whizbang.Core.Unit.Perspectives.Tests/Perspectives/SoftDeleteRetentionTests.cs
@@ -934,21 +935,28 @@ the purge is proven:
   purge, by the same build-time rule as [streams that end in a purge](rebuild#terminal-purges). The generated registry
   lists those types per perspective (`PerspectiveRegistrationInfo.UnconditionalPurgeEventTypes`).
 
-The marker it writes names that last event, and the next cycle then removes the pair's cursor and snapshots. Each cycle
-writes at most 5,000 markers; once a cycle writes none, the backfill is done until the host restarts.
+The marker it writes names that last event, and the next cycle then removes the pair's cursor and snapshots.
+
+**The backfill runs once per store**
+([#3396](https://github.com/whizbang-lib/whizbang/issues/3396)). It reads the perspective cursors 5,000 at a time, and a
+cycle starts no new page after 30 seconds. The store keeps the last cursor read, in the `wh_settings` row
+`purge_marker_backfill`, so the next cycle goes on from there, on this instance or another. Once every cursor has been
+read, the same row records that the backfill finished, and a restart does not read them again. It starts again from the
+first cursor only when the event types that can only purge, or the tables they purge from, change.
+
+{verified: PurgeMarkerBackfillSqlTests.Step_AfterARestart_ReadsNoCursorAgain_OnceTheBackfillFinishedAsync, PurgeMarkerBackfillSqlTests.Page_GoesOnFromTheLastCursorRead_WhicheverProcessAsksAsync, PurgeMarkerBackfillSqlTests.Page_WhenThePurgingTypesChange_StartsAgainAsync, PurgeMarkerBackfillSqlTests.Page_OnALargeStore_ReadsItsPage_NotEveryCursorAsync, PurgeMarkerBackfillStepTests.Run_OutOfTime_StopsBetweenPages_AndTheNextCycleGoesOnAsync}
 
 **Conditional purges are not backfilled.** A missing row can also be a row never created, a row an older build
 evicted, or a row a conditional `Apply` purged, and a marker on the wrong pair would make the runner skip the stream's
 later events. So a pair whose last event can leave a row in place gets no marker: it keeps its cursor and snapshots, as
-before. When the backfill finishes, the step logs once, at Information, how many missing rows it left unmarked (counted
-up to 10,000):
+before. When the backfill finishes, the step logs once, at Information, how many missing rows it left unmarked:
 
 ```text
-Purge-marker backfill done: {Unmarked} missing row(s) (counted up to {Cap}) keep their cursor and snapshots, because their last event can leave a row in place (a conditional purge, or a row never created), so a marker could skip later events
+Purge-marker backfill done: {Unmarked} missing row(s) keep their cursor and snapshots, because their last event can leave a row in place (a conditional purge, or a row never created), so a marker could skip later events
 ```
 
 Existing markers, including those an [operator purge](../../operations/infrastructure/purging-streams.md) wrote, are
-left as they are. Migration 533 adds the backfill; nothing needs to be run by hand.
+left as they are. Migrations 533 and 1970 add the backfill; nothing needs to be run by hand.
 
 ---
 

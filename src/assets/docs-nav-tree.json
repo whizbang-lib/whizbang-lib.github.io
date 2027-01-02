@@ -1385,11 +1385,6 @@
           "slug": "v1.0.0/messaging/work-coordination",
           "title": "Work Coordination",
           "order": 10
-        },
-        {
-          "slug": "v1.0.0/messaging/composite-events",
-          "title": "Composite Events",
-          "order": 12
         }
       ],
       "children": [
