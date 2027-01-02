@@ -16,6 +16,7 @@ codeReferences:
   - src/Whizbang.Core/Messaging/EventBodyResolver.cs
   - src/Whizbang.Core/Messaging/EventFlags.cs
   - src/Whizbang.Core/Observability/MessageEnvelope.cs
+  - src/Whizbang.Core/Perspectives/ApplyContext.cs
   - src/Whizbang.Core/Lifecycle/SupersedeLayout.cs
   - src/Whizbang.Core/Lifecycle/SupersedeLayouts.cs
   - src/Whizbang.Core/Configuration/SupersedingLayoutOptions.cs
@@ -169,8 +170,9 @@ A superseding type is latest-wins: each event holds the whole state of its key. 
 older position, and again at its own, gives the same model, and a perspective needs no change to replay a stream that
 holds markers.
 
-Code that must tell a marker from an event read with its own body reads the envelope.
-`MessageEnvelope<T>.BodyMarker` is null on every event read with its own body, and set on a marker:
+Code that must tell a marker from an event read with its own body reads the marker context: on the envelope of a read
+(`MessageEnvelope<T>.BodyMarker`), and inside a perspective's `Apply` (`ApplyContext.Current.BodyMarker`). Both are
+null for an event read with its own body, and set on a marker:
 
 ```csharp{
 title: "The marker context of a read event"
@@ -193,8 +195,31 @@ public sealed record EventBodyMarker(
 | `SourceEventId` | The event whose payload the envelope carries: the newest copy of the key that is still stored whole |
 | `SourceEventType` | That event's stored type name, which is the payload's type |
 
-A projection that counts updates, for example, must not count a marker as one. Every read returns the envelope, so
-the check is one line:
+A perspective reads the same marker inside its `Apply`, through `ApplyContext.Current.BodyMarker`: null for an event
+applied with its own body, set when the event being applied is a marker. A live apply never sees one (an event is
+converted only after every perspective that consumes it has applied it); a rewind, a rebuild and a replay of the stream
+see it for each converted event. A perspective that counts updates, for example, must not count a marker as one:
+
+```csharp{
+title: "Telling a marker apart inside a perspective's Apply"
+description: "A perspective that counts updates reads the marker context of the event being applied, so a converted copy replayed as the newer value is not counted as an update of its own."
+framework: "NET10"
+category: "Core Concepts"
+difficulty: "INTERMEDIATE"
+tags: ["perspectives", "body-locator", "markers", "superseding", "replay"]
+tests: ["ApplyContextTests.Enter_WithAMarker_MakesItCurrentUntilTheScopeIsDisposed_AndWithoutOneThereIsNoneAsync", "RebuildCreatedAtIntegrationTests.ARebuild_AppliesAMarkerAsTheNewerValue_WithTheMarkerContext_AndGivesTheModelTheLiveRunGaveAsync"]
+}
+public sealed class EmbeddingStatsPerspective : IPerspectiveFor<EmbeddingStats, DocumentEmbeddingUpdated> {
+  public EmbeddingStats Apply(EmbeddingStats current, DocumentEmbeddingUpdated @event) =>
+    ApplyContext.Current.BodyMarker is null
+      ? current with { Updates = current.Updates + 1, Model = @event.Model }
+      : current with { Model = @event.Model };
+}
+```
+
+{verified: ApplyContextTests.Enter_WithAMarker_MakesItCurrentUntilTheScopeIsDisposed_AndWithoutOneThereIsNoneAsync, RebuildCreatedAtIntegrationTests.ARebuild_AppliesAMarkerAsTheNewerValue_WithTheMarkerContext_AndGivesTheModelTheLiveRunGaveAsync}
+
+Code that reads a stream itself has the envelope, so the check is one line there too:
 
 ```csharp{
 title: "Ignoring markers when reading a stream"
