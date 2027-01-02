@@ -13,6 +13,9 @@ tags: 'cascade-context, security-propagation, scope-context, enrichers, multi-te
 codeReferences:
   - src/Whizbang.Core/Observability/CascadeContext.cs
   - src/Whizbang.Core/Observability/CascadeContextFactory.cs
+  - src/Whizbang.Core/Observability/IMessageEnvelope.cs
+  - src/Whizbang.Core/Observability/CascadeEnvelopeWrapper.cs
+  - src/Whizbang.Core/Dispatcher.cs
   - src/Whizbang.Core/Observability/ICascadeContextEnricher.cs
   - src/Whizbang.Core/Observability/SecurityContext.cs
   - src/Whizbang.Core/Security/IScopeContextAccessor.cs
@@ -33,6 +36,8 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Security/ScopeContextAccessorInitiatingContextTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Security/ScopedMessageContextTests.cs
   - tests/Whizbang.Core.Unit.Dispatcher.Tests/Security/SecurityContextHelperTests.cs
+  - tests/Whizbang.Core.Unit.Dispatcher.Tests/Dispatcher/DispatcherCascadeCausationTests.cs
+  - tests/Whizbang.Core.Tests/Observability/EmissionCauseTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxCascadeIdentityPersistenceIntegrationTests.cs
 lastMaintainedCommit: '1fe307a4'
 ---
@@ -326,7 +331,7 @@ Correlation and causation must flow **unchanged** down a whole causal tree: an i
 
 | Resolver | Side | Used when |
 |----------|------|-----------|
-| `CascadeContext.ResolveHopFirstIdentity(sourceEnvelope)` | **publish** | stamping the hop of an event being *emitted* (outbox / event-store hop builders) — the source hop captured at the call site is authoritative, falling back to `ResolveCascadeIdentity` (ambient initiating context, then a trace-aligned fresh root) |
+| `CascadeContext.ResolveHopFirstIdentity(sourceEnvelope)` | **publish** | stamping the hop of a message being *emitted* (outbox / event-store hop builders). The source envelope captured at the call site is authoritative: the emitted message takes the source hop's correlation id and the source message's id as its causation id (see [Returned message lineage](#returned-message-lineage)), falling back to `ResolveCascadeIdentity` (ambient initiating context, then a trace-aligned fresh root) |
 | `CascadeContext.ResolveInheritedIdentity(sourceEnvelope)` | **handle** | establishing the message context of a message being *processed* (transport workers, the local cascade, the receptor invoker, the perspective worker, composite fan-out) |
 
 `ResolveInheritedIdentity` applies a fixed priority:
@@ -347,6 +352,43 @@ var messageContext = new MessageContext {
 ```
 
 > **Why one resolver?** Correlation resolution used to be copy-pasted (`envelope.GetCorrelationId() ?? CorrelationId.New()`) across every establishment site. Each copy independently decided what to do when the correlation was missing, and one site at a time drifted into minting a *fresh* correlation — which orphaned everything downstream (for example, a saga-trigger's event and its completion notification) onto a brand-new tree. Routing every site through `ResolveInheritedIdentity` means there is a **single place** to get this right, and the ambient-parent rescue removes the silent-fresh failure mode entirely.
+
+### Returned message lineage {#returned-message-lineage}
+
+**Design choice.** A message a receptor returns is caused by the message that receptor was handling, and belongs to that message's flow:
+
+- its **causation id is the handled message's id**, never the handled message's own causation id (which names *its* parent, one level too far up);
+- its **correlation id is the flow's**, at every level of a local chain.
+
+```mermaid{caption="Lineage of a local chain: receptor A handles M0 and returns X; receptor B handles X in-process and returns Y. One correlation id all the way down; each causation id is the direct parent's message id." tests=["DispatcherCascadeCausationTests.LocalChain_ThreeLevels_CorrelationIsTheRoots_AndEachCausationIsTheDirectParentAsync", "DispatcherCascadeCausationTests.WorkerInvokedReceptor_LocalChain_CorrelationIsTheReceivedMessages_AndEachCausationIsTheDirectParentAsync"]}
+graph LR
+    M0["M0 (handled by A)<br/>MessageId: m0<br/>CorrelationId: c"]
+    X["X (returned by A, handled by B)<br/>MessageId: x<br/>CorrelationId: c<br/>CausationId: m0"]
+    Y["Y (returned by B)<br/>MessageId: y<br/>CorrelationId: c<br/>CausationId: x"]
+    M0 --> X --> Y
+```
+
+**Why.** A causation id *is* the parent message's `MessageId` ([Message Context](message-context.md#causationid)). Anything that walks a chain from a stored message (causal lookups, audit records, tracing tools) follows causation ids one message at a time and groups a flow by its correlation id. If a returned message named its grandparent, it would read as a sibling of the message that produced it and the walk would skip a level; if a level of a local chain started a new correlation id, everything below it would drop out of the flow.
+
+The rule holds on every path a receptor's result takes: a local invoke, a send, a publish with a local receptor, a receptor a worker runs for a received message, and each level of an in-process chain. It holds for every shape of result (one message, a tuple, a collection, a `Routed<T>` wrapper) and every route that stores or sends a copy (`Route.Local`, `Route.Outbox`, `Route.Both`, `Route.EventStoreOnly`): the members of one result are siblings, each caused by the handled message.
+
+**The id a stored message is known by.** When the handled message has a stored copy, the causation id is the id that copy is stored under, so the chain can be followed in the store. A send that is also handled in-process keeps a separate id for the local run (so what the handler emits orders after its cause); what the handler returns still names the stored copy's id.
+
+**A message published from inside a receptor body** (through `IDispatcher.PublishAsync` rather than returned) takes the ambient message context of the handling: its causation id is the handled message's id and its correlation id is the flow's. A worker establishes that context for every message it runs a receptor for when the message context accessors are registered.
+
+**Messages stored before this rule.** Versions before this rule stamped a returned message with the handled message's *own* causation id, and a second-level message of a local chain with a new correlation id. Stored messages keep the values they were written with; a reader that follows stored chains sees both forms. No stored value is rewritten, and nothing in the library compares the causation id of a message written before the change with one written after it.
+
+```csharp{title="Returned message lineage" description="What a receptor returns is caused by the message it handled" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Messages", "Causation", "Correlation", "Cascade"] tests=["DispatcherCascadeCausationTests.LocalInvoke_ReturnedEvent_OutboxCopyIsCausedByTheHandledMessageAsync", "DispatcherCascadeCausationTests.CascadeMessage_FromInboundEnvelope_OutboxCopyIsCausedByTheInboundMessage_NotItsParentAsync", "DispatcherCascadeCausationTests.Send_ReturnedEvent_OutboxCopyIsCausedByTheStoredCopyOfTheSentCommandAsync", "DispatcherCascadeCausationTests.WorkerInvokedReceptor_PublishesFromItsBody_OutboxCopyIsCausedByTheHandledMessageAsync"]}
+public class CreateOrderReceptor : IReceptor<CreateOrder, OrderCreated> {
+    public ValueTask<OrderCreated> HandleAsync(CreateOrder message, CancellationToken cancellationToken = default) =>
+        // The stored copy of OrderCreated carries:
+        //   CorrelationId = CreateOrder's correlation id
+        //   CausationId   = CreateOrder's message id
+        ValueTask.FromResult(new OrderCreated(message.OrderId));
+}
+```
+
+These tests fail if the choice flips: `DispatcherCascadeCausationTests` (every path and result shape), `CascadeContextTests.ResolveHopFirstIdentity_HopPresent_WinsOverDifferentAmbientAsync` (the resolver), and `EmissionCauseTests` (the id an envelope reports as the cause of what its handling emits).
 
 ---
 

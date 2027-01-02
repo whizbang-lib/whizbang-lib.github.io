@@ -1530,3 +1530,68 @@ SELECT wh_append_event(
   and [the report](../fundamentals/work-coordinator/claim-loop.md#a-row-waiting-for-its-stream-head).
 
 {verified: InboxDrainPrefixSqlTests.Fetch_TheHeadOfALeasedRunFails_ReturnsNothingAheadOfItsRetryAsync, InboxDrainPrefixSqlTests.Fetch_OnceTheRetryIsClaimed_TheStreamIsOfferedAndDispatchedInOrder_UnchargedForTheWaitAsync, InboxDrainPrefixSqlTests.Fetch_AFailedRow_HoldsBackOnlyItsOwnKindAsync}
+
+### A returned message names the message that produced it as its cause {#returned-message-causation}
+
+*[#3501](https://github.com/whizbang-lib/whizbang/issues/3501)*
+
+- **What changed:** the stored copy of a message a receptor returns carries the handled message's id as its causation
+  id, and the flow's correlation id at every level of an in-process chain. Before, it carried the handled message's own
+  causation id (its grandparent), and a message returned one level down an in-process chain carried a new correlation
+  id. A constituent a service expands from its own composite at publish names the composite as its cause, as every
+  receiver's copy already did. Message ids, stream order and deduplication are unchanged.
+- **Who is affected:** anything that reads causation or correlation ids from stored messages: causal chain lookups,
+  audit records and tracing tools. Messages stored before the upgrade keep the values they were written with, so a
+  reader that follows stored chains sees both forms.
+- **What to do:** nothing to deploy in order: services on the earlier and the later version exchange messages as
+  before. A tool that compensated for the skipped level (reading a returned message's cause as a sibling) should stop
+  doing so for messages written after the upgrade. See
+  [returned message lineage](../fundamentals/messages/cascade-context.md#returned-message-lineage).
+
+{verified: DispatcherCascadeCausationTests.LocalInvoke_ReturnedEvent_OutboxCopyIsCausedByTheHandledMessageAsync, DispatcherCascadeCausationTests.LocalChain_ThreeLevels_CorrelationIsTheRoots_AndEachCausationIsTheDirectParentAsync, DispatcherCompositePublishFanoutTests.OwnedComposite_StoredConstituents_AreCausedByTheComposite_AsEveryReceiversAreAsync}
+
+### Three instruments that were never recorded are removed {#unrecorded-instruments-removed}
+
+*[#3500](https://github.com/whizbang-lib/whizbang/issues/3500)*
+
+- **What changed:** `whizbang.workers.pinned_pool.connection_recycles`, `whizbang.maintenance.task.duration` and
+  `whizbang.maintenance.task.rows_affected` are removed, with `PinnedPoolMetrics.ConnectionRecycles`,
+  `WorkCoordinatorMetrics.MaintenanceTaskDuration` and `WorkCoordinatorMetrics.MaintenanceTaskRowsAffected`. Nothing
+  recorded them: the connection pool recycles a connection inside the database driver, where the library has no
+  event to count, and maintenance task cost is recorded on the `Whizbang.Maintenance` meter.
+  `whizbang.lifecycle_coordinator.stage_transitions`, which was also never recorded, now counts each lifecycle stage a
+  tracked event enters.
+- **Who is affected:** dashboards or alerts on one of the three removed series, and code that names one of the three
+  properties.
+- **What to do:** delete the panels: the series were always zero. For maintenance task cost use
+  `whizbang.maintenance.task_duration` and `whizbang.maintenance.rows_affected`. See
+  [every instrument is recorded](../operations/observability/metrics.md#every-instrument-is-recorded).
+
+{verified: MetricsRecordingSiteGuardTests.EveryDeclaredInstrument_IsUsedSomewhere_OrIsAKnownGapAsync, LifecycleCoordinatorMetricsTests.AdvancingATrackedEvent_CountsEachStageItEnters_OnceAsync}
+
+### Three dispatcher instruments are removed, and the rest of the unrecorded ones are recorded {#unrecorded-dispatcher-instruments-removed}
+
+*[#3500](https://github.com/whizbang-lib/whizbang/issues/3500)*
+
+- **What changed:** three `Whizbang.Dispatcher` instruments that nothing recorded are removed, with their properties
+  on `DispatcherMetrics`:
+  - `whizbang.dispatcher.cascade_extraction.duration` (`CascadeExtractionDuration`): a receptor's result is extracted
+    one message at a time as each is dispatched, so extraction has no time of its own; timing it would mean building
+    the whole list first, an allocation on every cascade.
+  - `whizbang.dispatcher.duplicates_detected` (`DuplicatesDetected`): the dispatcher does not deduplicate; the inbox
+    does.
+  - `whizbang.dispatcher.tag_processing.duration` (`TagProcessingDuration`): the same measurement as
+    `whizbang.lifecycle.tag_processing.duration`, which the tag processor now records for every caller.
+
+  Every other instrument of `Whizbang.Dispatcher`, `Whizbang.Lifecycle` and `Whizbang.Sagas` that was declared but
+  never recorded is now recorded, with the tags the
+  [metrics reference](../operations/observability/metrics.md#dispatcher) lists.
+- **Who is affected:** dashboards or alerts on one of the three removed series, code that names one of the three
+  properties, and dashboards that treated the now recorded series as always zero.
+- **What to do:** delete the panels on the removed series: they were always empty. For a cascade use
+  `whizbang.dispatcher.cascade.duration` and `whizbang.dispatcher.cascade.event_count`; for tag processing use
+  `whizbang.lifecycle.tag_processing.duration`. Alerts on `whizbang.dispatcher.perspective_sync_timeouts`,
+  `whizbang.lifecycle.tag_hook.errors` and `whizbang.sagas.failed` can now fire: review their thresholds. See
+  [which meter times a receptor](../operations/observability/metrics.md#which-meter-times-a-receptor).
+
+{verified: DispatcherObservabilityTests.ReceptorInvoked_ItsTimeIsRecordedOnce_TaggedByMessageTypeAsync, MessageTagProcessorMetricsTests.HookThatRuns_IsCountedAndTimed_TaggedByHookTypeAndStageAsync, SagaMetricsRecordingTests.Completion_ThatWinsTheRun_IsCountedOnce_TaggedByItsFinalStatusAsync}
