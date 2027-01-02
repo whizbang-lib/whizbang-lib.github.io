@@ -83,6 +83,7 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1800_TheInboxDrainDispatchesAStreamOnlyAsAPrefix.sql
   - src/Whizbang.Data.Postgres/Migrations/1801_TheStorePassWritesItsRowsInMessageIdOrder.sql
   - src/Whizbang.Data.Postgres/Migrations/1802_TheReOfferPassesOverAStreamThatWaitsForItsHead.sql
+  - src/Whizbang.Data.Postgres/Migrations/1980_TheOutboxReOfferPassesOverAStreamThatWaits.sql
   - src/Whizbang.Data.Postgres/Migrations/1803_ALeasedInboxRowBehindAFailedOneIsReported.sql
   - src/Whizbang.Data.EFCore.Postgres/EFCoreWorkCoordinator.cs
   - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
@@ -149,6 +150,7 @@ testReferences:
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxStreamPrefixClaimSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxDrainPrefixSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxWaitingStreamsDoNotCrowdTheReOfferTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/OutboxWaitingStreamsDoNotCrowdTheReOfferTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/InboxRowsAwaitingHeadReportSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/StorePassLockOrderSqlTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveWorkCanonicalLockOrderSqlTests.cs
@@ -823,6 +825,15 @@ before the one that is waited for is still offered. The stream is offered again 
 front of its rows. One poll passes over at most 1,000 waiting streams in each lane and class; the walk starts at a random
 stream, so a later poll reaches the others.
 {verified: InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingUrgentStream_DoesNotKeepALeasedDispatchableStreamFromTheDrainAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingUrgentStream_DoesNotKeepNewWorkFromBeingClaimedAndDispatchedAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.WaitingCommands_DoNotKeepTheEventsOfTheirOwnBandFromTheDrainAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AStreamWithARowBeforeTheOneThatWaits_IsStillOfferedAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingStream_IsOfferedAgainOnceItsHeadIsDue_AndGoesOutInOrderAsync, InboxWaitingStreamsDoNotCrowdTheReOfferTests.MoreWaitingStreamsThanAWalkPassesOver_StillLeaveThePlaceToALaterLaneAsync}
+
+**The outbox re-offer passes over a waiting stream as well** (migration 1980,
+[#3365](https://github.com/whizbang-lib/whizbang/issues/3365)). The outbox drain's fetch returns nothing at or behind a
+pending row that this instance does not hold, for example a failed row waiting for its retry or a row another instance
+leases. So the claim offers a stream only when its first pending row is one this instance holds. A row parked for good, or
+one only scheduled for later, holds back nothing. Each stream chosen is asked about once. Only when one of them waits does
+the claim read its held rows again, past the waiting ones, so a claim narrowed to one stream still offers one the drain can
+send.
+{verified: OutboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingUrgentStream_DoesNotKeepALeasedDispatchableStreamFromTheDrainAsync, OutboxWaitingStreamsDoNotCrowdTheReOfferTests.WaitingRowsThatFillTheBatch_StopNeitherLeasedNorNewWorkAsync, OutboxWaitingStreamsDoNotCrowdTheReOfferTests.AWaitingStream_IsOfferedAgainOnceItsHeadIsDue_AndGoesOutInOrderAsync, OutboxWaitingStreamsDoNotCrowdTheReOfferTests.AStreamWhoseFirstRowHoldsBackNothing_IsOfferedAsync, DapperOutboxWaitingStreamTests.AWaitingUrgentStream_DoesNotKeepOtherWorkFromTheDrainAsync}
 
 **Why the re-offer has to agree with the fetch.** The re-offer is what the drainers work from, and when the
 [outstanding budget](#the-outstanding-budget-reads-inbox-rows-only-perspective-has-its-own-cap) is spent it narrows to
