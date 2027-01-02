@@ -2267,8 +2267,10 @@ a perspective that never folded it.
 
 The report cap (`MaxCoverageGapReportsPerAudit`) bounds what the query reads, not only what it returns. The query walks
 the store's streams one at a time through the `(stream_id, version)` index, reads each stream's events once, and stops
-as soon as it has found as many gaps as the cap allows. A store with many gaps costs the audit about the cap's worth of
-streams; a store with none still reads every stream once, since proving there is no gap needs that.
+as soon as it has found as many gaps as the cap allows. That is how the
+[full pass](#the-full-coverage-pass) and a bulk catch-up read the store, and how an audit judges the streams of its
+[open list](#the-open-list-of-coverage-gaps). Proving that a whole store has no gap needs every stream read once, so an
+audit does not do that: it reads [what changed](#the-coverage-mark).
 
 The collective sink (`__collective__`) is never a gap. A [fan-out](../fundamentals/perspectives/multi-stream#fan-out-from-another-stream)
 routes its event type to the sink through a perspective association, and the history a service stored before it added
@@ -2277,6 +2279,147 @@ which has no runner and no rows of its own. Adding a fan-out rebuilds nothing
 ([the choice](../fundamentals/perspectives/multi-stream#fan-out-choice-no-rebuild-on-add)): a rebuild or rewind of the
 targeted perspective folds the earlier events.
 {verified: FanOutRoutingSqlTests.AddingAFanOut_ToADeployedService_ReportsNoCoverageGap_ForHistoryStoredBeforeItAsync}
+
+#### What an audit reads {#the-coverage-mark}
+
+{verified: PerspectiveCoverageAuditTests.AnAuditWithNothingNew_ReadsTheSame_HoweverLargeTheStoreIsAsync, PerspectiveCoverageAuditTests.AGapAmongNewEvents_IsFoundByTheNextAuditAsync, PerspectiveCoverageVerificationSqlTests.AnEventInsideTheSettleWindow_StopsTheMark_AndIsJudgedOnceItSettlesAsync, PerspectiveCoverageVerificationSqlTests.TheMark_NeverPassesAPairThatIsNotListedAsync, PerspectiveCoverageVerificationSqlTests.AnEventThatOwesNoRow_ListsNothingAsync, PerspectiveCoverageVerifierTests.AnAudit_ReadsItsPartOfTheFullPass_ThenTheNewEvents_ThenTheOpenListAsync, PerspectiveCoverageVerifierTests.AVerifiedStoreWithNothingNew_IsNotWalkedAsync}
+
+An audit reads what changed since the last one (#3496). It keeps three things in the service's database, so a restart or
+another instance goes on from them:
+
+1. **The mark**, a position on the service's own commit sequence. Every event at or below it has been judged: each
+   perspective that folds it has a cursor on its stream, or the pair is on the open list. Each audit judges the events above
+   the mark, in order, and stops below the first one still inside the settle window (`AuditSettleWindowMinutes`).
+2. **[The open list](#the-open-list-of-coverage-gaps)**, the pairs the audit is not done with. Every audit judges it again.
+3. **[The full pass](#the-full-coverage-pass)** over the whole store, which runs in the background as the backstop.
+
+**Why the mark and its pairs are one write.** A mark must never pass a gap it has not written down, because nothing would look
+below it again. So the mark and the pairs it passes are written in one transaction. Nothing that ends an audit early (the
+report cap, the time budget, a busy server, a stop) can then lose a gap: it is on the list, or it is above the mark.
+
+On a store with no new event and an empty list, an audit reads no stream.
+
+**Why this design.** The audit used to read the whole store every time. Its cost followed the size of the history, so a
+service that was fully verified never got cheaper to keep verified. Every stored event gets a commit sequence, received ones
+included, so the sequence already says what is new. Nothing is written on the append, receive, claim or completion path.
+
+| Store, every stream covered | Blocks one audit read before | Blocks one audit reads now |
+| --- | --- | --- |
+| 200 streams, 1,000 events | 1,899 | 146 |
+| 8,200 streams, 41,000 events | 100,310 | 92 |
+
+Measured on PostgreSQL 17 for an audit with nothing new and no full pass under way, as 8 KB blocks touched by every statement
+of the audit. While a full pass is under way, each audit also reads its part of the store: with an audit an hour, about one
+twenty-fourth of what every audit read before.
+
+##### Events stamped late {#coverage-mark-and-late-stamps}
+
+{verified: PerspectiveCoverageVerificationSqlTests.AnEventStampedLate_IsJudgedByTheNextAuditAsync, PerspectiveCoverageVerificationSqlTests.AStampThatCommitsAfterAHigherOne_IsNeverPassedByTheMarkAsync, PerspectiveCoverageVerificationSqlTests.AStoreThatIsAlwaysBeingStamped_StillMovesTheMarkAsync, PerspectiveCoverageVerificationSqlTests.ASequenceDrawnLater_IsHigher_WhicheverSessionDrawsItAsync, PerspectiveCoverageVerificationSqlTests.TheUpgrade_DropsTheBlocksSessionsStillHoldAsync, PerspectiveCoverageVerificationSqlTests.TheFirstAudit_WaitsForAStampInProgressAsync}
+
+The mark is only right if no event can appear below it later. Two rules hold that:
+
+- **A sequence drawn later is higher.** The sequence used to hand each database session a block of 100 values, so a session
+  could stamp below a position another session had passed. It now hands out one value at a time (migration 1980).
+  That costs a stamp about 0.2 microseconds an event, of about 68, and nothing on the append path.
+- **The mark waits for stamps in progress.** A transaction draws its sequence before it commits, so a higher sequence can be
+  visible first. An audit notes the last sequence handed out and the transactions that are drawing at that moment, and reads
+  up to that position only once they have ended. A store that is always being stamped still moves on, because later
+  transactions draw higher values.
+
+An event with no commit sequence is above every mark. It is judged once it is stamped.
+
+#### The open list {#the-open-list-of-coverage-gaps}
+
+{verified: PerspectiveCoverageVerificationSqlTests.TheList_IsReadAPageAtATime_WithoutThePairsCoveredSinceAsync, PerspectiveCoverageVerificationSqlTests.APairListedAgainWhileItIsJudged_StaysOnTheListAsync, PerspectiveCoverageVerificationSqlTests.ASettledPage_KeepsItsGapsAndWaitingPairs_AndRemovesTheRestAsync, PerspectiveCoverageVerificationSqlTests.AWaitingPair_IsNamedForAnEventAtOrBelowTheMark_ThatIsPendingOrUnsettledAsync, PerspectiveCoverageAuditTests.WorkThatEndsWithoutARow_IsFoundByTheNextAudit_ThoughItsEventIsBelowTheMarkAsync, PerspectiveCoverageVerifierTests.TheList_IsJudgedPageByPage_AndKeepsWhatIsAGapOrWaitsAsync, PerspectiveCoverageVerifierTests.AReportCapThatFills_LeavesTheStreamItEndedIn_AndTheNextAuditGoesOnThereAsync, PerspectiveCoverageVerifierTests.AWalkThatRunsOutOfTimeInAStream_LeavesIt_AndOneResumedInsideItDoesNotRemoveItAsync}
+
+`wh_perspective_coverage_listed` holds the (stream, perspective) pairs the audit is not done with. A pair is one of two
+things:
+
+- **A gap**, with its event count and when it was first found. Gaps are what the audit reports and repairs.
+- **Waiting**: no cursor covers it, but its work is still pending, or it has not been judged yet. Work can end without
+  writing a row, as a dead letter does, and no new event would say so. So the pair stays listed until it is covered or is a
+  gap.
+
+Every audit judges the whole list by the same query, and the same exclusions, as a walk of the store. A pair leaves once its
+perspective has a cursor on the stream, or owes it nothing. The report cap, the rebuild budget, the back-off of a gap a
+rebuild left unchanged and the bulk catch-up threshold apply to the list as they did to the store: a lap of them is now once
+through the list.
+
+#### What can open a gap without an event {#what-opens-a-coverage-gap-without-an-event}
+
+{verified: PerspectiveCoverageOpeningsGuardTests.EveryFunctionThatCanOpenAGap_IsKnown_WithItsReasonAsync, PerspectiveCoverageOpeningsGuardTests.EveryStatementOfTheSourcesThatCanOpenAGap_IsKnown_WithItsReasonAsync, PerspectiveCoverageOpeningsGuardTests.AFunctionNobodyListed_IsFoundAsync, PerspectiveCoverageOpeningsGuardTests.TheTriggersTheReasonsRestOn_AreThere_AndEnabledAsync, PerspectiveCoverageOpeningsSqlTests.ARemovedCursor_ListsItsPairAsync, PerspectiveCoverageOpeningsSqlTests.ACursorOfAPerspectiveThatFoldsNothing_IsNotListedAsync, PerspectiveCoverageOpeningsSqlTests.TruncatedCursors_AskForAFullPassAsync, PerspectiveCoverageOpeningsSqlTests.AnEvictedRowsPair_IsListed_AndFoundCoveredByTheNextAuditAsync, PerspectiveCoverageOpeningsSqlTests.APurgedStream_LeavesTheListAtTheNextAuditAsync, PerspectiveCoverageOpeningsSqlTests.ARestoredStream_ListsThePairsItsCursorsDoNotCoverAsync, PerspectiveCoverageOpeningsSqlTests.ADeletedArchive_ListsNothingAsync, PerspectiveCoverageOpeningsSqlTests.ALiftedPurgeMarker_ListsWhatItCoveredAsync, PerspectiveCoverageOpeningsSqlTests.ARefiledEvent_ListsTheStreamItMovedToAsync, PerspectiveCoverageOpeningsSqlTests.ARenamedEventType_AsksForAFullPassAsync, PerspectiveCoverageOpeningsSqlTests.APerspectiveAddedToAStoreWithHistory_HasAWholePassAfterItAsync, PerspectiveCoverageOpeningsSqlTests.AnAssociationMatchedToAnotherType_AsksForAFullPassAsync, PerspectiveCoverageOpeningsSqlTests.ARegistrationThatChangesNothing_AsksForNothingAsync, PerspectiveCoverageOpeningsSqlTests.BeforeTheFirstAudit_NothingIsListedAsync, PerspectiveCoverageAuditTests.ACursorRemovedFromAVerifiedStream_IsFoundByTheNextAuditAsync, PerspectiveCoverageAuditTests.APerspectiveAddedToAVerifiedStore_IsCheckedOverTheWholeHistoryByTheNextAuditAsync}
+
+A covered stream can become a gap with no new event above the mark. Each such change puts the pair back on the open list, or
+asks for a full pass, in the transaction that makes it:
+
+| Change | What it does |
+| --- | --- |
+| A cursor is removed, by an eviction, an archive, a purge, a refile, a cleanup or an operator | Lists the pair |
+| A stream is restored from the archive | Lists the pairs its restored cursors do not cover |
+| A purge marker is lifted | Lists what the marker covered |
+| An event is refiled to another stream | Lists that stream |
+| A perspective is added, or folds another event type | Asks for a full pass |
+| Stored events are given another type | Asks for a full pass |
+| The cursors are truncated | Asks for a full pass |
+
+Resetting a cursor, for a rewind or a rebuild, keeps the cursor, so it opens no gap.
+
+Work that is removed or finished without writing a row needs no mark of its own. Its pair has no cursor, so it is on the open
+list for as long as the work is pending. The completion path therefore pays nothing.
+
+**Why this design.** Triggers on the tables do this, so every path is covered, those of an earlier release in a rolling deploy
+included, and no author has to remember a call. They sit only on rare operations. A test finds every function and every
+statement of the library that removes a cursor or pending work, or moves a stored event, and fails on one that is not listed
+with its reason. A registration that changes nothing, which every start repeats, asks for nothing. Nothing is listed
+before the first audit, so a host that runs no audit collects no rows.
+
+#### The full pass {#the-full-coverage-pass}
+
+{verified: StreamIntegrityOptionsDefaultsTests.Defaults_StormCapsBoundEveryRepairRungAsync, PerspectiveCoverageAuditTests.AGapNothingRecorded_IsFoundByTheNextFullPassAsync, PerspectiveCoverageAuditTests.ARestartAtEveryAudit_StillReadsTheWholeStore_AndFindsTheGapAtItsEndAsync, ConvergenceLocalRebuildTests.AStoreReadOneStreamAnAudit_ByANewMaintainerEachTime_ReachesNoGapAsync, PerspectiveCoverageAuditTests.AGapNothingRecorded_IsFoundAtOnce_ByAnAuditAskedForOnDemandAsync, PerspectiveCoverageVerificationSqlTests.AFullPass_IsDueAPeriodAfterTheLastBeganAsync, PerspectiveCoverageVerificationSqlTests.AGapFoundByAPage_IsOnTheListBeforeThePassMovesPastItAsync, PerspectiveCoverageVerificationSqlTests.AStreamReadOverSeveralPages_KeepsWhatWasFoundInIt_AcrossARestartAsync, PerspectiveCoverageVerificationSqlTests.OfTwoInstancesOnOnePage_OneMovesThePassAsync, PerspectiveCoverageVerificationSqlTests.APassAskedForMidPass_ReadsEveryStreamAfterTheAskAsync, PerspectiveCoverageVerificationSqlTests.APassAskedForInsideAStream_ReadsThatStreamAgainFromItsStartAsync, PerspectiveCoverageVerificationSqlTests.TheFirstAudit_WaitsForARemovalInProgressAsync, PerspectiveCoverageVerifierTests.AFullPass_ReadsTheShareOfTheStoreThePeriodAsksForAsync, PerspectiveCoverageVerifierTests.APass_StopsOnceItsShareIsRead_AndGoesOnFromTheStepRecordedAsync, PerspectiveCoverageVerifierTests.AFullPass_LeavesTheRestOfTheAuditItsTimeAsync, IntegrityAuditWorkerBranchCoverageTests.AFullPassOverItsPeriod_SaysSo_InTheLogAndTheHealthFactAsync, IntegrityAuditWorkerBranchCoverageTests.AnAuditAskedForNow_RunsAFullPassNow_UnlessItIsAboutOneOriginAsync}
+
+A full pass reads every stream of the store. **Why it still runs:** the mark is only as good as the list of ways a gap can
+open. The pass finds what that list missed, such as a table copied back or a change made with triggers off. A gap of a known
+kind is found at the next audit, and one of an unknown kind within about a day, as long as the store fits the audits' time
+budget. One begins `CoverageFullPassPeriod` after the last began, and it is spread over that period:
+with an audit an hour and the default day, each audit reads about one twenty-fourth of the store. If audits are a day apart,
+each one reads the whole store.
+
+A pass runs as fast as the audit's time budget allows when it is the first one, or when one is asked for: by a change in the
+table above, or by an operator with the [`deep-audit` run request](../operations/infrastructure/run-on-demand#running-integrity-checks-now)
+for every origin. An ask while a pass is running does not start it over. The pass goes on from where it is, and then round
+the store to that point, so it reads every stream after the ask.
+
+The position is saved with each page, so a restart or another instance goes on from there. If two instances read the same
+page, one of them moves the pass.
+
+| Setting (`Whizbang:StreamIntegrity`) | Default | Meaning |
+| --- | --- | --- |
+| `CoverageFullPassPeriod` | 1.00:00:00 | How long after one full pass began the next is due. Above zero, or the host does not start. |
+| `CoverageWalkBudgetPerAudit` | 00:05:00 | How long one audit works on coverage. The full pass takes at most three quarters of it, so new events and the open list always have their turn. |
+
+If the store is too large to read within the period, the pass takes longer. The audit then logs a warning (event 115), and
+records by how many hours as the `coverage_full_pass_overdue_hours` [health fact](#health-facts). Raise the budget or the
+period, or run audits more often.
+
+**After an upgrade** there is no mark, so the first audit starts one, and the first full pass verifies the history. Until it
+ends the service is reported as not verified. An instance of the earlier release goes on reading the whole store beside it.
+
+#### What the audit reports {#what-the-coverage-audit-reports}
+
+{verified: PerspectiveCoverageVerificationSqlTests.TheStatus_SaysWhatIsVerified_WhatIsOpen_AndHowFarThePassIsAsync, IntegrityAuditWorkerBranchCoverageTests.AnAuditOfAStoreThatKeepsItsCoverage_ReportsTheOpenListsGaps_AndStatesWhatIsVerifiedAsync, IntegrityAuditWorkerBranchCoverageTests.AStoreNotReadWhole_IsNeverCalledVerified_AndItsGapCountIsAFloorAsync, IntegrityAuditWorkerBranchCoverageTests.ACompletedFullPass_IsMeasuredAsALap_AndLoggedAsync, IntegrityHealthLogTests.TheServiceLines_SayWhatCoverageIsVerifiedAsync, PerspectiveCoverageVerificationStatusTests.AStore_IsReadWhole_OnlyOnceAPassEnded_AndNoneIsAskedForAsync, PerspectiveCoverageVerificationStatusTests.TheSentence_SaysWhatIsVerified_WhatIsOpen_AndHowFarThePassIsAsync}
+
+Every audit logs one line (event 113) that says through which commit sequence coverage is verified, how many gaps are open
+and how many pairs wait, and how far the full pass is. The [integrity health report](#integrity-health-report) says the same
+about the service, also when it finds nothing wrong.
+
+The service counts as verified once a full pass has read the whole store and no other is asked for. Until then the line says
+"NOT verified yet", and the count of gap streams is a floor.
+
+To read it directly:
+
+```sql
+SELECT * FROM wh_perspective_coverage_status();
+```
 
 #### What the audit leaves out, and how it pages {#coverage-audit-exclusions-and-paging}
 
@@ -2288,21 +2431,23 @@ targeted perspective folds the earlier events.
   after it folded every event the perspective reads is covered through the position the eviction recorded; it becomes a
   gap only when a later event is owed. This holds when the stream's commit sequences are not in version order, as after
   an event that arrived late: the eviction records the highest commit sequence the row had folded (#3444).
+  - It also holds for a received stream that a replay folds out of version order, because its events carry no origin stream
+    version: the eviction judges what was folded in the order the replay uses (#3524).
+    {verified: EvictedRowCoverageSqlTests.AReceivedStreamWithNoOriginVersions_RebuiltOutOfVersionOrder_IsNoGapOnceEvictedAsync, ConvergenceLocalRebuildTests.RowsRetentionEvicted_FromStreamsReplayedOutOfVersionOrder_SettleAndStayEvictedAsync}
   - A record an earlier release stored too low is corrected before the gap is reported, where the stored events prove
     that the row had folded them.
   - A record that cannot be proven is left alone. Its stream is reported, and its row is rebuilt once more. The next
     eviction then records the right position. See
     [what an eviction records](../fundamentals/perspectives/row-retention#an-eviction-records-how-far-the-row-folded).
   {verified: EvictedRowCoverageSqlTests.AStreamWhoseFirstVersionHasTheHighestCommitSequence_IsNoGapOnceEvicted_UntilAnEventArrivesAsync, EvictedRowCoverageSqlTests.ARecordAnEarlierReleaseStored_IsCorrectedWhenTheAuditReadsIt_AndIsNoGapAsync, EvictedRowCoverageSqlTests.AnEarlierRecord_IsLeftAlone_WhereItCannotBeToldThatTheRowHadFoldedTheEventAsync, EvictedRowCoverageSqlTests.AnEventThatArrivesAfterTheEviction_AtALowerVersion_IsAGapAsync}
-- **Each audit resumes after the last gap it reported** (#2719). The gap query starts the next audit after the last gap
-  of the previous page, and starts over once it reaches the end of the store, so gaps beyond
+- **Each audit resumes after the last gap it reported** (#2719). The next audit goes on through the open list after the
+  last gap of the previous report, and starts over once it reaches the end, so gaps beyond
   `MaxCoverageGapReportsPerAudit` are reached on later audits instead of the same first page being reported every time.
 - **No single query reads the whole store** (#3087). On a store with no coverage gap the walk used to visit every
   stream in one statement, reading each stream's events and probing its work items and cursors per event: on a store
   of 200,000 events one call read about a hundred passes over the event table, and a larger store ran it into the
-  command timeout. The walk now visits `MaxCoverageWalkStreamsPerQuery` streams per query (default 500), and the audit
-  runs the next page from the first stream the previous one did not visit, until it fills
-  `MaxCoverageGapReportsPerAudit`, spends its time budget or reaches the end of the store. An audit that spends its
+  command timeout. The walk now visits `MaxCoverageWalkStreamsPerQuery` streams per query (default 500), and the next query
+  starts at the first stream the previous one did not visit. An audit that spends its
   [time budget](#a-lap-of-a-large-store-takes-several-audits) first goes on in the next one, and no single query's
   work grows with the store. Every exclusion above and the resume
   after the last reported gap are unchanged. `Whizbang:StreamIntegrity:MaxCoverageWalkStreamsPerQuery` is at least 1,
@@ -2332,7 +2477,7 @@ more rebuild of each unfixable gap.
 The per-stream path repairs `MaxAutoRebuildsPerAudit` (default 5) gaps an audit. With the default daily audit, or an
 hourly one, that is a few hundred gaps a day at most, and a perspective added to a service with a long history can have
 hundreds of thousands: repaired one stream at a time, that backlog would take years. So a perspective whose gaps pass
-`CoverageCatchUpThreshold` (default 50) in the current lap of the walk is repaired in bulk (#3294):
+`CoverageCatchUpThreshold` (default 50) in the current lap of the open list is repaired in bulk (#3294):
 
 1. The audit queues **one catch-up** for the perspective: a `RebuildPerspectiveCommand` in mode
    `RebuildMode.CoverageCatchUp`, handled in this service by the same rebuild handling a per-stream repair uses, which
@@ -2369,19 +2514,16 @@ Why it is built this way, each locked by the tests above:
 `whizbang.stream_integrity.coverage_catch_up_streams`, both tagged by `perspective`. An operator can queue one too, by
 sending the rebuild command in `RebuildMode.CoverageCatchUp` for the perspective.
 
-#### The coverage-gap count is a lap's total {#the-coverage-gap-count-is-a-laps-total}
+#### What the coverage-gap count counts {#the-coverage-gap-count-is-a-laps-total}
 
-{verified: IntegrityAuditWorkerCoverageBacklogTests.TheFact_StatesTheLapTotal_AndAtLeastWhileTheLapIsInProgressAsync, PerspectiveGapRepairLedgerTests.ALap_CountsEachStreamOnce_ThoughItsGapsSpanTwoPages_AndEndsOnAShortPageAsync, PerspectiveGapRepairLedgerTests.MidLap_TheCountIsRecordedOnlyOnceItPassesTheLastCompletedLapsTotalAsync, IntegrityHealthLogTests.AServiceWhoseCoverageLapIsInProgress_SaysTheCountIsAFloorAsync}
+{verified: IntegrityAuditWorkerBranchCoverageTests.AnAuditOfAStoreThatKeepsItsCoverage_ReportsTheOpenListsGaps_AndStatesWhatIsVerifiedAsync, IntegrityAuditWorkerBranchCoverageTests.AStoreNotReadWhole_IsNeverCalledVerified_AndItsGapCountIsAFloorAsync, IntegrityAuditWorkerCoverageBacklogTests.TheFact_StatesTheLapTotal_AndAtLeastWhileTheLapIsInProgressAsync, PerspectiveGapRepairLedgerTests.ALap_CountsEachStreamOnce_ThoughItsGapsSpanTwoPages_AndEndsOnAShortPageAsync, PerspectiveGapRepairLedgerTests.MidLap_TheCountIsRecordedOnlyOnceItPassesTheLastCompletedLapsTotalAsync, IntegrityHealthLogTests.AServiceWhoseCoverageLapIsInProgress_SaysTheCountIsAFloorAsync}
 
-A lap of the walk is the pages from the start of the store to its end. The audit counts the distinct gap streams of
-every page of a lap, and records the total as the `coverage_gap_streams` [health fact](#health-facts) when the lap
-completes, at the lap's completion time. A first lap in progress that has found no gap records nothing. Before #3294 the fact counted one page, at most
-`MaxCoverageGapReportsPerAudit` gaps, so a backlog of any size read as the cap: a page is a sample, not a measurement.
+The `coverage_gap_streams` [health fact](#health-facts) is the number of distinct streams with a gap on the
+[open list](#the-open-list-of-coverage-gaps), recorded at every audit. It is never the size of one report: a report is at
+most `MaxCoverageGapReportsPerAudit` gaps, so a backlog of any size would read as the cap (#3294).
 
-While a lap is in progress the count is a floor. The audit records it, with `coverage_gap_streams_lap_in_progress` at
-1, only once it is more than the last completed lap's total; until then that total stands. The health log then says
-"at least N coverage-gap streams". A completed lap records the flag at 0. The lap is held in memory, like the back-off:
-after a restart the first lap reports a floor until it completes.
+Until a full pass has read the whole store the count is a floor. `coverage_gap_streams_lap_in_progress` is then 1 beside a
+count above zero, and the health log says "at least N coverage-gap streams".
 
 #### The walk is bounded by events and runs one at a time {#the-walk-is-bounded-by-events-and-runs-one-at-a-time}
 
@@ -2405,8 +2547,8 @@ queries, never one long one:
 The lock is transaction-scoped, so it works behind a transaction pooler such as PgBouncer. A stopped instance leaves
 nothing to clean up.
 
-If the database server becomes too busy for heavy work while a walk rests, the walk ends early. The audit reports the gaps
-it found, and the next audit goes on from the same position. A catch-up rebuilds the gaps it found, and the audit queues
+If the database server becomes too busy for heavy work while a walk rests, the walk ends early. What it found is on the
+open list, and the next audit goes on from the same position. A catch-up rebuilds the gaps it found, and the audit queues
 another on a later lap if the perspective is still past the threshold.
 
 | Setting (`Whizbang:StreamIntegrity`) | Default | Meaning |
@@ -2415,9 +2557,10 @@ another on a later lap if the perspective is still past the threshold.
 | `MaxConcurrentCoverageWalks` | 1 | Walk queries the service runs at once, across its instances. |
 | `CoverageWalkQueriesPerTurn` | 50 | Queries a walk runs before it rests. |
 | `CoverageWalkTurnWait` | 00:00:00.250 | Average rest after a turn, and average wait before a refused walk asks again. |
-| `CoverageWalkBudgetPerAudit` | 00:05:00 | How long one audit walks before the next goes on. |
+| `CoverageWalkBudgetPerAudit` | 00:05:00 | How long one audit works on coverage before the next goes on. |
+| `CoverageFullPassPeriod` | 1.00:00:00 | How long after one [full pass](#the-full-coverage-pass) began the next is due. |
 
-Each setting must be at least 1 (the wait more than zero), or the host does not start.
+Each setting must be at least 1 (each time more than zero), or the host does not start.
 
 > Behind a transaction pooler, keep `MaxConcurrentCoverageWalks` below the number of server connections the pooler gives
 > the service. At the default of 1, two server connections are enough for messages to be stored while a walk runs.
@@ -2439,29 +2582,26 @@ to find (buffers are 8 KB blocks touched):
 The store was fully cached and its table small, so the times are lower bounds. The whole walk touches 16% more buffers,
 because each query counts what fits before it reads it. Its total time did not change (17.8 seconds before, 17.1 after).
 
-#### A lap of a large store takes several audits {#a-lap-of-a-large-store-takes-several-audits}
+#### A full pass of a large store takes several audits {#a-lap-of-a-large-store-takes-several-audits}
 
-{verified: IntegrityAuditWorkerBranchCoverageTests.AWalkPastItsBudget_ReportsWhatItFound_AndTheNextAuditGoesOnFromThereAsync, IntegrityAuditWorkerBranchCoverageTests.TheComparison_ComesBeforeTheWalkAsync, IntegrityAuditWorkerBranchCoverageTests.ALapOverSeveralAudits_IsMeasuredAsItGoes_AndWhenItEndsAsync, PerspectiveCoverageCatchUpTests.ACatchUp_ReachesTheEndOfTheStore_HoweverLongItTakes_WhateverTheAuditsWalkBudgetIsAsync}
+{verified: PerspectiveCoverageVerifierTests.AFullPass_LeavesTheRestOfTheAuditItsTimeAsync, PerspectiveCoverageVerifierTests.ABusyServer_EndsTheAuditWhereItIs_AndSaysSoAsync, IntegrityAuditWorkerBranchCoverageTests.AWalkPastItsBudget_ReportsWhatItFound_AndTheNextAuditGoesOnFromThereAsync, IntegrityAuditWorkerBranchCoverageTests.TheComparison_ComesBeforeTheWalkAsync, IntegrityAuditWorkerBranchCoverageTests.ACompletedFullPass_IsMeasuredAsALap_AndLoggedAsync, PerspectiveCoverageCatchUpTests.ACatchUp_ReachesTheEndOfTheStore_HoweverLongItTakes_WhateverTheAuditsWalkBudgetIsAsync}
 
-One audit walks the store for at most `CoverageWalkBudgetPerAudit` (default 5 minutes). It then reports the gaps it
-found, and the next audit goes on from the same position. Each audit compares with the origins first, so a slow or failed
-walk never holds a seal back.
+One audit works on coverage for at most `CoverageWalkBudgetPerAudit` (default 5 minutes), and the next goes on from the same
+position, which is saved in the database. Each audit compares with the origins first, so a slow or failed walk never holds a
+seal back.
 
 The budget is checked after each query, so an audit can run past it by one query and one wait. A bulk catch-up has no
 budget: it keeps no position to go on from, so it walks to the end of the store.
 
-A new gap is found within one lap. To see how long a lap takes:
+To see how long a full pass takes:
 
-- The audit logs one line while a lap goes on: why the walk stopped, and the lap's audits, queries and elapsed time.
-- `whizbang.stream_integrity.coverage_walk_queries` moves while a lap goes on.
-- `whizbang.stream_integrity.coverage_lap_duration` records each completed lap.
+- The audit logs how far the pass is at every audit (event 113), and the pass's duration and its gaps when it ends
+  (event 114).
+- `whizbang.stream_integrity.coverage_walk_queries` counts the coverage queries of every audit.
+- `whizbang.stream_integrity.coverage_lap_duration` records each completed pass.
 
-> The position is kept in memory. A restart, or the maintainer duty moving to another instance, starts the lap over. If
-> audits are a day apart and the store is large, raise the budget so a lap ends between restarts.
-
-**Why this design.** A healthy service has too few gaps to fill `MaxCoverageGapReportsPerAudit`, so without a budget
-every audit walked the whole store and kept the heavy maintenance slot all along. Five minutes is half of the time other
-heavy work waits for that slot.
+**Why this design.** Without a budget, an audit that read a large store kept the heavy maintenance slot all along. Five
+minutes is half of the time other heavy work waits for that slot.
 
 #### One line per perspective per page {#coverage-gaps-are-logged-per-perspective}
 
@@ -2470,8 +2610,7 @@ heavy work waits for that slot.
 The audit used to log one warning per gap, `MaxCoverageGapReportsPerAudit` lines an audit, all for streams the next
 page moves past. It now logs one line per perspective on each page (event 103): how many gaps it has there, how many
 were rebuilt one stream each, left to its catch-up, or reported for an operator, how many the lap has found so far, and
-the first 5 of its streams as a sample. A completed lap logs its total and its gaps per perspective (event 104), and a
-catch-up logs when it is queued (105), when the audit sees it finished (106), and each batch it rebuilds (107). Every
+the first 5 of its streams as a sample. A catch-up logs when it is queued (105), when the audit sees it finished (106), and each batch it rebuilds (107). Every
 gap is still published as a `PerspectiveCoverageGapDetected` report.
 
 ---
@@ -11947,8 +12086,9 @@ var reading = await coordinator.GetIntegrityHealthAsync(maxRepairAttempts: 8);
 
 | Fact | Recorded by | For |
 | --- | --- | --- |
-| `coverage_gap_streams` | The integrity audit, at the end of each lap of the coverage walk, and mid-lap once the lap has found more than the last one's total | The service: the distinct streams of the gaps a whole lap of the walk found (#3294), recorded at the lap's completion; a floor while `coverage_gap_streams_lap_in_progress` is 1. See [the count is a lap's total](#the-coverage-gap-count-is-a-laps-total) |
-| `coverage_gap_streams_lap_in_progress` | The integrity audit, beside `coverage_gap_streams` | The service: 1 while `coverage_gap_streams` is a floor, a lap in progress having found at least that many; 0 once a lap completes. Never above zero while `coverage_gap_streams` is zero, so it changes no health state (#3294) |
+| `coverage_gap_streams` | The integrity audit, at every audit | The service: the distinct streams with a gap on the coverage audit's [open list](#the-open-list-of-coverage-gaps) (#3496); a floor while `coverage_gap_streams_lap_in_progress` is 1. See [what the count counts](#the-coverage-gap-count-is-a-laps-total) |
+| `coverage_gap_streams_lap_in_progress` | The integrity audit, beside `coverage_gap_streams` | The service: 1 while `coverage_gap_streams` is a floor, because a full pass has still to read the store; 0 once it has. Never above zero while `coverage_gap_streams` is zero, so it changes no health state (#3294) |
+| `coverage_full_pass_overdue_hours` | The integrity audit, at every audit | The service: by how many hours, rounded up, the [full coverage pass](#the-full-coverage-pass) under way is over its period; 0 while it is not (#3496). Raise `CoverageWalkBudgetPerAudit` or `CoverageFullPassPeriod`, or run audits more often |
 | `legacy_child_eligible_duplicates` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#in-the-integrity-health-report) whose stream holds the origin's copy, duplicates an operator can [clear now](legacy-composite-children#clearing-the-duplicates). The 31640 line links there |
 | `legacy_child_awaiting_operator` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin: its [legacy composite children](legacy-composite-children#awaiting-an-operator) escalated to an operator and still unsettled (#3244). No answer from the origin will change them. The 31640 line links there |
 | `legacy_child_report_truncated` | The `legacy-composite-child-health` maintenance step, each cycle | Each origin (#3267; the service before it): 1 while the last identification of the legacy composite children read that origin to `LegacyCompositeChildren:MaxRowsRead`, a bound of each origin's own, so that origin's counts are floors; 0 after a complete read of it (#3244). Raise the bound |

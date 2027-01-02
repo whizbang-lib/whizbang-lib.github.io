@@ -252,18 +252,30 @@ A row that folded all three is recorded at 30. An earlier release recorded 20, t
 event at 30 as owed, had the row rebuilt, and retention evicted it again, in a loop.
 {verified: EvictedRowCoverageSqlTests.AStreamWhoseFirstVersionHasTheHighestCommitSequence_IsNoGapOnceEvicted_UntilAnEventArrivesAsync, DapperEvictionRecordTests.AnEviction_RecordsTheHighestCommitSequenceFolded_NotTheLastVersionsAsync}
 
-- **The record stays below any event the row had not folded**: one still queued for the perspective, or one of a later
-  version. Such an event stays owed, even when a folded event has a higher commit sequence. Only events of the types the
+- **The record stays below any event the row had not folded**: one still queued for the perspective, or one past the
+  cursor. Such an event stays owed, even when a folded event has a higher commit sequence. Only events of the types the
   perspective folds count.
   {verified: EvictedRowCoverageSqlTests.AnEventTheRowHadNotFolded_StaysAGap_WhenAnEarlierVersionHasAHigherCommitSequenceAsync, EvictedRowCoverageSqlTests.AnEventStillQueuedAtTheEviction_IsNotRecordedAsFoldedAsync, EvictedRowCoverageSqlTests.AnEventOfATypeThePerspectiveDoesNotFold_DoesNotMoveTheRecordAsync}
+- **Past the cursor is judged in the order the events were folded** (migration 1985, #3524). A received stream whose
+  events carry no origin stream version is [replayed in another order](../../operations/infrastructure/resequencing-received-streams#the-order)
+  than its versions, so a rebuild can leave the cursor below the highest version. An event counts as not folded only when
+  it is past the cursor by version **and** in replay order: a live fold leaves the cursor on the highest version, a rebuild
+  on the last event it replayed. Judged by version alone, the record stopped below events the rebuild had folded, and the
+  row was reported, rebuilt and evicted again at every audit. The order is read from the one SQL function that defines it,
+  `wh_received_stream_order`.
+  {verified: EvictedRowCoverageSqlTests.AReceivedStreamWithNoOriginVersions_RebuiltOutOfVersionOrder_IsNoGapOnceEvictedAsync, EvictedRowCoverageSqlTests.AStreamMixingEventsWithAndWithoutAnOriginVersion_IsJudgedInTheOrderTheReplayUsesAsync, EvictedRowCoverageSqlTests.ALiveCursorAtTheHighestVersion_CoversTheEventsTheReplayOrderPutsAfterItAsync, EvictedRowCoverageSqlTests.ThePlacesAnEvictionReads_AreThoseOfTheOneOrder_AndAreReadOnlyWhereTheyCanMatterAsync}
+- **An event stored after the rebuild stays owed**, even where its place is before the cursor's event: a replay that ended
+  before the event was stored cannot have folded it.
+  {verified: EvictedRowCoverageSqlTests.AnEventStoredAfterTheReplayAndBeforeTheEviction_StaysAGapAsync}
 - **An earlier release's record is corrected when a coverage audit reads it** (migration 1956), before the audit reports
   the row. It is raised only where the stored events prove that the row had folded them: every event past the record is of
   a lower version than the event it names, was stored before the eviction by more than the audit's settle window, and is
   not queued. Nothing is walked at the upgrade.
   {verified: EvictedRowCoverageSqlTests.ARecordAnEarlierReleaseStored_IsCorrectedWhenTheAuditReadsIt_AndIsNoGapAsync}
 - **A record that cannot be proven is left as it is.** Its row is reported and rebuilt once more, and its next eviction
-  records the right position.
-  {verified: EvictedRowCoverageSqlTests.AnEarlierRecord_IsLeftAlone_WhereItCannotBeToldThatTheRowHadFoldedTheEventAsync, EvictedRowCoverageSqlTests.AnEarlierRecord_IsNotRaisedPastAnEventStillQueuedAsync, EvictedRowCoverageSqlTests.ARecordWrittenByTheRuleInForce_IsNeverCorrectedAsync}
+  records the right position. This includes the records migration 1955 left too low for a stream replayed out of
+  version order: such a record does not say where the cursor stood, so raising it could hide an event the row never folded.
+  {verified: EvictedRowCoverageSqlTests.AnEarlierRecord_IsLeftAlone_WhereItCannotBeToldThatTheRowHadFoldedTheEventAsync, EvictedRowCoverageSqlTests.AnEarlierRecord_IsNotRaisedPastAnEventStillQueuedAsync, EvictedRowCoverageSqlTests.ARecordWrittenByTheRuleInForce_IsNeverCorrectedAsync, EvictedRowCoverageSqlTests.ALowRecordOfTheVersionRule_IsNotRaised_AndHealsWithOneRebuildAsync, ConvergenceLocalRebuildTests.RowsRetentionEvicted_FromStreamsReplayedOutOfVersionOrder_SettleAndStayEvictedAsync}
 
 The eviction journal (`wh_row_eviction_journal`) is drained every maintenance cycle, whether or not a stream group is
 registered, at most 20 batches of `RowCascadeDrainLimit` per cycle. Each drained eviction is recorded the same way.
