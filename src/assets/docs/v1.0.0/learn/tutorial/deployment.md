@@ -633,7 +633,7 @@ private static readonly Counter<long> _ordersCreated = _meter.CreateCounter<long
 public async ValueTask<OrderCreatedEvent> HandleAsync(
     CreateOrderCommand message,
     CancellationToken cancellationToken = default) {
-  // ... process order (validate, build OrderCreatedEvent, PublishAsync)
+  // ... process order (validate, build OrderCreatedEvent; the returned event is cascaded)
 
   _ordersCreated.Add(1, new TagList {
     { "item_count", message.LineItems.Count }

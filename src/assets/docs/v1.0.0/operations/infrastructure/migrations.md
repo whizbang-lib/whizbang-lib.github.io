@@ -197,6 +197,35 @@ wh_schema_migrations
   perspective:OrderModel       | c9d0e1f2...      | 1      | First apply
 ```
 
+### Schema names {#schema-names}
+
+A service's schema may have any name PostgreSQL accepts. Every statement the library writes names the schema as a
+quoted identifier, so the name is taken exactly as you wrote it:
+
+| Schema name | Example | Works? |
+|---|---|---|
+| Lower-case, unreserved | `inventory`, `order_service` | Yes |
+| A reserved word | `order`, `user`, `group` | Yes. Written bare it is a syntax error (`42601`), which is why the library never writes it bare |
+| Upper-case letters, hyphens, spaces | `Fleet-Orders 2` | Yes. The schema is created under that exact name, not a lower-cased one |
+| A name containing a double quote or a single quote | `my"schema` | Not supported: such a name is not tested, and the EF Core driver compiles the schema into your assembly as a string literal |
+
+```csharp{title="A schema named by a reserved word" description="The EF Core driver and the Dapper driver both take the name as written" category="Configuration" difficulty="BEGINNER" tags=["Schema", "PostgreSQL", "Reserved words"] tests=["UnusualSchemaNameTests.SchemaInitialization_ReservedWordSchema_CreatesAndReRunsAsync", "DapperUnusualSchemaNameTests.SchemaInitialization_CreatesTheSchemaUnderItsExactName_AndReRunsAsync"]}
+// EF Core driver: the schema is the context's.
+[WhizbangDbContext(Schema = "order")]
+public partial class OrderDbContext(DbContextOptions<OrderDbContext> options) : DbContext(options);
+
+// Dapper driver: the schema is the first entry of the connection string's search path. Quote it there when it is
+// not a plain lower-case name, so the server takes it literally.
+var connectionString = "Host=db;Database=orders;Search Path=\"order\"";
+```
+
+The schema's tables, functions, migrations and the workers that read them all run in such a schema
+{verified: UnusualSchemaNameTests.IntegrityCheckpointCycle_ReservedWordSchema_RunsAsync, UnusualSchemaNameTests.IntegrityAuditCycle_SpecialCharacterSchema_RunsAsync, UnusualSchemaNameTests.SubscriptionExpansion_ReservedWordSchema_RegistersAndReadsBackAsync, DapperUnusualSchemaNameTests.TheWorkCoordinator_RunsInTheSchemaAsync}.
+On the Dapper driver a name that needs no quoting is still rendered bare into the migrations, exactly as before, so
+the recorded hash of every migration is unchanged for an existing database.
+
+In your own SQL (a query in a tool, a custom migration) quote such a name yourself: `SELECT count(*) FROM "order".wh_inbox`.
+
 ### How the migrations ship in your assembly {#how-migrations-ship}
 
 On the EF Core driver, the generator embeds the SQL of every migration into each assembly that declares a `[WhizbangDbContext]`, so the migrations travel with your application and need no files at run time. The text is stored as UTF-8 data, not as C# string literals, and is decoded once on first use.

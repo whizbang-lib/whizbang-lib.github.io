@@ -26,6 +26,7 @@ codeReferences:
   - src/Whizbang.Transports.AzureServiceBus/ReceiveSlotTracker.cs
   - src/Whizbang.Transports.AzureServiceBus/AzureServiceBusConnectionRetry.cs
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusSubscriptionNameHelper.cs
+  - src/Whizbang.Contracts/TransportNames.cs
   - src/Whizbang.Transports.AzureServiceBus/IServiceBusAdminClient.cs
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusAdminClientWrapper.cs
   - src/Whizbang.Transports.AzureServiceBus/ServiceBusInfrastructureProvisioner.cs
@@ -664,6 +665,48 @@ var destination = new TransportDestination(
 - Invalid characters (`#`, `*`, `/`, `\`, `,`) are replaced with hyphens (consecutive hyphens collapsed, leading/trailing hyphens trimmed)
 - Maximum length: 50 characters (truncated if exceeded)
 - Fallback to `DefaultSubscriptionName` option if no valid name can be derived
+
+The rule is one shared function, `TransportNames.AzureServiceBusSubscription` in the
+[shared contracts](../../fundamentals/contracts/transport-names#azure-service-bus-subscriptions), which
+`ServiceBusSubscriptionNameHelper.GenerateSubscriptionName` calls. The transport, the provisioner and a tool that
+reads a running system therefore compute the same name.
+
+#### Two subscribers, one subscription name {#two-subscribers-one-subscription-name}
+
+The rule is not one to one. Two services that subscribe to the same topic get the **same** subscription name when
+
+- their names agree over the first 50 characters of `{subscriber}-{topic}` (the part that survives the cut), or
+- their names differ only in case, or only in a character the rule replaces with a hyphen.
+
+They then share one subscription, and each receives only part of the topic's messages.
+
+The names are not changed: a subscription keeps the name every earlier release gave it, so an old and a new instance
+of one service read the same subscription during a rolling deploy, and a service upgraded in place leaves nothing
+behind. What this release adds is a record and a report:
+
+| Step | What the provisioner does at start-up, for each subscription in the service's topology |
+|---|---|
+| The subscription has no user metadata (just created, or created by an earlier release) | Writes `whizbang-subscriber:<service name>` to the subscription's user metadata |
+| The metadata names this service | Nothing |
+| The metadata names **another** service | Logs an error naming both services, and records a topology drift finding, so the `topology` health component reads Degraded. Start-up continues |
+| The metadata was written by someone else (it does not start with `whizbang-subscriber:`) | Leaves it as it is and reports nothing |
+| The metadata cannot be read or written (a throttled call, or an admin client without that ability) | Skips the check with a Debug log. Provisioning continues |
+
+To resolve a report, give one of the two services a name that differs within the first 50 characters of
+`{subscriber}-{topic}`, deploy it, and remove the shared subscription once the other service has its own.
+
+The check needs the management plane, so it runs where the provisioner runs. A host with
+`AutoProvisionInfrastructure` off gets no check.
+
+**Mixed versions.** Instances of an earlier release neither write nor read the record. The first instance of this
+release to start records its service on the subscription; a colliding service is reported when its own first
+instance of this release starts. Until then nothing changes for either.
+
+**Why the names are not made unique yet.** Ending a cut name with a hash of the whole name would make it unique,
+and would also rename the subscription of every service whose name is over the limit. See
+[the design choice](../../fundamentals/contracts/transport-names#design-choices).
+
+{verified: ServiceBusSubscriberCollisionTests.Provisioning_RecordsTheSubscriberOnItsSubscriptionAsync, ServiceBusSubscriberCollisionTests.ASecondSubscriber_OnTheSameSubscriptionName_IsReported_AndStartUpContinuesAsync, ServiceBusSubscriberCollisionTests.ASubscriptionAnEarlierReleaseCreated_KeepsItsName_AndIsRecordedForTheServiceAsync, ServiceBusSubscriberCollisionTests.MetadataSomeoneElseWrote_IsLeftAsItIs_AndNothingIsReportedAsync, ServiceBusSubscriberCollisionTests.ACheckThatCannotReadOrWrite_IsSkipped_AndProvisioningCompletesAsync}
 
 **Why Not Use RoutingKey?**
 

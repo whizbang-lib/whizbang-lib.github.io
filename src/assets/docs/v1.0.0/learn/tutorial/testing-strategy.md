@@ -68,45 +68,24 @@ flowchart TD
 
 ### Testing Receptors
 
-Receptors take `IDispatcher` + `ILogger` — no database mocking needed. Use a recording `TestDispatcher` and `NullLogger`.
+The sample's receptors emit a message by returning it, which Whizbang [cascades](../../fundamentals/dispatcher/message-cascade) (stores and sends to the other services), so most take only an `ILogger`: no database or dispatcher mocking is needed. Construct the receptor with a `NullLogger` and assert on the returned message. (A receptor that returned an event and also published it through `IDispatcher` would emit it twice.)
 
 **tests/ECommerce.OrderService.Tests/CreateOrderReceptorTests.cs** (condensed):
 
-```csharp{title="Testing Receptors" description="**ECommerce." category="Example" difficulty="ADVANCED" tags=["Learn", "Tutorial", "Testing", "Receptors"] unverified="tutorial worked-example — this is the ECommerce sample's CreateOrderReceptorTests (a result-returning receptor with a recording TestDispatcher), which is outside the core unit-test coverage map"}
+```csharp{title="Testing Receptors" description="**ECommerce." category="Example" difficulty="ADVANCED" tags=["Learn", "Tutorial", "Testing", "Receptors"] unverified="tutorial worked-example — this is the ECommerce sample's CreateOrderReceptorTests (a result-returning receptor, asserted on what it returns), which is outside the core unit-test coverage map"}
 using ECommerce.Contracts.Commands;
 using ECommerce.Contracts.Events;
 using ECommerce.OrderService.API.Receptors;
 using Microsoft.Extensions.Logging.Abstractions;
-using Whizbang.Core;
-using Whizbang.Core.Observability;
-using Whizbang.Core.ValueObjects;
 
 namespace ECommerce.OrderService.Tests;
 
 public class CreateOrderReceptorTests {
-  /// <summary>
-  /// Test double for IDispatcher that records published messages.
-  /// (Implements the remaining IDispatcher members as NotImplementedException —
-  /// see the sample file for the full implementation.)
-  /// </summary>
-  private class TestDispatcher : IDispatcher {
-    public List<object> PublishedMessages { get; } = [];
-    public int PublishCount => PublishedMessages.Count;
-
-    public Task<IDeliveryReceipt> PublishAsync<TEvent>(TEvent @event) {
-      PublishedMessages.Add(@event!);
-      return Task.FromResult<IDeliveryReceipt>(DeliveryReceipt.Delivered(MessageId.New(), "test"));
-    }
-
-    // ... remaining IDispatcher members throw NotImplementedException
-  }
-
   [Test]
-  public async Task CreateOrderReceptor_ValidOrder_PublishesEventAsync() {
+  public async Task CreateOrderReceptor_ValidOrder_ReturnsTheOrderCreatedEventToBeCascadedAsync() {
     // Arrange
-    var dispatcher = new TestDispatcher();
     var logger = NullLogger<CreateOrderReceptor>.Instance;
-    var receptor = new CreateOrderReceptor(dispatcher, logger);
+    var receptor = new CreateOrderReceptor(logger);
 
     var command = new CreateOrderCommand {
       OrderId = OrderId.New(),
@@ -126,17 +105,20 @@ public class CreateOrderReceptorTests {
     var result = await receptor.HandleAsync(command);
 
     // Assert
+    await Assert.That(result).IsNotNull();
     await Assert.That(result.OrderId).IsEqualTo(command.OrderId);
+    await Assert.That(result.CustomerId).IsEqualTo(command.CustomerId);
+    await Assert.That(result.LineItems).Count().IsEqualTo(1);
     await Assert.That(result.TotalAmount).IsEqualTo(39.98m);
-    await Assert.That(dispatcher.PublishCount).IsEqualTo(1);
-    await Assert.That(dispatcher.PublishedMessages[0]).IsTypeOf<OrderCreatedEvent>();
+    // The returned event is the one Whizbang cascades. The receptor takes no dispatcher, so it cannot publish a
+    // second copy of it.
   }
 
   [Test]
   public async Task CreateOrderReceptor_EmptyLineItems_ThrowsInvalidOperationExceptionAsync() {
     // Arrange
-    var dispatcher = new TestDispatcher();
-    var receptor = new CreateOrderReceptor(dispatcher, NullLogger<CreateOrderReceptor>.Instance);
+    var logger = NullLogger<CreateOrderReceptor>.Instance;
+    var receptor = new CreateOrderReceptor(logger);
 
     var command = new CreateOrderCommand {
       OrderId = OrderId.New(),
@@ -423,7 +405,7 @@ public class MockPaymentGateway : IPaymentGateway {
     decimal amount,
     CancellationToken ct = default
   ) {
-    return Task.FromResult(new RefundResult(true, $"REF-{Guid.NewGuid():N}", null));
+    return Task.FromResult(new RefundResult(true, $"REF-{Guid.CreateVersion7():N}", null));
   }
 }
 ```
@@ -459,7 +441,7 @@ dotnet run -- --coverage --coverage-output-format cobertura --coverage-output co
 ✅ **Testing Pyramid** - 60% unit, 30% integration, 10% e2e
 ✅ **Completion Signals** - `TaskCompletionSource` + worker hooks; NEVER `Task.Delay`/polling
 ✅ **Pure Perspective Tests** - `Apply(model, event)` in, model out — zero mocks
-✅ **Recording TestDispatcher** - assert on published events without infrastructure
+✅ **Returned-Message Assertions** - a receptor's returned message is what Whizbang cascades; assert on it without infrastructure
 ✅ **Transport Matrix** - same workflows against in-memory, RabbitMQ, and ASB
 ✅ **Bogus + UUIDv7** - realistic data, time-ordered ids
 

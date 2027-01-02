@@ -34,7 +34,7 @@ lastMaintainedCommit: '01f07906'
 
 # Inventory Service
 
-Build the **Inventory Worker** - a background service that handles inventory commands, publishes `InventoryReservedEvent`, and maintains read models via perspectives.
+Build the **Inventory Worker** - a background service that reacts to `OrderCreatedEvent`, handles inventory commands, returns `InventoryReservedEvent` for Whizbang to cascade, and maintains read models via perspectives.
 
 :::note
 This is **Part 2** of the ECommerce Tutorial. Complete [Order Management](order-management.md) first.
@@ -49,7 +49,7 @@ flowchart TD
     subgraph ISA["Inventory Service Architecture"]
         ASBIn["Azure Service Bus"]
         Inbox["wh_inbox<br/>(Exactly-Once)"]
-        Receptor["ReserveInventoryReceptor<br/>- Check stock<br/>- Reserve units<br/>- Publish event"]
+        Receptor["ReserveInventoryReceptor<br/>- Check stock<br/>- Reserve units<br/>- Return event"]
         EventStore["wh_event_store (Event Store)"]
         OutboxTable["wh_outbox (Outbox)"]
         Perspective["InventoryLevelsPerspective<br/>(Read Model)"]
@@ -70,7 +70,8 @@ flowchart TD
 ```
 
 **Features**:
-- ✅ Command subscription via shared inbox topic
+- ✅ Reaction to `OrderCreatedEvent` (one `ReserveInventoryCommand` per order line)
+- ✅ Command subscription via the command inbox topic (`inbox.ecommerce.contracts.commands`)
 - ✅ Inbox pattern (exactly-once processing, framework-managed)
 - ✅ Inventory reservation logic
 - ✅ Compensation event (`InventoryReleasedEvent`)
@@ -193,10 +194,10 @@ using Whizbang.Core;
 namespace ECommerce.InventoryWorker.Receptors;
 
 /// <summary>
-/// Handles ReserveInventoryCommand and publishes InventoryReservedEvent
+/// Handles ReserveInventoryCommand and returns InventoryReservedEvent, which Whizbang cascades.
 /// </summary>
-public class ReserveInventoryReceptor(IDispatcher dispatcher, ILogger<ReserveInventoryReceptor> logger) : IReceptor<ReserveInventoryCommand, InventoryReservedEvent> {
-  public async ValueTask<InventoryReservedEvent> HandleAsync(
+public class ReserveInventoryReceptor(ILogger<ReserveInventoryReceptor> logger) : IReceptor<ReserveInventoryCommand, InventoryReservedEvent> {
+  public ValueTask<InventoryReservedEvent> HandleAsync(
     ReserveInventoryCommand message,
     CancellationToken cancellationToken = default) {
 
@@ -209,31 +210,46 @@ public class ReserveInventoryReceptor(IDispatcher dispatcher, ILogger<ReserveInv
     // Check inventory availability (business logic would go here)
     // In a real system, this would query a lens over the InventoryLevels perspective
 
-    // Reserve the inventory
-    var inventoryReserved = new InventoryReservedEvent {
+    // Returned, not published: the returned event is the cascade.
+    return ValueTask.FromResult(new InventoryReservedEvent {
       OrderId = message.OrderId.Value.ToString(),
       ProductId = message.ProductId.Value,
       Quantity = message.Quantity,
       ReservedAt = DateTime.UtcNow
-    };
+    });
+  }
+}
+```
 
-    // Publish the event
-    await dispatcher.PublishAsync(inventoryReserved);
+The command itself comes from a second receptor, which reacts to the Order Service's `OrderCreatedEvent` and returns one `ReserveInventoryCommand` per order line. Whizbang cascades returned commands as it does returned events, so each one reaches `ReserveInventoryReceptor`.
+
+**ECommerce.InventoryWorker/Receptors/OrderInventoryReceptor.cs** (condensed from the sample):
+
+```csharp{title="Step 3: React to OrderCreatedEvent" description="**ECommerce." category="Example" difficulty="ADVANCED" tags=["Learn", "Tutorial", "Step", "Implement"] unverified="tutorial worked-example, exercised by the ECommerce sample suite (OrderInventoryReceptorTests), which is outside the core unit-test coverage map"}
+public class OrderInventoryReceptor(ILogger<OrderInventoryReceptor> logger) : IReceptor<OrderCreatedEvent, ReserveInventoryCommand[]> {
+  public ValueTask<ReserveInventoryCommand[]> HandleAsync(
+    OrderCreatedEvent message,
+    CancellationToken cancellationToken = default) {
 
     logger.LogInformation(
-      "Inventory reserved for product {ProductId} in order {OrderId}",
-      message.ProductId,
-      message.OrderId);
+      "Order {OrderId} created, reserving inventory for its {LineCount} lines",
+      message.OrderId,
+      message.LineItems.Count);
 
-    return inventoryReserved;
+    return ValueTask.FromResult<ReserveInventoryCommand[]>([.. message.LineItems.Select(line => new ReserveInventoryCommand {
+      OrderId = message.OrderId,
+      ProductId = line.ProductId,
+      Quantity = line.Quantity
+    })]);
   }
 }
 ```
 
 **Key patterns**:
 - ✅ **`ValueTask<TResponse> HandleAsync(TMessage, CancellationToken)`** — the receptor contract
+- ✅ **Returning is emitting**: each receptor returns its message and Whizbang [cascades](../../fundamentals/dispatcher/message-cascade) it (stores it and sends it to the other services). Neither receptor takes an `IDispatcher`: returning a message and also publishing it would emit it twice
 - ✅ **No hand-rolled SQL**: stock state lives in the `InventoryLevels` perspective, updated from events
-- ✅ **Compensation**: a failure path would publish `InventoryReleasedEvent` instead
+- ✅ **Compensation**: a failure path would return `InventoryReleasedEvent` instead
 - ✅ **Transactional**: event store append + outbox insert are atomic inside the framework
 
 ---
@@ -416,10 +432,9 @@ builder.Services.AddSingleton<OrderedStreamProcessor>();
 _ = builder.Services
   .AddWhizbang()
   .WithRouting(routing => {
-    routing
-      .OwnDomains("ecommerce.inventory.commands")
-      .SubscribeTo("ecommerce.products.events")
-      .Inbox.UseSharedTopic("inbox");
+    // The events this worker reacts to need no SubscribeTo: the topic of every event namespace its receptors and
+    // perspectives handle (ecommerce.contracts.events) is subscribed automatically.
+    routing.OwnDomains("ecommerce.inventory.commands");
   })
   .WithEFCore<InventoryDbContext>()
   .WithDriver.Postgres
@@ -448,6 +463,10 @@ builder.Services.AddSingleton<IEventTypeProvider, ECommerce.Contracts.ECommerceE
 // they need no registration here. The service's own worker is registered with its start point.
 builder.Services.AddWhizbangWorker<Worker>();
 
+// Seeds the product catalog the first time the service starts (twelve products, each with a UUIDv7 id)
+builder.Services.AddScoped<ProductCatalogSeeder>();
+builder.Services.AddWhizbangWorker<ProductSeedService>();
+
 var host = builder.Build();
 
 // Initialize Whizbang schema (Inbox/Outbox/EventStore + perspective tables)
@@ -464,6 +483,8 @@ host.Run();
 There is no hand-written work-claiming loop. `AddTransportConsumer()` registers the transport consumer worker that receives messages, dedupes via `wh_inbox`, and dispatches to receptors; `PerspectiveWorker` drains perspective checkpoints. The service's own `Worker` class in the sample is just a heartbeat logger.
 :::
 
+The hosted `ProductSeedService` runs `ProductCatalogSeeder` (**ECommerce.InventoryWorker/Services/ProductCatalogSeeder.cs**) once the service accepts commands: it sends a `CreateProductCommand` for each of twelve products, each with a new UUIDv7 id, and does nothing when the catalog already has products.
+
 ---
 
 ## Step 6: Aspire Integration
@@ -473,13 +494,11 @@ There is no hand-written work-claiming loop. `AddTransportConsumer()` registers 
 ```csharp{title="Step 6: Aspire Integration" description="**Update ECommerce." category="Example" difficulty="INTERMEDIATE" tags=["Learn", "Tutorial", "Step", "Aspire"] unverified="host/DI wiring — not exercised by a test"}
 var inventoryDb = postgres.AddDatabase("inventorydb");  // NEW
 
-// Topics + subscriptions for the inventory worker
-var productsTopic = messagingInfra.AddServiceBusTopic("products");
-productsTopic.AddServiceBusSubscription("sub-inventory-products");
-
-// Shared "inbox" topic for point-to-point commands, filtered per service
-var inboxTopic = messagingInfra.AddServiceBusTopic("inbox");
-inboxTopic.AddServiceBusSubscription("sub-inbox-inventory").WithDestinationFilter("inventory-service");
+// No topic or subscription is added by hand: the loop over FleetTopology.Topics (see Part 1) already declares
+// the inventory worker's subscriptions, from its entry in FleetTopology.Services:
+//   _consumer("inventory", "ECommerce.InventoryWorker", handlesCommands: true)
+// which subscribes it to ecommerce.contracts.events, inbox.ecommerce.contracts.commands and inbox.whizbang,
+// among the topics every consuming service holds.
 
 // Inventory Worker (NEW)
 var inventoryWorker = builder.AddProject("inventoryworker", "../ECommerce.InventoryWorker/ECommerce.InventoryWorker.csproj")
@@ -522,8 +541,8 @@ curl -X POST http://localhost:5000/api/orders \
 
 Check Aspire Dashboard:
 1. **Order Service**: `OrderCreatedEvent` published to Service Bus
-2. **Inventory Worker**: receives command via the shared `inbox` topic (dedup via `wh_inbox`)
-3. **Inventory Worker**: `ReserveInventoryReceptor` publishes `InventoryReservedEvent`
+2. **Inventory Worker**: receives `OrderCreatedEvent` from the `ecommerce.contracts.events` topic (dedup via `wh_inbox`); `OrderInventoryReceptor` returns a `ReserveInventoryCommand` per order line
+3. **Inventory Worker**: `ReserveInventoryReceptor` returns `InventoryReservedEvent`, which Whizbang cascades
 4. **Perspective Worker**: `InventoryLevelsPerspective` updates the read model
 
 ### 4. Verify Database
@@ -584,20 +603,20 @@ flowchart TD
     class P4 layer-command
 ```
 
-A compensation receptor subscribes to `PaymentFailedEvent` and publishes `InventoryReleasedEvent`:
+A compensation receptor (not part of the sample) would handle `PaymentFailedEvent` and return `InventoryReleasedEvent`:
 
 ```csharp{title="Compensation (Saga Pattern)" description="Compensation receptor sketch" category="Example" difficulty="ADVANCED" tags=["Learn", "Tutorial", "Compensation", "Saga"] unverified="tutorial worked-example — exercised by the ECommerce sample suite (AdjustInventoryReceptorTests), which is outside the core unit-test coverage map"}
-public class ReleaseInventoryReceptor(IDispatcher dispatcher, ILogger<ReleaseInventoryReceptor> logger)
+public class ReleaseInventoryReceptor(ILogger<ReleaseInventoryReceptor> logger)
   : IReceptor<PaymentFailedEvent, InventoryReleasedEvent> {
 
-  public async ValueTask<InventoryReleasedEvent> HandleAsync(
+  public ValueTask<InventoryReleasedEvent> HandleAsync(
     PaymentFailedEvent message,
     CancellationToken cancellationToken = default) {
 
     logger.LogWarning("Payment failed for order {OrderId}; releasing reserved inventory", message.OrderId);
 
     // Look up the reservation for this order (via a lens over the reservations perspective),
-    // then publish the release event for each reserved product.
+    // then return the release event for each reserved product.
     var released = new InventoryReleasedEvent {
       OrderId = message.OrderId,
       ProductId = /* product from reservation lookup */ default,
@@ -605,8 +624,8 @@ public class ReleaseInventoryReceptor(IDispatcher dispatcher, ILogger<ReleaseInv
       ReleasedAt = DateTime.UtcNow
     };
 
-    await dispatcher.PublishAsync(released);
-    return released;
+    // Returned, not published: the returned event is the cascade.
+    return ValueTask.FromResult(released);
   }
 }
 ```
@@ -617,29 +636,24 @@ The `InventoryLevelsPerspective` can then handle `InventoryReleasedEvent` with a
 
 ## Testing
 
-Receptor unit tests use a recording `TestDispatcher` (exposing a `PublishedEvents` list) and a `TestLogger` — no database required (see **tests/ECommerce.InventoryWorker.Tests**):
+Receptor unit tests construct the receptor with a `TestLogger` and assert on the returned message, which is the one Whizbang cascades. No dispatcher and no database are required (see **tests/ECommerce.InventoryWorker.Tests**):
 
 ```csharp{title="Unit Test - Reserve Inventory" description="Unit Test - Reserve Inventory" category="Example" difficulty="INTERMEDIATE" tags=["Learn", "Tutorial", "Unit", "Test"] unverified="tutorial worked-example — exercised by the ECommerce sample suite (RestockInventoryReceptorTests), which is outside the core unit-test coverage map"}
+private static readonly OrderId _orderId = OrderId.Parse("01234567-89ab-7def-8123-456789abcdef");
+private static readonly ProductId _productId = ProductId.Parse("0198c2f0-5a10-7c3e-9b1d-2f4e6a8c0e12");
+
 [Test]
-public async Task ReserveInventoryReceptor_ValidCommand_PublishesEventAsync() {
-  // Arrange
-  var dispatcher = new TestDispatcher();
-  var receptor = new ReserveInventoryReceptor(dispatcher, new TestLogger<ReserveInventoryReceptor>());
+public async Task HandleAsync_ReturnsInventoryReservedEventToBeCascadedAsync() {
+  var receptor = new ReserveInventoryReceptor(new TestLogger<ReserveInventoryReceptor>());
+  var command = new ReserveInventoryCommand { OrderId = _orderId, ProductId = _productId, Quantity = 3 };
 
-  var command = new ReserveInventoryCommand {
-    OrderId = OrderId.New(),
-    ProductId = ProductId.New(),
-    Quantity = 2
-  };
+  var reserved = await receptor.HandleAsync(command);
 
-  // Act
-  var result = await receptor.HandleAsync(command);
-
-  // Assert
-  await Assert.That(result.Quantity).IsEqualTo(2);
-  await Assert.That(result.ProductId).IsEqualTo(command.ProductId.Value);
-  await Assert.That(dispatcher.PublishedEvents).HasCount().EqualTo(1);
-  await Assert.That(dispatcher.PublishedEvents[0]).IsTypeOf<InventoryReservedEvent>();
+  await Assert.That(reserved.OrderId).IsEqualTo("01234567-89ab-7def-8123-456789abcdef");
+  await Assert.That(reserved.ProductId).IsEqualTo(_productId.Value);
+  // The returned event is the one Whizbang cascades. The receptor takes no dispatcher, so it cannot publish a
+  // second copy of it.
+  await Assert.That(reserved.Quantity).IsEqualTo(3);
 }
 ```
 
@@ -672,7 +686,7 @@ public async Task InventoryLevelsPerspective_Reserve_IncrementsReservedAsync() {
 
 Continue to **[Payment Processing](payment-processing.md)** to:
 - Handle `ProcessPaymentCommand`
-- Publish `PaymentProcessedEvent` / `PaymentFailedEvent`
+- Return `PaymentProcessedEvent` / `PaymentFailedEvent`
 - Handle payment failures (compensation)
 
 ---
@@ -680,7 +694,7 @@ Continue to **[Payment Processing](payment-processing.md)** to:
 ## Key Takeaways
 
 ✅ **Inbox Pattern** - Exactly-once processing via framework-managed `wh_inbox`
-✅ **Routing** - `WithRouting(...)` declares owned domains, subscriptions, and the shared inbox topic
+✅ **Routing** - `WithRouting(...)` declares owned domains; event topics are subscribed automatically from what the receptors and perspectives handle
 ✅ **Pure Perspectives** - `IPerspectiveFor<TModel, TEvents...>` with pure `Apply` methods
 ✅ **Lenses** - `ILensQuery<TModel>` for fast, typed, read-only queries
 ✅ **Compensation** - `InventoryReleasedEvent` reverses reservations on failure

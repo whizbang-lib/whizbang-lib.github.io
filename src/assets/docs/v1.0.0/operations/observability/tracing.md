@@ -21,6 +21,7 @@ codeReferences:
   - src/Whizbang.Core/Observability/WhizbangActivitySource.cs
   - src/Whizbang.Observability/DependencyInjection/WhizbangTracingRegistration.cs
   - src/Whizbang.Core/Messaging/ReceptorInvoker.cs
+  - src/Whizbang.Core/Workers/PerspectiveWorker.DrainGroups.cs
 testReferences:
   - tests/Whizbang.Observability.Tests/TracerTests.cs
   - tests/Whizbang.Observability.Tests/TracerPatternMatchingTests.cs
@@ -28,6 +29,7 @@ testReferences:
   - tests/Whizbang.Observability.Tests/WhizbangActivitySourceTests.cs
   - tests/Whizbang.Observability.Tests/DependencyInjection/WhizbangTracingRegistrationTests.cs
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/ReceptorInvokerBranchCoverageTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerDrainModeTests.Spans.cs
 lastMaintainedCommit: '01f07906'
 ---
 
@@ -382,6 +384,32 @@ framework reads no type name and allocates nothing for the activity. Type names 
 so a traced service pays for a name's text, not for rereading it after each garbage collection (see
 [Each form is read once per type](../../fundamentals/identity/type-formatting#names-read-once-per-type))
 {verified: DispatchActivityTests.StartForType_WithNothingListening_BuildsNoNameAndAllocatesNothingAsync, DispatchActivityTests.StartForType_WithAListener_NamesTheActivityByTheTypeAsync}.
+
+### Perspective spans {#perspective-spans}
+
+With the `Perspectives` component on, the perspective worker starts one span per stream and perspective it applies,
+named `Perspective {PerspectiveName}`, on the `Whizbang.Tracing` source. It does so on both of its paths: for streams it
+drains (the path every service takes by default) and for work items it claims one by one
+{verified: PerspectiveWorkerDrainModeTests.DrainMode_PerspectivesComponentOn_RunsThePairUnderAPerspectiveSpanInTheEventsTraceAsync, PerspectiveWorkerDeepPathChannelTests.Worker_BatchSpansWithListener_SetsBatchTagsAndExtractsTraceContextAsync}.
+
+```
+POST /api/orders                              (the request that stored the event)
+└── Dispatch CreateOrder
+    └── Perspective OrderSummaryPerspective   (Perspectives component)
+        ├── Apply OrderCreated                (EnablePerspectiveEventSpans)
+        └── Apply OrderLineAdded
+```
+
+| Question | Answer |
+|---|---|
+| Which trace is the span in? | The trace of the message that stored the **first** event of the batch: the span's parent is the trace context that event's hop carries. A batch that holds events from several requests is one span, in the first event's trace |
+| What if the event carries no trace context? | The span is a child of the worker's batch span (`PerspectiveProcessWorker ProcessChannelBatch`) when `EnableWorkerBatchSpans` is on, and a root span otherwise {verified: PerspectiveWorkerDrainModeTests.DrainMode_EventWithoutATraceParent_ParentsThePerspectiveSpanUnderTheBatchSpanAsync} |
+| Where are the `Apply {EventType}` spans? | Children of the perspective span, because the runner applies inside it. They are emitted only with `EnablePerspectiveEventSpans` |
+| What does the span carry? | `whizbang.perspective.name`, `whizbang.stream.id`, `whizbang.perspective.events_loaded`, `whizbang.perspective.has_parent_context`, `whizbang.perspective.first_event_traceparent`, and the runner's summary tags `whizbang.perspective.events_applied` and `whizbang.perspective.event_types` |
+| What if the component is off? | No perspective span is started, and the runner's summary tags go to whichever span is current, which is the batch span when that is on {verified: PerspectiveWorkerDrainModeTests.DrainMode_PerspectivesComponentOff_StartsNoPerspectiveSpanAsync} |
+
+A perspective that writes behind (its rows are written as one batch with other streams') is applied together with the
+other streams of its batch, so its first lap has no span of its own; its later laps are traced as above.
 
 ### Span Tags
 

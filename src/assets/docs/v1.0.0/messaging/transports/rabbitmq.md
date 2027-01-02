@@ -552,7 +552,7 @@ Every option below also binds from `Whizbang:Transports:RabbitMQ` (for example `
 | `MaxChannels` | 10 | Maximum pooled channels for publishing |
 | `PublishConfirmTimeout` | 30 seconds | How long the broker may stay silent before a publish counts as failed ([publisher confirms](#publisher-confirms)); zero waits without a limit |
 | `MaxDeliveryAttempts` | 10 | Retry limit before dead-lettering |
-| `DefaultQueueName` | `null` | Fallback queue name if not specified |
+| `DefaultQueueName` | `null` | When set, the one queue this service consumes every exchange through, in place of `<service>-<exchange>`. The transport, the provisioner and the backlog sample all name the queue by [one shared rule](../../fundamentals/contracts/transport-names#rabbitmq-queues-and-exchanges) |
 | `PrefetchCount` | 200 | QoS prefetch count per consumer (high default sized for batch receive; match to `TransportBatchOptions.BatchSize`) |
 | `AutoDeclareDeadLetterExchange` | `true` | Auto-create DLX and DLQ |
 | `EnableSingleActiveConsumer` | `false` | Enable Single Active Consumer for FIFO ordering |
@@ -871,7 +871,8 @@ reports it plainly rather than letting an exclusion read as a broker saving:
 - the `whizbang.transport.exclusion_not_applied` counter counts it with `reason` `transport_has_no_broker_exclusion`;
 - `Whizbang:Transports:RabbitMQ:BrokerFiltering:FailStartupWhenExclusionCannotApply` never fails startup for it.
 
-The queue named in the report is `DefaultQueueName` when set, otherwise `<service>-<topic>`.
+The queue named in the report is `DefaultQueueName` when set, otherwise `<service>-<topic>`: the one rule the
+transport and the provisioner follow ([transport names](../../fundamentals/contracts/transport-names#rabbitmq-queues-and-exchanges)).
 {verified: RabbitMQBrokerExclusionSupportTests.SubscriptionNameFor_IsTheQueueTheTransportBindsAsync, RabbitMQBrokerExclusionSupportTests.SubscriptionNameFor_DefaultQueueName_IsThatQueueAsync}
 
 A topic in an absorbed namespace is reported the same way, as `TransportHasNoBrokerExclusion`: Healthy,
@@ -1340,6 +1341,13 @@ RoutingKey: "order.*"
 Address: "products"
 RoutingKey: "created"
 ```
+
+**How Whizbang names queues** {#queue-naming}: a subscriber's queue is `<service>-<exchange>`, or
+`RabbitMQOptions.DefaultQueueName` when that option is set; its dead-letter queue is the queue's name and `.dlq`, and
+the dead-letter exchange is the exchange's name and `.dlx.direct`. The names come from one shared function each, which
+the transport and the provisioner both call, so the queue that is provisioned is always the queue that is consumed.
+Before this was one function, the provisioner ignored `DefaultQueueName`. See
+[transport names](../../fundamentals/contracts/transport-names#the-provisioned-queue-is-the-consumed-queue).
 
 ### 5. Dead Letter Queue Monitoring
 

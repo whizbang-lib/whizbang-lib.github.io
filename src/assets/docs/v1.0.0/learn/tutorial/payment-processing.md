@@ -27,7 +27,7 @@ lastMaintainedCommit: '01f07906'
 
 # Payment Processing Service
 
-Build the **Payment Worker** - a background service that handles `ProcessPaymentCommand`, simulates a payment gateway, and publishes `PaymentProcessedEvent` on success or `PaymentFailedEvent` for compensation.
+Build the **Payment Worker** - a background service that reacts to `OrderCreatedEvent`, handles `ProcessPaymentCommand`, asks a simulated payment gateway, and returns `PaymentProcessedEvent` on success or `PaymentFailedEvent` for compensation.
 
 :::note
 This is **Part 3** of the ECommerce Tutorial. Complete [Inventory Service](inventory-service.md) first.
@@ -42,7 +42,7 @@ flowchart TD
     subgraph PSA["Payment Service Architecture"]
         ASB["Azure Service Bus"]
         Inbox["wh_inbox<br/>(Exactly-Once)"]
-        Receptor["ProcessPaymentReceptor<br/>- Call gateway<br/>- Publish success/failure"]
+        Receptor["ProcessPaymentReceptor<br/>- Call gateway<br/>- Return success/failure"]
         EventStore["wh_event_store (Event Store)"]
         OutboxTable["wh_outbox (Outbox)"]
         Gateway["Payment Gateway API"]
@@ -151,17 +151,18 @@ Earlier drafts hand-wrote a `payments` table plus outbox SQL. The sample's `Paym
 ```csharp{title="Step 3: Implement Receptor" description="**ECommerce." category="Example" difficulty="ADVANCED" tags=["Learn", "Tutorial", "Step", "Implement"] unverified="tutorial worked-example — exercised by the ECommerce sample suite (ProcessPaymentReceptorTests), which is outside the core unit-test coverage map"}
 using ECommerce.Contracts.Commands;
 using ECommerce.Contracts.Events;
+using ECommerce.PaymentWorker.Payments;
 using Microsoft.Extensions.Logging;
 using Whizbang.Core;
 
 namespace ECommerce.PaymentWorker.Receptors;
 
 /// <summary>
-/// Handles ProcessPaymentCommand and publishes PaymentProcessedEvent or PaymentFailedEvent
+/// Handles ProcessPaymentCommand and returns the payment's outcome: PaymentProcessedEvent or PaymentFailedEvent.
 /// </summary>
-public class ProcessPaymentReceptor(IDispatcher dispatcher, ILogger<ProcessPaymentReceptor> logger) : IReceptor<ProcessPaymentCommand, PaymentProcessedEvent> {
+public class ProcessPaymentReceptor(IPaymentGateway gateway, ILogger<ProcessPaymentReceptor> logger) : IReceptor<ProcessPaymentCommand, IEvent> {
 
-  public async ValueTask<PaymentProcessedEvent> HandleAsync(
+  public async ValueTask<IEvent> HandleAsync(
     ProcessPaymentCommand message,
     CancellationToken cancellationToken = default) {
 
@@ -171,66 +172,82 @@ public class ProcessPaymentReceptor(IDispatcher dispatcher, ILogger<ProcessPayme
       message.CustomerId,
       message.OrderId);
 
-    // Simulate payment processing logic
-    // In a real system, this would call a payment gateway API
-    var random = new Random();
-    var shouldSucceed = random.Next(100) < 90; // 90% success rate for demo
+    var authorization = await gateway.AuthorizeAsync(message, cancellationToken);
 
-    if (shouldSucceed) {
-      // Payment successful
-      var paymentProcessed = new PaymentProcessedEvent {
-        OrderId = message.OrderId,
-        CustomerId = message.CustomerId,
-        Amount = message.Amount,
-        TransactionId = $"TXN-{Guid.NewGuid():N}"
-      };
-
-      // Publish success event
-      await dispatcher.PublishAsync(paymentProcessed);
-
+    if (authorization.TransactionId is { } transactionId) {
       logger.LogInformation(
         "Payment processed successfully for order {OrderId} with transaction {TransactionId}",
         message.OrderId,
-        paymentProcessed.TransactionId);
+        transactionId);
 
-      return paymentProcessed;
-    } else {
-      // Payment failed
-      var paymentFailed = new PaymentFailedEvent {
+      return new PaymentProcessedEvent {
         OrderId = message.OrderId,
         CustomerId = message.CustomerId,
-        Reason = "Insufficient funds"
+        Amount = message.Amount,
+        TransactionId = transactionId
       };
-
-      // Publish failure event
-      await dispatcher.PublishAsync(paymentFailed);
-
-      logger.LogWarning(
-        "Payment failed for order {OrderId}: {Reason}",
-        message.OrderId,
-        paymentFailed.Reason);
-
-      // We still need to return a PaymentProcessedEvent to satisfy the interface
-      // In a real system, you might use a Result<T> type or throw an exception
-      throw new InvalidOperationException($"Payment failed: {paymentFailed.Reason}");
     }
+
+    var reason = authorization.DeclineReason ?? "Declined";
+    logger.LogWarning(
+      "Payment failed for order {OrderId}: {Reason}",
+      message.OrderId,
+      reason);
+
+    return new PaymentFailedEvent {
+      OrderId = message.OrderId,
+      CustomerId = message.CustomerId,
+      Reason = reason
+    };
   }
 }
 ```
 
+The command comes from `OrderPaymentReceptor` (**ECommerce.PaymentWorker/Receptors/OrderPaymentReceptor.cs**), an `IReceptor<OrderCreatedEvent, ProcessPaymentCommand>` that reacts to the Order Service's event and returns the command with the order's id, customer and `TotalAmount`. Whizbang cascades a returned command as it does a returned event, so it reaches `ProcessPaymentReceptor`.
+
+The gateway is the sample's stand-in for a payment provider (**ECommerce.PaymentWorker/Payments/**):
+
+```csharp{title="Step 3: Simulated Payment Gateway" description="**ECommerce." category="Example" difficulty="INTERMEDIATE" tags=["Learn", "Tutorial", "Step", "Payment"] unverified="tutorial worked-example, exercised by the ECommerce sample suite (ProcessPaymentReceptorTests), which is outside the core unit-test coverage map"}
+public interface IPaymentGateway {
+  ValueTask<PaymentAuthorization> AuthorizeAsync(ProcessPaymentCommand payment, CancellationToken cancellationToken = default);
+}
+
+public readonly record struct PaymentAuthorization(string? TransactionId, string? DeclineReason) {
+  public bool Approved => TransactionId is not null;
+  public static PaymentAuthorization Approve(string transactionId) => new(transactionId, null);
+  public static PaymentAuthorization Decline(string reason) => new(null, reason);
+}
+
+public sealed class SimulatedPaymentGateway : IPaymentGateway {
+  /// <summary>A payment above this amount is declined.</summary>
+  public const decimal DECLINE_ABOVE = 1000m;
+
+  /// <summary>The reason given for a declined payment.</summary>
+  public const string DECLINE_REASON = "Insufficient funds";
+
+  public ValueTask<PaymentAuthorization> AuthorizeAsync(ProcessPaymentCommand payment, CancellationToken cancellationToken = default) =>
+    ValueTask.FromResult(payment.Amount > DECLINE_ABOVE
+      ? PaymentAuthorization.Decline(DECLINE_REASON)
+      : PaymentAuthorization.Approve($"TXN-{Guid.CreateVersion7():N}"));
+}
+```
+
+The rule is deterministic, so both outcomes of the order flow can be seen on demand: an order of up to 1000 is approved, and an order above 1000 is declined.
+
 **Key patterns**:
-- ✅ **Success/failure branching**: publish `PaymentProcessedEvent` OR `PaymentFailedEvent`
-- ✅ **Compensation trigger**: `PaymentFailedEvent` drives inventory release downstream
+- ✅ **Success/failure branching**: the receptor returns `PaymentProcessedEvent` OR `PaymentFailedEvent`, so its response type is `IEvent`
+- ✅ **Returning is emitting**: Whizbang [cascades](../../fundamentals/dispatcher/message-cascade) whichever event is returned (stores it and sends it to the other services). The receptor takes no `IDispatcher`: returning an event and also publishing it would emit it twice
+- ✅ **A declined payment is an outcome, not a fault**: it is returned as `PaymentFailedEvent`, not thrown, and the command is handled once either way. A throw would have the command retried, and each retry could emit another outcome for the same order
+- ✅ **Compensation trigger**: `PaymentFailedEvent` drives the customer notification in the sample, and can drive inventory release downstream
 - ✅ **`TransactionId` is a gateway reference string** — Whizbang message/stream ids are generated by the framework (UUIDv7); don't hand-roll them
-- ✅ **Exception on failure**: the failure event is still published via the outbox before the throw surfaces the failure to the dispatcher
 
 ---
 
 ## Step 4: Production Hardening (Optional)
 
-The sample simulates the gateway. In production, put the gateway behind an abstraction and wrap calls with retry + circuit breaker policies. These are standard .NET patterns (Polly) — Whizbang doesn't dictate them.
+The sample simulates the gateway behind its small `IPaymentGateway`. In production, a gateway abstraction usually carries more (idempotency keys, currency, refunds), and its calls are wrapped with retry + circuit breaker policies. These are standard .NET patterns (Polly); Whizbang doesn't dictate them.
 
-**Gateway abstraction**:
+**A fuller gateway abstraction** (illustrative, not the sample's interface):
 
 ```csharp{title="Step 4: Payment Gateway Abstraction" description="**ECommerce." category="Example" difficulty="INTERMEDIATE" tags=["Learn", "Tutorial", "Step", "Payment"] unverified="optional production-hardening pattern — illustrative gateway abstraction, not implemented in the sample or exercised by a test"}
 namespace ECommerce.PaymentWorker.Services;
@@ -328,10 +345,9 @@ builder.Services.AddAzureServiceBusHealthChecks();
 _ = builder.Services
   .AddWhizbang()
   .WithRouting(routing => {
-    routing
-      .OwnDomains("ecommerce.payment.commands")
-      .SubscribeTo("ecommerce.orders.events")
-      .Inbox.UseSharedTopic("inbox");
+    // The events this worker reacts to need no SubscribeTo: the topic of every event namespace its receptors
+    // handle (ecommerce.contracts.events) is subscribed automatically.
+    routing.OwnDomains("ecommerce.payment.commands");
   })
   .WithEFCore<PaymentDbContext>()
   .WithDriver.Postgres
@@ -339,6 +355,10 @@ _ = builder.Services
 
 builder.Services.AddReceptors();
 builder.Services.AddWhizbangDispatcher();
+
+// The payment provider: the sample's stand-in approves every payment up to
+// SimulatedPaymentGateway.DECLINE_ABOVE and declines a larger one.
+builder.Services.AddSingleton<ECommerce.PaymentWorker.Payments.IPaymentGateway, ECommerce.PaymentWorker.Payments.SimulatedPaymentGateway>();
 
 var host = builder.Build();
 
@@ -362,8 +382,9 @@ host.Run();
 ```csharp{title="Update Aspire Configuration" description="**ECommerce." category="Example" difficulty="BEGINNER" tags=["Learn", "Tutorial", "Update", "Aspire"] unverified="host/DI wiring — Aspire orchestration config, not exercised by a test"}
 var paymentDb = postgres.AddDatabase("paymentdb");
 
-ordersTopic.AddServiceBusSubscription("sub-payment-orders");
-inboxTopic.AddServiceBusSubscription("sub-inbox-payment").WithDestinationFilter("payment-service");
+// No topic or subscription is added by hand: the loop over FleetTopology.Topics (see Part 1) declares the payment
+// worker's subscriptions from its entry in FleetTopology.Services:
+//   _consumer("payment", "ECommerce.PaymentWorker", handlesCommands: true)
 
 var paymentWorker = builder.AddProject("paymentworker", "../ECommerce.PaymentWorker/ECommerce.PaymentWorker.csproj")
     .WithReference(paymentDb, "db")
@@ -390,8 +411,8 @@ curl -X POST http://localhost:5000/api/orders \
 Aspire Dashboard shows:
 1. **Order Service**: `OrderCreatedEvent` published
 2. **Inventory Worker**: `InventoryReservedEvent` published
-3. **Payment Worker**: `ProcessPaymentCommand` handled
-4. **Payment Worker**: `PaymentProcessedEvent` (or `PaymentFailedEvent`) published
+3. **Payment Worker**: `OrderCreatedEvent` received, `ProcessPaymentCommand` handled
+4. **Payment Worker**: `PaymentProcessedEvent` published (or `PaymentFailedEvent`, for an order total above 1000)
 
 ### 4. Verify Payment Events
 
@@ -449,37 +470,53 @@ flowchart TD
 
 ## Testing
 
-The real tests live in **tests/ECommerce.PaymentWorker.Tests/ProcessPaymentReceptorTests.cs**. Because the demo receptor is randomized, the tests branch on the outcome:
+The real tests live in **tests/ECommerce.PaymentWorker.Tests/ProcessPaymentReceptorTests.cs**. The receptor is given a fake `IPaymentGateway` with a fixed answer, so each outcome is tested directly, by asserting on the returned event:
 
 ```csharp{title="Unit Test - Payment Receptor" description="Unit Test - Payment Receptor" category="Example" difficulty="INTERMEDIATE" tags=["Learn", "Tutorial", "Unit", "Test"] unverified="tutorial worked-example test — the ECommerce sample suite (ProcessPaymentReceptorTests), which is outside the core unit-test coverage map"}
+private static readonly ProcessPaymentCommand _payment = new() {
+  OrderId = "order-123",
+  CustomerId = "customer-456",
+  Amount = 99.99m
+};
+
 [Test]
-public async Task HandleAsync_ProcessesPayment_PublishesEventAsync() {
-  // Arrange
-  var dispatcher = new TestDispatcher();
-  var receptor = new ProcessPaymentReceptor(dispatcher, NullLogger<ProcessPaymentReceptor>.Instance);
+public async Task HandleAsync_ApprovedPayment_ReturnsPaymentProcessedEventToBeCascadedAsync() {
+  var gateway = new FixedGateway(PaymentAuthorization.Approve("TXN-1"));
+  var receptor = new ProcessPaymentReceptor(gateway, NullLogger<ProcessPaymentReceptor>.Instance);
 
-  var command = new ProcessPaymentCommand {
-    OrderId = "order-123",
-    CustomerId = "customer-456",
-    Amount = 99.99m
-  };
+  var result = await receptor.HandleAsync(_payment, CancellationToken.None);
 
-  try {
-    // Act
-    var result = await receptor.HandleAsync(command);
+  // The returned event is the one Whizbang cascades. The receptor takes no dispatcher, so it cannot publish a
+  // second copy of it.
+  await Assert.That(result).IsTypeOf<PaymentProcessedEvent>();
+  var processed = (PaymentProcessedEvent)result;
+  await Assert.That(processed.OrderId).IsEqualTo("order-123");
+  await Assert.That(processed.TransactionId).IsEqualTo("TXN-1");
+  await Assert.That(gateway.Asked).IsEquivalentTo([_payment]);
+}
 
-    // Assert (success path - ~90%)
-    await Assert.That(result.OrderId).IsEqualTo("order-123");
-    await Assert.That(result.TransactionId).StartsWith("TXN-");
-    await Assert.That(dispatcher.PublishedEvents).Count().IsEqualTo(1);
-  } catch (InvalidOperationException) {
-    // Failure path (~10%): PaymentFailedEvent was published before the throw
-    await Assert.That(dispatcher.PublishedEvents[0]).IsAssignableTo<PaymentFailedEvent>();
+[Test]
+public async Task HandleAsync_DeclinedPayment_ReturnsPaymentFailedEvent_AndDoesNotThrowAsync() {
+  var receptor = new ProcessPaymentReceptor(new FixedGateway(PaymentAuthorization.Decline("Card expired")), NullLogger<ProcessPaymentReceptor>.Instance);
+
+  var result = await receptor.HandleAsync(_payment, CancellationToken.None);
+
+  // A declined payment is an outcome, not a fault: a throw would have the command retried, and each retry could
+  // emit another outcome for the same order.
+  await Assert.That(result).IsTypeOf<PaymentFailedEvent>();
+  await Assert.That(((PaymentFailedEvent)result).Reason).IsEqualTo("Card expired");
+}
+
+/// <summary>A gateway that gives one fixed answer and records what it was asked.</summary>
+private sealed class FixedGateway(PaymentAuthorization answer) : IPaymentGateway {
+  public List<ProcessPaymentCommand> Asked { get; } = [];
+
+  public ValueTask<PaymentAuthorization> AuthorizeAsync(ProcessPaymentCommand payment, CancellationToken cancellationToken = default) {
+    Asked.Add(payment);
+    return ValueTask.FromResult(answer);
   }
 }
 ```
-
-In your own service, inject a deterministic `IPaymentGateway` fake instead of relying on randomness — then both branches become directly testable.
 
 ---
 
@@ -487,14 +524,14 @@ In your own service, inject a deterministic `IPaymentGateway` fake instead of re
 
 Continue to **[Notification Service](notification-service.md)** to:
 - Handle `SendNotificationCommand`
-- Publish `NotificationSentEvent`
+- Return `NotificationSentEvent`
 - Integrate with email/SMS providers
 
 ---
 
 ## Key Takeaways
 
-✅ **Success/Failure Events** - `PaymentProcessedEvent` vs `PaymentFailedEvent`
+✅ **Success/Failure Events** - `PaymentProcessedEvent` vs `PaymentFailedEvent`, each returned (never thrown) and handled once
 ✅ **Compensation** - Failure events trigger inventory release
 ✅ **Framework Dedup** - `wh_inbox` prevents double-processing; gateway idempotency keys add defense-in-depth
 ✅ **Retry Logic** - Exponential backoff for transient failures (Polly)
