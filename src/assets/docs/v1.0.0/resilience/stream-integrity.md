@@ -2412,6 +2412,9 @@ SELECT * FROM wh_perspective_coverage_status();
   after it folded every event the perspective reads is covered through the position the eviction recorded; it becomes a
   gap only when a later event is owed. This holds when the stream's commit sequences are not in version order, as after
   an event that arrived late: the eviction records the highest commit sequence the row had folded (#3444).
+  - It also holds for a received stream that a replay folds out of version order, because its events carry no origin stream
+    version: the eviction judges what was folded in the order the replay uses (#3524).
+    {verified: EvictedRowCoverageSqlTests.AReceivedStreamWithNoOriginVersions_RebuiltOutOfVersionOrder_IsNoGapOnceEvictedAsync, ConvergenceLocalRebuildTests.RowsRetentionEvicted_FromStreamsReplayedOutOfVersionOrder_SettleAndStayEvictedAsync}
   - A record an earlier release stored too low is corrected before the gap is reported, where the stored events prove
     that the row had folded them.
   - A record that cannot be proven is left alone. Its stream is reported, and its row is rebuilt once more. The next
