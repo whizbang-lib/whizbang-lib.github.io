@@ -633,7 +633,7 @@ options.TokenValidationParameters = new TokenValidationParameters {
 
 **✅ Mitigation**: Envelope identity + inbox deduplication + authenticated transports
 
-Every Whizbang message travels in a `MessageEnvelope` with a unique `MessageId` and a per-service hop chain (`CorrelationId` / `CausationId`), and the inbox **deduplicates** on message identity - a replayed or duplicated message is rejected before your receptors run (`whizbang.dispatcher.duplicates_detected` counts these). Combine that with:
+Every Whizbang message travels in a `MessageEnvelope` with a unique `MessageId` and a per-service hop chain (`CorrelationId` / `CausationId`), and the inbox **deduplicates** on message identity - a replayed or duplicated message is rejected before your receptors run. Combine that with:
 
 - **Authenticated transports** - Azure Service Bus (AAD / SAS) and RabbitMQ credentials authenticate every publish and consume; TLS protects the payload in transit.
 - **Restricted write access** - the security context on a message is not signed and is applied as written, so only your services should be able to send to the broker or write to the Whizbang tables. `MessageSecurityOptions.ValidateCredentials` is reserved for signed scope and has no effect today. See [Trust boundary](../../fundamentals/security/message-security#trust-boundary).

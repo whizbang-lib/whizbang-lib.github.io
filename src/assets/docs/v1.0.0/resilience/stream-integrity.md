@@ -10624,8 +10624,12 @@ is placed on the next daily re-ask, with no operator exclusion.
 earlier answer. For each copy under the asked id's composite, the origin recomputes the pre-#2266 id from the composite
 its first hop names, its ordinal (past the 12-bit field's saturation, its rank in commit order) and the type's old
 rendering, its own and the asker's (`RequestOriginPositions.TypeRenderings`), and answers the asked id that one
-recomputes to. That pass rarely finds a real child: a real origin's copy names the inbound command in its first hop,
-never the composite, and the receiver hashed its build's contract version of the time, which no current build renders.
+recomputes to. That pass rarely finds a real child: a real origin's copy written before
+[#3501](https://github.com/whizbang-lib/whizbang/issues/3501) names the inbound command in its first hop, never the
+composite, and the receiver hashed its build's contract version of the time, which no current build renders. From
+that fix on, the producer's copy of a constituent names the composite, as every receiver's copy does
+([returned message lineage](../fundamentals/messages/cascade-context.md#returned-message-lineage)); this pass reads
+only copies written before the legacy boundary, all of which predate the fix, so it never sees the later form.
 It runs only when the new field is absent; with it, the correspondence alone decides.
 {verified: LegacyCompositeChildIdsTests.Match_TheRealShape_TheHashPathPlacesNothingAsync, LegacyCompositeChildPositionSqlTests.PositionsOf_WithoutAHeldSetTheAnswerIsAsBefore_AndWithOneTheCorrespondenceAloneDecidesAsync, LegacyCompositeChildIdsTests.Match_AnAskedLegacyId_NamesTheOriginsCopyAtItsOrdinal_WhateverIdTheOriginGaveItAsync, LegacyCompositeChildPositionSqlTests.PositionsOf_WithTheAskersRendering_PlacesAChildItDerivedUnderAnotherBuildAsync, OriginPositionFillSqlTests.Step_SendsTheAskersOwnRenderingOfTheAskedEventsTypesAsync}
 
