@@ -11,6 +11,8 @@ order: 1
 tags: 'errors, error-reference, troubleshooting, runtime, logs, dead-letter-queue, transport, perspectives, rebuild, serialization'
 codeReferences:
   - src/Whizbang.Core/Messaging/CollectiveStreamRetainedException.cs
+  - src/Whizbang.Core/Messaging/EventBodyResolver.cs
+  - src/Whizbang.Core/Lifecycle/SupersedeLayouts.cs
   - src/Whizbang.Core/Messaging/IntegrityPairGuard.cs
   - src/Whizbang.Core/Startup/StartupAssessmentSource.cs
   - src/Whizbang.Data.Postgres/StartupVerdictBinding.cs
@@ -45,6 +47,8 @@ codeReferences:
   - src/Whizbang.Core/Workers/MaintenanceWorkerOptionsValidator.cs
   - src/Whizbang.Transports.AzureServiceBus/ReceiveLivenessWatchdog.cs
 testReferences:
+  - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/EventBodyResolverTests.cs
+  - tests/Whizbang.Core.Tests/Configuration/ProcessWideOptionsBindingTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/DamagedIndexRepairStepTests.cs
   - tests/Whizbang.Core.Unit.Workers.Tests/Workers/PgSqueezeTableRewriterTests.cs
   - tests/Whizbang.Transports.AzureServiceBus.Component.Tests/ReceiveLivenessWatchdogTests.cs
@@ -348,6 +352,46 @@ Stream purge {PurgeId} refused: {Count} apply(ies) of collectives stored on the 
 **What happens next**: Nothing is purged: the check runs for every stream of the request before the first batch. `whizbang.collective.stream_purge_refused` counts the refusal; a dry run is refused the same way and not counted.
 
 **Fix**: Usually, leave the stream: collective streams are kept while their stamps are needed, and the stamps go once their records' history is archived and the archive deleted ([stamp retention](../../fundamentals/messaging/collective-events.md#stamp-retention)). If losing the collective is the intent, purge with `ForceCollectiveLoss = true`: the purge records a loss report (`wh_collective_retention_losses`) and goes ahead, and every later replay of a record the collective reached leaves it out and reports the loss once ([forcing a purge](../../fundamentals/messaging/collective-events.md#forcing-a-purge)). Run that as a dry run first to count the losses.
+
+### Unknown event body locator {#unknown-event-body-locator}
+
+{verified: EventBodyResolverTests.Resolve_AKindThisReleaseDoesNotKnow_IsRefused_NamingTheEventAndTheKindAsync}
+
+```text
+Event {eventId} has a body locator of kind {locatorKind}, which this release of Whizbang does not know. A newer release wrote it; its content cannot be read here. Run the release that wrote it (see the error reference, 'Unknown event body locator').
+```
+
+**Source**: `UnknownEventBodyLocatorException` (`EventId` and `LocatorKind` name the event and the stored kind), thrown by `EventBodyResolver`, which sits under every read of a stored event: the event store reads of both Postgres drivers, the perspective drain's fetch, the fetch of events by id and the redelivery selection.
+
+**Trigger**: A stored event's body row carries a [locator](../../fundamentals/events/body-locator#kinds) whose kind this release does not know. A newer release of Whizbang wrote it: each way of storing a body elsewhere is a new kind number, and this release knows Inline and Superseded (`3`) only. It happens when an instance of an older release reads a database a newer release has already written to, in a rolling deploy or after a rollback.
+
+**What happens next**: The read stops. The event is never read as inline: that would return an event with no content as if it had some. Nothing is changed in the store, and the same read succeeds on a release that knows the kind.
+
+**Fix**: Run the release that wrote the locator, on every instance. Do not edit the locator by hand: the event's content is where that release put it.
+
+### A superseding layout that is not built {#superseding-layout-not-built}
+
+{verified: ProcessWideOptionsBindingTests.SupersedingLayouts_BindPerType_AndALayoutThatIsNotBuiltStopsTheHostNamingTheSettingAsync}
+
+```text
+Whizbang:EventStore:Superseding:Types:MyApp.Foo:Layout is Layered, which this release of Whizbang does not build yet. Set it to EnvelopeOnly (keep the envelope, give up the body), RemoveOlder (remove the older copy) or Default (keep every copy whole).
+MyApp.Foo declares [Superseding(Layout = SupersedeLayout.Layered)], which this release of Whizbang does not build yet. Change the attribute, or override it with Whizbang:EventStore:Superseding:Types:MyApp.Foo:Layout. Set it to EnvelopeOnly (keep the envelope, give up the body), RemoveOlder (remove the older copy) or Default (keep every copy whole).
+Whizbang:EventStore:Superseding:Types holds 2 entries for MyApp.Foo: 'MyApp.Foo', 'MyApp.Foo, MyApp'. Keep one.
+Whizbang:EventStore:Superseding:Types:MyApp.Foo:MarkerReplay is 7; it is Deliver or Skip.
+```
+
+**Source**: `SupersedingLayoutOptionsValidator`, which validates `Whizbang:EventStore:Superseding` when the host starts; the failures arrive in an `OptionsValidationException`.
+
+**Trigger**: One of four things, each named by its own line:
+
+- **A configuration entry names a layout this release does not build**: `Archive`, `Layered` or `ReplaceInPlace`.
+- **A type's `[Superseding]` attribute declares one**, and no configuration entry overrides it.
+- **Two configuration entries name one type**, one with its assembly and one without.
+- **A `MarkerReplay` value is neither `Deliver` nor `Skip`.**
+
+**What happens next**: The host does not start. Nothing was converted or removed: the layouts are validated before any of them reaches the reaper.
+
+**Fix**: Set the named key to `EnvelopeOnly`, `RemoveOlder` or `Default`. For a layout declared on the attribute, the configuration key in the message overrides it without a build. Keep one entry per type. `Default` keeps every copy whole in this release. See [layouts](../../fundamentals/events/superseding-events#layouts).
 
 ## Dispatch & Receptors
 

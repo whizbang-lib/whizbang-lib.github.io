@@ -29,3 +29,7 @@ Whizbang:Workers:Maintenance:SqueezeLockTimeout                       # temporar
 Whizbang:DatastoreConnection                                                     # temporary: read by the round 29 bundle (whizbang#2988); drop once it merges
 Whizbang:Workers:Perspective:UnregisteredPerspectiveCleanup:BatchRows            # temporary: read by the round 29 bundle (whizbang#3478); drop once it merges
 Whizbang:Workers:Perspective:UnregisteredPerspectiveCleanup:UnreadRowMinAge      # temporary: read by the round 29 bundle (whizbang#3478); drop once it merges
+Whizbang:EventStore:Superseding                                 # temporary: read by the event body locator, slice S1 (whizbang#2435); drop once it merges
+Whizbang:EventStore:Superseding:Types                           # temporary: read by the event body locator, slice S1 (whizbang#2435); drop once it merges
+Whizbang:EventStore:Superseding:Types:<Type>:Layout             # temporary: read by the event body locator, slice S1 (whizbang#2435); drop once it merges
+Whizbang:EventStore:Superseding:Types:<Type>:MarkerReplay       # temporary: read by the event body locator, slice S1 (whizbang#2435); drop once it merges
