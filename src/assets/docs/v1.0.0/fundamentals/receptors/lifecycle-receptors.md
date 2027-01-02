@@ -1483,7 +1483,7 @@ Messages are routed based on priority (highest to lowest):
 1. Message's `[DefaultRouting]` attribute
 2. `Route.Local()` / `Route.Outbox()` / `Route.Both()` wrapper
 3. Receptor's `[DefaultRouting]` attribute
-4. System default: Outbox
+4. System default: Both (local receptors and the outbox)
 
 ### Security Context Inheritance
 

@@ -162,7 +162,7 @@ Message handled twice (duplicate database inserts).
 
 ### Diagnosis
 
-Inbox deduplication is **built into Whizbang** - the inbox rejects messages whose `MessageId` was already recorded, and the `whizbang.dispatcher.duplicates_detected` counter increments for each rejection. If you still see double side effects:
+Inbox deduplication is **built into Whizbang** - the inbox rejects messages whose `MessageId` was already recorded. If you still see double side effects:
 
 ```sql{title="Diagnosis (3)" description="Diagnosis (3)" category="Configuration" difficulty="BEGINNER" tags=["Operations", "Deployment", "Diagnosis"]}
 -- Whizbang's inbox table - completed rows are deleted, in-flight rows are visible

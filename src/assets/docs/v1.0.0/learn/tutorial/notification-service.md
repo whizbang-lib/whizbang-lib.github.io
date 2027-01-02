@@ -24,7 +24,7 @@ lastMaintainedCommit: '01f07906'
 
 # Notification Service
 
-Build the **Notification Worker** - a background service that handles `SendNotificationCommand`, sends notifications via email/SMS/push providers, and publishes `NotificationSentEvent`.
+Build the **Notification Worker** - a background service that handles `SendNotificationCommand`, sends notifications via email/SMS/push providers, and returns `NotificationSentEvent` for Whizbang to cascade. Three event receptors turn the order flow's events into those commands.
 
 :::note
 This is **Part 4** of the ECommerce Tutorial. Complete [Payment Processing](payment-processing.md) first.
@@ -38,7 +38,7 @@ This is **Part 4** of the ECommerce Tutorial. Complete [Payment Processing](paym
 flowchart TD
     subgraph NSA["Notification Service Architecture"]
         ASB["Azure Service Bus"]
-        Receptor["SendNotificationReceptor<br/>- Render message<br/>- Send via provider<br/>- Publish NotificationSentEvent"]
+        Receptor["SendNotificationReceptor<br/>- Render message<br/>- Send via provider<br/>- Return NotificationSentEvent"]
         Template["Template Engine<br/>(Scriban)"]
         Email["Email/SMS Provider<br/>(SendGrid/Twilio)"]
         EventStore["wh_event_store (Event Store)"]
@@ -128,9 +128,9 @@ using Whizbang.Core;
 namespace ECommerce.NotificationWorker.Receptors;
 
 /// <summary>
-/// Handles SendNotificationCommand and publishes NotificationSentEvent
+/// Handles SendNotificationCommand and returns NotificationSentEvent, which Whizbang cascades.
 /// </summary>
-public class SendNotificationReceptor(IDispatcher dispatcher, ILogger<SendNotificationReceptor> logger) : IReceptor<SendNotificationCommand, NotificationSentEvent> {
+public class SendNotificationReceptor(ILogger<SendNotificationReceptor> logger) : IReceptor<SendNotificationCommand, NotificationSentEvent> {
 
   public async ValueTask<NotificationSentEvent> HandleAsync(
     SendNotificationCommand message,
@@ -148,27 +148,47 @@ public class SendNotificationReceptor(IDispatcher dispatcher, ILogger<SendNotifi
     // Simulate sending delay
     await Task.Delay(100, cancellationToken);
 
-    var notificationSent = new NotificationSentEvent {
+    logger.LogInformation(
+      "Notification sent to customer {CustomerId}",
+      message.CustomerId);
+
+    // Returned, not published: the returned event is the cascade.
+    return new NotificationSentEvent {
       CustomerId = message.CustomerId,
       Subject = message.Subject,
       Type = message.Type,
       SentAt = DateTime.UtcNow
     };
+  }
+}
+```
 
-    // Publish the event
-    await dispatcher.PublishAsync(notificationSent);
+The receptor returns `NotificationSentEvent` and Whizbang [cascades](../../fundamentals/dispatcher/message-cascade) it (stores it and sends it to the other services). It takes no `IDispatcher`: returning the event and also publishing it would emit it twice.
 
-    logger.LogInformation(
-      "Notification sent to customer {CustomerId}",
-      message.CustomerId);
+The commands come from three event receptors in the same worker, one per upstream event, each returning a `SendNotificationCommand` that Whizbang cascades to `SendNotificationReceptor`: `OrderNotificationReceptor` (`OrderCreatedEvent`), `PaymentFailedNotificationReceptor` (`PaymentFailedEvent`) and `ShipmentNotificationReceptor` (`ShipmentCreatedEvent`).
 
-    return notificationSent;
+**ECommerce.NotificationWorker/Receptors/ShipmentNotificationReceptor.cs** (condensed from the sample):
+
+```csharp{title="Step 2: React to ShipmentCreatedEvent" description="**ECommerce." category="Example" difficulty="ADVANCED" tags=["Learn", "Tutorial", "Step", "Implement"] unverified="tutorial worked-example, exercised by the ECommerce sample suite (OrderFlowNotificationReceptorTests), which is outside the core unit-test coverage map"}
+public class ShipmentNotificationReceptor(ILogger<ShipmentNotificationReceptor> logger) : IReceptor<ShipmentCreatedEvent, SendNotificationCommand> {
+  public ValueTask<SendNotificationCommand> HandleAsync(
+    ShipmentCreatedEvent message,
+    CancellationToken cancellationToken = default) {
+
+    logger.LogInformation("Shipment {ShipmentId} created for order {OrderId}, notifying customer {CustomerId}", message.ShipmentId, message.OrderId, message.CustomerId);
+
+    return ValueTask.FromResult(new SendNotificationCommand {
+      CustomerId = message.CustomerId,
+      Subject = "Your order has shipped",
+      Message = $"Shipment {message.ShipmentId} for order {message.OrderId} is on its way. Tracking number: {message.TrackingNumber}.",
+      Type = NotificationType.Email
+    });
   }
 }
 ```
 
 :::updated
-Earlier drafts showed per-event receptors (`IReceptor<OrderCreated, NotificationSent>`, etc.) with `Task<T> HandleAsync` and hand-written tracking SQL. The receptor contract is `ValueTask<TResponse> HandleAsync(TMessage, CancellationToken)`. If you want a notification per upstream event (order created, payment processed, shipment created), add one receptor per event type — events can have receptors too (see `PaymentShippingReceptor` in the Shipping tutorial). Delivery tracking belongs in a perspective over `NotificationSentEvent`, not ad-hoc SQL.
+Earlier drafts showed per-event receptors (`IReceptor<OrderCreated, NotificationSent>`, etc.) with `Task<T> HandleAsync` and hand-written tracking SQL. The receptor contract is `ValueTask<TResponse> HandleAsync(TMessage, CancellationToken)`. A notification per upstream event is one receptor per event type, as above: events can have receptors too (see also `PaymentShippingReceptor` in the Shipping tutorial). Delivery tracking belongs in a perspective over `NotificationSentEvent`, not ad-hoc SQL.
 :::
 
 ---
@@ -310,10 +330,11 @@ builder.Services.AddAzureServiceBusHealthChecks();
 _ = builder.Services
   .AddWhizbang()
   .WithRouting(routing => {
+    // The events this worker reacts to need no SubscribeTo: the topic of every event namespace its receptors
+    // handle (ecommerce.contracts.events) is subscribed automatically.
     routing
       .OwnDomains("ecommerce.notification.commands")
-      .SubscribeTo("ecommerce.orders.events")
-      .Inbox.UseSharedTopic("inbox");
+      .KeepSharedInbox();
   })
   .WithEFCore<NotificationDbContext>()
   .WithDriver.Postgres
@@ -338,6 +359,8 @@ using (var scope = host.Services.CreateScope()) {
 host.Run();
 ```
 
+`KeepSharedInbox()` is specific to this worker: the sample uses it to show the mid-migration topology, in which a service subscribes to its per-namespace command inbox and also keeps the legacy catch-all `inbox` subscription. The other workers run the default and do not call it.
+
 ---
 
 ## Step 5: Test Notifications
@@ -349,8 +372,9 @@ host.Run();
 ```csharp{title="Update Aspire" description="**ECommerce." category="Example" difficulty="BEGINNER" tags=["Learn", "Tutorial", "Update", "Aspire"] unverified="host/DI wiring — not exercised by a test"}
 var notificationDb = postgres.AddDatabase("notificationdb");
 
-ordersTopic.AddServiceBusSubscription("sub-notification-orders");
-inboxTopic.AddServiceBusSubscription("sub-inbox-notification").WithDestinationFilter("notification-service");
+// No topic or subscription is added by hand: the loop over FleetTopology.Topics (see Part 1) declares the
+// notification worker's subscriptions from its entry in FleetTopology.Services:
+//   _consumer("notification", "ECommerce.NotificationWorker", handlesCommands: true, SharedInbox)
 
 var notificationWorker = builder.AddProject("notificationworker", "../ECommerce.NotificationWorker/ECommerce.NotificationWorker.csproj")
     .WithReference(notificationDb, "db")
@@ -389,11 +413,12 @@ ORDER BY created_at DESC;
 public class SendNotificationReceptor : IReceptor<SendNotificationCommand, NotificationSentEvent> { /* ... */ }
 
 // ...and events can have receptors too (event → follow-up command/notification)
-public class OrderConfirmationReceptor : IReceptor<OrderCreatedEvent, SendNotificationCommand> { /* ... */ }
+public class OrderNotificationReceptor : IReceptor<OrderCreatedEvent, SendNotificationCommand> { /* ... */ }
+public class PaymentFailedNotificationReceptor : IReceptor<PaymentFailedEvent, SendNotificationCommand> { /* ... */ }
 public class ShipmentNotificationReceptor : IReceptor<ShipmentCreatedEvent, SendNotificationCommand> { /* ... */ }
 ```
 
-Routing determines which topics this worker consumes (`SubscribeTo("ecommerce.orders.events")`), and receptor discovery wires each message type to its handler — no per-subscription plumbing.
+The topic of every event namespace these receptors handle (`ecommerce.contracts.events`) is subscribed automatically, and receptor discovery wires each message type to its handler: no `SubscribeTo` call and no per-subscription plumbing.
 
 ---
 
@@ -403,11 +428,9 @@ Routing determines which topics this worker consumes (`SubscribeTo("ecommerce.or
 
 ```csharp{title="Unit Test - Send Notification" description="Unit Test - Send Notification" category="Example" difficulty="INTERMEDIATE" tags=["Learn", "Tutorial", "Unit", "Test"] unverified="tutorial worked-example — exercised by the ECommerce sample suite (SendNotificationReceptorTests), which is outside the core unit-test coverage map"}
 [Test]
-public async Task HandleAsync_SendsNotification_ReturnsNotificationSentEventAsync() {
-  // Arrange
-  var dispatcher = new TestDispatcher(); // records PublishAsync calls
-  var logger = NullLogger<SendNotificationReceptor>.Instance;
-  var receptor = new SendNotificationReceptor(dispatcher, logger);
+public async Task HandleAsync_SendsNotification_ReturnsNotificationSentEventToBeCascadedAsync() {
+  // Arrange: the receptor takes no dispatcher, so it cannot publish a second copy of the event it returns
+  var receptor = new SendNotificationReceptor(NullLogger<SendNotificationReceptor>.Instance);
 
   var command = new SendNotificationCommand {
     CustomerId = "customer-123",
@@ -420,9 +443,10 @@ public async Task HandleAsync_SendsNotification_ReturnsNotificationSentEventAsyn
   var result = await receptor.HandleAsync(command, CancellationToken.None);
 
   // Assert
+  await Assert.That(result).IsNotNull();
   await Assert.That(result.CustomerId).IsEqualTo("customer-123");
+  await Assert.That(result.Subject).IsEqualTo("Order Confirmation");
   await Assert.That(result.Type).IsEqualTo(NotificationType.Email);
-  await Assert.That(dispatcher.PublishedEvents).Count().IsEqualTo(1);
 }
 ```
 
@@ -432,7 +456,7 @@ public async Task HandleAsync_SendsNotification_ReturnsNotificationSentEventAsyn
 
 Continue to **[Shipping Service](shipping-service.md)** to:
 - React to `PaymentProcessedEvent` with a receptor
-- Create shipments and publish `ShipmentCreatedEvent`
+- Create shipments and return `ShipmentCreatedEvent`
 - See event → command chaining in action
 
 ---

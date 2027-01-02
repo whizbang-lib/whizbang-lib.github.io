@@ -389,19 +389,23 @@ While running, stored counters on the saga row are still 0; the resolver reads t
 
 ### Metrics
 
-`SagaMetrics` (meter `Whizbang.Sagas`) ships nine instruments tagged with `saga_name`:
+`SagaMetrics` (meter `Whizbang.Sagas`) records these, each tagged with `saga_name`:
 
-| Instrument | Type | Use |
-|---|---|---|
-| `whizbang.sagas.initiated` | Counter | Sagas initiated |
-| `whizbang.sagas.completed` | Counter | Sagas reached terminal completion |
-| `whizbang.sagas.failed` | Counter | Sagas fail-fasted |
-| `whizbang.sagas.duration` | Histogram | End-to-end saga duration (seconds) |
-| `whizbang.sagas.items_completed` | Histogram | Items completed per saga |
-| `whizbang.sagas.items_failed` | Histogram | Items failed per saga |
-| `whizbang.sagas.hooks_completed` | Counter | Hook executions that succeeded |
-| `whizbang.sagas.hooks_failed` | Counter | Hook executions that failed |
-| `whizbang.sagas.items_reset` | Counter | Saga items reset via `SagaResetEvent` |
+| Instrument | Type | Also tagged | Recorded when |
+|---|---|---|---|
+| `whizbang.sagas.initiated` | Counter | | A run starts (an initiation or a start over) |
+| `whizbang.sagas.completed` | Counter | `final_status` | A completion wins the run's finality claim as `Completed` or `CompletedWithFailures` |
+| `whizbang.sagas.failed` | Counter | | A completion wins the finality claim as `Failed` (a fail fast) |
+| `whizbang.sagas.duration` | Histogram (seconds) | `final_status` | The run's books close: initiation to ending, for every ending |
+| `whizbang.sagas.items_completed` | Histogram | | The run's books close |
+| `whizbang.sagas.items_failed` | Histogram | | The run's books close |
+| `whizbang.sagas.hooks_completed` | Counter | `hook_name` | A hook's work runs to the end |
+| `whizbang.sagas.hooks_failed` | Counter | `hook_name` | A hook's work throws |
+| `whizbang.sagas.items_reset` | Counter | | An item is reset (`ResetItemAsync`) |
+
+`whizbang.sagas.items_after_final` and `whizbang.sagas.runs_abandoned` are described in
+[closing the books](closing-the-books.md). The full reference is the
+[metrics page](../../operations/observability/metrics.md#every-instrument-is-recorded).
 
 Add to your OpenTelemetry exporter wiring alongside `Whizbang.Dispatcher`.
 

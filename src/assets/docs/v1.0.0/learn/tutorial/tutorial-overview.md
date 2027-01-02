@@ -271,8 +271,9 @@ The shipped sample at `samples/ECommerce/` in the library repository uses **ECom
 CreateOrderCommand → CreateOrderReceptor → OrderCreatedEvent
 
 // Event: Order Created (asynchronous pub/sub)
-OrderCreatedEvent → Published to Azure Service Bus
-  ├─ InventoryWorker → ReserveInventoryCommand
+OrderCreatedEvent → Returned by the receptor, cascaded to Azure Service Bus
+  ├─ InventoryWorker → ReserveInventoryCommand (one per order line)
+  ├─ PaymentWorker → ProcessPaymentCommand
   ├─ NotificationWorker → SendNotificationCommand
   └─ AnalyticsWorker → UpdateDailySales (perspective)
 ```
@@ -282,7 +283,7 @@ OrderCreatedEvent → Published to Azure Service Bus
 **Write Side**:
 - Order Service receives `CreateOrderCommand`
 - CreateOrderReceptor handles command
-- Publishes `OrderCreatedEvent` to event bus
+- Returns `OrderCreatedEvent`, which Whizbang [cascades](../../fundamentals/dispatcher/message-cascade): the event is stored and sent to the other services. Returning an event and also publishing it through the dispatcher would emit it twice
 
 **Read Side**:
 - Customer Service subscribes to `OrderCreatedEvent`
@@ -321,6 +322,29 @@ dotnet run
 
 Open the Aspire Dashboard from the URL printed in the console.
 
+The sample at `samples/ECommerce/` runs out of the box because each of its six services sets three things in its `appsettings.json`:
+
+```json{title="Sample Settings" description="Settings each sample service ships with" category="Example" difficulty="BEGINNER" tags=["Learn", "Tutorial", "Run", "Locally"]}
+{
+  "Whizbang": {
+    "MessageSecurity": {
+      "AllowAnonymous": true
+    },
+    "WorkCoordinatorGate": {
+      "MaxConcurrent": 3
+    }
+  },
+  "ConnectionPool": {
+    "MaxPoolSize": 6
+  }
+}
+```
+
+- `Whizbang:MessageSecurity:AllowAnonymous`: the sample has no authentication, so no message carries a security context. Without this setting every received message is refused with `SecurityContextRequiredException`. A service with authentication leaves it off.
+- `ConnectionPool:MaxPoolSize` and `Whizbang:WorkCoordinatorGate:MaxConcurrent`: sized so that six services fit in a default PostgreSQL server of 100 connections. Each service also holds up to 9 lane connections beside its pool.
+
+The Inventory Worker also seeds the product catalog the first time it starts: twelve products, each with a new UUIDv7 id (see [Inventory Service](inventory-service.md)). Every id the sample mints is a UUIDv7; its ids refuse any other version, so use UUIDv7 values in your own requests too.
+
 ### 2. Create Order via API
 
 ```bash{title="Create Order via API" description="Create Order via API" category="Example" difficulty="BEGINNER" tags=["Learn", "Tutorial", "Create", "Order"]}
@@ -340,7 +364,8 @@ Check Aspire Dashboard:
 - Order Service: HTTP request logged
 - Service Bus: OrderCreated event published
 - Inventory Worker: InventoryReserved event published
-- Payment Worker: PaymentProcessed event published
+- Payment Worker: PaymentProcessed event published (PaymentFailed for an order total above 1000, the simulated gateway's limit)
+- Shipping Worker: ShipmentCreated event published
 - Notification Worker: Email sent
 
 ### 4. Query Read Model

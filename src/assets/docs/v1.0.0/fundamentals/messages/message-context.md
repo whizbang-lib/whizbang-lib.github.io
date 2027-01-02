@@ -290,7 +290,7 @@ public class CreateOrderReceptor : IReceptor<CreateOrder, OrderCreated> {
 }
 ```
 
-**Whizbang handles the identity stamping automatically via MessageEnvelope hops** — you never assign these ids on your domain events.
+**Whizbang handles the identity stamping automatically via MessageEnvelope hops**: you never assign these ids on your domain events. The rule for a message a receptor returns (its cause is the handled message, on every path and at every level of an in-process chain) is a design choice with tests that lock it: see [Returned message lineage](cascade-context.md#returned-message-lineage).
 
 ---
 

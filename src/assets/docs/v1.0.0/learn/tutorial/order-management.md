@@ -44,7 +44,7 @@ flowchart TD
     subgraph OSA["Order Service Architecture"]
         Endpoint["HTTP Endpoint<br/>POST /api/orders"]
         Dispatcher["Dispatcher"]
-        Receptor["CreateOrderReceptor<br/>- Validate order<br/>- Publish event"]
+        Receptor["CreateOrderReceptor<br/>- Validate order<br/>- Return event"]
         EventStore["wh_event_store (Event Store)"]
         Outbox["wh_outbox (Outbox)"]
         ASB["Azure Service Bus"]
@@ -200,11 +200,11 @@ using Whizbang.Core;
 namespace ECommerce.OrderService.API.Receptors;
 
 /// <summary>
-/// Handles CreateOrderCommand and publishes OrderCreatedEvent
+/// Handles CreateOrderCommand and returns OrderCreatedEvent.
 /// </summary>
-public class CreateOrderReceptor(IDispatcher dispatcher, ILogger<CreateOrderReceptor> logger) : IReceptor<CreateOrderCommand, OrderCreatedEvent> {
+public class CreateOrderReceptor(ILogger<CreateOrderReceptor> logger) : IReceptor<CreateOrderCommand, OrderCreatedEvent> {
 
-  public async ValueTask<OrderCreatedEvent> HandleAsync(
+  public ValueTask<OrderCreatedEvent> HandleAsync(
     CreateOrderCommand message,
     CancellationToken cancellationToken = default) {
 
@@ -223,7 +223,6 @@ public class CreateOrderReceptor(IDispatcher dispatcher, ILogger<CreateOrderRece
       throw new InvalidOperationException("Order must contain at least one item");
     }
 
-    // Create the event
     var orderCreated = new OrderCreatedEvent {
       OrderId = message.OrderId,
       CustomerId = message.CustomerId,
@@ -232,22 +231,20 @@ public class CreateOrderReceptor(IDispatcher dispatcher, ILogger<CreateOrderRece
       CreatedAt = DateTime.UtcNow
     };
 
-    // Publish the event for cross-service delivery
-    // This will be sent to Azure Service Bus and consumed by other services
-    await dispatcher.PublishAsync(orderCreated);
+    logger.LogInformation("Order {OrderId} created", message.OrderId);
 
-    logger.LogInformation("Order {OrderId} created and event published", message.OrderId);
-
-    return orderCreated;
+    // Returned, not published: the cascade stores it and sends it to the payment, inventory and notification workers.
+    return ValueTask.FromResult(orderCreated);
   }
 }
 ```
 
 **Key patterns**:
 - ✅ **`IReceptor<TMessage, TResponse>`**: `HandleAsync` returns `ValueTask<TResponse>` and takes a `CancellationToken`
-- ✅ **Validation**: Business rules enforced before publishing
-- ✅ **Outbox Pattern**: `PublishAsync` writes to the framework-managed outbox — event store append, outbox insert, and cross-service delivery are handled by Whizbang
-- ✅ **Return value**: The returned event is available to callers using `LocalInvokeAsync`
+- ✅ **Validation**: Business rules enforced before the event is returned
+- ✅ **Returning is emitting**: the receptor returns `OrderCreatedEvent` and Whizbang [cascades](../../fundamentals/dispatcher/message-cascade) it: the event is appended to the event store, written to the framework-managed outbox, and sent to the other services
+- ✅ **No dispatcher**: the receptor takes no `IDispatcher`. Returning the event and also calling `PublishAsync` with it would emit the event twice (a second copy stored and delivered)
+- ✅ **Return value**: The returned event is also available to callers using `LocalInvokeAsync`
 
 ---
 
@@ -507,10 +504,18 @@ var messagingInfra = builder.AddAzureServiceBus("servicebus")
     .RunAsEmulator(configureContainer => configureContainer
         .WithLifetime(ContainerLifetime.Persistent));
 
-// "orders" topic with per-service subscriptions
-var ordersTopic = messagingInfra.AddServiceBusTopic("orders");
-ordersTopic.AddServiceBusSubscription("sub-inventory-orders");
-ordersTopic.AddServiceBusSubscription("sub-payment-orders");
+// The emulator cannot create a topic or a subscription on demand, so every entity the services use is declared
+// from the one table of the fleet's topology (FleetTopology.cs): each topic, and one subscription per subscribing service
+foreach (var topic in ECommerce.AppHost.FleetTopology.Topics) {
+  var topicResource = messagingInfra.AddServiceBusTopic(ECommerce.AppHost.FleetTopology.ResourceNameOf(topic), topic.Name);
+  foreach (var service in ECommerce.AppHost.FleetTopology.SubscribersOf(topic)) {
+    topicResource
+      .AddServiceBusSubscription(
+        ECommerce.AppHost.FleetTopology.ResourceNameOf(service, topic),
+        Whizbang.Transports.AzureServiceBus.ServiceBusSubscriptionNameHelper.GenerateSubscriptionName(service.Name, topic.Name))
+      .WithTrueFilter();
+  }
+}
 
 // Order Service
 var orderService = builder.AddProject("orderservice", "../ECommerce.OrderService.API/ECommerce.OrderService.API.csproj")
@@ -522,6 +527,8 @@ var orderService = builder.AddProject("orderservice", "../ECommerce.OrderService
 
 builder.Build().Run();
 ```
+
+The topic names in `FleetTopology` (**ECommerce.AppHost/FleetTopology.cs**) are the ones Whizbang's routing derives, not names chosen by the sample: events are published to the topic of their namespace (`ecommerce.contracts.events`), commands to `inbox.` plus their namespace (`inbox.ecommerce.contracts.commands`), and each subscribing service has one subscription per topic, named after the service. The table also lists `inbox.whizbang` (Whizbang's own broadcast commands) and the other `whizbang.*` topics the services use.
 
 ---
 
@@ -580,7 +587,7 @@ SELECT message_id, status, created_at FROM wh_outbox;
 
 Check Aspire Dashboard:
 - **Order Service**: HTTP request logged
-- **Service Bus**: OrderCreatedEvent published to the `orders` topic
+- **Service Bus**: OrderCreatedEvent published to the `ecommerce.contracts.events` topic
 - **Outbox Worker**: Picked up event from `wh_outbox`
 
 ---
@@ -605,7 +612,7 @@ flowchart TD
 **Benefits**:
 - ✅ **Atomic**: Event store append + outbox insert in a single transaction
 - ✅ **Reliable**: Event guaranteed published (eventually)
-- ✅ **Zero boilerplate**: You call `PublishAsync` — Whizbang does the rest
+- ✅ **Zero boilerplate**: You return the event from the receptor and Whizbang does the rest
 
 ### Message Context
 
@@ -662,11 +669,10 @@ namespace ECommerce.OrderService.Tests;
 
 public class CreateOrderReceptorTests {
   [Test]
-  public async Task CreateOrderReceptor_ValidOrder_PublishesEventAsync() {
-    // Arrange - TestDispatcher records published messages (see sample for full impl)
-    var dispatcher = new TestDispatcher();
+  public async Task CreateOrderReceptor_ValidOrder_ReturnsTheOrderCreatedEventToBeCascadedAsync() {
+    // Arrange
     var logger = NullLogger<CreateOrderReceptor>.Instance;
-    var receptor = new CreateOrderReceptor(dispatcher, logger);
+    var receptor = new CreateOrderReceptor(logger);
 
     var command = new CreateOrderCommand {
       OrderId = OrderId.New(),
@@ -686,17 +692,20 @@ public class CreateOrderReceptorTests {
     var result = await receptor.HandleAsync(command);
 
     // Assert
+    await Assert.That(result).IsNotNull();
     await Assert.That(result.OrderId).IsEqualTo(command.OrderId);
+    await Assert.That(result.CustomerId).IsEqualTo(command.CustomerId);
+    await Assert.That(result.LineItems).Count().IsEqualTo(1);
     await Assert.That(result.TotalAmount).IsEqualTo(39.98m);
-    await Assert.That(dispatcher.PublishCount).IsEqualTo(1);
-    await Assert.That(dispatcher.PublishedMessages[0]).IsTypeOf<OrderCreatedEvent>();
+    // The returned event is the one Whizbang cascades. The receptor takes no dispatcher, so it cannot publish a
+    // second copy of it.
   }
 
   [Test]
   public async Task CreateOrderReceptor_EmptyLineItems_ThrowsInvalidOperationExceptionAsync() {
     // Arrange
-    var dispatcher = new TestDispatcher();
-    var receptor = new CreateOrderReceptor(dispatcher, NullLogger<CreateOrderReceptor>.Instance);
+    var logger = NullLogger<CreateOrderReceptor>.Instance;
+    var receptor = new CreateOrderReceptor(logger);
 
     var command = new CreateOrderCommand {
       OrderId = OrderId.New(),
@@ -713,7 +722,7 @@ public class CreateOrderReceptorTests {
 }
 ```
 
-Receptors take `IDispatcher` + `ILogger` — no database mocking needed. Use a recording `TestDispatcher` (see the sample test file) to assert on published events.
+The receptor takes only an `ILogger`, so no database or dispatcher mocking is needed: construct it and assert on the event it returns, which is the event Whizbang cascades.
 
 ---
 
