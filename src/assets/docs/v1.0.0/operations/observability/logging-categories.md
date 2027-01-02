@@ -313,6 +313,20 @@ fail: Whizbang.Core.Workers.InboxDispatchWorker[1901]
       processed unless it is recovered. Last error: <the row's last recorded error>
 ```
 
+### Finding the record in exported logs {#dead-letter-record-exported}
+
+The record carries both the number and the name in the process, and `ILogger` sinks that print an event id (the
+console, for example) show `[1901]`. Over OTLP the two are not treated alike:
+
+| Exporter | Event name | Event id |
+|---|---|---|
+| OpenTelemetry .NET OTLP exporter, as configured by default | Exported, as the log record's event name (`MessageDeadLettered`) | **Not exported** |
+| The same exporter with `OTEL_DOTNET_EXPERIMENTAL_OTLP_EMIT_EVENT_LOG_ATTRIBUTES=true` | Exported | Exported, as the attribute `logrecord.event.id` |
+
+So a query or an alert on exported logs keys on the **category and the event name**, not on the number, unless that
+setting is on in the service. This is the exporter's mapping and applies to every Whizbang log record, not only this
+one: each record's name is the name of its logging method (`ReceptorFired`, `MessageDeadLettered`).
+
 ### Every path that logs it {#dead-letter-record-paths}
 
 | Path | Category (`Whizbang.Core.Workers.` unless named) | `DeadLetterReason` | Last failure carried | Verified |
