@@ -287,11 +287,11 @@ A test enforces it: `MetricsRecordingSiteGuardTests.EveryDeclaredInstrument_IsUs
 :::warning[Instruments that are declared but not yet recorded]
 These publish a series that stays at zero (a counter) or has no measurements (a histogram) until their recording is added. Do not alert on them yet.
 
-- `Whizbang.Dispatcher` ([#3500](https://github.com/whizbang-lib/whizbang/issues/3500)): every row of [Sub-Operation Histograms](#dispatcher), `whizbang.dispatcher.messages_serialized`, `whizbang.dispatcher.duplicates_detected`, `whizbang.dispatcher.perspective_sync_timeouts` and `whizbang.dispatcher.cascade.event_count`.
-- `Whizbang.Lifecycle` ([#3500](https://github.com/whizbang-lib/whizbang/issues/3500)): the tag hook instruments, `whizbang.lifecycle.tag_hook.duration`, `whizbang.lifecycle.tag_processing.duration`, `whizbang.lifecycle.tag_hook.invocations` and `whizbang.lifecycle.tag_hook.errors`.
-- `Whizbang.Sagas` ([#3500](https://github.com/whizbang-lib/whizbang/issues/3500)): every saga instrument except `whizbang.sagas.items_after_final` and `whizbang.sagas.runs_abandoned`.
 - `Whizbang.Transport` ([#3465](https://github.com/whizbang-lib/whizbang/issues/3465)): the transport instruments that issue lists.
+- `Whizbang.WorkCoordinator` ([#3429](https://github.com/whizbang-lib/whizbang/issues/3429)): `whizbang.publisher.lease_renewals` and `whizbang.publisher.buffered_messages`, which are removed with the channel-based outbox publish worker.
 :::
+
+Every instrument of `Whizbang.Dispatcher`, `Whizbang.Lifecycle` and `Whizbang.Sagas` is recorded ([#3500](https://github.com/whizbang-lib/whizbang/issues/3500)). Three dispatcher instruments that could not be recorded truthfully were removed instead; [the upgrade guide](../../upgrading/upgrade-guide.md#unrecorded-dispatcher-instruments-removed) says what replaces each.
 
 {verified: MetricsRecordingSiteGuardTests.EveryDeclaredInstrument_IsUsedSomewhere_OrIsAKnownGapAsync, MetricsRecordingSiteGuardTests.EveryKnownGap_IsStillAGapAsync}
 
@@ -314,34 +314,42 @@ Instruments covering the full dispatch path - from `SendAsync` entry through rec
 
 ### Sub-Operation Histograms
 
-| Metric Name | Unit | Description |
-|-------------|------|-------------|
-| `whizbang.dispatcher.receptor.duration` | ms | Time in receptor delegate invocation |
-| `whizbang.dispatcher.cascade_extraction.duration` | ms | MessageExtractor.ExtractMessagesWithRouting |
-| `whizbang.dispatcher.perspective_sync.duration` | ms | _awaitPerspectiveSyncIfNeededAsync wait time |
-| `whizbang.dispatcher.perspective_wait.duration` | ms | _waitForPerspectivesIfNeededAsync (post-dispatch) |
-| `whizbang.dispatcher.serialization.duration` | ms | _serializeToNewOutboxMessage JSON serialization |
-| `whizbang.dispatcher.tag_processing.duration` | ms | _processTagsIfEnabledAsync execution |
+| Metric Name | Unit | Tags | Description |
+|-------------|------|------|-------------|
+| `whizbang.dispatcher.receptor.duration` | ms | `message_type` | Time in the receptor the dispatcher runs for a send or a local invoke, recorded when the receptor returns. One measurement per invocation; when two or more local receptors handle the message it covers all of them. See [which meter times a receptor](#which-meter-times-a-receptor) |
+| `whizbang.dispatcher.perspective_sync.duration` | ms | `perspective`, `outcome` | The wait a receptor's `[AwaitPerspectiveSync]` asks for before it runs, once per perspective waited for. `outcome` is how the wait ended (`Synced`, `TimedOut`, ...) |
+| `whizbang.dispatcher.perspective_wait.duration` | ms | | The wait for every perspective to process what a dispatch emitted (`DispatchOptions.WaitForPerspectives`), recorded whether it caught up or ran out |
+| `whizbang.dispatcher.serialization.duration` | ms | | Time serializing one message's envelope for its outbox row |
 
 ### Throughput Counters
 
-| Metric Name | Type | Description |
-|-------------|------|-------------|
-| `whizbang.dispatcher.messages_dispatched` | Counter\<long\> | Total messages dispatched |
-| `whizbang.dispatcher.events_cascaded` | Counter\<long\> | Events cascaded from receptor results |
-| `whizbang.dispatcher.messages_serialized` | Counter\<long\> | Messages serialized for outbox |
-| `whizbang.dispatcher.duplicates_detected` | Counter\<long\> | Inbox dedup rejections |
-| `whizbang.dispatcher.perspective_sync_timeouts` | Counter\<long\> | Perspective sync wait timeouts |
-| `whizbang.dispatcher.errors` | Counter\<long\> | Dispatch-level errors |
-| `whizbang.dispatcher.publish_once.claims_won` | Counter\<long\> | PublishOnceAsync calls that won the claim and emitted the event |
-| `whizbang.dispatcher.publish_once.claims_lost` | Counter\<long\> | PublishOnceAsync calls that lost the claim and intentionally no-opped |
+| Metric Name | Type | Tags | Description |
+|-------------|------|------|-------------|
+| `whizbang.dispatcher.messages_dispatched` | Counter\<long\> | `message_type`, `pattern` | Total messages dispatched |
+| `whizbang.dispatcher.events_cascaded` | Counter\<long\> | `event_type`, `destination` | Events cascaded from receptor results |
+| `whizbang.dispatcher.messages_serialized` | Counter\<long\> | | Messages serialized for the outbox, one per outbox row built. Untagged: it is counted on the path of every stored message |
+| `whizbang.dispatcher.perspective_sync_timeouts` | Counter\<long\> | `wait` | Perspective waits that ran out: `before_receptor` (an `[AwaitPerspectiveSync]` wait, whether the receptor then ran or the dispatch threw) or `after_dispatch` (a `WaitForPerspectives` wait). Both series exist at zero from startup |
+| `whizbang.dispatcher.errors` | Counter\<long\> | `message_type`, `error_type` | Dispatch-level errors |
+| `whizbang.dispatcher.publish_once.claims_won` | Counter\<long\> | `message_type` | PublishOnceAsync calls that won the claim and emitted the event |
+| `whizbang.dispatcher.publish_once.claims_lost` | Counter\<long\> | `message_type` | PublishOnceAsync calls that lost the claim and intentionally no-opped |
 
 ### Batch Histograms
 
 | Metric Name | Type | Description |
 |-------------|------|-------------|
-| `whizbang.dispatcher.cascade.event_count` | Histogram\<int\> | Events extracted per cascade |
+| `whizbang.dispatcher.cascade.event_count` | Histogram\<int\> | Messages extracted from one receptor result and cascaded, for a receptor the dispatcher ran and for one a worker ran. A result that holds no message records nothing. Untagged |
 | `whizbang.dispatcher.send_many.batch_size` | Histogram\<int\> | Messages per SendMany call |
+
+### Which meter times a receptor {#which-meter-times-a-receptor}
+
+**Design choice.** Two instruments time a receptor and two name tag processing, and each measurement has one owner, so nothing is counted twice:
+
+- `whizbang.dispatcher.receptor.duration` is the receptor the dispatcher itself calls for a send or a local invoke. `whizbang.lifecycle.receptor.duration` is a receptor fired at a lifecycle stage by a worker or a flush (tagged `stage`). The two code paths do not overlap.
+- Tag processing is timed by the tag processor, on `whizbang.lifecycle.tag_processing.duration` (tagged `stage`), for every caller including the dispatcher's pass after a receptor completes. The dispatcher has no tag instrument of its own: its step that calls the processor completes synchronously without allocating, and a second histogram around it would repeat the same measurement.
+
+A receptor that throws records no `receptor.duration`; it is counted on `whizbang.dispatcher.errors`. The allocation-free path of a void local invoke (an async receptor with no tracing, no lifecycle receptor after it and no tag to process) hands the caller the receptor's own task without awaiting it, so it records neither `receptor.duration` nor `local_invoke.duration`: timing it would add an awaiting state machine to the one path kept free of them.
+
+{verified: DispatcherObservabilityTests.ReceptorInvoked_ItsTimeIsRecordedOnce_TaggedByMessageTypeAsync, DispatcherObservabilityTests.VoidLocalInvoke_OnTheAllocationFreePath_RecordsNoReceptorTimeAsync, MessageTagProcessorMetricsTests.TaggedMessage_ItsWholePassIsTimedOnce_TaggedByStageAndMessageTypeAsync}
 
 ### Held writes {#held-writes}
 
@@ -377,17 +385,19 @@ Instruments for all 20 lifecycle stages, individual receptor invocations, and th
 
 ### Tag Hook Timing
 
-| Metric Name | Unit | Description |
-|-------------|------|-------------|
-| `whizbang.lifecycle.tag_hook.duration` | ms | Per-hook execution time |
-| `whizbang.lifecycle.tag_processing.duration` | ms | Total tag processing time (all hooks) |
+Recorded by the tag processor for every caller: the dispatcher's pass after a receptor completes and the pass a lifecycle stage runs.
+
+| Metric Name | Unit | Tags | Description |
+|-------------|------|------|-------------|
+| `whizbang.lifecycle.tag_hook.duration` | ms | `hook_type`, `stage` | Time in one hook, recorded whether it returned or threw |
+| `whizbang.lifecycle.tag_processing.duration` | ms | `stage`, `message_type` | One pass over a tagged message: every tag, every hook. A message with no tag records nothing |
 
 ### Tag Hook Counters
 
-| Metric Name | Type | Description |
-|-------------|------|-------------|
-| `whizbang.lifecycle.tag_hook.invocations` | Counter\<long\> | Hook invocations |
-| `whizbang.lifecycle.tag_hook.errors` | Counter\<long\> | Hook failures |
+| Metric Name | Type | Tags | Description |
+|-------------|------|------|-------------|
+| `whizbang.lifecycle.tag_hook.invocations` | Counter\<long\> | `hook_type`, `stage` | Hooks invoked, including one that then threw |
+| `whizbang.lifecycle.tag_hook.errors` | Counter\<long\> | `hook_type`, `stage`, `error_type` | Hooks that threw; the exception still reaches the caller |
 
 ## Whizbang.LifecycleCoordinator {#lifecycle-coordinator}
 
@@ -1597,15 +1607,15 @@ To find the code that mints non-v7 ids in an existing application, set `Whizbang
 | `Whizbang.Postgres.Notifications` | `whizbang.postgres.notifications.signals_received` | Counter\<long\> | NOTIFY signals delivered to subscribers; tagged by category (outbox/inbox/perspective/unknown) |
 | `Whizbang.Postgres.Notifications` | `whizbang.postgres.notifications.connection_state` | UpDownCounter\<int\> | +1 when LISTEN/NOTIFY is healthy, -1 on disconnect; sum = number of connected pods |
 | `Whizbang.Postgres.Notifications` | `whizbang.postgres.notifications.signaling_mode` | Counter\<long\> | Mode-decision events (startup + runtime transitions); tagged by mode and reason |
-| `Whizbang.Sagas` | `whizbang.sagas.initiated` | Counter\<long\> | Sagas initiated |
-| `Whizbang.Sagas` | `whizbang.sagas.completed` | Counter\<long\> | Sagas reaching a terminal completed state |
-| `Whizbang.Sagas` | `whizbang.sagas.failed` | Counter\<long\> | Sagas that fail-fasted |
-| `Whizbang.Sagas` | `whizbang.sagas.duration` | Histogram\<double\> (s) | End-to-end saga duration |
-| `Whizbang.Sagas` | `whizbang.sagas.items_completed` | Histogram\<int\> | Items completed per saga |
-| `Whizbang.Sagas` | `whizbang.sagas.items_failed` | Histogram\<int\> | Items failed per saga |
-| `Whizbang.Sagas` | `whizbang.sagas.items_reset` | Counter\<long\> | Saga items reset via SagaResetEvent |
-| `Whizbang.Sagas` | `whizbang.sagas.hooks_completed` | Counter\<long\> | Saga hooks that succeeded |
-| `Whizbang.Sagas` | `whizbang.sagas.hooks_failed` | Counter\<long\> | Saga hooks that failed |
+| `Whizbang.Sagas` | `whizbang.sagas.initiated` | Counter\<long\> | Runs started (an initiation or a start over), counted once the initiation event is published. Tagged `saga_name` |
+| `Whizbang.Sagas` | `whizbang.sagas.completed` | Counter\<long\> | Runs that ended `Completed` or `CompletedWithFailures`, counted by the completion that won the run's finality claim, so once per run across instances. Tagged `saga_name`, `final_status` |
+| `Whizbang.Sagas` | `whizbang.sagas.failed` | Counter\<long\> | Runs that ended `Failed` (a fail fast), counted by the completion that won the finality claim. Tagged `saga_name` |
+| `Whizbang.Sagas` | `whizbang.sagas.duration` | Histogram\<double\> (s) | From a run's initiation to its ending, recorded once as its books close, for every ending. Not recorded when the initiation time is unknown. Tagged `saga_name`, `final_status` |
+| `Whizbang.Sagas` | `whizbang.sagas.items_completed` | Histogram\<int\> | Items completed in a run, recorded once as its books close. Tagged `saga_name` |
+| `Whizbang.Sagas` | `whizbang.sagas.items_failed` | Histogram\<int\> | Items failed in a run, recorded once as its books close. Tagged `saga_name` |
+| `Whizbang.Sagas` | `whizbang.sagas.items_reset` | Counter\<long\> | Items reset (`ResetItemAsync`), counted once the reset event is published. Tagged `saga_name` |
+| `Whizbang.Sagas` | `whizbang.sagas.hooks_completed` | Counter\<long\> | Hooks whose work ran to the end. A hook skipped because it had already finished is not counted. Tagged `saga_name`, `hook_name` |
+| `Whizbang.Sagas` | `whizbang.sagas.hooks_failed` | Counter\<long\> | Hooks whose work threw; the exception still reaches the caller. Tagged `saga_name`, `hook_name` |
 | `Whizbang.Sagas` | `whizbang.sagas.items_after_final` | Counter\<long\> | Saga items that reported (started, completed or failed) after their run was final, and were refused. Tagged `saga_name`. A steady count means item handlers keep working on canceled or finished runs; see [refusing new work](../../fundamentals/sagas/closing-the-books.md#refusing-new-work) |
 | `Whizbang.Sagas` | `whizbang.sagas.runs_abandoned` | Counter\<long\> | Saga runs abandoned because their declared abandon timeframe elapsed with no outcome. Tagged `saga_name`. A saga whose runs keep being abandoned has a timeframe too short or runs that stall; see [abandon timeframe](../../fundamentals/sagas/closing-the-books.md#abandon-timeframe) |
 

@@ -1568,3 +1568,30 @@ SELECT wh_append_event(
   [every instrument is recorded](../operations/observability/metrics.md#every-instrument-is-recorded).
 
 {verified: MetricsRecordingSiteGuardTests.EveryDeclaredInstrument_IsUsedSomewhere_OrIsAKnownGapAsync, LifecycleCoordinatorMetricsTests.AdvancingATrackedEvent_CountsEachStageItEnters_OnceAsync}
+
+### Three dispatcher instruments are removed, and the rest of the unrecorded ones are recorded {#unrecorded-dispatcher-instruments-removed}
+
+*[#3500](https://github.com/whizbang-lib/whizbang/issues/3500)*
+
+- **What changed:** three `Whizbang.Dispatcher` instruments that nothing recorded are removed, with their properties
+  on `DispatcherMetrics`:
+  - `whizbang.dispatcher.cascade_extraction.duration` (`CascadeExtractionDuration`): a receptor's result is extracted
+    one message at a time as each is dispatched, so extraction has no time of its own; timing it would mean building
+    the whole list first, an allocation on every cascade.
+  - `whizbang.dispatcher.duplicates_detected` (`DuplicatesDetected`): the dispatcher does not deduplicate; the inbox
+    does.
+  - `whizbang.dispatcher.tag_processing.duration` (`TagProcessingDuration`): the same measurement as
+    `whizbang.lifecycle.tag_processing.duration`, which the tag processor now records for every caller.
+
+  Every other instrument of `Whizbang.Dispatcher`, `Whizbang.Lifecycle` and `Whizbang.Sagas` that was declared but
+  never recorded is now recorded, with the tags the
+  [metrics reference](../operations/observability/metrics.md#dispatcher) lists.
+- **Who is affected:** dashboards or alerts on one of the three removed series, code that names one of the three
+  properties, and dashboards that treated the now recorded series as always zero.
+- **What to do:** delete the panels on the removed series: they were always empty. For a cascade use
+  `whizbang.dispatcher.cascade.duration` and `whizbang.dispatcher.cascade.event_count`; for tag processing use
+  `whizbang.lifecycle.tag_processing.duration`. Alerts on `whizbang.dispatcher.perspective_sync_timeouts`,
+  `whizbang.lifecycle.tag_hook.errors` and `whizbang.sagas.failed` can now fire: review their thresholds. See
+  [which meter times a receptor](../operations/observability/metrics.md#which-meter-times-a-receptor).
+
+{verified: DispatcherObservabilityTests.ReceptorInvoked_ItsTimeIsRecordedOnce_TaggedByMessageTypeAsync, MessageTagProcessorMetricsTests.HookThatRuns_IsCountedAndTimed_TaggedByHookTypeAndStageAsync, SagaMetricsRecordingTests.Completion_ThatWinsTheRun_IsCountedOnce_TaggedByItsFinalStatusAsync}
