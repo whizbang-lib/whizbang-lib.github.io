@@ -182,6 +182,31 @@ entry.
 emitted for messages (events/commands) — perspective types are not deserialized from the log by name, so they need
 no alias (their rename is still gated by WHIZ120).
 
+#### What a rename keeps {#what-a-rename-keeps}
+
+The former names reach every place that finds an event by its stored name. The stored name itself never changes: an
+event keeps the name it was sent under.
+
+| Rule | Why | Verified by |
+|------|-----|-------------|
+| Every event store read (live apply, replay, and the read between two events) returns an event stored under a former name, as the current type. | A read that skipped it would look the same as a stream that never had it. | {verified: DapperEventStoreFormerNameReadTests.DeserializeStreamEvents_ReadsAnEventStoredUnderAFormerNameAsync, DapperEventStoreFormerNameReadTests.ReadPolymorphicAsync_ReadsAnEventStoredUnderAFormerNameAsync, DapperEventStoreFormerNameReadTests.GetEventsBetweenPolymorphicAsync_ReadsAnEventStoredUnderAFormerNameAsync, EventStoreFormerNameReadTests.DeserializeStreamEvents_ReadsAnEventStoredUnderAFormerNameAsync, EventStoreFormerNameReadTests.ReadPolymorphicAsync_ReadsAnEventStoredUnderAFormerNameAsync, EventStoreFormerNameReadTests.GetEventsBetweenPolymorphicAsync_ReadsAnEventStoredUnderAFormerNameAsync} |
+| A typed read (`ReadAsync<T>`, `GetEventsBetweenAsync<T>`) returns the events stored as `T`, under its current name or a former one, and no other type's. | Another type's event read as `T` is an event nobody stored. | {verified: EventStoreFormerNameReadTests.ReadAsync_BySequence_ReadsOnlyTheAskedType_UnderEitherNameAsync, EventStoreFormerNameReadTests.ReadAsync_ByEventId_ReadsOnlyTheAskedType_UnderEitherNameAsync, EventStoreFormerNameReadTests.GetEventsBetweenAsync_ReadsOnlyTheAskedType_UnderEitherNameAsync, DapperEventStoreFormerNameReadTests.ReadAsync_BySequence_ReadsOnlyTheAskedType_UnderEitherNameAsync, DapperEventStoreFormerNameReadTests.ReadAsync_ByEventId_ReadsOnlyTheAskedType_UnderEitherNameAsync, DapperEventStoreFormerNameReadTests.GetEventsBetweenAsync_ReadsOnlyTheAskedType_UnderEitherNameAsync} |
+| A rebuild folds a stream whose events are stored only under a former name. | Otherwise the rebuilt read model loses that row. | {verified: RekeyThroughRebuildTests.Rebuild_AStreamStoredOnlyUnderAFormerName_FoldsItsEventAsync} |
+| Startup registers each perspective for an event's current name and every former name, so work queued under a former name survives the start. | Registering only the current name removed the former one as an orphan, and its waiting work with it. | {verified: MessageAssociationsHashSyncTests.RenamedType_KeepsItsFormerNamesAssociation_AndTheWorkQueuedUnderItAsync, DapperPerspectiveAssociationTests.Initializer_WhenAnAppliedEventIsRenamed_KeepsItsFormerNameAndTheWorkQueuedUnderItAsync} |
+| A former name that is another living type's name now is not registered for the renamed type. | Its events belong to the type that has the name. | {verified: RenamedTypeAssociationsTests.From_LeavesOutAFormerNameThatIsALivingTypesNameAsync} |
+| A service stays subscribed to the former namespace of each event it consumes and each command it handles. | A sender not yet released since the rename still publishes there. | {verified: EventSubscriptionFormerNamespaceTests.DiscoverEventNamespaces_AConsumedTypesFormerNamespace_IsSubscribedAsync, CommandSubscriptionFormerNamespaceTests.BuildInboxDestinations_AHandledCommandsFormerInbox_IsSubscribedForThatCommandAloneAsync, CommandSubscriptionFormerNamespaceTests.TopologyManifest_ProvisionsTheFormerInboxTooAsync, RenamedMessageDeliveryTests.ACommandSentUnderItsFormerName_ReachesTheRenamedHandlerAsync, RenamedMessageDeliveryTests.AnEventSentUnderItsFormerName_ReachesTheRenamedConsumerAsync} |
+| A service's own event sent back to it under a former name is still its own, and is not handled or stored again. | Read as an unknown event, it would be stored as the other service's. | {verified: TransportConsumerWorkerStoresBeforeSkippingTests.ThisServicesOwnEvent_UnderItsFormerName_AttributedToAnotherService_IsStoredSettledAsReturnedAsync, ServiceBusConsumerWorkerEchoTests.ThisServicesOwnEvent_UnderItsFormerName_AttributedToAnotherService_IsStoredSettledAsReturnedAsync} |
+| [Stream integrity](../../resilience/stream-integrity.md#a-renamed-event) audits, repairs and backfills an event under every name it had. | An event missing under a former name would otherwise never be noticed. | {verified: ConvergenceRenamedEventTests.EventsMissingUnderAFormerName_AboveAndBelowTheSeal_AreRepaired_AndThePairConvergesAsync} |
+| Ids and integrity digests computed from a stored name still use that exact name. | Today's name would give a different result. | {verified: LegacyCompositeChildIdsTests.LegacyTypeNames_AFormerName_HasNoRenderingAsync, MintedTypeRenameCompatibilityTests.TryResolveCurrentName_OldName_DoesNotResolveAsync} |
+
+#### Which service to deploy first {#rename-deploy-order}
+
+A rename is safe in one direction only: the renamed service still understands the former name, but a service that has not
+been deployed since the rename does not know the new one. Deploy in this order:
+
+- **A renamed event:** every service that consumes it, then the service that publishes it.
+- **A renamed command:** the service that handles it, then every service that sends it.
+
 ### 4. Registry reconcile (the catalog self-heals every environment)
 
 Whizbang keeps a per-environment catalog of every pinned type in `wh_message_type_registry` (one row per pinned id,

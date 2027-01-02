@@ -82,10 +82,15 @@ await foreach (var envelope in _eventStore.ReadAsync<OrderCreatedEvent>(orderId,
 }
 
 // Read from a specific event ID
-await foreach (var envelope in _eventStore.ReadAsync<OrderEvent>(orderId, fromEventId: lastProcessedId)) {
+await foreach (var envelope in _eventStore.ReadAsync<OrderCreatedEvent>(orderId, fromEventId: lastProcessedId)) {
   // Process events after the checkpoint
 }
 ```
+
+A typed read returns the stream's events stored as that type, under its current name or a
+[former one](../identity/pinned-type-ledger.md#what-a-rename-keeps), and skips the stream's events of other types
+{verified: EventStoreFormerNameReadTests.ReadAsync_BySequence_ReadsOnlyTheAskedType_UnderEitherNameAsync, DapperEventStoreFormerNameReadTests.ReadAsync_BySequence_ReadsOnlyTheAskedType_UnderEitherNameAsync}.
+To read several types, use `ReadPolymorphicAsync` with the types you want.
 
 ## Appending and concurrency {#appending-and-concurrency}
 

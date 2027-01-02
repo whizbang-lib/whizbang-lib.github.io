@@ -286,8 +286,9 @@ were stored as background work on partition 0.
 | `DerivedIdCollision` (34, [a derived-id collision](../../fundamentals/dispatcher/message-cascade.md#a-collision-is-refused); the message is a different emission whose derived id another already holds, so redriving it would be refused again) | HoldForReview | 0 | none | HoldForReview |
 | `SecurityContextRequired` (35, [a missing required security context](../../fundamentals/security/message-security#missing-context-dead-letter); the stored envelope carries no context, so every retry is refused the same way) | HoldForReview | 0 | none | HoldForReview |
 | `SerializerRegistrationMissing` (36, [the build has no serializer registration for the message's type](#a-missing-registration-is-replayed-after-a-deploy); held on the build that dead-lettered it, and given one attempt when a later build replays it) | HoldUntilDeploy | 0 | none | HoldForReview |
+| `WrittenByALaterVersion` (37, [the message was written as a later version than this build has](#a-later-version-waits-for-the-build-that-has-it); held until a build that has the version starts) | HoldUntilRead | 0 | none | HoldForReview |
 
-{verified: DefaultDeadLetterRecoveryPolicyTests.GetPolicy_OutboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_InboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamSealed_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamArchived_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync, LifecycleExceptionInvariantTests.RecoveryPolicy_ADerivedIdCollision_IsHeldForReviewNotRetriedAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SerializerRegistrationMissing_HoldsOnTheBuildThatFailedAsync}
+{verified: DefaultDeadLetterRecoveryPolicyTests.GetPolicy_OutboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_InboxStoreFailed_RetriesAggressivelyThenHoldsAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamSealed_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_StreamArchived_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_AwaitingRestore_RedrivesSoonAfterTheRestore_ThenHoldsAsync, LifecycleExceptionInvariantTests.RecoveryPolicy_ADerivedIdCollision_IsHeldForReviewNotRetriedAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextRequired_HoldsForReviewWithoutRetryAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SecurityContextEstablishmentFailure_IsNotHeldLikeARefusalAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_SerializerRegistrationMissing_HoldsOnTheBuildThatFailedAsync, DefaultDeadLetterRecoveryPolicyTests.GetPolicy_WrittenByALaterVersion_HoldsUntilABuildReadsItAsync}
 
 A `StreamArchived` dead letter is not held for good when its stream's type starts restoring: the archive restore step
 moves it to `AwaitingRestore` (its stream's restore queued, the dead letter held by the request), and it is redriven
@@ -522,6 +523,35 @@ answers zero.
 `wh_dead_letters_reason_status_idx`, and each candidate's other dead letters through
 `wh_dead_letters_source_lookup_idx`.
 
+### A later version waits for the build that has it {#a-later-version-waits-for-the-build-that-has-it}
+{verified: MissingRegistrationReplayIntegrationTests.AMessageOfALaterVersion_IsHandledByTheFirstBuildThatHasIt_WithNoOperatorActionAsync, LaterVersionReleaseSqlTests.AHeldRow_IsReleased_OnceABuildHasItsVersionAsync, LaterVersionReleaseSqlTests.ARowOutlivesEveryBuildThatCanNotReadItAsync, LaterVersionReleaseSqlTests.ARowThatDoesNotWaitForAVersion_IsLeftAsync, MissingRegistrationReplayWorkerTests.AtStartup_WhatWaitedForAVersionThisBuildHas_IsReleasedAsync, MissingRegistrationReplayWorkerTests.ARowThatWaitedForAVersion_IsGivenOneAttempt_OnABuildOtherThanItsOwnAsync}
+
+When a service that sends a message is deployed before one that reads it, the reader can receive a
+[version](../../fundamentals/events/message-contract-versions#a-later-version) it doesn't have. If it can't read the
+payload, nothing is wrong with the message or the service. It is dead-lettered as `WrittenByALaterVersion` (37) at its first
+failure, and waits:
+
+- **An event is stored as it was received.** Only what reads it here waits: the receptors, and each perspective that applies
+  it. The events after it go on, and it is applied in its place once it is released.
+- **A command waits whole.**
+- **The first start of a build that has the version releases it**, however many deploys come between. The version it needs is
+  the one stored with the message. The release is spread across `GenerationReplayStaggerMinutes`, and runs while
+  `EnableGenerationReplay` is on.
+- **It is never purged**, and a row an operator holds is left alone.
+
+Until the release, a read model of that service is missing what the message says.
+
+#### See what waits {#see-what-waits}
+{verified: WaitingForAVersionHealthSourceTests.AWait_IsSaid_AndIsAWarningOnceItIsLongAsync, DeadLetterRecoveryWorkerBranchCoverageTests.AScan_SaysWhatWaitsForAVersion_AndWhenNothingDoesAsync, LaterVersionReleaseSqlTests.WhatWaits_IsCounted_WithTheOldestAndItsMessageAsync}
+
+The `message-versions` component of the service's [health](../../resilience/managed-resource-health) says how many messages
+wait, since when, and the type of the oldest. Each recovery scan updates it.
+
+A short wait is normal for a service that is deployed after its senders, so the component stays Operational at first. Once
+the oldest message has waited `WaitingForAVersionWarningMinutes` (default 1440, a day) it is Degraded, because a deploy was
+probably forgotten. It is never Faulted: the service goes on serving. Set the option to 0 to never be warned. Messages an
+operator holds aren't counted.
+
 ## Adaptive scan batch
 
 The settled-path scan batch is sized by an AIMD controller — the same
@@ -637,6 +667,7 @@ is made of rows that appeared after the previous scan began.
 | `LoopBreakerFreshFraction` | `0.5` | Share of a batch postdating the last scan that counts as self-inflicted |
 | `LoopBreakerConsecutiveCycles` | `3` | Consecutive such cycles before suspending |
 | `LoopBreakerCooldownMinutes` | `60` | How long it stays suspended; `0` keeps it open until restart |
+| `WaitingForAVersionWarningMinutes` | `1440` | How long a message can [wait for a version](#see-what-waits) before the health is Degraded; `0` never warns |
 
 It never trips on the first scan of a process, which has no baseline to compare
 against and is exactly when a real backlog most needs draining. A quiet cycle
