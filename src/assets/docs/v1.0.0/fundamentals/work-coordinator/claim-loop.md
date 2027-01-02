@@ -3,7 +3,8 @@ title: Claim loop
 pageType: concept
 order: 2
 description: >-
-  How ClaimWorker polls claim_work: wake sources, adaptive backoff, the command
+  How ClaimWorker polls claim_work: wake sources, one second between
+  claims, the command
   lane, row-bounded acquisition, breadth-first head probing, claim-latency
   feedback on the adaptive window, work stealing, the per-category outstanding
   budget with the perspective drain cap, the release of unstarted leases by a
@@ -88,6 +89,8 @@ codeReferences:
   - src/Whizbang.Data.Postgres/Migrations/1500_AClaimPassesOverAStreamInFlightInOneProbe.sql
   - src/Whizbang.Core/Workers/ClaimInFlightStreams.cs
 testReferences:
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LostDoorbellIntegrationTests.cs
+  - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerCalmCadenceTests.cs
   - tests/Whizbang.Core.Component.Tests/Workers/ClaimWorkerDoorbellInFlightTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/PerspectiveClaimIndexNoticesTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/ClaimWorkRegistrationSqlTests.cs
@@ -214,26 +217,79 @@ Both drivers implement the release: the Dapper coordinator calls `release_unstar
 empty lists cost no round trip.
 {verified: DapperWorkCoordinatorGuardAndGateTests.ReleaseUnstartedLeasesAsync_ReleasesThisInstancesUnprocessedInboxLease_AndEndsItsStreamOwnershipAsync, DapperWorkCoordinatorGuardAndGateTests.ReleaseUnstartedLeasesAsync_NoStreams_CostsNoRoundTripAsync, DapperWorkCoordinatorGuardAndGateTests.ReleaseUnstartedLeasesAsync_ThroughTheGate_ReleasesAsync}
 
-## Adaptive backoff
+## One second between claims {#one-second-between-claims}
+{verified: ClaimWorkerCalmCadenceTests.Calm_ItClaimsEverySecond_AndNeverSlowsDownAsync, LostDoorbellIntegrationTests.WorkStoredWhileCalm_WhoseDoorbellNeverArrives_IsClaimedWithinASecondAsync}
 
-After a claim that found nothing new (empty, or a repeat of the previous work set) the loop naps before it waits for a
-wake. The nap's length:
+Doorbells wake the loop at once. While nothing wakes it, it still claims **every second**
+(`NotifyHealthyPollingIntervalMilliseconds`, default 1000), so work whose doorbell was lost is claimed in about a second
+([#3495](https://github.com/whizbang-lib/whizbang/issues/3495)). Before, the loop napped 5 to 10 seconds after an empty
+claim and then waited up to 10 more for a wake, so such work waited up to about 20 seconds.
+
+A doorbell is lost when its sender dies between its commit and its ring, which runs after the commit, or when the
+listening connection drops before its keepalive notices. The work is committed in both cases. It is late, not lost.
+
+Work is noticed in three layers, each covering the failures of the one above it:
+
+| Layer | When it acts | What it covers |
+|---|---|---|
+| Doorbell | At once, after the commit | The normal case |
+| [Drain linger](#the-drain-linger) | In half-second pauses for 8 s after work is found | Doorbells held back under a flood, for at most 7 s |
+| The next claim | Within a second of the last one | A doorbell that was lost, and work that rings none |
 
 ```
-NOTIFY unavailable (signaling gate down)         → PollingIntervalMilliseconds (250 ms), no backoff
-inside the drain linger after fresh work         → 500 ms (not after a repeat)
-NOTIFY healthy: base NotifyHealthyPollingIntervalMilliseconds (5 s)
-  empty-poll #1 → 5 s
-  empty-poll #2+ → 10 s (PollingMaxIntervalMilliseconds, the cap)
-no notify-healthy base, or NOTIFY not configured: 250 ms, doubling per empty poll to the 10 s cap
-
-ANY claim that finds fresh work → back to the base
+after fresh work, inside the drain linger     → half-second pauses, unchanged
+after an empty claim                          → 1 s, however long the service has been idle
+after a claim that offered only the same work → 1 s
+after a failed claim                          → 1 s, 2 s, 4 s, 8 s, then 10 s (PollingMaxIntervalMilliseconds) until one succeeds
 ```
 
-With the signal bus wired, the loop then waits for a wake for at most `PollingMaxIntervalMilliseconds` (10 s), or the
-linger cadence inside the [drain linger](#the-drain-linger); without it, for the nap's length again.
+| Choice | Why | Verified |
+|---|---|---|
+| The interval does not grow while the service is idle. | An idle service is where a lost doorbell waits longest. A claim with nothing to take ends at its [short-circuit](#claimable-candidates): one round trip, about a millisecond and 60 buffers, so there is nothing worth backing off. | {verified: ClaimWorkerCalmCadenceTests.Calm_ItClaimsEverySecond_AndNeverSlowsDownAsync} |
+| The claim itself is the check. | A separate, cheaper question would have to repeat the claim's rules exactly. One that wrongly answers no strands the work it was meant to find, and it was no cheaper when measured. | {verified: LostDoorbellIntegrationTests.WorkBehindADeepBacklog_IsClaimedWithinASecondAsync} |
+| A claim that finds nothing writes nothing and locks no row. | Every instance makes one every second for as long as it runs. | {verified: LostDoorbellIntegrationTests.AClaimThatFindsNothing_WritesNothing_AndLocksNoRowAsync} |
+| The second also holds after a claim that only offered the same work again. | New work can lose its doorbell while this instance is still busy with what it holds. | {verified: LostDoorbellIntegrationTests.WorkStoredWhileOtherWorkIsOfferedAgain_WhoseDoorbellNeverArrives_IsClaimedWithinASecondAsync, ClaimWorkerCalmCadenceTests.OfferingTheSameWorkAgain_ItClaimsEverySecondAsync} |
+| Completions never make it claim sooner. | The system's own traffic wakes the loop constantly and once set its pace, at many claims a second ([#635](https://github.com/whizbang-lib/whizbang/issues/635)). One a second still damps that. | {verified: ClaimWorkerCalmCadenceTests.UnderConstantCompletions_ItStillClaimsOnceASecondAsync} |
+| Failed claims back off on a count of their own. | A failing database must not be tried every second, and a long idle spell before a failure must not stretch the wait after it. A claim that failed keeps its doorbell without retrying at once; a new doorbell cuts the wait short. | {verified: ClaimWorkerCalmCadenceTests.AFailingDatabase_IsTriedLessAndLess_AndTheFirstAnswerRestoresTheSecondAsync, ClaimWorkerCalmCadenceTests.AFailedClaim_KeepsItsDoorbell_ButDoesNotRetryAtOnceAsync, ClaimWorkerCalmCadenceTests.ADoorbell_CutsAFailuresWaitShortAsync} |
+| Every host gets the same second. | The loop needs no notification driver for it. A Dapper host, or one whose NOTIFY is down, used to wait 10 seconds. | {verified: ClaimWorkerCalmCadenceTests.WithoutANotificationDriver_ItClaimsEverySecondAsync, ClaimWorkerCalmCadenceTests.WhileNotifyIsDown_ItClaimsAtLeastEverySecondAsync} |
 
-The adaptive cap is auto-clamped at startup to `AbandonStaleInstanceThresholdSeconds × 1000 / 3` so the heartbeat budget stays satisfied.
+**What it costs.** An idle instance makes one claim a second, which takes about a millisecond. During an import, an instance
+that has work already claims many times a second, so nothing changes for it. An instance that has none beside a peer that
+is importing pays more per claim, because it reads past the peer's moving rows: about 50 milliseconds, once a second. With
+four instances, one of them importing and three calm, the database was busy about 15% longer, claims kept about the same
+share of its time, and the import was no slower. With all four importing there was no difference at all.
+
+**Whose work it covers.** The second covers the work this instance may take. Work that belongs to an instance that died
+is taken once that instance is declared dead: every live instance is then woken, and the work is claimed by whichever
+owns it next. Without ownership by map, an instance with nothing of its own may also [steal](#stealing) unowned work of
+another's, after two empty claims as before. {verified: HolderReleaseCharacterizationSqlTests.Reap_WakesEveryLiveInstanceItself_AndQueuesNoDoorbellAsync, ClaimWorkerAcquisitionBoundsTests.Claim_StealsOnlyAfterTwoConsecutiveEmptyInboxClaimsAsync}
+
+**With the safety net off.** `EnableSafetyNetPoll = false` means no safety net while NOTIFY is healthy, and so **gives up
+the one-second guarantee**: work whose doorbell is lost then waits up to 20 seconds on a host with the signal bus wired,
+and without one until something else wakes the loop. The default is on. {verified: ClaimWorkerCalmCadenceTests.WithTheSafetyNetOff_AHealthyHostWaitsAsBefore_AndOneWithoutNotifyDoesNotAsync}
+
+**A known limit without ownership by map.** While [ownership by map](partition-assignment.md#ownership-by-map) is off,
+stored rows name no owner, so each claim reads a bounded number of the oldest unowned rows, whichever instance they
+belong to. Behind a live peer's deeper unowned backlog a claim does not reach this instance's own row, however often it
+runs, and the row waits until the peer has caught up. For the outbox that is 200 rows at the loop's smallest window. The
+inbox keeps moving: an instance with nothing of its own [takes the peer's rows](#stealing) as well. With ownership by
+map, the default once every live instance supports it, a claim reads this instance's rows by themselves and the limit does
+not exist. {verified: LostDoorbellIntegrationTests.WithoutOwnershipByMap_BehindAPeersDeepUnownedOutbox_TheRowWaitsForThePeerAsync, LostDoorbellIntegrationTests.WithoutOwnershipByMap_BehindAPeersDeepUnownedInbox_TheCalmInstanceTakesThePeersRowsAsync}
+
+**Configuration.** Below 250 the host refuses to start, naming the key. `null` sets no interval: the loop then backs off
+from `PollingIntervalMilliseconds` to `PollingMaxIntervalMilliseconds` while idle, and the guarantee is gone.
+{verified: ClaimWorkerOptionsValidatorTests.Validate_AClaimIntervalBelowItsMinimum_FailsNamingTheKeyAsync, ClaimWorkerCalmCadenceTests.TheInterval_IsTheConfiguredOneAsync, V502DefaultsTests.NotifyHealthyPollingIntervalMilliseconds_DefaultsToOneSecondAsync}
+
+The pause cap (`PollingMaxIntervalMilliseconds`) is auto-clamped at startup to
+`AbandonStaleInstanceThresholdSeconds × 1000 / 3` so the heartbeat budget stays satisfied.
+
+### What is measured in time {#what-is-measured-in-time}
+{verified: ClaimWorkerCalmCadenceTests.WorkOfferedAgainAndAgain_IsReportedByHowLong_NotByHowManyClaimsAsync}
+
+The loop warns when it keeps offering the same work again, because the work is then not completing. It used to warn after
+eight such claims in a row, which took over a minute. At one claim a second eight take eight seconds, which ordinary work
+can need. So the warning now also waits until the repeats have lasted `RepeatStallWarningSeconds` (default 75), and comes
+again when they have lasted four times as long. Its meaning does not change with how often the loop claims.
 
 ### The store-backed pull sources back off too
 
@@ -259,9 +315,9 @@ empty tick #7+    → 60 s    (ceiling)
 work found, or the signaling gate flips → back to the base interval
 ```
 
-The ceiling bounds how long a store can hold work the push transport failed to announce before a poll
-finds it, and it applies only while nothing arrives; a service under load never leaves the base
-cadence. {verified: PollSignalSourceIdleBackoffTests.EmptyTicksPastTheThreshold_DoubleTheIntervalUpToTheCeilingAsync, PollSignalSourceIdleBackoffTests.WorkFound_ReturnsToTheBaseIntervalAsync, PollSignalSourceIdleBackoffTests.RescheduleFromOutside_ResetsTheStreakAndBecomesTheNewBaseAsync}
+The ceiling applies only while nothing arrives; a service under load never leaves the base cadence. It no longer
+bounds how long unannounced work waits: the loop's own claim does, [within a second](#one-second-between-claims). The
+sources back off because there are three of them, each with a query of its own, and that number of queries was the cost. {verified: PollSignalSourceIdleBackoffTests.EmptyTicksPastTheThreshold_DoubleTheIntervalUpToTheCeilingAsync, PollSignalSourceIdleBackoffTests.WorkFound_ReturnsToTheBaseIntervalAsync, PollSignalSourceIdleBackoffTests.RescheduleFromOutside_ResetsTheStreakAndBecomesTheNewBaseAsync}
 
 What remains of the idle transaction rate after the backoff is connection churn, not queries. Each
 probe opens a pooled connection and closes it, and the driver resets a returned connection with a
@@ -289,7 +345,7 @@ this instance could take ([#2958](https://github.com/whizbang-lib/whizbang/issue
 | **Drains** | The inbox drain filled a stream's cap and more rows may be pending, or the working set drained to the mark where acquisition resumes ([working-set budget](per-stream-drain#working-set-budget)). | |
 | **Signaling gate flip** | NOTIFY became available again after an outage, so the loop catches up at once. | |
 | **Orphan wake** | The heartbeat's reap removed a dead instance and woke every live one (`WorkOrphanedSignal`, `RequestImmediatePoll`). | |
-| **Timer** | The wait between claims ran out: 500 ms inside the [drain linger](#the-drain-linger), otherwise the 10 s backstop (`PollingMaxIntervalMilliseconds`). | {verified: ClaimWorkerBusWiredLingerTests.AfterFreshWork_TheWakeWaitIsTheLingerCadenceAsync, ClaimWorkerBusWiredLingerTests.WithNoFreshWork_TheWakeWaitIsTheBackstopAsync} |
+| **Timer** | The wait between claims ran out: 500 ms inside the [drain linger](#the-drain-linger), otherwise [one second](#one-second-between-claims) after the last claim. | {verified: ClaimWorkerBusWiredLingerTests.AfterFreshWork_TheWakeWaitIsTheLingerCadenceAsync, ClaimWorkerCalmCadenceTests.Calm_ItClaimsEverySecond_AndNeverSlowsDownAsync} |
 
 Wake is idempotent: several wakes between claims collapse into one (semaphore capacity 1), and a wake that lands
 while a claim runs is served by one follow-up claim, because the running claim may have read the store before the work
@@ -317,7 +373,7 @@ sequenceDiagram
     C->>DB: claim_work
     DB-->>C: work, or an empty answer at the short-circuit
     C->>C: a doorbell rang during the claim? keep it for one more claim, else it is spent
-    C->>C: wait: 500 ms in the linger after fresh work, otherwise nap and the 10 s backstop
+    C->>C: wait: 500 ms in the linger after fresh work, otherwise one second
 ```
 
 **Why a delivery that made no work does not wake its receiver.** A claim on the receiver would find nothing. In map
@@ -371,6 +427,7 @@ the linger cadence on every host.
 
 | Choice | Why | Verified |
 |---|---|---|
+| The linger (8 s) is longer than the longest the store holds a doorbell back (7 s). | They overlap on purpose, so no held-back doorbell outlives the polling that covers it. Never shorten the linger or widen the hold-back past it. | {verified: LostDoorbellIntegrationTests.TheDrainLinger_OutlastsTheLongestHoldBackAsync, ClaimWorkerCalmCadenceTests.AfterFreshWork_TheLingerPollsAsBefore_ThenItIsEverySecondAsync} |
 | A repeat claim does not linger. | The spacing nap damps re-offer spin; lingering would undo it. | {verified: ClaimWorkerBusWiredLingerTests.AfterARepeatClaim_TheWakeWaitIsTheBackstopAsync} |
 | The linger never lengthens a wait. | A backstop configured shorter than 500 ms is kept: the backstop is the longest wait, never the shortest. | {verified: ClaimWorkerBusWiredLingerTests.ABackstopShorterThanTheLingerCadence_IsKeptAsync} |
 | `NotifyDrainLingerSeconds = 0` turns the linger off. | The loop then waits for the backstop after fresh work, as with no linger; set the SQL debounce window to 0 with it. | {verified: ClaimWorkerBusWiredLingerTests.WithTheLingerOff_AfterFreshWork_TheWakeWaitIsTheBackstopAsync} |
@@ -383,7 +440,7 @@ drain may have read the stream before the work a doorbell announced was visible:
 transaction in the same database was still open becomes visible only when that transaction ends
 ([the ordering fence](commit-sequence#fenced-retry)), so the drain found nothing, ended with nothing to complete, and
 the claim the doorbell started passed the stream over. The event then waited for the
-[drain linger](#the-drain-linger) or the backstop poll (5 to 10 seconds) to reach its perspectives and outbox.
+[drain linger](#the-drain-linger) or the backstop poll (then 5 to 10 seconds) to reach its perspectives and outbox.
 
 Now the claim loop records each stream a doorbell's claim passed over because its drain was in flight, on the
 perspective, outbox and inbox lanes, and claims again as soon as that drain ends.
@@ -1995,7 +2052,8 @@ The notification listener exposes `IsHealthy` + `OnHealthChanged`; expose via `/
 
 | Failure | Behavior |
 |---|---|
-| `ClaimWorkAsync` throws | Log warn, increment empty-poll counter (back off), retry on next tick. |
+| `ClaimWorkAsync` throws | Log a warning and back off on a count of failures alone: 1, 2, 4, 8, then every 10 s, until a claim succeeds ([why](#one-second-between-claims)). |
+| A doorbell is lost (its sender died before ringing, or the listening connection died unnoticed) | The next claim, [within a second](#one-second-between-claims), takes the work. |
 | Pooled connection unreachable | Existing `WorkerRetryOptions` exponential backoff. |
 | Queue table statistics stale (autovacuum behind or stuck) | The claim analyzes the table first (see [The statistics follow the tables too](#the-statistics-follow-the-tables-too)); if it cannot within five seconds it logs a warning and claims anyway. |
 | A ready instance's row still records an earlier phase (a transition write that failed) | The stage record holds the write and makes it again on the next accepted heartbeat; the instance is ranked from the claim after that (see [A claim announces no phase](#lifecycle-phase)). |

@@ -295,8 +295,8 @@ Partition ownership is stable across instance scaling:
 ```csharp{title="Claim Loop Configuration" description="Claim Loop Configuration" category="Architecture" difficulty="INTERMEDIATE" tags=["Messaging", "C#", "Lease", "Configuration"] unverified="configuration — ClaimWorkerOptions DI wiring, no behavioral assertion"}
 services.Configure<ClaimWorkerOptions>(options => {
     options.PollingIntervalMilliseconds = 250;              // base cadence (default)
-    options.PollingMaxIntervalMilliseconds = 10_000;        // adaptive backoff cap (default 10 s)
-    options.NotifyHealthyPollingIntervalMilliseconds = 5_000; // relaxed cadence when NOTIFY healthy
+    options.PollingMaxIntervalMilliseconds = 10_000;        // cap of the backoff after failures (default 10 s)
+    options.NotifyHealthyPollingIntervalMilliseconds = 1_000; // longest pause between claims (default)
     options.LeaseSeconds = 300;                             // 5 minutes (default)
     options.MaxStreamsPerBatch = 1000;                      // cap on rows per claim_work call
     options.PartitionCount = 10_000;                        // modulo partition count (default)

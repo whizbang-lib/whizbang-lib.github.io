@@ -154,6 +154,10 @@ An audit asked for now takes no fleet-wide cycle claim, asks an origin whose win
 it, and is not one of the counted cycles, so it neither runs nor moves the every-seventh checks. Limited to one origin
 service, it asks only that origin. A check that cannot be limited refuses an origin.
 
+A `deep-audit` that is not limited to one origin also starts a
+[full coverage pass](../../resilience/stream-integrity#the-full-coverage-pass) at once. It reads the store for as long as
+one audit may (`CoverageWalkBudgetPerAudit`), and the next audits go on with it, without spreading it over its period.
+
 ### Running other workers now {#running-other-workers-now}
 
 `RunWorkerNowCommand` runs one pass of each worker it names.

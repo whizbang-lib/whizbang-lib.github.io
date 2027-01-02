@@ -60,7 +60,7 @@ As of v0.681, zero D-class workers remain — every previously-polling worker ei
 
 | Worker | Class | Cadence / driver | Notes |
 |---|---|---|---|
-| `ClaimWorker` | A | `OnSignal` + safety-net poll — `NotifyHealthyPollingIntervalMilliseconds` (default 5 s) when NOTIFY is healthy, tight `PollingIntervalMilliseconds` (250 ms base, adaptive backoff) otherwise | Outbox/Inbox/Perspective/OrphanRedistribute via `_onSignal`; `EnableSafetyNetPoll=false` gives pure NOTIFY-only wakes |
+| `ClaimWorker` | A | `OnSignal`, and a claim at least every `NotifyHealthyPollingIntervalMilliseconds` (default 1 s), whether or not NOTIFY is healthy; only failures back off | Outbox/Inbox/Perspective/OrphanRedistribute via `_onSignal`; `EnableSafetyNetPoll=false` gives pure NOTIFY-only wakes |
 | `PerspectiveWorker` | A | `WorkSignalCategory.Perspective` + `NotifyHealthyPollingIntervalMilliseconds` safety-net (default 1 s, equal to the poll interval; raise to relax) | v0.681 slice 7a wired the previously-unused signal |
 | `DeadLetterRecoveryWorker` | A | `WorkSignalCategory.DeadLetterReady` + `ScanIntervalMinutes` backstop (10 min) | v0.681 slice 7c added the AFTER INSERT trigger |
 | `TransportDeadLetterDrainWorker` | E (push planned) | Timer poll — `IntervalMinutes` (default 10 min) | v0.681 slice 7d added the `ITransport.SubscribeToDeadLetterAsync` push contract (default throws `NotSupportedException`), but neither this worker nor any shipped transport wires it yet — polling is the only active path today |

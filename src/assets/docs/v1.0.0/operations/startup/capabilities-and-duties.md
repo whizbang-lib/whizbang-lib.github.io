@@ -512,6 +512,11 @@ A duty can be held only because work runs on acquiring it, such as the [maintain
 | `OnBecameHolder` (`Action<string>`, the duty) | Once this instance wins a duty and records it as held, so `Holds(duty)` already returns true. It is raised on the pass that won the duty, before the duty's acquisition and owed work run. | {verified: DutyHolderWorkerTests.TheHostedLoop_PassesOnItsInterval_WakesOnARelease_AndReleasesOnStopAsync} |
 | `OnWakeRequested` (`Action`) | On the caller's thread, each time the next pass is asked to run at once: a release of a duty this instance holds or votes for, or a call to `Wake()`. A release of any other duty does not raise it. | {verified: DutyHolderWorkerTests.TheHostedLoop_PassesOnItsInterval_WakesOnARelease_AndReleasesOnStopAsync, DutyHolderWorkerTests.TheHostedLoop_ARelease_OfARoleHeldOnlyForItsAcquisitionWork_WakesAPassAsync} |
 
+`TenureOf(duty)` counts how many times this instance has won a duty. Work that keeps state in memory for a duty compares it
+with the count it last saw: once it has moved, another instance may have held the duty in between, and the state is that
+instance's to say. The integrity gap tracker [reloads by it](../../resilience/stream-integrity#the-gap-tracker-survives-a-handover).
+{verified: DutyHolderWorkerTests.TenureOf_MovesEachTimeTheRoleIsWonAsync}
+
 ```csharp{
 title: "Log and count the duty holder's transitions"
 description: "Subscribes to the duty holder loop's events: one line when this instance wins a duty, and a counter of passes woken early by a release."
