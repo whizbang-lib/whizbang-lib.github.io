@@ -165,6 +165,8 @@ flowchart TD
     class Handler layer-core
 ```
 
+A subscribe attempt that fails partway releases the channel it opened before the error reaches the caller. This covers a failure while setting the prefetch, declaring or binding the queue, or starting the consumer. The consumer worker retries a failed subscription for as long as the broker stalls, so each attempt starts from a clean slate and no channel is left open per retry. If closing the channel itself fails, a warning names the queue, and the subscribe's own error is still the one reported. Locked by `RabbitMQSubscribeChannelReleaseTests.Subscribe_WhoseDeclareTimesOutTwice_ReleasesBothFailedAttemptsChannels_AndConsumesOnTheThirdAsync` and `RabbitMQSubscribeChannelReleaseTests.Subscribe_WhoseConsumeFailsAfterTheDeclares_ReleasesTheChannelAsync`.
+
 ---
 
 ## Installation
