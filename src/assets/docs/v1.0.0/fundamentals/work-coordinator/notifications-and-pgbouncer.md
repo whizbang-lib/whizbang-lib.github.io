@@ -33,6 +33,7 @@ testReferences:
   - tests/Whizbang.Core.Component.Tests/Notifications/PgWorkNotificationListenerTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SharedDirectConnectionCountRegressionTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/NotifyDebounceCalibrationSqlTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/LostDoorbellIntegrationTests.cs
 ---
 
 # Notifications and pgbouncer
@@ -615,8 +616,23 @@ per idle-to-busy edge per payload kind**, with two cooperating halves and one in
 
 **The invariant: C# linger > SQL window** (8 > 7). Any suppressed doorbell's work is picked
 up by a poll before the drainer slows down — the suppression self-expires first, so there
-is no sleep handshake and no stranded message; the safety-net poll remains the correctness
+is no sleep handshake and no stranded message; the loop's next claim, a second later, remains the correctness
 floor for every residual race (a target dying inside the window, topology shifts).
+{verified: LostDoorbellIntegrationTests.TheDrainLinger_OutlastsTheLongestHoldBackAsync}
+
+### When a doorbell is lost {#when-a-doorbell-is-lost}
+{verified: LostDoorbellIntegrationTests.WorkStoredWhileCalm_WhoseDoorbellNeverArrives_IsClaimedWithinASecondAsync}
+
+The linger covers a doorbell the store held back. Two things lose one outright:
+
+- the sender dies between its commit and `ring_doorbells()`, which runs after the commit. The queued doorbell stays in
+  `wh_doorbell_queue` until the next ring from any instance;
+- the listening connection drops, and the gate goes on reading healthy until the keepalive (30 seconds by default)
+  notices.
+
+The work is committed both times. The claim loop does not depend on the doorbell to find it: whatever the gate says, it
+claims [at least once a second](claim-loop.md#one-second-between-claims). So NOTIFY makes delivery fast, and never decides
+whether it happens.
 
 ### The doorbell backs off under a flood {#the-doorbell-backs-off-under-a-flood}
 {verified: NotifyDebounceCalibrationSqlTests.AFloodOfRingsAFifthOfASecondApartOrCloser_EscalatesToTheCeilingAsync, NotifyDebounceCalibrationSqlTests.AFloodedTargetThatIsDraining_IsNotRungAsync, NotifyDebounceCalibrationSqlTests.SteadyRingsAtTheBusiestMeasuredRate_StayAtTheFloorAsync, NotifyDebounceCalibrationSqlTests.ALoneRingAfterAFlood_ResetsTheRun_AndIsRungAsync, NotifyDebounceCalibrationSqlTests.TheRapidGapSetting_IsTheCalibratedValue_AndAnOperatorsOwnValueIsKeptAsync}

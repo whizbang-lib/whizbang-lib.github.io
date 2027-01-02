@@ -142,7 +142,7 @@ await Task.WhenAny(workWait, drainWait, idleTimeout, perspectiveSignal);
 
 - With the multiplexed NOTIFY listener wired, every `wh_perspective_events` insert fires a `WorkSignalCategory.Perspective` signal — the worker wakes immediately on new work
 - The idle timeout is a **safety net** for missed signals (`NotifyHealthyPollingIntervalMilliseconds`, default **1000 ms**); without a listener the loop runs at `PollingIntervalMilliseconds` (default **1000 ms**)
-- `ClaimWorker` has its own independent cadence: 250 ms tight polling, relaxed to **5000 ms** (`ClaimWorkerOptions.NotifyHealthyPollingIntervalMilliseconds`, v0.684 default) while NOTIFY is verified healthy
+- `ClaimWorker` has its own independent cadence: a claim at least every **1000 ms** while nothing wakes it (`ClaimWorkerOptions.NotifyHealthyPollingIntervalMilliseconds`)
 
 ### The Worker's Clock {#worker-clock}
 

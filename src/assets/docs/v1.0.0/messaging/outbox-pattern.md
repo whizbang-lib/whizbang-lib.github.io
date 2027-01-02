@@ -343,8 +343,8 @@ ORDER BY created_at;
 ```csharp{title="Configuration" description="Configuration" category="Architecture" difficulty="INTERMEDIATE" tags=["Messaging", "Configuration"] unverified="configuration example — ClaimWorkerOptions DI wiring, no behavioral assertion"}
 services.Configure<ClaimWorkerOptions>(options => {
     options.PollingIntervalMilliseconds = 250;               // base cadence (default)
-    options.PollingMaxIntervalMilliseconds = 10_000;         // adaptive backoff cap (default 10 s)
-    options.NotifyHealthyPollingIntervalMilliseconds = 5_000; // relaxed cadence when NOTIFY healthy
+    options.PollingMaxIntervalMilliseconds = 10_000;         // cap of the backoff after failures (default 10 s)
+    options.NotifyHealthyPollingIntervalMilliseconds = 1_000; // longest pause between claims (default)
     options.LeaseSeconds = 300;                              // 5 minutes (default)
     options.PartitionCount = 10_000;                         // modulo partition count (default)
 });
@@ -352,8 +352,8 @@ services.Configure<ClaimWorkerOptions>(options => {
 
 **Parameters**:
 - `PollingIntervalMilliseconds`: Base claim-loop cadence (250 ms); NOTIFY wakes the loop immediately on new work
-- `PollingMaxIntervalMilliseconds`: Adaptive backoff cap on consecutive empty polls (10 s)
-- `NotifyHealthyPollingIntervalMilliseconds`: Relaxed safety-net cadence while LISTEN/NOTIFY is verified healthy (5 s)
+- `PollingMaxIntervalMilliseconds`: The longest pause, which a run of failed claims backs off to (10 s)
+- `NotifyHealthyPollingIntervalMilliseconds`: The longest the loop goes without claiming while nothing wakes it (1 s)
 - `LeaseSeconds`: How long a lease lasts (300 s = 5 minutes)
 - `PartitionCount`: Total partitions a stream id is hashed into (10,000); the partition map then assigns partitions to instances
 
