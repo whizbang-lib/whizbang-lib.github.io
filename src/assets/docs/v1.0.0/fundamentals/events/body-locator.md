@@ -82,7 +82,7 @@ In code the kind is `Whizbang.Core.Messaging.EventBodyLocatorKind { Inline = 0, 
 | The kind is a number, with no constraint over its values. | Later kinds (a body stored as a difference from a base, a body in the archive store, a body whose key was destroyed, a body shared by its content, an archived body released by thinning or by retention) are new numbers, with no change to the column. They are not in this release, which knows Inline and Superseded only. | |
 | A kind this release does not know stops the read. It is never read as Inline. | A newer release wrote it. Reading past it would return an event with no content as if it had some. See [unknown event body locator](../../operations/diagnostics/error-reference#unknown-event-body-locator). | {verified: EventBodyResolverTests.Resolve_AKindThisReleaseDoesNotKnow_IsRefused_NamingTheEventAndTheKindAsync} |
 
-The locator was added by migration `2020_ASupersededEventKeepsItsEnvelope.sql`. The migration is irreversible.
+The locator was added by migration `2020_ASupersededEventKeepsItsEnvelope.sql`. Rolling it back is lossy: its reverse restores removal and drops the locator, so a copy already converted keeps its envelope and is read as an event with no body.
 
 ## The flag {#the-flag}
 
@@ -327,7 +327,8 @@ of the key that the lane holds. A converted copy keeps its row, so it stays the 
 - **A rolling deploy.** An instance of an earlier release does not know the locator: it reads a marker as an event
   with no body, and its perspective worker reports a missing body. Upgrade every instance before setting a type to
   `EnvelopeOnly`.
-- **The migration is irreversible.**
+- **Rolling the migration back is lossy.** Its reverse restores removal and drops the locator, so a copy already
+  converted keeps its envelope and is read as an event with no body.
 - **Only Inline and Superseded are in this release.** The other layouts and kinds (a layered body, an archived body,
   an erased body, a shared body, and the cold tier) are not in this release.
 

@@ -768,7 +768,7 @@ These matter to services that run [stream integrity](../resilience/stream-integr
 
 ### A superseding type that names no layout keeps its older copies {#superseding-layouts}
 
-*[#2435](https://github.com/whizbang-lib/whizbang/issues/2435), migration 2020 (irreversible).*
+*[#2435](https://github.com/whizbang-lib/whizbang/issues/2435), migration 2020 (lossy to reverse).*
 
 - **What changed:** what happens to the older copy of a `[Superseding]` event is now the type's layout. Before, every
   superseding type removed its older copies, row and body, once they were consumed. Now a type that names no layout

@@ -251,8 +251,9 @@ What else to know before the upgrade:
   ([limits](#limits)).
 - **Copies already queued are not lost.** The older copies a type had queued before the upgrade stay queued and are
   treated by the layout the type is given. Copies an earlier release removed stay removed.
-- **The migration is irreversible.** It adds the [body locator](./body-locator) to the stored events and rewrites no
-  existing row.
+- **Rolling the migration back is lossy.** It adds the [body locator](./body-locator) to the stored events and rewrites
+  no existing row; its reverse restores removal and drops the locator, so a copy already converted keeps its envelope
+  and is read as an event with no body.
 
 The change is also listed in the [upgrade guide](../../upgrading/upgrade-guide#superseding-layouts).
 
@@ -800,7 +801,8 @@ event is dated at the stream's start too.
 - **A rolling deploy.** An instance of an earlier release reads a marker as an event with no body, and its perspective
   worker reports it as a [missing body](../../operations/workers/perspective-worker#unreadable-stored-events). Upgrade
   every instance before setting a type to `EnvelopeOnly`.
-- **The migration that adds the locator is irreversible.**
+- **Rolling back the migration that adds the locator is lossy**: a copy already converted keeps its envelope and loses
+  its locator.
 - **`Default` saves no space in this release**, and `Archive`, `Layered` and `ReplaceInPlace` are
   [not in this release](#layouts-not-in-this-release).
 - **A row already stored keeps the date it was given.** Only a blue-green rebuild, which writes every row afresh,
