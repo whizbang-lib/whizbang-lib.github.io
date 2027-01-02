@@ -26,7 +26,7 @@ lastMaintainedCommit: '01f07906'
 
 # Shipping Service
 
-Build the **Shipping Worker** - a background service that reacts to `PaymentProcessedEvent`, dispatches `CreateShipmentCommand`, creates shipments, and publishes `ShipmentCreatedEvent` with tracking information.
+Build the **Shipping Worker** - a background service that reacts to `PaymentProcessedEvent`, returns `CreateShipmentCommand`, creates shipments, and returns `ShipmentCreatedEvent` with tracking information for Whizbang to cascade.
 
 :::note
 This is **Part 5** of the ECommerce Tutorial. Complete [Notification Service](notification-service.md) first.
@@ -40,8 +40,8 @@ This is **Part 5** of the ECommerce Tutorial. Complete [Notification Service](no
 flowchart TD
     subgraph SSA["Shipping Service Architecture"]
         ASBIn["Azure Service Bus"]
-        EventReceptor["PaymentShippingReceptor<br/>(event receptor)<br/>- Dispatch CreateShipmentCommand"]
-        CmdReceptor["CreateShipmentReceptor<br/>- Call carrier API<br/>- Publish ShipmentCreatedEvent"]
+        EventReceptor["PaymentShippingReceptor<br/>(event receptor)<br/>- Return CreateShipmentCommand"]
+        CmdReceptor["CreateShipmentReceptor<br/>- Call carrier API<br/>- Return ShipmentCreatedEvent"]
         EventStore["wh_event_store (Event Store)"]
         OutboxTable["wh_outbox (Outbox)"]
         CarrierAPI["Carrier API<br/>(FedEx)"]
@@ -85,6 +85,8 @@ namespace ECommerce.Contracts.Commands;
 /// </summary>
 public record CreateShipmentCommand : ICommand {
   public required string OrderId { get; init; }
+  /// <summary>The customer the order belongs to, carried on so the shipment can be announced to them.</summary>
+  public required string CustomerId { get; init; }
   public required string ShippingAddress { get; init; }
 }
 ```
@@ -104,6 +106,8 @@ namespace ECommerce.Contracts.Events;
 public record ShipmentCreatedEvent : IEvent {
   [StreamId]
   public required string OrderId { get; init; }
+  /// <summary>The customer the order belongs to, so a consumer can tell them about the shipment.</summary>
+  public required string CustomerId { get; init; }
   public required string ShipmentId { get; init; }
   public required string TrackingNumber { get; init; }
 }
@@ -124,12 +128,12 @@ using Whizbang.Core;
 namespace ECommerce.ShippingWorker.Receptors;
 
 /// <summary>
-/// Handles PaymentProcessedEvent DIRECTLY and dispatches CreateShipmentCommand
+/// Handles PaymentProcessedEvent DIRECTLY and returns CreateShipmentCommand.
 /// This demonstrates that EVENTS can have RECEPTORS (not just perspectives!)
 /// </summary>
-public class PaymentShippingReceptor(IDispatcher dispatcher, ILogger<PaymentShippingReceptor> logger) : IReceptor<PaymentProcessedEvent, CreateShipmentCommand> {
+public class PaymentShippingReceptor(ILogger<PaymentShippingReceptor> logger) : IReceptor<PaymentProcessedEvent, CreateShipmentCommand> {
 
-  public async ValueTask<CreateShipmentCommand> HandleAsync(
+  public ValueTask<CreateShipmentCommand> HandleAsync(
     PaymentProcessedEvent message,
     CancellationToken cancellationToken = default) {
 
@@ -138,24 +142,16 @@ public class PaymentShippingReceptor(IDispatcher dispatcher, ILogger<PaymentShip
       message.OrderId);
 
     // In a real system, would look up shipping address from order
-    var createShipmentCommand = new CreateShipmentCommand {
+    return ValueTask.FromResult(new CreateShipmentCommand {
       OrderId = message.OrderId,
+      CustomerId = message.CustomerId,
       ShippingAddress = "123 Main St, City, State 12345"
-    };
-
-    // Dispatch the command
-    await dispatcher.SendAsync(createShipmentCommand);
-
-    logger.LogInformation(
-      "Dispatched create shipment command for order {OrderId}",
-      message.OrderId);
-
-    return createShipmentCommand;
+    });
   }
 }
 ```
 
-`SendAsync` returns a `Task<IDeliveryReceipt>` — the command is routed to whichever service owns `ecommerce.shipping.commands` (this same worker, via the shared inbox topic).
+Returning the command is what dispatches it: Whizbang [cascades](../../fundamentals/dispatcher/message-cascade) a returned command to `CreateShipmentReceptor`, as it cascades a returned event (stores it and sends it to the other services). The receptor takes no `IDispatcher`: sending the command through the dispatcher as well would create the shipment twice.
 
 ---
 
@@ -172,11 +168,11 @@ using Whizbang.Core;
 namespace ECommerce.ShippingWorker.Receptors;
 
 /// <summary>
-/// Handles CreateShipmentCommand and publishes ShipmentCreatedEvent
+/// Handles CreateShipmentCommand and returns ShipmentCreatedEvent, which Whizbang cascades.
 /// </summary>
-public class CreateShipmentReceptor(IDispatcher dispatcher, ILogger<CreateShipmentReceptor> logger) : IReceptor<CreateShipmentCommand, ShipmentCreatedEvent> {
+public class CreateShipmentReceptor(ILogger<CreateShipmentReceptor> logger) : IReceptor<CreateShipmentCommand, ShipmentCreatedEvent> {
 
-  public async ValueTask<ShipmentCreatedEvent> HandleAsync(
+  public ValueTask<ShipmentCreatedEvent> HandleAsync(
     CreateShipmentCommand message,
     CancellationToken cancellationToken = default) {
 
@@ -189,19 +185,18 @@ public class CreateShipmentReceptor(IDispatcher dispatcher, ILogger<CreateShipme
     // In a real system, this would integrate with a shipping provider API
     var shipmentCreated = new ShipmentCreatedEvent {
       OrderId = message.OrderId,
-      ShipmentId = $"SHIP-{Guid.NewGuid():N}",
+      CustomerId = message.CustomerId,
+      ShipmentId = $"SHIP-{Guid.CreateVersion7():N}",
       TrackingNumber = $"TRK{Random.Shared.Next(100000, 999999)}"
     };
-
-    // Publish the event
-    await dispatcher.PublishAsync(shipmentCreated);
 
     logger.LogInformation(
       "Shipment created for order {OrderId} with tracking number {TrackingNumber}",
       message.OrderId,
       shipmentCreated.TrackingNumber);
 
-    return shipmentCreated;
+    // Returned, not published: the returned event is the cascade.
+    return ValueTask.FromResult(shipmentCreated);
   }
 }
 ```
@@ -289,10 +284,9 @@ builder.Services.AddAzureServiceBusHealthChecks();
 _ = builder.Services
   .AddWhizbang()
   .WithRouting(routing => {
-    routing
-      .OwnDomains("ecommerce.shipping.commands")
-      .SubscribeTo("ecommerce.orders.events")
-      .Inbox.UseSharedTopic("inbox");
+    // The events this worker reacts to need no SubscribeTo: the topic of every event namespace its receptors
+    // handle (ecommerce.contracts.events) is subscribed automatically.
+    routing.OwnDomains("ecommerce.shipping.commands");
   })
   .WithEFCore<ShippingDbContext>()
   .WithDriver.Postgres
@@ -352,24 +346,24 @@ ORDER BY created_at DESC;
 
 ```csharp{title="Unit Test - Create Shipment" description="Unit Test - Create Shipment" category="Example" difficulty="INTERMEDIATE" tags=["Learn", "Tutorial", "Unit", "Test"] unverified="tutorial worked-example — exercised by the ECommerce sample suite (CreateShipmentReceptorTests), which is outside the core unit-test coverage map"}
 [Test]
-public async Task HandleAsync_CreatesShipment_PublishesEventAsync() {
-  // Arrange
-  var dispatcher = new TestDispatcher(); // records PublishAsync calls
-  var receptor = new CreateShipmentReceptor(dispatcher, NullLogger<CreateShipmentReceptor>.Instance);
+public async Task HandleAsync_CreatesShipment_ReturnsShipmentCreatedEventToBeCascadedAsync() {
+  // Arrange: the receptor takes no dispatcher, so it cannot publish a second copy of the event it returns
+  var receptor = new CreateShipmentReceptor(NullLogger<CreateShipmentReceptor>.Instance);
 
   var command = new CreateShipmentCommand {
     OrderId = "order-123",
+    CustomerId = "customer-123",
     ShippingAddress = "123 Main St, City, State 12345"
   };
 
   // Act
-  var result = await receptor.HandleAsync(command);
+  var result = await receptor.HandleAsync(command, CancellationToken.None);
 
   // Assert
+  await Assert.That(result).IsNotNull();
   await Assert.That(result.OrderId).IsEqualTo("order-123");
-  await Assert.That(result.ShipmentId).StartsWith("SHIP-");
+  await Assert.That(result.CustomerId).IsEqualTo("customer-123");
   await Assert.That(result.TrackingNumber).StartsWith("TRK");
-  await Assert.That(dispatcher.PublishedEvents).Count().IsEqualTo(1);
 }
 ```
 
@@ -378,7 +372,7 @@ public async Task HandleAsync_CreatesShipment_PublishesEventAsync() {
 ## Key Takeaways
 
 ✅ **Events Have Receptors** - `IReceptor<PaymentProcessedEvent, CreateShipmentCommand>` chains flows
-✅ **Event → Command** - `SendAsync` routes commands to the owning service
+✅ **Event → Command** - a returned command is cascaded to the receptor that handles it
 ✅ **Carrier API Abstraction** - Swap carriers easily (FedEx, UPS, USPS)
 ✅ **Webhook → Event** - Translate carrier callbacks into domain events
 ✅ **Event-Driven** - `ShipmentCreatedEvent` triggers notifications
