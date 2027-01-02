@@ -341,7 +341,7 @@ public ValueTask<(OrderResult, IMessage[])> HandleAsync(
 
 ### Auto-Cascade to Outbox {#auto-cascade-to-outbox}
 
-By default, cascaded events are dispatched to local receptors only. To cascade events to the outbox for cross-service delivery, use the `Route` wrapper:
+By default, a returned message is routed **both** ways (`DispatchModes.Both`): to the local receptors of this service and to the outbox, which delivers it to the other services. So a receptor that returns an event has already published it; calling `PublishAsync` on the same event as well emits it a second time. Use a `Route` wrapper to narrow or change the route:
 
 **Route Wrappers**: {#routed-message-cascading}
 ```csharp{title="Auto-Cascade to Outbox" description="Route Wrappers: {#routed-message-cascading}" category="Architecture" difficulty="INTERMEDIATE" tags=["Fundamentals", "Dispatcher", "Auto-Cascade", "Outbox"] tests=["RouteTests.Local_WithValue_ReturnsRoutedWithLocalModeAsync", "RouteTests.LocalNoPersist_WithValue_ReturnsRoutedWithLocalNoPersistModeAsync", "RouteTests.EventStoreOnly_WithValue_ReturnsRoutedWithEventStoreOnlyModeAsync", "RouteTests.Outbox_WithValue_ReturnsRoutedWithOutboxModeAsync", "RouteTests.Both_WithValue_ReturnsRoutedWithBothModeAsync", "DispatcherRoutedCascadeTests.CascadeFromResult_WithRouteLocal_InvokesLocalReceptorAsync"]}
