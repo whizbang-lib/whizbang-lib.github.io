@@ -5,8 +5,8 @@ description: >-
   Every stored event keeps its envelope; a locator on its body row says where the content is. This release knows two
   kinds: Inline (the body is in the row) and Superseded (the body was given up to a newer copy of the event's key).
   Covers the kinds, the BodyNotInline flag, the one resolver under every read, how a Superseded marker is read and
-  how a perspective tells it apart, the MarkerReplay setting, what other services receive, and why a locator change
-  never moves an integrity digest.
+  how a perspective tells it apart, the MarkerReplay setting, what other services receive, archive and restore of a
+  stream that holds markers, protected types, and why a locator change never moves an integrity digest.
 version: 1.0.0
 category: Core Concepts
 order: 21
@@ -25,10 +25,20 @@ codeReferences:
   - src/Whizbang.Data.EFCore.Postgres/EFCoreEventStore.cs
   - src/Whizbang.Data.Dapper.Postgres/DapperPostgresEventStore.cs
   - src/Whizbang.Data.Postgres/Migrations/2020_ASupersededEventKeepsItsEnvelope.sql
+  - src/Whizbang.Data.Postgres/Migrations/2021_AnArchivedMarkerReturnsAsAMarker.sql
+  - src/Whizbang.Core/Archival/ArchiveChunk.cs
+  - src/Whizbang.Data.Postgres/PostgresObjectArchiveStore.cs
+  - src/Whizbang.Data.Postgres/DataProtection/PostgresSubjectErasureStore.cs
+  - src/Whizbang.Data.Postgres/DataProtection/RestoredSubjectIds.cs
+  - src/Whizbang.Data.Postgres/SupersedingHistoryReconcileStep.cs
 testReferences:
   - tests/Whizbang.Core.Unit.Messaging.Tests/Messaging/EventBodyResolverTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SupersededMarkerReadTests.cs
   - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSupersededMarkerReadTests.cs
+  - tests/Whizbang.Data.EFCore.Postgres.Tests/SupersededMarkerReadTests.Archive.cs
+  - tests/Whizbang.Data.Dapper.Postgres.Tests/DapperSupersededMarkerArchiveTests.cs
+  - tests/Whizbang.Data.Postgres.DataProtection.Integration.Tests/SupersededMarkerProtectionTests.cs
+  - tests/Whizbang.Core.Unit.Perspectives.Tests/Archival/ArchiveChunkTests.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SupersedingEventReaperSqlTests.Layouts.cs
   - tests/Whizbang.Data.EFCore.Postgres.Tests/SupersedingCountsTheKeySqlTests.Layouts.cs
   - tests/Whizbang.Core.Component.Tests/Workers/PerspectiveWorkerUnreadableFetchedRowTests.cs
@@ -320,10 +330,71 @@ of the key that the lane holds. A converted copy keeps its row, so it stays the 
 | The digest follows what an event is, never where its body is stored. | If storage moved a digest, a service could not change a layout without its consumers re-verifying, and two services could not choose differently. | {verified: SupersedingCountsTheKeySqlTests.AKeyKeptAsAnEnvelope_CountsAsOneRemovedAndAsOneKeptWholeAsync} |
 | A genuine loss next to a converted copy is still found. | Keeping the envelope must not hide a missing event: the heal and the seal re-check find no drift after a conversion, and still find a loss. | {verified: SupersedingCountsTheKeySqlTests.AfterAnEnvelopeOnlyReap_TheHealAndTheSealRecheckFindNoDrift_AndStillFindALossAsync} |
 
+## Archive and restore {#archive-and-restore}
+
+A stream that holds markers is archived and restored like any other. **A marker leaves as a marker and returns as
+one.**
+
+- **The archive carries the locator.** Each archived event keeps its `BodyNotInline` flag (in its flags), its locator
+  (`locator_kind`, `locator_target`) and what makes a superseding copy readable: its key, its group and the place it
+  inherited from a removed older copy. Both archive stores carry them: the table store in `wh_event_archive`, and the
+  object stores on each [line of an object](./archive-store#azure-blob-object-format).
+- **A restore puts every one of them back.** The marker returns with no content, its own metadata and its locator, so
+  it is read as the newest whole copy of its key, at its own position, exactly as before the archive. Each whole copy
+  returns with its key, so a newer copy still supersedes it.
+- **No digest moves.** A restore gives each bucket back what its archive carried, and the restored rows fold to the
+  same digest they had before the archive.
+- **A prefix archive may take the marker and leave the copy it is read as.** The restore brings the marker back beside
+  that copy.
+- **An archive written before the locator was carried reads as before.** It holds no locator and no key: an event
+  archived whole restores whole, and an event archived after its body was removed restores without a body. Nothing is
+  made a marker by a restore.
+
+{verified: SupersededMarkerReadTests.ArchiveThenRestore_OfAStreamWithAMarker_BringsItBackAsAMarker_ReadAsTheNewestWholeCopy_WithEveryDigestAsBeforeAsync, SupersededMarkerReadTests.APrefixArchive_ThatTakesOnlyTheMarker_ThenARestore_BringsItBackBesideTheCopyItReadsAsAsync, SupersededMarkerReadTests.ARestore_OfAnArchiveWrittenBeforeLocatorsWereCarried_ReadsAsBeforeAsync, DapperSupersededMarkerArchiveTests.ArchiveToObjects_ThenRestore_BringsTheMarkerBackAsAMarker_ReadAsTheNewestWholeCopy_WithEveryDigestAsBeforeAsync}
+
+| Choice | Reason | Verified |
+|---|---|---|
+| The archive carries the locator and the key as columns of their own, left out of an object's line when an event has none. | A line without them encodes to the bytes an earlier release wrote, so an object's name (which holds its hash) does not change for an event that is not superseding, and an earlier object reads as before. | {verified: ArchiveChunkTests.TheLocatorAndTheSupersedingKey_RoundTrip_AndAnOlderLineReadsWithNoneAsync} |
+| An object sent ahead of its archive holds the same lines the archive stages. | The write then sends nothing again: what was read from the hot store and what the archive moves are the same bytes, locator and key included. | {verified: DapperSupersededMarkerArchiveTests.AnObjectSentAhead_HoldsTheLinesTheArchiveStages_SoTheWriteSendsNothingAgain_AndTheRestoreBringsTheMarkerBackAsync} |
+
+The columns were added by migration `2021_AnArchivedMarkerReturnsAsAMarker.sql`. Rolling it back is lossy: a stream
+archived meanwhile loses the key and the locator of its superseding copies, and restores as it did before.
+
+A read through the archive without a restore ([archive-aware reads](./archive-store)) returns an archived marker as
+an event with no content, which is passed over; restore the stream to read it as the newest whole copy of its key.
+
+## Protected events {#protected-events}
+
+A type may be both superseding and [protected](../security/subject-data-protection). A marker of such a type holds
+no protected content: the content went when the copy was converted, and the newest whole copy of its key holds the
+subject's data.
+
+- **Key rotation passes over a marker.** [Eager re-encryption](../security/subject-data-protection#eager-re-encryption)
+  re-seals the stored values of a subject's events. A marker has none, so it is left out, and the whole copy of its key
+  is re-sealed as itself.
+- **A restore names subjects from the whole copies.** When a restored event's row names no subject, the subject is
+  read from its payload. A marker has no payload and is left as it is; the whole copy of its key, in the same stream,
+  names the subject, so the [erasure cascade](../security/subject-data-protection#the-erasure-cascade) reaches the
+  stream.
+
+{verified: SupersededMarkerProtectionTests.ReadEvents_OfASubjectWithAConvertedCopy_ReturnsTheWholeCopy_AndPassesOverTheMarkerAsync, SupersededMarkerProtectionTests.Fill_OnARestoredStreamWithAConvertedCopy_NamesTheWholeCopysSubjects_AndLeavesTheMarkerAsync}
+
+## Other reads of a stored body {#other-reads-of-a-stored-body}
+
+Every part of the library that reads a stored body either resolves a marker through the one resolver, leaves it out
+because it has nothing of its own, or is written so that a body with no content reads as no content:
+
+- **A type that joins a superseding group later** has its stored copies stamped with the group. A marker is stamped
+  too, and keeps the key it is stored with, since it has no payload to read a key from.
+- **The vector history pass** packs and unpacks stored bodies in place. A marker has none and is left as it is.
+
+{verified: SupersedingGroupSqlTests.Reconcile_ACopyAlreadyConverted_OfATypeThatJoinsAGroupLater_IsReStampedWithItsStoredKeyAsync, PackedVectorHistorySqlTests.Pack_AndUnpack_ACopyThatGaveUpItsBody_IsLeftAsItIsAsync}
+
 ## Limits {#limits}
 
-- **An archive and restore does not carry the locator yet.** After a stream that holds markers is archived and
-  restored, a restored marker is read as an event with no body, and passed over.
+- **An object archived by an instance of an earlier release carries no locator.** During a rolling deploy, a stream
+  that holds markers and is archived to an object store by an instance still on the earlier release restores with its
+  markers as events with no body. Upgrade every instance before setting a type to `EnvelopeOnly`.
 - **A rolling deploy.** An instance of an earlier release does not know the locator: it reads a marker as an event
   with no body, and its perspective worker reports a missing body. Upgrade every instance before setting a type to
   `EnvelopeOnly`.

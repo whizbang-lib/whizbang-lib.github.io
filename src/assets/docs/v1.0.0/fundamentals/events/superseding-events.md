@@ -793,9 +793,6 @@ event is dated at the stream's start too.
 
 ## Limits {#limits}
 
-- **An archive and restore does not carry the locator yet.** When a stream that holds converted copies (markers) is
-  archived and then restored, a restored marker has no locator, so it is read as an event with no body and passed
-  over.
 - **A key with very many converted copies is read in full by each new copy of it.** When the emit chain queues the
   older copies of a key, the converted ones are filtered out, not skipped by an index.
 - **A rolling deploy.** An instance of an earlier release reads a marker as an event with no body, and its perspective
@@ -810,8 +807,10 @@ event is dated at the stream's start too.
   dated at the first event after the snapshot.
 - **A stream archived through a prefix** records no first-event time; a row rebuilt from its snapshot is dated at the
   time the stream's first event was stored.
-- **An archived and restored event loses its key.** The archive stores (`wh_event_archive` and the Azure Blob objects)
-  do not carry `supersede_key`, so an event restored from an archive is never superseded. It is kept whole, which is
+- **An event archived before the archive carried its key is restored without one.** The archive stores
+  (`wh_event_archive` and the Azure Blob objects) carry `supersede_key`, the group and the locator of a converted copy,
+  so a restored copy is superseded, counted and [read](./body-locator#archive-and-restore) as it was. An archive written
+  by an earlier release holds none of them: an event restored from it is never superseded. It is kept whole, which is
   the recoverable direction.
 - **The key property must be readable by generated code** in the event's assembly (public or internal).
 - **An event stored by an instance that did not yet know the type is superseding, after the walk passed it** (for
