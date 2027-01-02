@@ -2417,7 +2417,7 @@ The service counts as verified once a full pass has read the whole store and no 
 
 To read it directly:
 
-```sql
+```sql{title="Coverage audit status" description="Through which commit sequence coverage is verified, open gaps, waiting pairs and the full pass" category="Operations" difficulty="INTERMEDIATE" tags=["Stream Integrity", "Sql", "Diagnostics"]}
 SELECT * FROM wh_perspective_coverage_status();
 ```
 
