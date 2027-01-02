@@ -145,7 +145,7 @@ The options class is `WhizbangPinnedPoolOptions`. The registration helper takes 
 ### The borrow deadline {#borrow-deadline}
 
 A borrow does two things: it waits until the pool has room, and then, if no open connection is free, it opens one.
-`BorrowTimeoutMilliseconds` covers both. When it runs out, the borrow throws `OperationCanceledException` and is counted
+`BorrowTimeoutMilliseconds` covers both. When it runs out, the borrow throws `TimeoutException` and is counted
 in `borrow.timeouts`. The message says which part ran out of time:
 
 - **The pool had no room.** Raise `Size`, or look for a worker that holds a connection too long.
@@ -293,13 +293,12 @@ The registration extension validates `Size > 0` at startup when `Enabled=true` a
 
 ## Observability
 
-Three metrics surface the pinned pool's behaviour (meter `Whizbang.Workers.PinnedPool`):
+Two metrics surface the pinned pool's behaviour (meter `Whizbang.Workers.PinnedPool`):
 
 | Metric | Type | Tags | What it shows |
 |---|---|---|---|
 | `whizbang.workers.pinned_pool.borrow.duration` | histogram (ms) | `worker` | Time from borrow request to connection handed out — should be near-zero in steady state. |
 | `whizbang.workers.pinned_pool.borrow.timeouts` | counter | `worker` | Borrows that reached `BorrowTimeoutMilliseconds` without a connection. If non-zero, read the error: it says whether the pool was full or the server did not answer ([the borrow deadline](#borrow-deadline)). |
-| `whizbang.workers.pinned_pool.connection_recycles` | counter | — | Connection recycles driven by `ConnectionLifetimeSeconds`. |
 
 Pair these with `pg_stat_statements` to confirm the post-enable `DISCARD ALL` share has dropped.
 

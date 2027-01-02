@@ -47,6 +47,9 @@ the next one will be written by someone who has not read this page. A guard at t
 covers them all, and a source-guard test fails when any code resolves an unguarded transport.
 {verified: TransportRegistrationSourceGuardTests.EveryTransportResolution_IsTheGuardedOne_SourceGuardAsync, OperatingModeTransportGuardTests.DirectPublishPaths_AllPassTheGuardAsync}
 
+Every subscription the guard hands out also pauses while the instance cannot reach its database, before any mode changes
+([receiving stops first](disconnected#pulling-stops-first)).
+
 The registered transport is the guard around the [addressed-delivery](../../messaging/addressed-delivery#what-a-publisher-stamps)
 stamping decorator, around the transport the factory builds, so every guarded publish is also stamped;
 `TransportDecorators.Innermost` unwraps both. A message the caller already addressed (it carries `whizbang.addressed`,

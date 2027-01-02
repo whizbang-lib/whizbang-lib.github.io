@@ -93,7 +93,8 @@ request applied last on a service is the one in force there, and a service relea
 
 Three sources propose a mode: **configuration**, **runtime requests** (local or [fleet](system-commands-and-events))
 and the **environment fence**. The effective state takes, per capability, the most restrictive outcome any source
-proposes.
+proposes. An instance that loses its database also restricts itself, to [`Disconnected`](disconnected): that is a fourth
+source, `Datastore`, which only the instance sets and lifts.
 
 | Change | Who can make it |
 |---|---|

@@ -393,6 +393,7 @@ rewind runs (EventId 93, Information):
 | --- | --- |
 | Completes | Completed, and the cursor's completion reported, which clears the flag |
 | Finds no event to apply | Completed together with clearing the flag. See [A replay with nothing to apply](#a-replay-with-nothing-to-apply) |
+| Is refused because the history it needs is gone | Completed together with clearing the flag. See [A refused rewind](#a-refused-rewind) |
 | Throws | Failed (EventId 58), so the bounded retry and the dead-letter bound apply |
 | Does not complete (a stream lock held elsewhere) | Left for the next lease |
 
@@ -429,6 +430,25 @@ once per database (migration 1882).
 
 A custom `IWorkCoordinator` implements `SettleEmptyRewindAsync` to finish these rewinds. Its default settles nothing and
 leaves the rows for the next lease.
+
+### A refused rewind {#a-refused-rewind}
+{verified: EmptyRewindSettleSqlTests.SettleRefused_ARefusedRewind_ClearsTheFlag_CompletesItsRow_AndMovesNothingElse_WhateverElseTheStreamHoldsAsync, EmptyRewindSettleSqlTests.SettleRefused_AfterANewerFlag_ChangesNothingAsync, EmptyRewindSettleSqlTests.SettleRefused_AQueuedRowANewerInstanceReads_StaysQueued_AndTheFlagStillGoesAsync}
+
+A rewind is refused when the history it needs is gone: an ephemeral stream that was reaped with no snapshot before the
+late event, or a stream whose [archive was deleted](#deleted-archive). The late event is dropped and nothing is replayed.
+
+When the flag came from an event the perspective does not read, the store clears the flag and completes the rows in one
+transaction (`wh_settle_refused_rewind`, migration 2000). The dropped event is counted on
+`whizbang.perspective.stragglers_dropped` and logged once (EventId 106). The read model's row and the cursor's position
+stay as they are.
+
+What else the stream holds does not matter, because a refused rewind did not read it. If a rewind was asked for again
+meanwhile, nothing is written (EventId 107) and the next lease asks again. A queued row that only a newer instance reads,
+during a rolling deploy, stays queued for it.
+
+Before, such a flag and its rows stayed, and every lease asked for the same rewind
+([#3478](https://github.com/whizbang-lib/whizbang/issues/3478)). A custom `IWorkCoordinator` implements
+`SettleRefusedRewindAsync` to finish these rewinds.
 
 ### A flag with no queued work {#a-flag-with-no-queued-work}
 {verified: FlaggedRewindCarrySqlTests.Carry_AFlaggedCursorWithNoQueuedWork_QueuesItsTrigger_ClearsItsFrontier_AndDropsTheSnapshotsFromTheTriggerAsync, FlaggedRewindCarrySqlTests.Carry_LeavesACursorWithQueuedWork_AnUnflaggedOne_TheCollectiveSinks_AndOneWhoseTriggerTheStoreDoesNotHoldAsync, FlaggedRewindCarrySqlTests.Carry_AFlagWithNothingReplayable_IsCleared_AndATriggerWithoutABody_IsMovedToItsFloorAsync, FlaggedRewindCarrySqlTests.Carry_TakesAtMostItsBound_TheNextPassTakesTheRest_AndACarriedFlagWaitsForItsRetryAsync, FlaggedRewindCarrySqlTests.Carry_SkipsACursorAnotherTransactionHolds_AndABoundOfZeroCarriesNothingAsync, FlaggedRewindCarryStepTests.Carry_AsksTheCoordinatorWithTheConfiguredBoundAndRetry_AndCountsAndLogsWhatItCarriedAsync, FlaggedRewindCarryStepTests.Carry_AFlagItCleared_IsLoggedAtWarning_AndCountedAsync, FlaggedRewindCarryStepTests.Carry_IsSkipped_WhenRewindsAreOff_TheBoundIsZero_OrThereIsNoCoordinatorAsync}
@@ -836,6 +856,10 @@ trigger, costs nothing extra.
 the migration runs on startup. Nothing read those columns, so the cleanup changes no rewind already decided, and
 running it again finds nothing.
 
+**It asks for no catch-up either.** A record that returned from an absence keeps its cursor flagged until its collective
+catch-up has run. Clearing the flag another way now clears that request in the same write (migration 2002), so the next
+completion does not flag the cursor again with no trigger.
+
 ### One order for a stream {#one-order-for-a-stream}
 
 {verified: PerspectiveRewindLoopTests.AStuckCursorOnTheHighestIdAtTheLowestVersion_ConvergesAfterOneRewind_AndARequeuedCopyIsNotRewoundAsync, PerspectiveRewindLoopTests.AStuckCursorRepairedOnDeploy_IsResolvedByExactlyOneRewind_AndNeverASecondAsync, PerspectiveRewindWriteCheckTests.ARewind_ReportsTheReplayedEventLastByVersion_NotTheHighestIdAsync, PerspectiveCursorOneOrderSqlTests, PerspectiveWorkerDeepPathDrainTests.DrainMode_ACursorFlaggedForARewind_IsRewound_NotAppliedLiveAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AnEventTheStoredReplayFrontierCovers_IsCompletedWithoutARewindAsync, PerspectiveWorkerDeepPathDrainTests.DrainMode_AfterAReplayFromTheStart_AnEventBelowItsFrontier_IsNotRewoundAgainAsync, PerspectiveCursorCacheReplayedThroughTests}
@@ -1177,6 +1201,24 @@ maintenance cycle, after startup, idle-gated like every step, and logs each cycl
 | `Enabled` | `true` | Run the step; `false` keeps every leftover cursor |
 | `BatchCursors` | `1000` | Cursors one batch removes, with their queued rows and snapshots |
 | `MaxBatchesPerCycle` | `10` | Batches one maintenance cycle runs |
+| `BatchRows` | `1000` | Queued rows one batch removes of [event types no longer read](#event-types-no-longer-read) |
+| `UnreadRowMinAge` | `1.00:00:00` | How old such a row must be before it is removed |
+
+## Event types no longer read {#event-types-no-longer-read}
+{verified: UnregisteredPerspectiveCleanupStepTests.Clean_RemovesTheRowsOfATypeNoLiveInstanceReads_AndLeavesTheRestAsync, UnregisteredPerspectiveCleanupStepTests.Clean_WhileAnotherReleaseIsLive_LeavesTheRows_AndRemovesThemOnceItIsGoneAsync, ReapedBodyBatchIsolationTests.AnOlderPodThatRegistersItsOwnSetAgain_LeavesTheNewerReleasesRows_AndTheyAreAppliedAsync}
+
+The same step removes queued rows nobody reads: rows of an event type their perspective no longer reads, and rows of a
+removed perspective that never had a cursor. It does so only when both hold:
+
+- every live instance of the service announces in its heartbeat that its perspectives read the same (`perspective_reads`
+  in the instance's metadata), and
+- the row is older than `UnreadRowMinAge`, which covers a release whose instances are all down for a while.
+
+During a rolling deploy the releases announce different sets, so the rows stay for the release that reads them. An
+instance of an earlier release announces nothing and holds the removal back until it is replaced. The startup
+registration never deletes queued rows.
+
+Services that share a name but run different perspectives never announce the same set, so their unread rows stay queued.
 
 ## Replay-order catch-up (transitional) {#replay-order-catch-up}
 {verified: ReplayOrderCatchUpStepTests.TheDefault_IsDeclare_AndAnUnconfiguredHostDeclaresTheRewindsAsync, ReplayOrderCatchUpStepTests.DryRun_CountsAndLogsPerPerspective_WritesNothing_AndCompletesOnceAsync, ReplayOrderCatchUpStepTests.Declare_AfterADryRun_RewalksAndDeclaresARewindAtTheEarliestOutOfPlaceEventAsync, ReplayOrderCatchUpStepTests.Declare_StopsAtTheRewindCap_AndTheNextPassResumesAtTheCursorItStoppedAtAsync, ReplayOrderCatchUpStepTests.TheWalk_SkipsTheCollectiveSink_ACursorWithCompleteMarks_AndReadsNothingForOneWithoutAPositionAsync, ReplayOrderCatchUpStepTests.TheOrder_IsReadFromThePerspectivesOwnTypes_AtOrBelowTheCursorAsync, ReplayOrderCatchUpStepTests.AnOriginsEventsPublishedBeforeTheirStamp_AreJudgedByTheirOriginStreamVersion_AsTheReplayPlacesThemAsync, ReplayOrderCatchUpStepTests.APass_StopsAtItsBatchBudget_AndIsSkipped_WhenTurnedOffAsync, ReplayOrderCatchUpStepTests.ThePostgresDriver_RegistersTheStepAsync}
@@ -1332,6 +1374,8 @@ Rewind logs are split across **two logger categories** so their levels can be tu
 | Information | 93 | `Cursor for stream {StreamId} / perspective {PerspectiveName} is flagged for a rewind (trigger {TriggerEventId}) and its {RowCount} queued row(s) hold no event it applies: rewinding from the stored trigger`. See [A flagged rewind with nothing to apply](#a-flagged-rewind-with-nothing-to-apply) |
 | Information | 104 | `Rewind of {PerspectiveName} on stream {StreamId} (trigger {TriggerEventId}) found no event to apply: its flag is cleared and its {RowCount} queued row(s) completed; the row and the cursor's position are left as they are`. See [A replay with nothing to apply](#a-replay-with-nothing-to-apply) |
 | Debug | 105 | The same rewind when the store holds a newer flag or an event the perspective reads: its rows are left for the next lease |
+| Information | 106 | `Rewind of {PerspectiveName} on stream {StreamId} was refused and its late event {DroppedEventId} dropped`: its flag is cleared and its queued rows are settled ([A refused rewind](#a-refused-rewind)) |
+| Debug | 107 | The same rewind when another was asked for meanwhile: its rows are left for the next lease |
 | Warning | (none) | `Cursor for stream {StreamId} / perspective {PerspectiveName} is flagged for a rewind (trigger {TriggerEventId}); triggering rewind instead of applying its {PendingCount} pending event(s) live`: a writer flagged the cursor, so nothing was compared |
 | Warning | (none) | `Inversion diagnostics: stream={StreamId} perspective={PerspectiveName} anchor={AnchorEventId} cursorEventId={CachedCursor} pendingSeq={PendingSeq} cursorSeq={CursorSeq} ...`: written for a detected inversion only |
 | Warning | 94 | A queued row leased `LeasedWithoutFailureWarningAttempts` times with no failure. See [rows leased without a failure](../../operations/workers/perspective-worker#rows-leased-without-a-failure) |

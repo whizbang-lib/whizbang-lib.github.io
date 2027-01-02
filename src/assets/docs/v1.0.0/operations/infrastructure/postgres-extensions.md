@@ -138,7 +138,9 @@ can be written either way. An allowlist that exists but is empty allows nothing.
 Extensions that also need `shared_preload_libraries` (here `pg_squeeze`, `pg_stat_statements` and
 `pg_cron`) need both changes, and the preload change takes effect only after the server restarts.
 `pg_squeeze` additionally needs `wal_level = logical` below Postgres 19, which is also a restart-time parameter, and
-the probe reports it as `NeedsLogicalWalLevel` until it is set. What the role that runs a pg_squeeze rewrite needs is
+the probe reports it as `NeedsLogicalWalLevel` until it is set. Recent PostgreSQL releases, minor ones
+included, also need it in [`output_plugin_libraries`](storage-maintenance.md#output-plugin-libraries), which the probe does
+not check: a missing entry is reported when a table is to be rewritten. What the role that runs a pg_squeeze rewrite needs is
 on [Storage maintenance: privileges on a managed server](storage-maintenance.md#online-rewrite-privileges).
 
 ## Startup verdict {#startup-report}

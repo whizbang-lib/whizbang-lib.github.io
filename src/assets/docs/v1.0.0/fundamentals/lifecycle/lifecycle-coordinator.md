@@ -316,7 +316,7 @@ The coordinator emits OTel metrics via `LifecycleCoordinatorMetrics` (meter: `Wh
 | `whizbang.lifecycle_coordinator.expectations_not_registered` | Counter | Events with no perspective expectations (key mismatch detector) |
 | `whizbang.lifecycle_coordinator.post_all_perspectives_fired` | Counter | PostAllPerspectives stage executions |
 | `whizbang.lifecycle_coordinator.post_lifecycle_fired` | Counter | PostLifecycle stage executions |
-| `whizbang.lifecycle_coordinator.stage_transitions` | Counter | Stage transitions (tag: `stage`) |
+| `whizbang.lifecycle_coordinator.stage_transitions` | Counter | Lifecycle stages tracked events entered, one per event per stage (tag: `stage`); a stage an event already entered is not counted again |
 | `whizbang.lifecycle_coordinator.stale_tracking_cleaned` | Counter | Stale tracking entries cleaned by inactivity threshold |
 | `whizbang.lifecycle_coordinator.post_lifecycle_errors` | Counter | PostLifecycle stage errors that were isolated (per-event error isolation) |
 | `whizbang.lifecycle_coordinator.tracked_entries` | Gauge | Tracking entries held right now; steady under load in a healthy service, a climb that never falls back is a path that begins tracking without ending it |

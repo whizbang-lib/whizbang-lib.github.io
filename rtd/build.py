@@ -40,6 +40,9 @@ WB_VIDEO_RE = re.compile(r'<wb-video\s+id="([^"]+)"[^>]*>.*?</wb-video>', re.DOT
 WB_VIDEO_SELF_RE = re.compile(r'<wb-video\s+id="([^"]+)"[^/]*/>')
 WB_EXAMPLE_RE = re.compile(r'<wb-example\s+id="([^"]+)"[^>]*>.*?</wb-example>', re.DOTALL)
 WB_EXAMPLE_SELF_RE = re.compile(r'<wb-example\s+id="([^"]+)"[^/]*/>')
+WB_ANIM_DIAGRAM_RE = re.compile(r'<wb-animated-diagram[^>]*>.*?</wb-animated-diagram>', re.DOTALL)
+WB_TUTORIAL_NAV_RE = re.compile(r'<wb-tutorial-nav[^>]*>.*?</wb-tutorial-nav>', re.DOTALL)
+VIDEOS_JSON = REPO_ROOT / "src" / "assets" / "data" / "videos.json"
 ANCHOR_ID_RE = re.compile(r'\s*\{#[\w-]+\}')
 # A markdown link or image target: ](target) or ](target "title").
 LINK_TARGET_RE = re.compile(r'(\]\()([^)\s]+)((?:\s+"[^"]*")?\))')
@@ -137,17 +140,48 @@ def strip_code_metadata(text: str) -> str:
     return CODE_META_RE.sub(_replace_meta, text)
 
 
+def _load_video_catalog() -> dict:
+    if not VIDEOS_JSON.exists():
+        return {}
+    try:
+        return json.loads(VIDEOS_JSON.read_text(encoding="utf-8")).get("videos", {})
+    except Exception:
+        return {}
+
+
+_VIDEO_CATALOG: dict | None = None
+
+
+def _replace_wb_video(match: re.Match[str]) -> str:
+    global _VIDEO_CATALOG
+    if _VIDEO_CATALOG is None:
+        _VIDEO_CATALOG = _load_video_catalog()
+    raw_id = match.group(1).strip()
+    is_planned = raw_id.startswith("planned:")
+    key = raw_id.split("planned:", 1)[1] if is_planned else raw_id
+    entry = _VIDEO_CATALOG.get(key)
+    if entry is not None:
+        status = entry.get("status", "Available")
+        if status == "Disabled":
+            return ""
+        video_id = (entry.get("videoId") or "").strip()
+        if status == "Available" and video_id:
+            return f'[:material-video: Watch on YouTube](https://www.youtube.com/watch?v={video_id}){{.md-button}}'
+        title = entry.get("title") or key
+        return f'!!! info "Video Coming Soon"\n    {title} — see the [Whizbang video catalog](https://whizba.ng/videos).'
+    if is_planned:
+        return '!!! info "Video Coming Soon"\n    See the [Whizbang video catalog](https://whizba.ng/videos).'
+    return f'[:material-video: Watch on YouTube](https://www.youtube.com/watch?v={key}){{.md-button}}'
+
+
 def convert_custom_components(text: str) -> str:
     """Replace custom Angular components with plain-text fallbacks for RTD."""
-    # <wb-video id="xyz"> → YouTube link
-    text = WB_VIDEO_RE.sub(
-        r'[:material-video: Watch on YouTube](https://www.youtube.com/watch?v=\1){.md-button}',
-        text,
-    )
-    text = WB_VIDEO_SELF_RE.sub(
-        r'[:material-video: Watch on YouTube](https://www.youtube.com/watch?v=\1){.md-button}',
-        text,
-    )
+    # <wb-video id="xyz"> → YouTube link (resolved against videos.json when keyed)
+    text = WB_VIDEO_RE.sub(_replace_wb_video, text)
+    text = WB_VIDEO_SELF_RE.sub(_replace_wb_video, text)
+    # Strip interactive-only Angular embeds cleanly for RTD
+    text = WB_ANIM_DIAGRAM_RE.sub("", text)
+    text = WB_TUTORIAL_NAV_RE.sub("", text)
     # <wb-example id="xyz"> → StackBlitz link
     text = WB_EXAMPLE_RE.sub(
         r'[:material-code-tags: Open in StackBlitz](https://stackblitz.com/edit/\1){.md-button}',
